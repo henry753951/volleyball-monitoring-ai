@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.0.0...v2.1.0) (2026-12-23)
+
+
+### Features
+
+* **web:** show hit type, ball height and ball speed of every contact ([f161412](https://github.com/henry753951/volleyball-monitoring-ai/commit/f1614129e2c04538bc9b709bf528a0a5a4e2086a))
+* **web:** show hit type, ball height and ball speed of every contact ([f776916](https://github.com/henry753951/volleyball-monitoring-ai/commit/f7769167b80dda64aadb186976961e41944f1cb3))
+
 ## [2.0.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v1.12.3...v2.0.0) (2026-12-23)
 
 
