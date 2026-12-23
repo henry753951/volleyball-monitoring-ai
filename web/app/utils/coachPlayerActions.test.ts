@@ -163,7 +163,7 @@ describe('coachPlayerActions', () => {
       {
         rallyId: 'rally-1',
         trackId: 8,
-        actionLabel: 'HIT',
+        actionLabel: '接球',
         actionConfidence: null,
         resultKey: 'success',
         routeStart: { x: 1.08, y: -0.12 },

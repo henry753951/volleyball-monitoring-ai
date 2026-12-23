@@ -37,13 +37,25 @@ export interface CoachRouteSummary {
   coverage: number | null
 }
 
-export type CoachBallType = 'hit' | 'spike' | 'serve' | 'serve_receive'
+export type CoachBallType =
+  | 'hit'
+  | 'spike'
+  | 'serve'
+  | 'serve_receive'
+  | 'spike_receive'
+  | 'receive'
+  | 'set'
+  | 'block'
 
 const COACH_BALL_TYPE_LABELS: Record<CoachBallType, string> = {
   hit: 'HIT',
   spike: '殺球',
   serve: '發球',
   serve_receive: '接發',
+  spike_receive: '接殺',
+  receive: '接球',
+  set: '舉球',
+  block: '攔網',
 }
 
 const ACTION_TRANSLATIONS: Record<string, string> = {
@@ -109,14 +121,7 @@ export function coachBallType(
   event: ReplayContactEvent,
 ): { key: CoachBallType; label: string } {
   const semanticKey = replayBallEventKindKey(events, event)
-  const key: CoachBallType =
-    semanticKey === 'serve'
-      ? 'serve'
-      : semanticKey === 'spike'
-        ? 'spike'
-        : semanticKey === 'serve_receive'
-          ? 'serve_receive'
-          : 'hit'
+  const key: CoachBallType = semanticKey === 'contact' ? 'hit' : semanticKey
   return { key, label: COACH_BALL_TYPE_LABELS[key] }
 }
 

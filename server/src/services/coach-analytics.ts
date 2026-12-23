@@ -114,6 +114,23 @@ export function providerContactSemantic(value: unknown) {
   } as const
 }
 
+const HITTER_ACTION_KEYS: Readonly<Record<string, string>> = {
+  serving: 'serve',
+  digging: 'receive',
+  setting: 'set',
+  spiking: 'spike',
+  blocking: 'block',
+}
+
+/** Hit type of a contact nobody labelled, read from what its hitter was doing. */
+export function hitterActionKey(action: unknown): string | null {
+  const label =
+    action && typeof action === 'object' && !Array.isArray(action)
+      ? (action as Record<string, unknown>).label
+      : action
+  return typeof label === 'string' ? (HITTER_ACTION_KEYS[label.toLowerCase()] ?? null) : null
+}
+
 const coachAnalysisRunSelect = {
   id: true,
   analysisVersion: true,
@@ -651,7 +668,9 @@ export async function getCoachMatchAnalytics(
       : null
     const actionKey =
       providerSemantic?.actionKey ??
-      (event.kind.toLowerCase() === 'contact' ? 'hit' : event.kind.toLowerCase())
+      (event.kind === 'CONTACT'
+        ? (hitterActionKey(sourceEvent?.actors[0]?.action) ?? 'hit')
+        : event.kind.toLowerCase())
     const courtSide =
       analysis && trackId !== null
         ? (analysis.run.tracks.find(track => track.trackId === trackId)?.courtSide.toLowerCase() ??
@@ -713,7 +732,9 @@ export async function getCoachMatchAnalytics(
     rallySet.add(event.rallyId)
     playerRallies.set(rosterId, rallySet)
     const counts = playerActions.get(rosterId) ?? {}
-    const category = event.kind.toLowerCase()
+    const category =
+      (event.kind === 'CONTACT' ? hitterActionKey(sourceEvent?.actors[0]?.action) : null) ??
+      event.kind.toLowerCase()
     counts[category] = (counts[category] ?? 0) + 1
     playerActions.set(rosterId, counts)
     const actorPosition = sourceEvent?.actors[0]

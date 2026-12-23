@@ -28,7 +28,29 @@ describe('replay ball-event presentation', () => {
     expect(replayBallEventKindKey(events, events[1]!)).toBe('serve_receive')
     expect(replayBallEventKindKey(events, events[3]!)).toBe('spike_receive')
     expect(replayBallEventKindKey(events, events[5]!)).toBe('receive')
-    expect(replayBallEventLabel(events, events[3]!)).toBe('HIT · 失敗')
+    expect(replayBallEventLabel(events, events[3]!)).toBe('接殺 · 失敗')
     expect(replayBallEventLabel(events, events[4]!)).toBe('HIT')
+  })
+
+  it('reads the type of an unlabelled hit from its hitter and keeps human labels', () => {
+    const hit = (item: ReplayContactEvent, label: string) =>
+      ({ ...item, actors: [{ track_id: 1, action: { label } }] }) as ReplayContactEvent
+    const events = [
+      hit(event(0, 'serve'), 'serving'),
+      hit(event(1, 'receive'), 'setting'),
+      hit(event(2, 'contact'), 'setting'),
+      hit(event(3, 'contact'), 'spiking'),
+      hit(event(4, 'contact'), 'digging'),
+      hit(event(5, 'contact'), 'standing'),
+    ]
+
+    expect(events.map(item => replayBallEventLabel(events, item))).toEqual([
+      '發球',
+      '接發',
+      '舉球',
+      '殺球',
+      '接殺',
+      'HIT',
+    ])
   })
 })
