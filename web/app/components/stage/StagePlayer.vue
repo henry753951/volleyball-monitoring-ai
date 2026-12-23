@@ -20,7 +20,6 @@ const stats = computed(() => {
     { label: '擊球', value: player.total, unit: '' },
     { label: '殺球', value: player.spikes, unit: '' },
     { label: '殺球成功率', value: player.spikes ? percent(player.spikeRate) : null, unit: '%' },
-    { label: '最快殺球（約）', value: player.topSpikeKmh, unit: 'km/h' },
     { label: '發球', value: player.serves, unit: '' },
     { label: '最快發球（約）', value: player.topServeKmh, unit: 'km/h' },
     { label: '接球', value: player.receives, unit: '' },

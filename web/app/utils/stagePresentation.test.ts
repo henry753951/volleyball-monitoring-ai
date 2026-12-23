@@ -133,7 +133,6 @@ describe('stage presentation', () => {
       spikes: 2,
       serves: 1,
       spikeRate: 0.5,
-      topSpikeKmh: 72,
       topServeKmh: 79,
       highlight: { rallyId: 'rally-1-1', atSeconds: 2.5, along: 0.4 },
     })

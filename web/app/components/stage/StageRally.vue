@@ -58,10 +58,9 @@ const hits = computed(() => {
       label: label === 'HIT' ? '擊球' : label,
       jersey: identity?.jersey_number ?? null,
       name: identity?.name ?? null,
+      // Spikes are measured far too slow, so only serves show a speed.
       kmh:
-        label === '發球' || label === '殺球'
-          ? eventSpeedKmh({ ball_3d: { height_m: null, speed_mps: speed } })
-          : null,
+        label === '發球' ? eventSpeedKmh({ ball_3d: { height_m: null, speed_mps: speed } }) : null,
     }
   })
 })

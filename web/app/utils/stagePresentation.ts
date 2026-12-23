@@ -53,7 +53,6 @@ export interface StagePlayerCard {
   spikeRate: number | null
   serveRate: number | null
   topServeKmh: number | null
-  topSpikeKmh: number | null
   routes: StageRoute[]
   highlight: { rallyId: string; atSeconds: number; along: number } | null
 }
@@ -226,7 +225,6 @@ export function stagePlayer(
     spikeRate: rate(spikes),
     serveRate: rate(serves),
     topServeKmh: topSpeed(serves),
-    topSpikeKmh: topSpeed(spikes),
     routes: (spikes.length ? spikes : serves).flatMap(event =>
       onCourt(event.route_start) && onCourt(event.route_end)
         ? [{ start: event.route_start, end: event.route_end, won: event.outcome === 'won' }]

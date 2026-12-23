@@ -614,9 +614,9 @@ b5c339c4475d959048391d498665fccd44471a77c90c0cefb0b233fbf4082573  ./web/app/comp
 0c8ed21df7d335694e0f16e7cbc7c42c9dd65ae2e5c739863043d93d63a6a54b  ./web/app/components/stage/StageBoard.vue
 72f0f97c002ff3d5cf32f661b91e2083200cb2a92eeb3abd3b158d6638bc05bb  ./web/app/components/stage/StageCourt.vue
 1c71ff8e9c16a7e314ff0f1b52d15772276095d2926bdf7fd0e1e04daff56eaa  ./web/app/components/stage/StageLive.vue
-3ab32bf08922194c8be0ffc34a0ffe77f554315bdb3ee31e14d4a10a30a5db7d  ./web/app/components/stage/StagePlayer.vue
+6856f37974c49a198c4f78ca31b674e874864e3a7499d3963c6c14e29c968f1c  ./web/app/components/stage/StagePlayer.vue
 f27ccebadfdf11190500305e031fe0d282e1271bfaa42a3c32da6c71408bfdda  ./web/app/components/stage/StageProgram.vue
-c3498427df68f696c73453b90e4c637356c72d5f11cf0baf4ae6f238e6ebc97a  ./web/app/components/stage/StageRally.vue
+742e39fc8d43709bed914471451c143c19d30bf31154c2ce08074e82fc3cdb02  ./web/app/components/stage/StageRally.vue
 d28c9066e229146d560149d1a000f41f1618ca89175b8ee30166e44daa2225fc  ./web/app/components/stage/StageScoreBug.vue
 8dab65dce2a44875429481076c1d260ae70547d16067814c1b506bb3f32953a9  ./web/app/components/ui/AnimatedModal.vue
 d91b17aa0ebd462adf4a33cc20b2c4998a5b2025acbe643b30ed80018320e932  ./web/app/components/ui/Button.vue
@@ -832,8 +832,8 @@ fab57a0e693a7e58b0c071d2e97f54dfcbe35514173de6aada1dbcc51933b4b9  ./web/app/util
 6c86b71baf8f0c04b655a10643e53e5fa1371d44be7ea3a112966011fca90344  ./web/app/utils/reidIdentity.ts
 59f1ef74276765aeb9a87808bf30c7df9add0903c31205f897641d967ab4d41d  ./web/app/utils/replayBallEventPresentation.test.ts
 1c65888042ea2963f4297af850ce677d28bc36cb62f16e22e15d216204984504  ./web/app/utils/replayBallEventPresentation.ts
-90b19fca87816a6ed8cf26d3845fb6ce9436776eda96def2093e10e0da99da3e  ./web/app/utils/stagePresentation.test.ts
-399309db06081c33cbf1e285ee00bd2e93a668e6155696c0325bc4f8cd9e7b95  ./web/app/utils/stagePresentation.ts
+85e202955b8f2efb5d86dd39349af1731056d00f784b62992055a5827d871c22  ./web/app/utils/stagePresentation.test.ts
+48efd239d9f201de891eca543df30d556caf35e1159fd5b0bac140f883318080  ./web/app/utils/stagePresentation.ts
 6b1b4d21f6ebe3cdf613a9265376b94f123796536644ccd2da43efdc226b3d7f  ./web/app/utils/timelineSelection.ts
 96140cbbc44c2fec6a75d22b15bf045fec5b2606a19f10ff3ec82e1efca08377  ./web/app/utils/videoPresentation.test.ts
 d8ad05b95351b7802161728b8252077db7b36e4d5f766ffb59dfbb4efcf57150  ./web/app/utils/volleyballOverlayRenderer.test.ts
