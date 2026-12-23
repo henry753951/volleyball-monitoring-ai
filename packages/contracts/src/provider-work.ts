@@ -8,6 +8,7 @@ export const PROVIDER_WORK_KINDS = [
   'REID_ASSOCIATION',
   'PERSON_POSE_EVIDENCE_REBUILD',
   'IDENTITY_PREVIEW_GENERATION',
+  'RALLY_SCAN',
 ] as const
 
 export type ProviderWorkKind = (typeof PROVIDER_WORK_KINDS)[number]

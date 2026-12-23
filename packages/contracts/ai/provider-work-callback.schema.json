@@ -17,7 +17,8 @@
         "REID_FEATURE_EXTRACTION",
         "REID_ASSOCIATION",
         "PERSON_POSE_EVIDENCE_REBUILD",
-        "IDENTITY_PREVIEW_GENERATION"
+        "IDENTITY_PREVIEW_GENERATION",
+        "RALLY_SCAN"
       ]
     },
     "base": {

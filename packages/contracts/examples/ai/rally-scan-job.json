@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0.0",
+  "provider_job_id": "provider-job-rally-scan-001",
+  "scan_run_id": "scan-run-001",
+  "match_id": "match-001",
+  "capture_session_id": "capture-001",
+  "dvr_program_id": "program-001",
+  "recipe_namespace": "rally-scan/player-ball-temporal-v1",
+  "core_start_us": "60000000",
+  "core_end_us": "180000000",
+  "segments": [
+    {
+      "ordinal": 0,
+      "media_artifact_id": "dvr-media-000",
+      "init_artifact_id": "dvr-init-000",
+      "capture_start_us": "0",
+      "capture_end_us": "60000000"
+    },
+    {
+      "ordinal": 1,
+      "media_artifact_id": "dvr-media-001",
+      "init_artifact_id": "dvr-init-000",
+      "capture_start_us": "60000000",
+      "capture_end_us": "120000000"
+    },
+    {
+      "ordinal": 2,
+      "media_artifact_id": "dvr-media-002",
+      "init_artifact_id": "dvr-init-000",
+      "capture_start_us": "120000000",
+      "capture_end_us": "180000000"
+    },
+    {
+      "ordinal": 3,
+      "media_artifact_id": "dvr-media-003",
+      "init_artifact_id": "dvr-init-000",
+      "capture_start_us": "180000000",
+      "capture_end_us": "240000000"
+    }
+  ]
+}

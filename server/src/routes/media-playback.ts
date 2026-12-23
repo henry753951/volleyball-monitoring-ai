@@ -626,7 +626,7 @@ async function descriptorForWindow(window: VisibleWindow) {
   })
 }
 
-async function createPlaybackWindow(
+export async function createPlaybackWindow(
   request: PlaybackWindowRequest,
   identity: MediaIdentity,
   deps: MediaPlaybackDeps,

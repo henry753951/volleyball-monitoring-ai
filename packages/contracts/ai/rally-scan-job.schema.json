@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/OWNER/volleyball-monitoring-ai/packages/contracts/ai/rally-scan-job/1.0.0",
+  "title": "Rally Scan Job 1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "provider_job_id",
+    "scan_run_id",
+    "match_id",
+    "capture_session_id",
+    "dvr_program_id",
+    "recipe_namespace",
+    "core_start_us",
+    "core_end_us",
+    "segments"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "provider_job_id": {
+      "$ref": "#/$defs/id"
+    },
+    "scan_run_id": {
+      "$ref": "#/$defs/id"
+    },
+    "match_id": {
+      "$ref": "#/$defs/id"
+    },
+    "capture_session_id": {
+      "$ref": "#/$defs/id"
+    },
+    "dvr_program_id": {
+      "$ref": "#/$defs/id"
+    },
+    "recipe_namespace": {
+      "$ref": "#/$defs/id"
+    },
+    "core_start_us": {
+      "$ref": "#/$defs/uint64"
+    },
+    "core_end_us": {
+      "$ref": "#/$defs/uint64"
+    },
+    "segments": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 512,
+      "items": {
+        "$ref": "#/$defs/segment"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "uint64": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "segment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ordinal",
+        "media_artifact_id",
+        "init_artifact_id",
+        "capture_start_us",
+        "capture_end_us"
+      ],
+      "properties": {
+        "ordinal": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 511
+        },
+        "media_artifact_id": {
+          "$ref": "#/$defs/id"
+        },
+        "init_artifact_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "capture_start_us": {
+          "$ref": "#/$defs/uint64"
+        },
+        "capture_end_us": {
+          "$ref": "#/$defs/uint64"
+        }
+      }
+    }
+  }
+}

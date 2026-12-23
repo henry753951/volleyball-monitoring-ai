@@ -46,6 +46,7 @@ function workKindLabel(value: string) {
   const labels: Record<string, string> = {
     ANALYSIS: '分析推論',
     IDENTITY_PREVIEW_GENERATION: '身份預覽',
+    RALLY_SCAN: '回合掃描',
     REID_ASSOCIATION: 'ReID 關聯',
     REID_FEATURE_EXTRACTION: 'ReID 特徵',
   }
