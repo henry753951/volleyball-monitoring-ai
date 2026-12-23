@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { ReplayContactEvent, ReplayPath } from '~/lib/coachDomain'
-import { analysisContactSemantic, analysisPathLabel } from './analysisContactPresentation'
+import {
+  analysisBallMeasureLabel,
+  analysisContactSemantic,
+  analysisPathLabel,
+} from './analysisContactPresentation'
 
 function event(id: string, label: string): ReplayContactEvent {
   return {
@@ -32,6 +36,49 @@ describe('analysis contact presentation', () => {
       typeLabel: '舉球',
     })
     expect(analysisContactSemantic(event('b', 'r_spike'), teams)?.typeLabel).toBe('攻擊')
+  })
+
+  it('reads the hit type from the hitter when no team phase is reported', () => {
+    const hit = (label: string, x: number): ReplayContactEvent => ({
+      ...event('a', ''),
+      detection_evidence: null,
+      actors: [
+        {
+          track_id: 1,
+          observation_frame_index: '10',
+          association_confidence: 0.9,
+          frame_bbox: null,
+          frame_foot_pos: null,
+          court_pos: { x, y: 0.5 },
+          action: { label },
+        },
+      ],
+    })
+
+    expect(analysisContactSemantic(hit('serving', 0.98), teams)).toEqual({
+      courtSide: 'right',
+      teamLabel: 'ALG',
+      phase: 'serve',
+      typeLabel: '發球',
+    })
+    expect(analysisContactSemantic(hit('blocking', 0.4), teams)?.typeLabel).toBe('攔網')
+    expect(analysisContactSemantic(hit('standing', 0.4), teams)).toBeNull()
+  })
+
+  it('shows the measured ball only when it exists', () => {
+    const measured = (ball_3d: unknown): ReplayContactEvent => ({
+      ...event('a', ''),
+      detection_evidence: { ball_3d },
+    })
+
+    expect(analysisBallMeasureLabel(measured({ height_m: 2.74, speed_after_mps: 17.2 }))).toBe(
+      '球高 2.7 m · 球速 62 km/h',
+    )
+    expect(analysisBallMeasureLabel(measured({ height_m: 1, speed_after_mps: null }))).toBe(
+      '球高 1.0 m',
+    )
+    expect(analysisBallMeasureLabel(event('a', 'l_set'))).toBeNull()
+    expect(analysisBallMeasureLabel(undefined)).toBeNull()
   })
 
   it('labels a complete cross-net path from adjacent contacts', () => {

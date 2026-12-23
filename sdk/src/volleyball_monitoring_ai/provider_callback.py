@@ -53,7 +53,8 @@ class ProviderWorkCallbackClient:
                         **kwargs,
                     )
                     if response.status_code not in {408, 425, 429} and response.status_code < 500:
-                        if response.is_error:
+                        # A redirect usually leads to a login page: the result was not delivered.
+                        if not response.is_success:
                             detail = response.text.strip()[:1_000]
                             raise httpx.HTTPStatusError(
                                 f"Provider callback rejected with {response.status_code}: {detail}",
