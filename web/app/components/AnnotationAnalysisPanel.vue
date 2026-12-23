@@ -33,6 +33,7 @@ export interface AnalysisHitListItem {
   actorLabel: string
   actorSource: 'auto' | 'manual' | 'none' | 'pending' | 'failed'
   semanticLabel: string | null
+  measureLabel?: string | null
   pathLabel: string | null
   ballLabel: string
   anchorSource: 'human' | 'ai' | 'manual'
@@ -294,6 +295,9 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
                                 : '人工 X 碰撞'
                           }}{{ hit.timeAdjusted ? ' · 已微調' : '' }} · {{ hitTimeLabel(hit) }} ·
                           {{ hit.ballLabel }}</small
+                        ><small v-if="hit.measureLabel" class="hit-measure">{{
+                          hit.measureLabel
+                        }}</small
                         ><small v-if="hit.pathLabel" class="hit-path">{{
                           hit.pathLabel
                         }}</small></span
@@ -659,6 +663,9 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
     500 0.55rem 'Cascadia Mono',
     Consolas,
     monospace;
+}
+.hit-main .hit-measure {
+  color: #ffd27a;
 }
 .hit-main .hit-path {
   color: #77d6a0;

@@ -99,7 +99,11 @@ import {
   resolveAnnotationRouteInspector,
   resolveAnnotationRouteRally,
 } from '~/utils/annotationRouteSelection'
-import { analysisContactSemantic, analysisPathLabel } from '~/utils/analysisContactPresentation'
+import {
+  analysisBallMeasureLabel,
+  analysisContactSemantic,
+  analysisPathLabel,
+} from '~/utils/analysisContactPresentation'
 import {
   captureTimeInTimelineRanges,
   liveMediaBackend,
@@ -1171,6 +1175,7 @@ const analysisHitItems = computed(() => {
                 ? ('failed' as const)
                 : ('auto' as const),
           semanticLabel: semantic ? `${semantic.teamLabel} · ${semantic.typeLabel}` : null,
+          measureLabel: analysisBallMeasureLabel(event),
           pathLabel: analysisPathLabel(
             pathByStartId.get(event.key_point_id),
             eventById,
@@ -1209,6 +1214,7 @@ const analysisHitItems = computed(() => {
               : (overlayIdentityLabels.value[edit.track_id] ?? `Track ${edit.track_id}`),
           actorSource: edit.track_id === null ? ('none' as const) : ('manual' as const),
           semanticLabel: null,
+          measureLabel: null,
           pathLabel: null,
           ballLabel: '人工新增',
         }

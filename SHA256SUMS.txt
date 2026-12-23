@@ -388,7 +388,7 @@ d685e4afa8b4293ffd70f438b84031ec5e452d62d5ec3949c79c00cdad71c0db  ./sdk/src/voll
 2056e49d1ca0545c84d781626d27d94d899b2697f322a05c053f89d77829abbc  ./sdk/src/volleyball_monitoring_ai/offline.py
 fba42f1c291128bb314d398738819c37bc5b9ef4675626752c007f9300caf2dd  ./sdk/src/volleyball_monitoring_ai/person_pose_evidence.py
 63f4d0e11f2a6bab350fe5eb58c8144e76c2e564be3ee5730dbbebda2a20294c  ./sdk/src/volleyball_monitoring_ai/provider.py
-3ffac8947ced999bbfdac99a61a32cfa47cf19ef3d0b148a9655300bf2331e81  ./sdk/src/volleyball_monitoring_ai/provider_callback.py
+7e7defca4a452542b408830fcd10429c22ff65ddd9bc773dded02eeb06c10e56  ./sdk/src/volleyball_monitoring_ai/provider_callback.py
 effc728464db4e4b05eb17dca7b6620de5faa08748e6ef5393027ec001c11322  ./sdk/src/volleyball_monitoring_ai/provider_work.py
 aa6ffaf688b3d3c98d504f2b874286f00842c864fc9611dfdc064093906a37b2  ./sdk/src/volleyball_monitoring_ai/provider_worker.py
 01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b  ./sdk/src/volleyball_monitoring_ai/py.typed
@@ -551,7 +551,7 @@ ec3ea382e97a2b05b70b0dd3a7d7d1cd435492647700352f08c63223afa8a63a  ./web/README.m
 80b2b71e126483e3c712ebb4aa5354095444d98e09bb942125a35cdfdf659efd  ./web/app/app.vue
 fd14837db4ffc74ab9cff56237421670489c4e24f622cb315c7d8e6d38e7f438  ./web/app/assets/css/main.css
 d2f9eadabbe6b308837d1ab4cc7d51df8e3b77e568abd0f42d728a32cba1187c  ./web/app/components/AnnotationAnalysisPanel.component.test.ts
-36ca471bc716dd62aa67abb56e556205c2f7166230301dcf0fad8f7480f17478  ./web/app/components/AnnotationAnalysisPanel.vue
+26b226a8266356a38c50fc6968b68126c17438e1504b9aba2283b1551b2c8e24  ./web/app/components/AnnotationAnalysisPanel.vue
 d0195a8a1308641e58df14d7f374e94d8779560036353a1eaa439cff3dc32e81  ./web/app/components/AnnotationAnalysisToolbox.vue
 b9f20cf62141d41a44787e268fcc856923c98d241267e929ac6f1348b69677fa  ./web/app/components/AnnotationCommandStrip.test.ts
 9503c12905a51b5782037a7d53061d1fbd81c0ddf7551d260131c209990ba3fb  ./web/app/components/AnnotationCommandStrip.vue
@@ -700,7 +700,7 @@ d414d774f9b4f8b5a49be463ee8de0bcf284e3b84d96cb54d270d4be558038e9  ./web/app/lib/
 ea6147e9664833abf6ae1dc8bcffbdded5c976a7dd2b9b4a680dcc3a7c9c8df4  ./web/app/lib/rosterPromptImport.test.ts
 4e07c8e910ce029b61dcbe1110e7be3538b6ef9598340fc8468d33efe5760d7b  ./web/app/lib/rosterPromptImport.ts
 440fc13e62d9078c3a3742f76760e310c7d5d8534d7c1164eb585146c7748ef4  ./web/app/middleware/auth.global.ts
-b90e9af9d2e4a380486bf1b2036807f50d78d19393b7ffeac65d93669d88c25d  ./web/app/pages/annotate/[matchId].vue
+4e246253db39c664cf003c1d505f95bf975f1f8560580278deb636c62c09ef79  ./web/app/pages/annotate/[matchId].vue
 fe032879a11926928cb20d115e0ddc281d030023d7ebed03c97a24ee2ee877bf  ./web/app/pages/control/index.vue
 b66ef02530c884f1471ba9b882bff323dd151c213071958efd3b62a668fcec1c  ./web/app/pages/control/jobs.vue
 ffda57a925b659c33ea87ab67aedd169120195cf27497ab8eceaf14dd7e56ba3  ./web/app/pages/index.vue
@@ -758,8 +758,8 @@ ca7527003724b933e67091027e569d5a082d5d196a0f0661b68f426ce55fafb9  ./web/app/serv
 f1af020f41fd8131b315a76cdeea5fbf19188139edd2d6f3541f5db6d6296184  ./web/app/services/annotation-workstation/workstation-selection.service.ts
 f0233d078e63a9721e9ef342d10c86d6bb2895cccfe9b915210cfdffd59e53eb  ./web/app/types/hls-light.d.ts
 e47460595aa692b72e993f831527f5a6a5a9046a19a1a03d43a2a25843d35d8e  ./web/app/types/identityAssignment.ts
-3b17c74927b033d87e2551dedd41ee7dd39f3a3ae6fa04bba2e765d5b2364bd1  ./web/app/utils/analysisContactPresentation.test.ts
-a17c3ea414c2db7a910e386bd02316716ffe49b008e2c8cdb5f6a529d347f8c3  ./web/app/utils/analysisContactPresentation.ts
+3b6d857b413cad0479855750f20a800098224fe198dec710b568eb4b5c5279fb  ./web/app/utils/analysisContactPresentation.test.ts
+9c04fdc0c1b64a7ce9433a0438bb16683aeda423c345d21fabc57de70c760de2  ./web/app/utils/analysisContactPresentation.ts
 d22a14497729598baa464b27572854763250d379efb44f427658df5c1fe22aa4  ./web/app/utils/annotationBallEventPresentation.test.ts
 78b79524bafbb5263496d394adfa80220094771dd4b6a6f98b5590f20823f0d4  ./web/app/utils/annotationBallEventPresentation.ts
 097e33691539e5833e4c9de0c372e433684a97e32eba8ac7f74aba0b86733b0c  ./web/app/utils/annotationBallEventRepairNotice.test.ts
