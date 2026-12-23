@@ -1,0 +1,275 @@
+import type {
+  CoachMatchAnalytics,
+  CoachMatchState,
+  CoachRally,
+  CoachSet,
+  CoachTeam,
+} from '~/lib/coachDomain'
+import type { Match as CoreMatch } from '~/lib/coreDomain'
+
+type Match = CoachMatchState['match']
+type ListedMatch = {
+  readonly teams: readonly CoachTeam[]
+  readonly sets: readonly (Omit<CoreMatch['sets'][number], 'sideAssignments'> & {
+    readonly sideAssignments: readonly CoreMatch['sets'][number]['sideAssignments'][number][]
+  })[]
+}
+type ActionEvent = NonNullable<CoachMatchAnalytics['action_events']>[number]
+type Point = { x: number; y: number }
+
+export interface StageSide {
+  team: CoachTeam
+  points: number
+  sets: number
+}
+export interface StageScore {
+  setNumber: number
+  home: StageSide
+  away: StageSide
+}
+export interface StageSetResult {
+  number: number
+  home: number
+  away: number
+  winner: 'home' | 'away' | null
+}
+export interface StageRoute {
+  start: Point
+  end: Point
+  won: boolean
+}
+export interface StagePlayerCard {
+  id: string
+  teamId: string
+  jersey: string
+  name: string
+  position: string
+  total: number
+  serves: number
+  spikes: number
+  receives: number
+  sets: number
+  blocks: number
+  spikeRate: number | null
+  serveRate: number | null
+  topServeKmh: number | null
+  routes: StageRoute[]
+  highlight: { rallyId: string; atSeconds: number; along: number } | null
+}
+export interface StageTeamRow {
+  label: string
+  home: number
+  away: number
+  unit?: string
+}
+
+/** Balls faster than this are measuring errors, not volleyball. */
+const FASTEST_KMH = 130
+const REGULAR_SET_POINTS = 25
+const DECIDING_SET_POINTS = 15
+const DECIDING_SET = 5
+
+type SetFacts = Pick<
+  CoachSet,
+  'set_number' | 'status' | 'left_score' | 'right_score' | 'winning_team_id' | 'side_assignment'
+>
+type MatchFacts = { teams: readonly CoachTeam[]; sets: readonly SetFacts[] }
+
+export function stageTeams(
+  match: Pick<MatchFacts, 'teams'>,
+): { home: CoachTeam; away: CoachTeam } | null {
+  const [home, away] = match.teams
+  return home && away ? { home, away } : null
+}
+
+/** The match list has the same facts under other names. */
+export function listedMatchSets(match: ListedMatch): StageSetResult[] {
+  return stageSets({
+    teams: match.teams,
+    sets: match.sets.map(set => {
+      const side = set.sideAssignments.at(-1)
+      return {
+        set_number: set.setNumber,
+        status: set.status,
+        left_score: set.leftScore,
+        right_score: set.rightScore,
+        winning_team_id: set.winningTeamId ?? null,
+        side_assignment: side
+          ? { id: side.id, left_team_id: side.leftTeamId, right_team_id: side.rightTeamId }
+          : null,
+      }
+    }),
+  })
+}
+
+function setPoints(set: SetFacts, teamId: string) {
+  return set.side_assignment?.right_team_id === teamId ? set.right_score : set.left_score
+}
+
+/** Sets are often left "live" after the last point, so the score decides who won. */
+export function stageSets(match: MatchFacts): StageSetResult[] {
+  const teams = stageTeams(match)
+  if (!teams) return []
+  return match.sets.map(set => {
+    const home = setPoints(set, teams.home.id)
+    const away = setPoints(set, teams.away.id)
+    const target = set.set_number >= DECIDING_SET ? DECIDING_SET_POINTS : REGULAR_SET_POINTS
+    const over = Math.max(home, away) >= target && Math.abs(home - away) >= 2
+    const ended = over || Boolean(set.winning_team_id) || set.status.toLowerCase() === 'finished'
+    return {
+      number: set.set_number,
+      home,
+      away,
+      winner: ended && home !== away ? (home > away ? 'home' : 'away') : null,
+    }
+  })
+}
+
+export function playableRallies(match: Match): CoachRally[] {
+  return match.rallies
+    .filter(rally => rally.submission.clip?.status === 'completed')
+    .toSorted(
+      (left, right) =>
+        left.display_set_number - right.display_set_number ||
+        left.display_ordinal - right.display_ordinal,
+    )
+}
+
+export function rallyClipUrl(rally: CoachRally): string | null {
+  const clip = rally.submission.clip
+  return clip
+    ? `/api/v1/analysis/rallies/${rally.id}/clip?clipJobId=${encodeURIComponent(clip.id)}`
+    : null
+}
+
+function rallyPoints(rally: CoachRally, teamId: string) {
+  return rally.submission.left_team_id === teamId ? rally.left_score_after : rally.right_score_after
+}
+
+/** The score while a rally is played; `after` shows it with the point it decided. */
+export function stageScore(
+  match: Match,
+  rally: CoachRally | null,
+  after = true,
+): StageScore | null {
+  const teams = stageTeams(match)
+  if (!teams) return null
+  const results = stageSets(match)
+  const current = results.at(-1)
+  const setNumber = rally?.display_set_number ?? current?.number ?? 1
+  const won = (side: 'home' | 'away') =>
+    results.filter(set => set.winner === side && (rally ? set.number < setNumber : true)).length
+  let shown = rally
+  if (rally && !after) {
+    const all = playableRallies(match).filter(item => item.display_set_number === setNumber)
+    shown = all[all.findIndex(item => item.id === rally.id) - 1] ?? null
+  }
+  const points = (side: 'home' | 'away') =>
+    rally ? (shown ? rallyPoints(shown, teams[side].id) : 0) : (current?.[side] ?? 0)
+  return {
+    setNumber,
+    home: { team: teams.home, points: points('home'), sets: won('home') },
+    away: { team: teams.away, points: points('away'), sets: won('away') },
+  }
+}
+
+function onCourt(point: Point | null): point is Point {
+  return point !== null && point.x > -0.35 && point.x < 1.35 && point.y > -0.5 && point.y < 1.5
+}
+
+function rate(events: readonly ActionEvent[]) {
+  const known = events.filter(event => event.outcome !== 'unknown')
+  return known.length ? known.filter(event => event.outcome === 'won').length / known.length : null
+}
+
+export function eventSpeedKmh(event: Pick<ActionEvent, 'ball_3d'>): number | null {
+  const speed = event.ball_3d?.speed_mps
+  if (speed === null || speed === undefined) return null
+  const kmh = speed * 3.6
+  return kmh > 0 && kmh <= FASTEST_KMH ? Math.round(kmh) : null
+}
+
+function topSpeed(events: readonly ActionEvent[]) {
+  const speeds = events.map(eventSpeedKmh).filter(speed => speed !== null)
+  return speeds.length ? Math.max(...speeds) : null
+}
+
+export function stagePlayer(
+  analytics: CoachMatchAnalytics,
+  rosterEntryId: string,
+): StagePlayerCard | null {
+  const player = analytics.players.find(item => item.roster_entry_id === rosterEntryId)
+  if (!player) return null
+  const events = (analytics.action_events ?? []).filter(
+    event => event.roster_entry_id === rosterEntryId,
+  )
+  const of = (key: string) => events.filter(event => event.action_key === key)
+  const spikes = of('spike')
+  const serves = of('serve')
+  const best =
+    spikes.findLast(event => event.outcome === 'won') ??
+    serves.findLast(event => event.outcome === 'won') ??
+    events.at(-1)
+  return {
+    id: player.roster_entry_id,
+    teamId: player.team_id,
+    jersey: player.jersey_number,
+    name: player.name,
+    position: player.position,
+    total: events.length,
+    serves: serves.length,
+    spikes: spikes.length,
+    receives: of('receive').length,
+    sets: of('set').length,
+    blocks: of('block').length,
+    spikeRate: rate(spikes),
+    serveRate: rate(serves),
+    topServeKmh: topSpeed(serves),
+    routes: (spikes.length ? spikes : serves).flatMap(event =>
+      onCourt(event.route_start) && onCourt(event.route_end)
+        ? [{ start: event.route_start, end: event.route_end, won: event.outcome === 'won' }]
+        : [],
+    ),
+    highlight: best
+      ? {
+          rallyId: best.rally_id,
+          atSeconds: Number(best.anchor_time_us) / 1_000_000,
+          along: onCourt(best.route_start) ? best.route_start.x : 0.5,
+        }
+      : null,
+  }
+}
+
+export function stageTeamRows(match: Match, analytics: CoachMatchAnalytics): StageTeamRow[] {
+  const teams = stageTeams(match)
+  if (!teams) return []
+  const teamOf = new Map(analytics.players.map(player => [player.roster_entry_id, player.team_id]))
+  const events = analytics.action_events ?? []
+  const of = (teamId: string, key: string) =>
+    events.filter(
+      event =>
+        event.action_key === key &&
+        ((event.roster_entry_id && teamOf.get(event.roster_entry_id)) ?? event.team_id) === teamId,
+    )
+  const row = (
+    label: string,
+    value: (teamId: string) => number | null,
+    unit?: string,
+  ): StageTeamRow => ({
+    label,
+    home: value(teams.home.id) ?? 0,
+    away: value(teams.away.id) ?? 0,
+    ...(unit ? { unit } : {}),
+  })
+  const percent = (value: number | null) => (value === null ? null : Math.round(value * 100))
+  return [
+    row('總得分', id =>
+      stageSets(match).reduce((sum, set) => sum + set[id === teams.home.id ? 'home' : 'away'], 0),
+    ),
+    row('殺球得分', id => of(id, 'spike').filter(event => event.outcome === 'won').length),
+    row('殺球成功率', id => percent(rate(of(id, 'spike'))), '%'),
+    row('接球成功率', id => percent(rate(of(id, 'receive'))), '%'),
+    row('發球失誤', id => of(id, 'serve').filter(event => event.outcome === 'lost').length),
+    row('最快發球（約）', id => topSpeed(of(id, 'serve')), 'km/h'),
+  ].filter(item => item.home > 0 || item.away > 0)
+}

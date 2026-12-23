@@ -4,6 +4,8 @@ import 'vue-sonner/style.css'
 
 const route = useRoute()
 const layoutName = computed(() => {
+  // The big screen and the director's desk fill the window themselves.
+  if (/^\/(?:stage|director)\//.test(route.path)) return false
   if (route.path === '/login') return 'auth'
   if (route.path.startsWith('/annotate/')) return 'annotation'
   if (route.path === '/control' || route.path.startsWith('/control/')) return 'control'

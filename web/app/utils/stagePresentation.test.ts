@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import { parseStageCue } from '~/lib/stageLink'
+import {
+  eventSpeedKmh,
+  listedMatchSets,
+  playableRallies,
+  stagePlayer,
+  stageScore,
+  stageSets,
+  stageTeamRows,
+} from './stagePresentation'
+
+const HOME = { id: 'home', name: 'Iran', shortName: 'IRI' }
+const AWAY = { id: 'away', name: 'Taipei', shortName: 'TPE' }
+
+function set(number: number, left: number, right: number, leftTeam = 'home', status = 'finished') {
+  return {
+    id: `set-${number}`,
+    set_number: number,
+    status,
+    left_score: left,
+    right_score: right,
+    winning_team_id: null,
+    side_assignment: {
+      id: 'side',
+      left_team_id: leftTeam,
+      right_team_id: leftTeam === 'home' ? 'away' : 'home',
+    },
+  }
+}
+function rally(setNumber: number, ordinal: number, left: number, right: number, leftTeam = 'home') {
+  return {
+    id: `rally-${setNumber}-${ordinal}`,
+    display_set_number: setNumber,
+    display_ordinal: ordinal,
+    left_score_after: left,
+    right_score_after: right,
+    submission: { left_team_id: leftTeam, clip: { id: 'clip', status: 'completed' } },
+  }
+}
+const match = {
+  id: 'match',
+  title: 'Iran vs Taipei',
+  teams: [HOME, AWAY],
+  sets: [set(1, 25, 15), set(2, 21, 25, 'away'), set(3, 25, 17, 'home', 'live')],
+  captures: [],
+  drafts: [],
+  rallies: [rally(2, 2, 1, 1, 'away'), rally(2, 1, 1, 0, 'away'), rally(1, 1, 0, 1)],
+} as unknown as CoachMatchState['match']
+
+function event(actor: string, action: string, outcome: string, speed: number | null, x = 0.4) {
+  return {
+    id: `${actor}-${action}-${outcome}`,
+    rally_id: 'rally-1-1',
+    roster_entry_id: actor,
+    anchor_time_us: '2500000',
+    action_key: action,
+    outcome,
+    ball_3d: { height_m: 2.8, speed_mps: speed },
+    route_start: { x, y: 0.5 },
+    route_end: { x: 0.8, y: 0.2 },
+  }
+}
+const analytics = {
+  players: [
+    { roster_entry_id: 'p1', team_id: 'home', jersey_number: '1', position: 'S', name: 'One' },
+    { roster_entry_id: 'p2', team_id: 'away', jersey_number: '2', position: 'OH', name: 'Two' },
+  ],
+  action_events: [
+    event('p1', 'spike', 'won', 20),
+    event('p1', 'spike', 'lost', 90, -48),
+    event('p1', 'serve', 'won', 22),
+    event('p2', 'spike', 'lost', null),
+  ],
+} as unknown as CoachMatchAnalytics
+
+describe('stage presentation', () => {
+  it('keeps teams on one side of the screen when they change ends', () => {
+    expect(stageSets(match)).toEqual([
+      { number: 1, home: 25, away: 15, winner: 'home' },
+      { number: 2, home: 25, away: 21, winner: 'home' },
+      { number: 3, home: 25, away: 17, winner: 'home' },
+    ])
+    expect(stageScore(match, null)).toMatchObject({
+      setNumber: 3,
+      home: { sets: 3 },
+      away: { sets: 0 },
+    })
+  })
+
+  it('reads the same results from the match list', () => {
+    const listed = match.sets.map(item => ({
+      id: item.id,
+      setNumber: item.set_number,
+      status: item.status,
+      leftScore: item.left_score,
+      rightScore: item.right_score,
+      winningTeamId: null,
+      sideAssignments: [
+        {
+          id: 'side',
+          effectiveFromRallyOrdinal: 1,
+          effectiveToRallyOrdinal: null,
+          leftTeamId: item.side_assignment!.left_team_id,
+          rightTeamId: item.side_assignment!.right_team_id,
+        },
+      ],
+    }))
+    expect(listedMatchSets({ teams: match.teams, sets: listed })).toEqual(stageSets(match))
+  })
+
+  it('shows a rally with the score before and after its point', () => {
+    const rallies = playableRallies(match)
+    expect(rallies.map(item => item.id)).toEqual(['rally-1-1', 'rally-2-1', 'rally-2-2'])
+    const last = rallies[2]!
+    expect(stageScore(match, last, false)).toMatchObject({
+      setNumber: 2,
+      home: { points: 0, sets: 1 },
+      away: { points: 1, sets: 0 },
+    })
+    expect(stageScore(match, last)).toMatchObject({ home: { points: 1 }, away: { points: 1 } })
+    expect(stageScore(match, rallies[1]!, false)).toMatchObject({
+      home: { points: 0 },
+      away: { points: 0 },
+    })
+  })
+
+  it('sums up a player and leaves out impossible measurements', () => {
+    const card = stagePlayer(analytics, 'p1')
+    expect(card).toMatchObject({
+      total: 3,
+      spikes: 2,
+      serves: 1,
+      spikeRate: 0.5,
+      topServeKmh: 79,
+      highlight: { rallyId: 'rally-1-1', atSeconds: 2.5, along: 0.4 },
+    })
+    expect(card?.routes).toHaveLength(1)
+    expect(stagePlayer(analytics, 'nobody')).toBeNull()
+    expect(eventSpeedKmh({ ball_3d: { height_m: null, speed_mps: 90 } })).toBeNull()
+    expect(eventSpeedKmh({})).toBeNull()
+  })
+
+  it('compares the teams and drops rows without data', () => {
+    const rows = stageTeamRows(match, analytics)
+    expect(rows.find(row => row.label === '總得分')).toMatchObject({ home: 75, away: 53 })
+    expect(rows.find(row => row.label === '殺球成功率')).toMatchObject({ home: 50, away: 0 })
+    expect(rows.some(row => row.label === '發球失誤')).toBe(false)
+  })
+})
+
+describe('stage cue', () => {
+  it('accepts complete cues only', () => {
+    expect(parseStageCue({ id: '1', scene: { kind: 'live' } })).toEqual({
+      id: '1',
+      scene: { kind: 'live' },
+      scorebug: true,
+      autoReplay: true,
+    })
+    expect(parseStageCue({ id: '1', scene: { kind: 'player' } })).toBeNull()
+    expect(parseStageCue({ id: '1', scene: { kind: 'other' } })).toBeNull()
+    expect(parseStageCue(null)).toBeNull()
+  })
+})

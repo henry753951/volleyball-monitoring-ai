@@ -2,6 +2,7 @@ import type { PrismaClient } from '@volleyball-monitoring/db'
 import { JobStatus, UserRole } from '@volleyball-monitoring/db/client'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  contactBall3d,
   getCoachMatchAnalytics,
   hitterActionKey,
   observedFrameRangesOverlap,
@@ -28,6 +29,18 @@ describe('coach identity projections', () => {
     expect(hitterActionKey('digging')).toBe('receive')
     expect(hitterActionKey({ label: 'standing' })).toBeNull()
     expect(hitterActionKey(null)).toBeNull()
+  })
+
+  it('passes on the measured ball and nothing else', () => {
+    expect(contactBall3d({ ball_3d: { height_m: 2.9, speed_after_mps: 15.6 } })).toEqual({
+      height_m: 2.9,
+      speed_mps: 15.6,
+    })
+    expect(contactBall3d({ ball_3d: { height_m: '2' } })).toEqual({
+      height_m: null,
+      speed_mps: null,
+    })
+    expect(contactBall3d(null)).toEqual({ height_m: null, speed_mps: null })
   })
 
   it('only treats exact observed frame presence as a local-id conflict', () => {

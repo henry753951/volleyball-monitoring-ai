@@ -424,6 +424,7 @@ export interface CoachMatchAnalytics {
     action_label: string
     action_confidence: number | null
     result_key: string | null
+    ball_3d?: { height_m: number | null; speed_mps: number | null }
     route_start: { x: number; y: number } | null
     route_end: { x: number; y: number } | null
     court_side: string | null
