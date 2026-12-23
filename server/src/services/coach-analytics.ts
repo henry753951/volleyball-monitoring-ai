@@ -131,6 +131,18 @@ export function hitterActionKey(action: unknown): string | null {
   return typeof label === 'string' ? (HITTER_ACTION_KEYS[label.toLowerCase()] ?? null) : null
 }
 
+/** Speed and height of the ball the engine measured at a contact, when it could. */
+export function contactBall3d(evidence: unknown) {
+  const root = evidence && typeof evidence === 'object' ? (evidence as Record<string, unknown>) : {}
+  const ball =
+    root.ball_3d && typeof root.ball_3d === 'object'
+      ? (root.ball_3d as Record<string, unknown>)
+      : {}
+  const number = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null
+  return { height_m: number(ball.height_m), speed_mps: number(ball.speed_after_mps) }
+}
+
 const coachAnalysisRunSelect = {
   id: true,
   analysisVersion: true,
@@ -700,6 +712,7 @@ export async function getCoachMatchAnalytics(
       action_label: actionKey === 'hit' ? 'HIT' : actionKey.toUpperCase(),
       action_confidence: sourceEvent?.actors[0]?.associationConfidence ?? null,
       result_key: event.result?.toLowerCase() ?? null,
+      ball_3d: contactBall3d(sourceEvent?.detectionEvidence),
       route_start: startPosition ? { x: startPosition.courtX, y: startPosition.courtY } : null,
       route_end: endPosition ? { x: endPosition.courtX, y: endPosition.courtY } : null,
       court_side: courtSide,

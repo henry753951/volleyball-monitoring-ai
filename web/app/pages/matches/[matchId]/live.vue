@@ -1,76 +1,28 @@
 <script setup lang="ts">
-import type { PlaybackWindowDescriptor } from '@volleyball-monitoring/contracts'
-import { ExternalLink, Radio, RotateCcw, X } from 'lucide-vue-next'
-import { createMediaClient } from '~/lib/mediaClient'
+import { MonitorPlay, RotateCcw, X } from 'lucide-vue-next'
+import type { CoachRally } from '~/lib/coachDomain'
 import { coachRallyContactCount } from '~/utils/coachPresentation'
-import { youtubeEmbedUrl } from '~/utils/youtubeEmbed'
+import { stageScore, stageSets } from '~/utils/stagePresentation'
 
 const route = useRoute()
-const config = useRuntimeConfig()
 const matchId = computed(() => String(route.params.matchId))
 const coach = useCoachMatchState(matchId)
 const match = computed(() => coach.data.value?.match ?? null)
-const activeSet = computed(
-  () =>
-    match.value?.sets.find(set => set.status.toLowerCase() === 'live') ??
-    match.value?.sets.at(-1) ??
-    null,
-)
 const latestRally = computed(() => match.value?.rallies[0] ?? null)
 const teamById = computed(() => new Map((match.value?.teams ?? []).map(team => [team.id, team])))
-const leftTeam = computed(
-  () =>
-    teamById.value.get(activeSet.value?.side_assignment?.left_team_id ?? '') ??
-    match.value?.teams[0] ??
-    null,
+const feed = computed(() =>
+  (match.value?.rallies ?? []).toSorted(
+    (left, right) =>
+      right.display_set_number - left.display_set_number ||
+      right.display_ordinal - left.display_ordinal,
+  ),
 )
-const rightTeam = computed(
-  () =>
-    teamById.value.get(activeSet.value?.side_assignment?.right_team_id ?? '') ??
-    match.value?.teams[1] ??
-    null,
-)
-const activeSetScore = computed(() => ({
-  left: activeSet.value?.left_score ?? 0,
-  right: activeSet.value?.right_score ?? 0,
-}))
-const activeCapture = computed(
-  () =>
-    match.value?.captures.find(
-      capture => capture.status === 'live' && capture.health === 'healthy',
-    ) ??
-    match.value?.captures[0] ??
-    null,
-)
-const publicSourceUrl = computed(() => String(config.public.coachEmbedUrl || ''))
-const embedUrl = computed(() => youtubeEmbedUrl(publicSourceUrl.value))
-const shouldEmbed = computed(
-  () => activeCapture.value?.source_kind === 'youtube' && Boolean(embedUrl.value),
-)
-const dvrDescriptor = shallowRef<PlaybackWindowDescriptor | null>(null)
-const dvrError = shallowRef<Error | null>(null)
+const isLive = ref(false)
+const playing = shallowRef<CoachRally | null>(null)
+const score = computed(() => (match.value ? stageScore(match.value, playing.value, false) : null))
+const setResults = computed(() => (match.value ? stageSets(match.value) : []))
 const announcedRally = shallowRef<typeof latestRally.value>(null)
 let initialRallyId: string | null = null
-
-watch(
-  () => activeCapture.value?.id ?? null,
-  async captureId => {
-    dvrDescriptor.value = null
-    dvrError.value = null
-    if (!captureId || shouldEmbed.value) return
-    try {
-      dvrDescriptor.value = await createMediaClient().createPlaybackWindow({
-        schema_version: '1.0.0',
-        capture_session_id: captureId,
-        mode: 'live',
-        requested_back_us: '90000000',
-      })
-    } catch (cause) {
-      dvrError.value = cause instanceof Error ? cause : new Error('無法載入直播')
-    }
-  },
-  { immediate: true },
-)
 
 watch(
   () => latestRally.value?.id ?? null,
@@ -85,11 +37,9 @@ watch(
 )
 
 function scoreLabel() {
-  return `${leftTeam.value?.shortName || leftTeam.value?.name || '左隊'} ${activeSetScore.value.left} 比 ${activeSetScore.value.right} ${rightTeam.value?.shortName || rightTeam.value?.name || '右隊'}`
-}
-
-function handleDvrError(error: Error) {
-  dvrError.value = error
+  if (!score.value) return '場次'
+  const { away, home } = score.value
+  return `${home.team.name} ${home.points} 比 ${away.points} ${away.team.name}`
 }
 </script>
 
@@ -102,45 +52,34 @@ function handleDvrError(error: Error) {
     </div>
     <div v-else-if="!match" class="live-board__state">找不到場次。</div>
     <template v-else>
-      <div class="score-ribbon">
-        <div class="score-ribbon__team">
-          <span>{{ leftTeam?.name || '左隊' }}</span
-          ><b>{{ activeSetScore.left }}</b>
+      <div v-if="score" class="score-ribbon">
+        <div v-for="side in ['home', 'away'] as const" :key="side" class="team" :class="side">
+          <span>{{ score[side].team.name }}</span
+          ><b>{{ score[side].points }}</b>
         </div>
-        <div class="score-ribbon__set">
-          <span>第 {{ activeSet?.set_number ?? 1 }} 局</span><i><Radio :size="12" />LIVE</i>
-        </div>
-        <div class="score-ribbon__team score-ribbon__team--right">
-          <b>{{ activeSetScore.right }}</b
-          ><span>{{ rightTeam?.name || '右隊' }}</span>
+        <div class="score-ribbon__sets">
+          <strong :class="{ live: isLive }">{{ isLive ? '直播中' : '比賽回放' }}</strong>
+          <ol>
+            <li
+              v-for="set in setResults"
+              :key="set.number"
+              :class="[set.winner, { current: set.number === score.setNumber }]"
+            >
+              <small>第 {{ set.number }} 局</small>{{ set.home }}:{{ set.away }}
+            </li>
+          </ol>
         </div>
       </div>
 
       <div class="live-stage">
         <div class="live-video">
-          <iframe
-            v-if="shouldEmbed"
-            :src="embedUrl ?? undefined"
-            :title="`${match.title} 直播`"
-            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-          />
-          <VideoOverlayPlayer
-            v-else-if="dvrDescriptor"
-            class="live-video__dvr"
-            :descriptor="dvrDescriptor"
-            @error="handleDvrError"
-          />
-          <div v-else class="live-video__empty">
-            <Radio :size="28" /><strong>{{ dvrError ? '直播載入失敗' : '直播尚未連結' }}</strong>
-          </div>
-          <a
-            v-if="shouldEmbed && publicSourceUrl"
-            class="live-video__source"
-            :href="publicSourceUrl"
-            target="_blank"
-            rel="noopener"
-            >影音來源<ExternalLink :size="12"
-          /></a>
+          <StageLive :match="match" @live="isLive = $event" @rally="playing = $event" />
+          <p v-if="playing" class="live-video__label">
+            第 {{ playing.display_set_number }} 局 · 第 {{ playing.display_ordinal }} 回合
+          </p>
+          <NuxtLink class="live-video__director" :to="`/director/${matchId}`"
+            ><MonitorPlay :size="18" />投到大螢幕</NuxtLink
+          >
         </div>
 
         <aside class="live-feed" aria-label="最近回合">
@@ -150,7 +89,7 @@ function handleDvrError(error: Error) {
           <UiScrollArea class="live-feed__scroll">
             <div>
               <ol>
-                <li v-for="rally in match.rallies" :key="rally.id">
+                <li v-for="rally in feed" :key="rally.id">
                   <NuxtLink :to="`/matches/${matchId}/replay/${rally.id}`">
                     <span
                       ><b>回合 {{ rally.display_ordinal }}</b
@@ -198,108 +137,135 @@ function handleDvrError(error: Error) {
   overflow: hidden;
 }
 .score-ribbon {
-  min-height: clamp(84px, 14dvh, 112px);
+  --home: #1f7bff;
+  --away: #ff4a3d;
+  min-height: 104px;
   display: grid;
-  grid-template-columns: 1fr 100px 1fr;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
   overflow: hidden;
-  background: #11151b;
+  background: #0b111b;
   color: #fff;
 }
-.score-ribbon__team {
+.team {
   min-width: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 20px;
-  padding: 12px 24px;
+  gap: 24px;
+  padding: 0 26px;
+  background: linear-gradient(90deg, #1f7bff59, transparent);
 }
-.score-ribbon__team--right {
-  justify-content: flex-start;
+.team.away {
+  order: 3;
+  flex-direction: row-reverse;
+  background: linear-gradient(270deg, #ff4a3d59, transparent);
 }
-.score-ribbon__team span {
+.team span {
   overflow: hidden;
-  color: #d6d9df;
-  font-size: clamp(0.9rem, 1.7vw, 1.25rem);
-  font-weight: 650;
+  font-size: clamp(1.1rem, 2.2vw, 1.7rem);
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.score-ribbon__team b {
-  font-size: clamp(3.5rem, 8vw, 6.5rem);
-  line-height: 0.85;
-  letter-spacing: -0.045em;
+.team b {
+  font-size: clamp(3.4rem, 7vw, 5.4rem);
   font-variant-numeric: tabular-nums;
+  line-height: 0.9;
 }
-.score-ribbon__set {
+.score-ribbon__sets {
+  order: 2;
   display: grid;
+  align-content: center;
   justify-items: center;
   gap: 8px;
 }
-.score-ribbon__set > span {
-  color: #aeb4bd;
-  font-size: 0.78rem;
-  font-weight: 700;
+.score-ribbon__sets strong {
+  padding: 3px 12px;
+  border-radius: 4px;
+  background: #ffffff24;
+  font-size: 0.82rem;
 }
-.score-ribbon__set i {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: #61d89a;
-  font-size: 0.64rem;
-  font-style: normal;
-  font-weight: 800;
+.score-ribbon__sets strong.live {
+  background: #e5202e;
+}
+.score-ribbon__sets ol {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.score-ribbon__sets li {
+  padding: 4px 10px;
+  border-bottom: 3px solid #ffffff3d;
+  color: #c6d0dc;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  text-align: center;
+}
+.score-ribbon__sets li.home {
+  border-color: var(--home);
+}
+.score-ribbon__sets li.away {
+  border-color: var(--away);
+}
+.score-ribbon__sets li.current {
+  background: #ffffff1f;
+  color: #fff;
+}
+.score-ribbon__sets small {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 500;
 }
 .live-stage {
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(230px, 24vw, 330px);
-  gap: 1px;
 }
 .live-video {
   position: relative;
   min-width: 0;
   overflow: hidden;
-  background: #050608;
+  background: #070b12;
 }
-.live-video iframe {
-  width: 100%;
-  height: 100%;
-  border: 0;
-}
-.live-video__dvr {
-  width: 100%;
-  height: 100%;
-  border-radius: 0;
-}
-.live-video__dvr :deep(video) {
-  width: 100%;
-  height: 100%;
+.live-video :deep(video) {
   object-fit: contain;
 }
-.live-video__empty {
-  height: 100%;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 10px;
-  color: #aab0b8;
+.live-video :deep(.live p) {
+  font-size: 1.2rem;
 }
-.live-video__source {
+.live-video__label,
+.live-video__director {
   position: absolute;
-  right: 10px;
-  bottom: 10px;
-  display: inline-flex;
-  min-height: 28px;
-  align-items: center;
-  gap: 5px;
-  padding: 0 9px;
+  bottom: 16px;
+  margin: 0;
   border-radius: 8px;
-  background: #080a0dc7;
-  color: #d9dde2;
-  font-size: 0.67rem;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+.live-video__label {
+  left: 16px;
+  padding: 10px 16px;
+  background: #070b12d9;
+  color: #fff;
+}
+.live-video__director {
+  right: 16px;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 18px;
+  background: #ffd60a;
+  color: #070b12;
   text-decoration: none;
-  backdrop-filter: blur(12px);
+}
+.live-video__director:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
 }
 .live-feed {
   min-height: 0;
