@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.0.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v1.12.3...v2.0.0) (2026-12-23)
+
+
+### Features
+
+* propose rallies from continuous footage ([f644d1f](https://github.com/henry753951/volleyball-monitoring-ai/commit/f644d1f7d5e435afb6c012e8dd9f7a71a8843c4c))
+* propose rallies from continuous footage ([d710c82](https://github.com/henry753951/volleyball-monitoring-ai/commit/d710c82b3abd0bfa90f9c66a4988765c328554a6))
+
+
+### Maintenance
+
+* refresh checksums ([a0428e2](https://github.com/henry753951/volleyball-monitoring-ai/commit/a0428e2cb6564e6312f0906853acb81a1cbd838c))
+
 ## [1.12.3](https://github.com/henry753951/volleyball-monitoring-ai/compare/v1.12.2...v1.12.3) (2026-08-22)
 
 
