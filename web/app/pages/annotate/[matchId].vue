@@ -9,6 +9,7 @@ import {
 } from '@volleyball-monitoring/contracts'
 import { isSupersededSourceSubmission } from '~/lib/annotationKeyPointNavigation'
 import { createMediaClient } from '~/lib/mediaClient'
+import { createRallyScanClient } from '~/lib/rallyScan'
 import { useAuthoritativeDvrWindow } from '~/composables/useAuthoritativeDvrWindow'
 import { createFrameNavigationGestureRouter } from '~/utils/frameNavigationGestureRouter'
 import {
@@ -353,6 +354,8 @@ const captureDialogOpen = ref(false)
 const connectionDialogOpen = ref(false)
 const rosterDialogOpen = ref(false)
 const downloadDialogOpen = ref(false)
+const rallyScanDialogOpen = ref(false)
+const rallyScanClient = createRallyScanClient(createGraphQLTransport('/graphql'))
 const correctionFlow = createCorrectionFlowService({
   room: annotation,
   feedback: workstationFeedback,
@@ -3275,6 +3278,7 @@ onBeforeUnmount(() => {
       @media="captureDialogOpen = true"
       @connection="connectionDialogOpen = true"
       @roster="rosterDialogOpen = true"
+      @rally-scan="rallyScanDialogOpen = true"
     />
 
     <UiResizablePanelGroup id="annotation-workspace" class="editor-body">
@@ -3582,6 +3586,15 @@ onBeforeUnmount(() => {
       :match="match"
       @close="rosterDialogOpen = false"
       @changed="loadMatch"
+    />
+    <LazyRallyScanDialog
+      :open="rallyScanDialogOpen"
+      :match-id="matchId"
+      :capture-session-id="selectedCaptureId"
+      :client="rallyScanClient"
+      @close="rallyScanDialogOpen = false"
+      @changed="loadMatch"
+      @seek="seekTimeline"
     />
     <LazyConfirmActionDialog
       :open="Boolean(workstationConfirmation.current.value)"

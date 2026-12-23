@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/OWNER/volleyball-monitoring-ai/packages/contracts/ai/rally-scan-result/1.0.0",
+  "title": "Rally Scan Result 1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "provider_job_id",
+    "scan_run_id",
+    "recipe_namespace",
+    "core_start_us",
+    "core_end_us",
+    "proposals",
+    "content_sha256"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "provider_job_id": {
+      "$ref": "#/$defs/id"
+    },
+    "scan_run_id": {
+      "$ref": "#/$defs/id"
+    },
+    "recipe_namespace": {
+      "$ref": "#/$defs/id"
+    },
+    "core_start_us": {
+      "$ref": "#/$defs/uint64"
+    },
+    "core_end_us": {
+      "$ref": "#/$defs/uint64"
+    },
+    "proposals": {
+      "type": "array",
+      "maxItems": 512,
+      "items": {
+        "$ref": "#/$defs/proposal"
+      }
+    },
+    "content_sha256": {
+      "type": "string",
+      "pattern": "^[A-Fa-f0-9]{64}$"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "uint64": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start_capture_time_us", "end_capture_time_us", "confidence_permille"],
+      "properties": {
+        "start_capture_time_us": {
+          "$ref": "#/$defs/uint64"
+        },
+        "end_capture_time_us": {
+          "$ref": "#/$defs/uint64"
+        },
+        "confidence_permille": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      }
+    }
+  }
+}

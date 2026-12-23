@@ -192,6 +192,13 @@ enum ProviderWorkKind {
   REID_ASSOCIATION
   PERSON_POSE_EVIDENCE_REBUILD
   IDENTITY_PREVIEW_GENERATION
+  RALLY_SCAN
+}
+
+enum RallyProposalStatus {
+  PENDING
+  ACCEPTED
+  DISMISSED
 }
 
 enum ProviderArtifactDirection {
@@ -339,6 +346,7 @@ model User {
   appliedReidJerseySuggestions ReidJerseySuggestion[]         @relation("ReidJerseySuggestionAppliedBy")
   requestedHighlightExports    CoachHighlightExportJob[]      @relation("CoachHighlightRequestedBy")
   createdCourtSideSwapMarkers  CourtSideSwapMarker[]          @relation("CourtSideSwapMarkerCreatedBy")
+  requestedRallyScanRuns       RallyScanRun[]                 @relation("RallyScanRequestedBy")
 }
 
 model MatchMember {
@@ -392,6 +400,7 @@ model Match {
   reidGidBindingRevisions ReidGidRosterBindingRevision[]
   highlightExports        CoachHighlightExportJob[]
   courtSideSwapMarkers    CourtSideSwapMarker[]
+  rallyScanRuns           RallyScanRun[]
 
   @@index([deletionRequestedAt])
 }
@@ -659,6 +668,7 @@ model DvrProgram {
   rallies          Rally[]
   playbackWindows  PlaybackWindow[]
   mediaExtents     MediaExtent[]
+  rallyScanRuns    RallyScanRun[]
 
   @@index([captureSessionId, createdAt, id])
 }
@@ -1352,6 +1362,7 @@ model ProviderJob {
   reidAssociationRun        ReidAssociationRun?        @relation("ReidAssociationProviderJob")
   reidIdentityPreview       ReidIdentityPreview?       @relation("ReidPreviewProviderJob")
   reidFeatureRebuildRequest ReidFeatureRebuildRequest? @relation("ReidFeatureRebuildProviderJob")
+  rallyScanChunk            RallyScanChunk?
 
   @@index([workKind, status, availableAt])
   @@index([providerInstanceId, status])
@@ -2333,4 +2344,57 @@ model ReidIdentityPreview {
   @@unique([trackletId, recipeNamespace])
   @@index([status, createdAt])
   @@index([mediaAssetId])
+}
+
+model RallyScanRun {
+  id                String           @id @default(uuid()) @db.Uuid
+  matchId           String           @db.Uuid
+  dvrProgramId      String           @db.Uuid
+  requestedByUserId String           @db.Uuid
+  recipeNamespace   String
+  startUs           BigInt
+  endUs             BigInt
+  status            JobStatus        @default(QUEUED)
+  errorMessage      String?
+  createdAt         DateTime         @default(now())
+  completedAt       DateTime?
+  match             Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  dvrProgram        DvrProgram       @relation(fields: [dvrProgramId], references: [id], onDelete: Cascade)
+  requestedBy       User             @relation("RallyScanRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  chunks            RallyScanChunk[]
+  proposals         RallyProposal[]
+
+  @@index([matchId, createdAt])
+  @@index([dvrProgramId, status])
+}
+
+model RallyScanChunk {
+  id             String       @id @default(uuid()) @db.Uuid
+  scanRunId      String       @db.Uuid
+  ordinal        Int
+  coreStartUs    BigInt
+  coreEndUs      BigInt
+  providerJobId  String       @unique @db.Uuid
+  materializedAt DateTime?
+  scanRun        RallyScanRun @relation(fields: [scanRunId], references: [id], onDelete: Cascade)
+  providerJob    ProviderJob  @relation(fields: [providerJobId], references: [id], onDelete: Cascade)
+
+  @@unique([scanRunId, ordinal])
+}
+
+model RallyProposal {
+  id                 String              @id @default(uuid()) @db.Uuid
+  scanRunId          String              @db.Uuid
+  startUs            BigInt
+  endUs              BigInt
+  confidencePermille Int
+  status             RallyProposalStatus @default(PENDING)
+  /// Audit reference only. The rally may later be voided or deleted independently.
+  acceptedRallyId    String?             @db.Uuid
+  createdAt          DateTime            @default(now())
+  decidedAt          DateTime?
+  scanRun            RallyScanRun        @relation(fields: [scanRunId], references: [id], onDelete: Cascade)
+
+  @@unique([scanRunId, startUs])
+  @@index([scanRunId, status, startUs])
 }

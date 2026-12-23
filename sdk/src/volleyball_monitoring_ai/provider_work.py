@@ -21,6 +21,7 @@ ProviderWorkKind: TypeAlias = Literal[
     "REID_ASSOCIATION",
     "PERSON_POSE_EVIDENCE_REBUILD",
     "IDENTITY_PREVIEW_GENERATION",
+    "RALLY_SCAN",
 ]
 DescriptorModality: TypeAlias = Literal["DINO", "OSNET", "KPR", "KPR_PROMPT"]
 
@@ -581,6 +582,86 @@ class IdentityPreviewJobRequest(StrictModel):
         if frames != sorted(set(frames), key=int):
             raise ValueError("preview frame indices must be unique and strictly increasing")
         return frames
+
+
+class RallyScanSegment(StrictModel):
+    ordinal: int = Field(ge=0, le=511)
+    media_artifact_id: str = Field(min_length=1, max_length=128)
+    init_artifact_id: str | None = Field(min_length=1, max_length=128)
+    capture_start_us: str
+    capture_end_us: str
+
+    @field_validator("capture_start_us", "capture_end_us")
+    @classmethod
+    def validate_times(cls, value: str) -> str:
+        return _digits(value, "capture_time_us")
+
+
+class RallyScanJobRequest(StrictModel):
+    """Continuous DVR coverage to scan; only rallies centred inside the core range are returned."""
+
+    schema_version: Literal["1.0.0"]
+    provider_job_id: str = Field(min_length=1, max_length=128)
+    scan_run_id: str = Field(min_length=1, max_length=128)
+    match_id: str = Field(min_length=1, max_length=128)
+    capture_session_id: str = Field(min_length=1, max_length=128)
+    dvr_program_id: str = Field(min_length=1, max_length=128)
+    recipe_namespace: str = Field(min_length=1, max_length=128)
+    core_start_us: str
+    core_end_us: str
+    segments: list[RallyScanSegment] = Field(min_length=1, max_length=512)
+
+    @field_validator("core_start_us", "core_end_us")
+    @classmethod
+    def validate_core(cls, value: str) -> str:
+        return _digits(value, "core_us")
+
+    @model_validator(mode="after")
+    def validate_coverage(self) -> RallyScanJobRequest:
+        if int(self.core_end_us) <= int(self.core_start_us):
+            raise ValueError("rally scan core range must be positive")
+        if any(int(item.capture_end_us) <= int(item.capture_start_us) for item in self.segments):
+            raise ValueError("rally scan segments must have positive duration")
+        if any(
+            int(right.capture_start_us) < int(left.capture_end_us) or right.ordinal <= left.ordinal
+            for left, right in pairwise(self.segments)
+        ):
+            raise ValueError("rally scan segments must be ordered and must not overlap")
+        return self
+
+
+class RallyScanProposal(StrictModel):
+    start_capture_time_us: str
+    end_capture_time_us: str
+    confidence_permille: int = Field(ge=0, le=1000)
+
+    @field_validator("start_capture_time_us", "end_capture_time_us")
+    @classmethod
+    def validate_times(cls, value: str) -> str:
+        return _digits(value, "capture_time_us")
+
+
+class RallyScanResult(StrictModel):
+    schema_version: Literal["1.0.0"]
+    provider_job_id: str = Field(min_length=1, max_length=128)
+    scan_run_id: str = Field(min_length=1, max_length=128)
+    recipe_namespace: str = Field(min_length=1, max_length=128)
+    core_start_us: str
+    core_end_us: str
+    proposals: list[RallyScanProposal] = Field(max_length=512)
+    content_sha256: str = Field(pattern=r"^[A-Fa-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def validate_proposals(self) -> RallyScanResult:
+        if any(
+            int(item.end_capture_time_us) <= int(item.start_capture_time_us)
+            for item in self.proposals
+        ) or any(
+            int(right.start_capture_time_us) < int(left.end_capture_time_us)
+            for left, right in pairwise(self.proposals)
+        ):
+            raise ValueError("rally proposals must be positive, ordered and disjoint")
+        return self
 
 
 class UnavailableEvidence(StrictModel):

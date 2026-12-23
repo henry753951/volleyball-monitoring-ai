@@ -54,6 +54,8 @@ export function acceptedProviderResultKinds(workKind: ContractProviderWorkKind):
       return ['PERSON_POSE_EVIDENCE_MANIFEST', 'PERSON_POSE_EVIDENCE_CHUNK']
     case 'IDENTITY_PREVIEW_GENERATION':
       return ['IDENTITY_PREVIEW_RESULT', 'IDENTITY_PREVIEW']
+    case 'RALLY_SCAN':
+      return ['RALLY_SCAN_RESULT']
   }
 }
 
@@ -90,6 +92,10 @@ export function providerResultShapeError(
       return exactlyOne('IDENTITY_PREVIEW_RESULT', 'IDENTITY_PREVIEW')
         ? null
         : 'Identity preview requires one result manifest and one preview media artifact'
+    case 'RALLY_SCAN':
+      return exactlyOne('RALLY_SCAN_RESULT') && artifactKinds.length === 1
+        ? null
+        : 'Rally scan requires exactly one result artifact'
   }
 }
 

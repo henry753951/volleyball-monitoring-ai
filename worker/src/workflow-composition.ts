@@ -12,6 +12,7 @@ import {
 } from './roles/outbox-publisher.js'
 import { createPlaybackPackagerWorker } from './roles/playback-packager.js'
 import { createProviderAnalysisMaterializerWorker } from './roles/provider-analysis-materializer.js'
+import { createRallyScanWorker } from './roles/rally-scan-worker.js'
 import { createReidAssociationWorker } from './roles/reid-association-worker.js'
 import { createReidFeatureWorker } from './roles/reid-feature-worker.js'
 import type { WorkerComponentHealth } from './runtime-health.js'
@@ -25,6 +26,7 @@ export const workflowModuleNames = [
   'reid-feature',
   'reid-association',
   'identity-preview',
+  'rally-scan',
   'highlight-export',
   'jersey-suggestion',
   'outbox',
@@ -244,6 +246,13 @@ export function createWorkflowComposition(
         lifecycle: createIdentityPreviewWorker(database, {
           ...sharedOptions,
           onError: report('identity-preview'),
+        }),
+      },
+      {
+        name: 'rally-scan',
+        lifecycle: createRallyScanWorker(database, {
+          ...sharedOptions,
+          onError: report('rally-scan'),
         }),
       },
       {

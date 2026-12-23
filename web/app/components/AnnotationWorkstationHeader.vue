@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Home, RadioTower, RefreshCw, Settings, UsersRound } from 'lucide-vue-next'
+import { Home, RadioTower, RefreshCw, ScanSearch, Settings, UsersRound } from 'lucide-vue-next'
 import { useAnnotationWorkstationService } from '~/services/annotation-workstation/annotation-workstation.service'
 
 defineProps<{
@@ -16,6 +16,7 @@ defineEmits<{
   media: []
   connection: []
   roster: []
+  rallyScan: []
 }>()
 const workstation = useAnnotationWorkstationService()
 const resyncState = workstation.actions.state('sync.resync')
@@ -32,6 +33,7 @@ const resyncState = workstation.actions.state('sync.resync')
     <nav class="window-menu" aria-label="場次工具">
       <button type="button" @click="$emit('media')"><RadioTower :size="13" />媒體資訊</button>
       <button type="button" @click="$emit('roster')"><UsersRound :size="13" />球員編輯</button>
+      <button type="button" @click="$emit('rallyScan')"><ScanSearch :size="13" />AI 回合</button>
     </nav>
     <div class="app-actions">
       <button

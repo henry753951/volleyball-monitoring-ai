@@ -121,6 +121,10 @@ export function providerCapabilityMatchesJob(
   )
 }
 
+type ProviderJobWithArtifacts = Prisma.ProviderJobGetPayload<{
+  include: { artifacts: { include: { mediaAsset: true } } }
+}>
+
 export interface ProviderWorkWebSocketDependencies {
   database: PrismaClient
   callbackBaseUrl?: string
@@ -346,19 +350,22 @@ export const providerWorkWebSocketRoutes =
           })
           const counts = new Map(activeCounts.map(item => [item.workKind, item._count._all]))
           const supportedWorkKinds = providerDatabaseWorkKinds(capabilities)
-          const candidates = await database.providerJob.findMany({
-            where: {
-              workKind: { in: supportedWorkKinds },
-              ...providerMatchScopeWhere(scopedMatchId),
-              status: JobStatus.QUEUED,
-              providerInstanceId: null,
-              availableAt: { lte: new Date() },
-            },
-            include: { artifacts: { include: { mediaAsset: true }, orderBy: { ordinal: 'asc' } } },
-            orderBy: [{ availableAt: 'asc' }, { createdAt: 'asc' }],
-            take: 50,
-          })
-          const job = candidates.find(candidate => {
+          const queuedCandidates = (workKind: Prisma.EnumProviderWorkKindFilter) =>
+            ({
+              where: {
+                workKind,
+                ...providerMatchScopeWhere(scopedMatchId),
+                status: JobStatus.QUEUED,
+                providerInstanceId: null,
+                availableAt: { lte: new Date() },
+              },
+              include: {
+                artifacts: { include: { mediaAsset: true }, orderBy: { ordinal: 'asc' } },
+              },
+              orderBy: [{ availableAt: 'asc' }, { createdAt: 'asc' }],
+              take: 50,
+            }) satisfies Prisma.ProviderJobFindManyArgs
+          const isOfferable = (candidate: ProviderJobWithArtifacts) => {
             const capability = capabilityFor(capabilities!, candidate.workKind)
             return (
               capability !== null &&
@@ -371,7 +378,23 @@ export const providerWorkWebSocketRoutes =
                   artifact.mediaAsset.state === ArtifactState.READY,
               )
             )
-          })
+          }
+          // A whole-match scan queues many long jobs. It must never delay an operator's rally.
+          const job =
+            (
+              await database.providerJob.findMany(
+                queuedCandidates({
+                  in: supportedWorkKinds.filter(kind => kind !== ProviderWorkKind.RALLY_SCAN),
+                }),
+              )
+            ).find(isOfferable) ??
+            (supportedWorkKinds.includes(ProviderWorkKind.RALLY_SCAN)
+              ? (
+                  await database.providerJob.findMany(
+                    queuedCandidates({ equals: ProviderWorkKind.RALLY_SCAN }),
+                  )
+                ).find(isOfferable)
+              : undefined)
           if (!job) return
           if (
             !isRecord(job.requestPayload) ||

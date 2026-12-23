@@ -8,6 +8,7 @@ import Redis from 'ioredis'
 import { createGraphQLContext } from './graphql/context.js'
 import { registerResponseCompression } from './http/response-compression.js'
 import { configureAnnotationGraphQL } from './graphql/annotation-mutations.js'
+import { configureRallyScanGraphQL } from './graphql/rally-scan.js'
 import { schema } from './graphql/schema.js'
 import { evaluateReadiness, type ReadinessProbe } from './health/readiness.js'
 import { createPrismaCursorWindowStore, mediaCursorRoutes } from './media/cursor-routes.js'
@@ -21,7 +22,7 @@ import {
 import { createMediaObjectRemoverFromEnv } from './media/media-object-remover.js'
 import { createSampleIndexRepository } from './media/sample-index-repository.js'
 import { createPersistedSampleSnapResolver } from './media/sample-snap-resolver.js'
-import { mediaPlaybackRoutes } from './routes/media-playback.js'
+import { createPlaybackWindow, mediaPlaybackRoutes } from './routes/media-playback.js'
 import { providerJobCallbackRoutes } from './routes/provider-job-callback.js'
 import { analysisMediaRoutesWithDependencies } from './routes/analysis-media.js'
 import { coachHighlightExportRoutes } from './routes/coach-highlight-exports.js'
@@ -126,6 +127,21 @@ const annotationCommands = createAnnotationCommandService({
 configureAnnotationGraphQL(annotationCommands, (matchId, reason) =>
   coachMatchEvents.publish(matchId, reason),
 )
+const resolvePlaybackSample = createPersistedSampleSnapResolver(db, mediaObjectReader)
+configureRallyScanGraphQL({
+  annotation: annotationCommands,
+  createPlaybackWindow: (captureSessionId, captureTimeUs, identity) =>
+    createPlaybackWindow(
+      {
+        schema_version: '1.0.0',
+        capture_session_id: captureSessionId,
+        mode: 'archive',
+        target_capture_time_us: captureTimeUs.toString(),
+      },
+      identity,
+      { resolveSample: resolvePlaybackSample },
+    ),
+})
 
 redis?.on('error', error => app.log.warn({ error }, 'Redis readiness connection error'))
 
@@ -198,7 +214,7 @@ await app.register(
     },
     objectReader: mediaObjectReader,
     objectStreamReader: mediaObjectStreamReader,
-    resolveSample: createPersistedSampleSnapResolver(db, mediaObjectReader),
+    resolveSample: resolvePlaybackSample,
   }),
 )
 await app.register(

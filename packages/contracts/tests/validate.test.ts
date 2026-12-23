@@ -159,6 +159,8 @@ describe('golden contract fixtures', () => {
       'examples/ai/reid-association-result.json': 'ai/reid-association-result.schema.json',
       'examples/ai/identity-preview-job.json': 'ai/identity-preview-job.schema.json',
       'examples/ai/identity-preview-result.json': 'ai/identity-preview-result.schema.json',
+      'examples/ai/rally-scan-job.json': 'ai/rally-scan-job.schema.json',
+      'examples/ai/rally-scan-result.json': 'ai/rally-scan-result.schema.json',
       'examples/ai/boundary-job.json': 'ai/job.schema.json',
       'examples/analysis/review-patch.json': 'analysis/review-patch.schema.json',
       'examples/analysis/review-state.json': 'analysis/review-state.schema.json',

@@ -39,6 +39,8 @@ invent fields outside these versioned files.
   includes the immutable cluster/roster candidate index and each historical vector's artifact,
   byte range, dimension, metric, and model namespace; association workers never guess descriptor
   offsets from database-local state.
+- `ai/rally-scan-job.schema.json` `1.0.0` and `rally-scan-result.schema.json` `1.0.0`: continuous DVR
+  coverage in, reviewable rally boundary proposals out.
 - `ai/identity-preview-job.schema.json` `1.1.0` and `identity-preview-result.schema.json` `1.0.0`:
   independently rerunnable animated player-crop previews. The job pins the central tracklet to its
   canonical analysis track ID, the saved pose manifest, canonical crop-source evidence, and an
