@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.2.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.1.0...v2.2.0) (2026-12-23)
+
+
+### Features
+
+* add a big screen with a director's desk and rework the match pages ([47f5535](https://github.com/henry753951/volleyball-monitoring-ai/commit/47f553564d0485bc787c7e0a6f5636d00ca466cb))
+* add a big screen with a director's desk and rework the match pages ([6f5f016](https://github.com/henry753951/volleyball-monitoring-ai/commit/6f5f01690107ac6c7ea57ab939954e1ea06a98b5))
+
+
+### Bug Fixes
+
+* read hit types from the hitter in coach statistics and replay ([14803b5](https://github.com/henry753951/volleyball-monitoring-ai/commit/14803b59c8b019f32f94d877e310ed80bc8fe824))
+* read hit types from the hitter in coach statistics and replay ([29822aa](https://github.com/henry753951/volleyball-monitoring-ai/commit/29822aa2eacd038e6d35aa5d9be278b9d13f977f))
+* **web:** show the measured speed of serves only ([066496b](https://github.com/henry753951/volleyball-monitoring-ai/commit/066496bea37abdcf1d2caf1be72008dbf2c9a104))
+
 ## [2.1.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.0.0...v2.1.0) (2026-12-23)
 
 
