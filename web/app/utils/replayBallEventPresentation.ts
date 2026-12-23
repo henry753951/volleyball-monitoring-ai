@@ -7,12 +7,30 @@ export type ReplayBallEventKindKey =
   | 'receive'
   | 'contact'
   | 'spike'
+  | 'set'
+  | 'block'
+
+const HITTER_KINDS: Readonly<Record<string, ReplayBallEventKindKey>> = {
+  serving: 'serve',
+  digging: 'receive',
+  setting: 'set',
+  spiking: 'spike',
+  blocking: 'block',
+}
+
+function hitterKind(event: ReplayContactEvent): ReplayBallEventKindKey | null {
+  const action = event.actors?.[0]?.action
+  const label =
+    action && typeof action === 'object' ? (action as Record<string, unknown>).label : action
+  return typeof label === 'string' ? (HITTER_KINDS[label.toLowerCase()] ?? null) : null
+}
 
 function semanticKind(event: ReplayContactEvent) {
-  return (
+  const kind =
     event.ball_event?.kind ??
     (event.sequence_index === 0 ? 'serve' : event.sequence_index === 1 ? 'receive' : 'contact')
-  )
+  // Nobody labelled this hit: what its hitter was doing tells the type.
+  return kind === 'contact' ? (hitterKind(event) ?? kind) : kind
 }
 
 export function previousReplayBallEvent(
@@ -45,7 +63,11 @@ export function replayBallEventKindLabel(
   const kind = replayBallEventKindKey(events, event)
   if (kind === 'serve') return '發球'
   if (kind === 'serve_receive') return '接發'
+  if (kind === 'spike_receive') return '接殺'
   if (kind === 'spike') return '殺球'
+  if (kind === 'receive') return '接球'
+  if (kind === 'set') return '舉球'
+  if (kind === 'block') return '攔網'
   return 'HIT'
 }
 

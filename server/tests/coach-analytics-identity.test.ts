@@ -3,6 +3,7 @@ import { JobStatus, UserRole } from '@volleyball-monitoring/db/client'
 import { describe, expect, it, vi } from 'vitest'
 import {
   getCoachMatchAnalytics,
+  hitterActionKey,
   observedFrameRangesOverlap,
   providerContactSemantic,
 } from '../src/services/coach-analytics.js'
@@ -20,6 +21,13 @@ describe('coach identity projections', () => {
       actionKey: 'receive',
     })
     expect(providerContactSemantic({ group_activity_label: 'unknown' })).toBeNull()
+  })
+
+  it('reads the hit type from the hitter when no team phase is reported', () => {
+    expect(hitterActionKey({ label: 'spiking', confidence: 0.9 })).toBe('spike')
+    expect(hitterActionKey('digging')).toBe('receive')
+    expect(hitterActionKey({ label: 'standing' })).toBeNull()
+    expect(hitterActionKey(null)).toBeNull()
   })
 
   it('only treats exact observed frame presence as a local-id conflict', () => {
