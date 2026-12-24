@@ -9,6 +9,8 @@ import {
   stageScore,
   stageSets,
   stageTeamRows,
+  liveCaptureId,
+  stageNameSize,
 } from './stagePresentation'
 
 const HOME = { id: 'home', name: 'Iran', shortName: 'IRI' }
@@ -147,6 +149,24 @@ describe('stage presentation', () => {
     expect(rows.find(row => row.label === '總得分')).toMatchObject({ home: 75, away: 53 })
     expect(rows.find(row => row.label === '殺球成功率')).toMatchObject({ home: 50, away: 0 })
     expect(rows.some(row => row.label === '發球失誤')).toBe(false)
+  })
+})
+
+describe('live match', () => {
+  const capture = (status: string, source_kind: string) =>
+    ({ ...match, captures: [{ id: 'c', status, source_kind }] }) as unknown as typeof match
+
+  it('is on air only with a live source, not while a file is imported', () => {
+    expect(liveCaptureId(capture('live', 'rtmp'))).toBe('c')
+    expect(liveCaptureId(capture('LIVE', 'youtube_live'))).toBe('c')
+    expect(liveCaptureId(capture('live', 'local_mp4'))).toBeNull()
+    expect(liveCaptureId(capture('finished', 'rtmp'))).toBeNull()
+  })
+
+  it('shrinks team names that would break inside a word', () => {
+    expect(stageNameSize('伊朗', 190)).toBe(190)
+    expect(stageNameSize('成功大學', 190)).toBe(160)
+    expect(stageNameSize('Chinese Taipei', 190)).toBeLessThan(190)
   })
 })
 

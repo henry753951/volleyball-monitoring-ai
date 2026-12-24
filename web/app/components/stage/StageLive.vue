@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import { omeLiveManifestUrl } from '~/lib/omeLivePlayback'
-import { playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
+import { liveCaptureId, playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
 
 const props = defineProps<{ match: CoachMatchState['match'] }>()
 /** Kept by the parent, so the match goes on where another scene interrupted it. */
@@ -10,9 +10,7 @@ const emit = defineEmits<{ rally: [value: CoachRally | null]; live: [value: bool
 
 const RETRY_MS = 5_000
 const endpoints = usePublicEndpoints()
-const captureId = computed(
-  () => props.match.captures.find(capture => capture.status.toLowerCase() === 'live')?.id ?? null,
-)
+const captureId = computed(() => liveCaptureId(props.match))
 const manifestUrl = ref<string | null>(null)
 const playing = ref(false)
 const played = ref(false)

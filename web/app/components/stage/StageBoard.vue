@@ -12,6 +12,9 @@ const sets = computed(() => stageSets(props.match))
 const rows = computed(() => (props.analytics ? stageTeamRows(props.match, props.analytics) : []))
 const share = (home: number, away: number) =>
   home + away > 0 ? `${(home / (home + away)) * 100}%` : '50%'
+function nameStyle(name: string) {
+  return { fontSize: `${stageNameSize(name, props.kind === 'card' ? 190 : 118)}px` }
+}
 </script>
 
 <template>
@@ -19,13 +22,13 @@ const share = (home: number, away: number) =>
     <div class="board__side home" />
     <div class="board__side away" />
     <header>
-      <h2>{{ score.home.team.name }}</h2>
+      <h2 :style="nameStyle(score.home.team.name)">{{ score.home.team.name }}</h2>
       <p v-if="kind === 'card'">VS</p>
       <p v-else>
         <b>{{ score.home.sets }}</b
         ><i>局數</i><b>{{ score.away.sets }}</b>
       </p>
-      <h2>{{ score.away.team.name }}</h2>
+      <h2 :style="nameStyle(score.away.team.name)">{{ score.away.team.name }}</h2>
     </header>
     <p v-if="kind === 'card'" class="board__title">{{ match.title }}</p>
     <ol v-else-if="kind === 'sets'" class="board__sets">
@@ -99,6 +102,7 @@ const share = (home: number, away: number) =>
   align-items: center;
 }
 .board h2 {
+  word-break: keep-all;
   margin: 0;
   font-size: 118px;
   font-weight: 800;

@@ -300,7 +300,11 @@ export async function heartbeatMediaSourceWork(
       lastHeartbeatAt: new Date(),
       leaseExpiresAt: new Date(Date.now() + leaseSeconds * 1_000),
     },
-    where: { id: { in: workIds }, leaseOwner: owner, status: { in: ['RUNNING', 'DRAINING'] } },
+    where: {
+      id: { in: workIds },
+      leaseOwner: owner,
+      status: { in: ['RUNNING', 'DRAINING', 'STOP_REQUESTED'] },
+    },
   })
   return result.count
 }

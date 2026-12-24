@@ -5,7 +5,7 @@ import '@fontsource/barlow-condensed/700.css'
 import '@fontsource/barlow-condensed/800.css'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import { sameScene, type StageCue, type StageScene } from '~/lib/stageLink'
-import { playableRallies, stagePlayer, stageScore } from '~/utils/stagePresentation'
+import { liveCaptureId, playableRallies, stagePlayer, stageScore } from '~/utils/stagePresentation'
 
 const props = defineProps<{
   match: CoachMatchState['match']
@@ -58,10 +58,7 @@ onUnmounted(() => {
 
 const live = ref(false)
 /** The live picture stays connected behind the other scenes, so going back to it is instant. */
-const holdLive = computed(
-  () =>
-    !props.still && props.match.captures.some(capture => capture.status.toLowerCase() === 'live'),
-)
+const holdLive = computed(() => !props.still && liveCaptureId(props.match) !== null)
 const reelPosition = ref(0)
 const reelRally = shallowRef<CoachRally | null>(null)
 const decided = ref(false)

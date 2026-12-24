@@ -992,9 +992,10 @@ async function waitForRtmpRecording(
       ? await options.sourceOnline(work.captureSessionId)
       : recordingCount > 0
     if (online || (!hasOnlineProbe && recordingCount > 0)) {
-      if (offlineSince !== null) {
+      // The stream monitor marks the break when the encoder drops. A second mark written
+      // here would be later than the new recording and split the one after it.
+      if (offlineSince !== null && !hasOnlineProbe)
         await writeSourceRestartMarker(options.recordingRoot, work.ingestPath)
-      }
       offlineSince = null
       sawSource = true
       if (!classified) {
@@ -1009,7 +1010,6 @@ async function waitForRtmpRecording(
           rtmpSourceRemainedOffline(options.sourceOnline, work.captureSessionId),
         )
         if (expectedSegments === null) {
-          await writeSourceRestartMarker(options.recordingRoot, work.ingestPath)
           offlineSince = null
           continue
         }
