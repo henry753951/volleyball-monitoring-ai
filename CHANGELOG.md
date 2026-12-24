@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.1](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.3.0...v2.3.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* keep coach and stage pages usable on slow networks ([6350edc](https://github.com/henry753951/volleyball-monitoring-ai/commit/6350edcea1b4150fbef5f0c73780e5c2a809d568))
+* keep coach and stage pages usable on slow networks ([e0ef07d](https://github.com/henry753951/volleyball-monitoring-ai/commit/e0ef07de188323b589a899a719f52c2995439199))
+
 ## [2.3.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.2.1...v2.3.0) (2026-12-24)
 
 
