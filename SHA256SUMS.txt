@@ -473,7 +473,7 @@ a24fb72947ebbdaed8f430f0f66c3bbf5b52c8dbd7242f3a8ebdc4b337cf484f  ./server/src/r
 bc904311a335399c0f74c91ff02c5cd963b65817c37b5101e5cb2de53ed3f482  ./server/src/services/annotation-command.ts
 46ade9235a91cf2f9cf5e748e9d9a0a0a6e35b7e53e5e8aab822f12f9041aef9  ./server/src/services/annotation-snapshot.ts
 90ada71a5598d163c3d0230cba00987e4cf1bb391fae1a0518a8ee2180725983  ./server/src/services/canonical-match-projection.ts
-b7b0a382e840375720a29e11563e26fdbd718c8dc91a3d248f62d1cde0df439b  ./server/src/services/capture-processing.ts
+579a806cb628fc6d425569ec8bcb7b8d2af4c1375db7703411357cffee78f942  ./server/src/services/capture-processing.ts
 beb5910c973ad8d0cbc92f62ba2c100dddd1d4bbfad67511c26cbe1cd3a007d0  ./server/src/services/coach-analytics.ts
 7ed724eb46712c0bc10aaa7dbb95915b93ccf41ef3cc0fe913596efb2fcb26b9  ./server/src/services/coach-dashboard.ts
 216fbaf11a6098a59d911b4db43a8b3691f6e0d161ae86c8109838bf8edd5949  ./server/src/services/coach-replay.ts
@@ -509,7 +509,7 @@ ee3555395004e2e019ef67e78a3102d4ac62346c10ba6c67727e70edc63b76eb  ./server/tests
 49f9a7d3d828cde6960756cdb1976978dab20b08230ea4308397be6c96fc3059  ./server/tests/auth.unit.test.ts
 d1200dd557e08188c87a867980ead67bc85f7866c5b014ff08dd820027ddb5ea  ./server/tests/ball-event-submission-validation.test.ts
 7f961f4f607d3d3091c0ffc386347b3e5afaf91f314465ae27d3ded386be5a5a  ./server/tests/canonical-match-projection.test.ts
-7ecf057e1fcbf04385ebecaf6b996f00eee3751b6794970e49b7e7800b55cf2a  ./server/tests/capture-processing.integration.test.ts
+3eabcf91c695e93e67dc70f093d5355d81aa19f04461985df8a151c76746257a  ./server/tests/capture-processing.integration.test.ts
 e1eecdd39240ae7680aa875e8376c86ce2e54c51691cc9b475f1fd7468482cd7  ./server/tests/clip-timing-coverage.test.ts
 939e7a25923007b99f1723a2ac7426dbc26064a07b1bf8cf544eb6981c99e3d9  ./server/tests/coach-analytics-identity.test.ts
 dd8d7413ac56e330cf594cd65b2a585e706d1c38f6d1d76d8c23830e73be872d  ./server/tests/coach-analytics-reid-pending.test.ts
