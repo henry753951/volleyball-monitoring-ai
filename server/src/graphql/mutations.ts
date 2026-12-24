@@ -98,7 +98,11 @@ builder.mutationType({
         const stopped = await operational(() =>
           stopCapture(db, requireIdentity(context), args.captureSessionId),
         )
-        if (['youtube', 'youtube_live', 'youtube_vod', 'local_mp4'].includes(stopped.sourceKind)) {
+        if (
+          ['youtube', 'youtube_live', 'youtube_vod', 'local_mp4', 'rtmp'].includes(
+            stopped.sourceKind,
+          )
+        ) {
           await requestMediaSourceStop(db, stopped.id)
         }
         return { ...stopped, livePresentationAnchors: [] }

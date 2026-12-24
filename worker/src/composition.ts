@@ -203,6 +203,7 @@ export async function createMediaComposition() {
             youtubeAuthSnapshot: () => authProbe.snapshot(),
           }
         : {}),
+      rtmpOfflineGraceSeconds: config.RTMP_OFFLINE_GRACE_SECONDS,
       sourceOnline: async captureSessionId =>
         Boolean(
           (

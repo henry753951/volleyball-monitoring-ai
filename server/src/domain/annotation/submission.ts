@@ -728,6 +728,8 @@ export async function submitRally(
         canonicalizationProfileVersion: CLIP_CANONICALIZATION_PROFILE,
         requestedStartCaptureUs: requestedStart,
         requestedEndCaptureUs: requestedEnd,
+        // A rally marked live ends inside a recording that closes up to a minute later.
+        maxAttempts: 40,
       },
     })
   }

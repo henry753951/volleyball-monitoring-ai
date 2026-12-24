@@ -52,6 +52,8 @@ export type MediaSourceRuntimeOptions = {
   leaseSeconds?: number
   maxAttempts?: number
   owner?: string
+  /** How long a stopped RTMP source may wait for its last recording file. */
+  lastRecordingWaitMs?: number
   pollIntervalMs?: number
   recordingRoot: string
   run: MediaSourceRunner
@@ -287,7 +289,25 @@ export class MediaSourceRuntime {
     this.#active.set(work.id, active)
   }
 
+  /** The encoder may still be sending, so the last minute sits in an open recording file. */
+  async #waitForLastRtmpRecording(work: ClaimedMediaSourceWork): Promise<void> {
+    if (work.sourceKind !== 'rtmp') return
+    const count = () => countMediaSourceRecordings(this.options.recordingRoot, work.ingestPath)
+    const before = await count()
+    const deadline = Date.now() + (this.options.lastRecordingWaitMs ?? 80_000)
+    while (!this.#stopping && Date.now() < deadline && (await count()) === before) {
+      const capture = await this.options.database.captureSession.findUnique({
+        select: { sourceOnline: true },
+        where: { id: work.captureSessionId },
+      })
+      const online = Boolean(capture?.sourceOnline)
+      await new Promise(resolvePromise => setTimeout(resolvePromise, online ? 1_000 : 5_000))
+      if (!online) return
+    }
+  }
+
   async #completeStopped(work: ClaimedMediaSourceWork): Promise<void> {
+    await this.#waitForLastRtmpRecording(work)
     const expectedSegments = await countMediaSourceRecordings(
       this.options.recordingRoot,
       work.ingestPath,
@@ -401,6 +421,7 @@ export class MediaSourceRuntime {
       )
       return
     }
+    await this.#waitForLastRtmpRecording(active.work)
     const expectedSegments = await countMediaSourceRecordings(
       this.options.recordingRoot,
       active.work.ingestPath,

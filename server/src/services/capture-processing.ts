@@ -427,9 +427,13 @@ export async function stopCapture(
         const finalized = (await finalizeCaptureIfDrainedInTransaction(tx, capture.id)) ?? capture
         return { ...finalized, timeline: null }
       }
-      const managedSource = ['local_mp4', 'youtube', 'youtube_live', 'youtube_vod'].includes(
-        capture.sourceKind,
-      )
+      const managedSource = [
+        'local_mp4',
+        'youtube',
+        'youtube_live',
+        'youtube_vod',
+        'rtmp',
+      ].includes(capture.sourceKind)
       if (managedSource) {
         if (capture.status !== 'STOPPING') {
           const stopping = await tx.captureSession.update({

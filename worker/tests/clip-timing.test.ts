@@ -137,6 +137,23 @@ describe('canonical clip timing', () => {
     expect(selected.actualEndCaptureUs).toBe(100_099n)
   })
 
+  it('keeps a live end mark whose recorded frame starts a fraction of a millisecond later', () => {
+    const source = segment([33_334n, 33_333n, 33_333n])
+    const selected = selectCanonicalClipRange([source], 0n, 33_333n, [
+      {
+        id: 'live-end',
+        captureEpochId: 'provisional-epoch',
+        sourcePts: 33_333n,
+        captureTimeUs: 33_333n,
+        captureFrameIndex: 1n,
+        timingPrecision: 'ESTIMATED',
+      },
+    ])
+
+    expect(selected.sourceSamples).toHaveLength(2)
+    expect(selected.keyPointOrdinals.get('live-end')).toBe(1)
+  })
+
   it('preserves exact anchors across a contiguous OME epoch PTS reset', () => {
     const first = segment([16_000n, 16_000n])
     const reset = segment([16_000n, 16_000n])

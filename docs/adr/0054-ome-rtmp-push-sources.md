@@ -40,3 +40,20 @@ of the match. There is no public OME API or browser media proxy in this path.
 - Worker unit test verifies RTMP does not spawn a relay process and is
   cancellable while waiting for an external source.
 - Compose config validation verifies the public RTMP URL reaches the server.
+
+## Amendment — 2026-12-24
+
+A rehearsal with a real RTMP push on the deployed system led to these rules:
+
+- `MediaSourceWork` accepts `rtmp` with neither a URL nor an import key. The
+  original constraint rejected every RTMP source.
+- An encoder may be away for `RTMP_OFFLINE_GRACE_SECONDS` (600 by default) and
+  return with the same key. Stopping the capture is how an operator ends it;
+  the worker then waits for the recording file that is still open.
+- A clip job retries for about three minutes, because a rally marked live ends
+  inside a recording extent that closes up to a minute later.
+- OME writes absolute `/app/...` paths into its playlists, so the edge proxy has
+  to route `/app/` as well as `/ome/` to OME.
+- A deployment has to set `OME_LLHLS_URL` for the media worker and
+  `NUXT_PUBLIC_LIVE_MEDIA_BACKEND` for the web image. Without the first, live
+  positions are never mapped; without the second, Nuxt keeps the build default.

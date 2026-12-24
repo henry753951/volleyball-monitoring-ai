@@ -14,6 +14,7 @@ export type ClaimedMediaSourceWork = {
   resumeSegmentIndex: number
   resumeCaptureTimeUs: bigint
   ingestPath: string
+  captureStatus?: string
   captureSourceKind?: string
   captureSourceDurationUs?: bigint | null
 }
@@ -231,7 +232,8 @@ export async function claimMediaSourceWork(
       claimed."segmentBaseAt",
       claimed."resumeSegmentIndex",
       claimed."resumeCaptureTimeUs",
-      capture."ingestPath"
+      capture."ingestPath",
+      capture."status" AS "captureStatus"
     FROM claimed
     JOIN "CaptureSession" capture ON capture."id" = claimed."captureSessionId"
   `

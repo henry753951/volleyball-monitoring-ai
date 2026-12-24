@@ -10,6 +10,8 @@ export type StageScene =
 
 export interface StageCue {
   id: string
+  /** Changes only when something is put on air, not when an option changes. */
+  sceneId: string
   scene: StageScene
   scorebug: boolean
   /** Play every newly analysed rally once, then go back to the match. */
@@ -24,6 +26,7 @@ export type StageMessage =
 
 export const DEFAULT_CUE: StageCue = {
   id: 'start',
+  sceneId: 'start',
   scene: { kind: 'live' },
   scorebug: true,
   autoReplay: true,
@@ -44,6 +47,7 @@ export function parseStageCue(value: unknown): StageCue | null {
   if (scene.kind === 'rally' && typeof scene.rallyId !== 'string') return null
   return {
     id: cue.id,
+    sceneId: typeof cue.sceneId === 'string' ? cue.sceneId : cue.id,
     scene: cue.scene as StageScene,
     scorebug: cue.scorebug !== false,
     autoReplay: cue.autoReplay !== false,

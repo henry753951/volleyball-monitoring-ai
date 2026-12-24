@@ -154,14 +154,14 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=volleyball-edge
-      - traefik.http.routers.ome-llhls.rule=PathPrefix(`/ome/`)
+      - traefik.http.routers.ome-llhls.rule=PathPrefix(`/ome/`) || PathPrefix(`/app/`)
       - traefik.http.routers.ome-llhls.entrypoints=websecure
       - traefik.http.routers.ome-llhls.tls=true
       - traefik.http.routers.ome-llhls.priority=120
       - traefik.http.routers.ome-llhls.middlewares=ome-llhls-strip
       - traefik.http.middlewares.ome-llhls-strip.stripprefix.prefixes=/ome
       - traefik.http.services.ome-llhls.loadbalancer.server.port=3333
-      - traefik.http.routers.ome-llhls-dev.rule=PathPrefix(`/ome/`)
+      - traefik.http.routers.ome-llhls-dev.rule=PathPrefix(`/ome/`) || PathPrefix(`/app/`)
       - traefik.http.routers.ome-llhls-dev.entrypoints=dev
       - traefik.http.routers.ome-llhls-dev.priority=120
       - traefik.http.routers.ome-llhls-dev.middlewares=ome-llhls-strip

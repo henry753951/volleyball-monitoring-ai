@@ -26,6 +26,7 @@ const MediaIndexerEnvironment = z.object({
   MEDIA_INDEXER_SCAN_INTERVAL_MS: z.coerce.number().int().min(5_000).max(300_000).default(30_000),
   MEDIA_INDEXER_ACTIVE_POLL_INTERVAL_MS: z.coerce.number().int().min(250).max(10_000).default(500),
   MEDIA_SOURCE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(2),
+  RTMP_OFFLINE_GRACE_SECONDS: z.coerce.number().int().min(15).max(3_600).default(600),
   MEDIA_SOURCE_POLL_INTERVAL_MS: z.coerce.number().int().min(100).max(10_000).default(250),
   MEDIA_RECORDING_EXTENT_SECONDS: z.coerce.number().int().min(15).max(300).default(60),
   LIVE_ARCHIVE_BACKEND: z

@@ -154,10 +154,12 @@ describe('stage cue', () => {
   it('accepts complete cues only', () => {
     expect(parseStageCue({ id: '1', scene: { kind: 'live' } })).toEqual({
       id: '1',
+      sceneId: '1',
       scene: { kind: 'live' },
       scorebug: true,
       autoReplay: true,
     })
+    expect(parseStageCue({ id: '2', sceneId: '1', scene: { kind: 'live' } })?.sceneId).toBe('1')
     expect(parseStageCue({ id: '1', scene: { kind: 'player' } })).toBeNull()
     expect(parseStageCue({ id: '1', scene: { kind: 'other' } })).toBeNull()
     expect(parseStageCue(null)).toBeNull()
