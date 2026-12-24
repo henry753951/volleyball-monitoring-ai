@@ -21,6 +21,19 @@ provideIdentityAssignmentService()
 const matchId = computed(() => String(route.params.matchId))
 const analyticsState = useCoachAnalytics(matchId)
 const analytics = computed(() => analyticsState.data.value)
+const coachMatch = useCoachMatchState(matchId)
+/** Every finished clip, so an export does not wait for each hit to be opened once. */
+const exportClips = computed(
+  () =>
+    new Map(
+      (coachMatch.data.value?.match.rallies ?? []).flatMap(rally => {
+        const clip = rally.submission.clip
+        return clip?.status === 'completed' && clip.duration_us
+          ? [[rally.id, { clip: { id: clip.id, duration_us: clip.duration_us } }] as const]
+          : []
+      }),
+    ),
+)
 const viewMode = ref<ViewMode>('players')
 const viewTabs = [
   { value: 'players', label: '球員' },
@@ -1079,7 +1092,7 @@ function teamActionCounts(teamId: string) {
                 <CoachHighlightExport
                   :match-id="matchId"
                   :events="filteredEvents"
-                  :replays="eventState.replays"
+                  :replays="exportClips"
                   :subject-label="highlightSubjectLabel"
                   :filter-label="selectedActionLabel"
                   :loading="eventState.pending.value"

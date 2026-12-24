@@ -576,7 +576,7 @@ f83a1be4cf678e3590d9c3007e7fec507c44629028935e49c208731886660a94  ./web/app/comp
 e58e564652b1e81206444c0f426239a09641f5ec95de64255a7f7fb46cedd350  ./web/app/components/ClipDownloadDialog.component.test.ts
 e8a1ef7506d1db6e108e48db64e5b1b16416be2fab034b8ff326624e360d7634  ./web/app/components/ClipDownloadDialog.vue
 3802f925aed2886a2235edc9d187387f5adfe30a431e77e83651c8a9543678c9  ./web/app/components/CoachBallRouteMap.component.test.ts
-ec8c2b36cd98bcda9d70b27fd42b392d6338ebf5639f860f269c27a0cc5ec0d5  ./web/app/components/CoachBallRouteMap.vue
+3d9c5c8a4ea39da99c6a583d3b1552e019ee49aa54686e8b39d796ced1a1dae0  ./web/app/components/CoachBallRouteMap.vue
 45128eb6e201e9822ac1e579494149515cb0ec91adac36bb4d32ffaa12e780d9  ./web/app/components/CoachEventReplayDialog.vue
 a2d8f603bd39e58d95d581d3a915bb41818d7231b874768c180dd7b75af9d873  ./web/app/components/CoachHighlightExport.vue
 51fab1de62997d579da78a7e0f7ff73580eb4c661e2fdadd699292590db45fd2  ./web/app/components/CoachTrackIdentityEditor.vue
@@ -736,7 +736,7 @@ b40ecb0b96e401ff0b51fe28daf3da90287d1b7749e98504900147285feea03f  ./web/app/page
 69a0f7dd20a08ee17460b15c5d24c93b9150a59017c75e8ecc1b419f0a7cb9f3  ./web/app/pages/matches/[matchId]/history.vue
 daa7069d74cb25c92101bc44027e44ab3352a62d153268cc6adf631d76b74a31  ./web/app/pages/matches/[matchId]/live.vue
 69a0f7dd20a08ee17460b15c5d24c93b9150a59017c75e8ecc1b419f0a7cb9f3  ./web/app/pages/matches/[matchId]/paths.vue
-a4251cfc3791c2cad0d2f9505bbc15ec17189a5c3fa029f20aeac24f7e545f3b  ./web/app/pages/matches/[matchId]/players.vue
+db8e164c3505da4f0033c59cc2a066d75d435b6e26cb57713b71823f5a4633ed  ./web/app/pages/matches/[matchId]/players.vue
 a2250b66c3b55e67b9720b809ce04d97e4418a866d5911c781d0efb7997e723f  ./web/app/pages/matches/[matchId]/rallies.vue
 3ce7864ee480091e06d9f5d1ead1a6538a4c0f7cab2683e83b5efc6a58b3a47f  ./web/app/pages/matches/[matchId]/replay/[rallyId].vue
 4302c2c3145a2036a9f64e9ea182ee36db7030145c66b463ab1064d3788a128a  ./web/app/pages/matches/[matchId]/stats.vue
