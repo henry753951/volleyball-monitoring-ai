@@ -13,6 +13,8 @@ const position = defineModel<number>('position', { default: 0 })
 const emit = defineEmits<{ rally: [value: CoachRally | null]; live: [value: boolean] }>()
 
 const RETRY_MS = 5_000
+const CLIP_RETRY_MS = 1_000
+const CLIP_RETRY_MAX_MS = 15_000
 const endpoints = usePublicEndpoints()
 const captureId = computed(() => liveCaptureId(props.match))
 const manifestUrl = ref<string | null>(null)
@@ -55,6 +57,18 @@ watch(current, rally => emit('rally', rally), { immediate: true })
 function next() {
   position.value += 1
 }
+/** Clips that cannot be loaded are skipped slowly, so a bad network is not flooded with requests. */
+let failures = 0
+let skip: ReturnType<typeof setTimeout> | undefined
+function skipFailed() {
+  clearTimeout(skip)
+  skip = setTimeout(next, Math.min(CLIP_RETRY_MAX_MS, CLIP_RETRY_MS * 2 ** failures))
+  failures += 1
+}
+function clipPlaying() {
+  failures = 0
+}
+onBeforeUnmount(() => clearTimeout(skip))
 const clip = useTemplateRef<HTMLVideoElement>('clip')
 watch(
   () => props.paused,
@@ -81,7 +95,8 @@ watch(
       muted
       playsinline
       @ended="next"
-      @error="next"
+      @playing="clipPlaying"
+      @error="skipFailed"
     />
     <p v-else>等待比賽畫面</p>
   </div>

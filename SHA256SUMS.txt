@@ -459,7 +459,7 @@ ea6ef2148c59fa5a2688f89bde09973b74f01a02ac277ba25dc7cc06dabe7d01  ./server/src/r
 acc167a11aa503485781d5fe61797eb02387964ccfba63d4a3771bed45ca2a66  ./server/src/realtime/coach-ws.ts
 94f18a0aece44ca70674b0e424ca5852e68ef7b81ef0bdfeeddbc124b4757e32  ./server/src/realtime/provider-work-ws.ts
 3b1347422dff300545d3174bd6bb57f3767629bc0d4fba4cb5e53c62167e5eff  ./server/src/routes/README.md
-4b4b60d64ce5d48a7d709cc1f69c82d635cf9d2c827190505c128bc9e880b54e  ./server/src/routes/analysis-media.ts
+4395c1121f4c946071ec046fe9ecbfc115e7d06fdacb108c1842f0c285f9e622  ./server/src/routes/analysis-media.ts
 a1f90a781c2050e0184114dbf4844495dec3ed18b51f2e24662bb2b91ed7787f  ./server/src/routes/analysis-review.ts
 023e3cdb191bbc1059849911fae0f43c29db1a50329c2844903248b69b0a4f88  ./server/src/routes/auth.ts
 3dc7e45cf6a5888d81dca478d86255c1d6d12aa77258e410f1643cc1dd848a68  ./server/src/routes/coach-highlight-exports.ts
@@ -592,7 +592,7 @@ eb61489a58d72d0a825a4c88c667133fd248ee1e12571fda9d12d9ac5c1595f6  ./web/app/comp
 a4f1803da41c7d217566d8e5ab4f2b30c4ba2c176c46e0132fe3e8cdbf24ccde  ./web/app/components/MatchSetupForm.vue
 d1f423bdf39311f859bdbad531462c87c959f6a3d27f5496dc8a75fcde320858  ./web/app/components/MediaSourcePicker.vue
 6e2a96f8bc3fbebfd1738aa3ef73bcbf0ef36e1584b8a484eb6ae321817e37c8  ./web/app/components/PlayerIdentityPreview.vue
-659967c62b06f93420a954862c905308d3b1ae5dca5bdd0ef578f02e5dcd65b2  ./web/app/components/PwaInstallBanner.vue
+5e60af13196edd03dd846acabb7a5ce9b0c6e9070ef291c437bf90acfcd67cf9  ./web/app/components/PwaInstallBanner.vue
 ebe7b6b57eb6ba21871e7f17f65f04a76f39a067bdb221b11bcd49ede08d5e53  ./web/app/components/RallyScanDialog.component.test.ts
 370b4a333cd62af93f0c6fb625579d08f205210e1519ceec8ea78c53b462d954  ./web/app/components/RallyScanDialog.vue
 53ca7e4d8276dd37db7a5fa678f99c0d1d02ba4cc8b7fb7e00324f578094e5e2  ./web/app/components/RosterEditorDialog.vue
@@ -622,7 +622,7 @@ c07b6be17a718813f6d61e5e52f33cda69281b4d1a208d489dc8a0e857a97bc2  ./web/app/comp
 40a26428891e719fbed8bc99cd475c881072601e6be2d6f659451fdf5049dd79  ./web/app/components/stage/StageFeed.vue
 e2fe6e0075f0abad4ed63d84ca0bc954e61b07b635bf7bbd77c5d17415b5d83b  ./web/app/components/stage/StageFit.vue
 c750b8ad6561bfc5797687afd58634a9a317d63c2cbc401d0460d36e7ef610ed  ./web/app/components/stage/StageFlow.vue
-914e3f3a36e0aeb0522507f021d04a30754c5409dafe68bd80eb77541cd4b81b  ./web/app/components/stage/StageLive.vue
+54ac4c1f4c8cc62ece183f157f693dd5716d571018b9594622af5e0caa39b746  ./web/app/components/stage/StageLive.vue
 bf0df16c4efc45813addf1f8e62ae15a2fb68296c50ee36edbe05d9536eb449e  ./web/app/components/stage/StagePlayer.vue
 3359719c6d4fc7b2d018b67feaede6105365734b60f2002323f3887c4aa6751c  ./web/app/components/stage/StageProgram.vue
 d0c7dd9488d6159c9989fa42c6b9ed92dad175933bd316238e367f803d9ecb13  ./web/app/components/stage/StageRally.vue
@@ -644,7 +644,7 @@ dc8daaf435ba241f2b2474093f5406efaa176a9af09545faddd370be5fbf9871  ./web/app/comp
 4664f8bc988daeff267dce43e543b59775d6dcfa81547eacd02cfc67c8bf5800  ./web/app/components/ui/Switch.vue
 e06dba14d85ba728dc27511d5b226c3293588e6a6158e4ff85c341fe7ec543da  ./web/app/components/ui/Tabs.vue
 c5267c9261f277459db358fb33bca87b84401b810cff3ffeff8664ba319455c0  ./web/app/components/ui/Tooltip.vue
-36f3745be63785423e8ead5194c98355f7830bdc219f5453f4d9abd82d53295c  ./web/app/composables/useAnalysisFrameChunks.test.ts
+132c20f533da9f75a0bcc3a4c5a2c656a96750804bec8fd32ec82a99272b0198  ./web/app/composables/useAnalysisFrameChunks.test.ts
 27e7a1d4e7cdf1e5979d2b63ff2b31c2363c54dff06769219e65b92fe2e8b255  ./web/app/composables/useAnalysisFrameChunks.ts
 f767f95a004736d677346580204cee3da577d9f6c141cf1607d58efa6308b9e2  ./web/app/composables/useAnalysisReview.ts
 f9aea8ca380eb9438ef05eca3fc945b80d3456c34ea0ee53f87cc8fbec547dc9  ./web/app/composables/useAnnotationHotkeys.test.ts
@@ -657,8 +657,8 @@ d8bd8627a6972c4ef73cd696a9fb58092809c63cca78400f976dd7e0b910167b  ./web/app/comp
 36e6fb2fd5801c21128b2ff48476628449b6bf6827ca75308770f3b99ef03b7d  ./web/app/composables/useAuthoritativeDvrWindow.integration.test.ts
 a82964c364cc869e977f70ca59b468cbe71dd336eb839893f00dc1425f1b478a  ./web/app/composables/useAuthoritativeDvrWindow.test.ts
 caa91475bf4364e4100d8a4fea54c80813902939b72a0ab2c301ad1b4b543176  ./web/app/composables/useAuthoritativeDvrWindow.ts
-c41de989523889b691ff59a9491855022a64ee03a4e977cca68b579b922c3bf4  ./web/app/composables/useCoachAnalytics.test.ts
-8634031b5971cdb846ae1e286471fedca6be4c941b120c7c9a24fb8e0130248a  ./web/app/composables/useCoachAnalytics.ts
+42662a5af4068cce7a62b91791a2636bbe84c9a82102b03f982695ee30176cd4  ./web/app/composables/useCoachAnalytics.test.ts
+17ed7b1a1612151770a817db186346aa8602cc767d0113a7488d6d90d2a9ebcf  ./web/app/composables/useCoachAnalytics.ts
 f17deb045e42dd27e3985a5588922cc1e35df9ce3941d7da2087ba0278bbca57  ./web/app/composables/useCoachMatchState.test.ts
 48ca41c3cd48eeef1056b75e607e6d03ce6999b156b5ee95c49da081b815125c  ./web/app/composables/useCoachMatchState.ts
 cf6413b007a0431be7b71f1f8605471f4ae3b67e49cb45cceae18bab533667ab  ./web/app/composables/useCoachRallyStatus.ts
@@ -666,7 +666,7 @@ cf6413b007a0431be7b71f1f8605471f4ae3b67e49cb45cceae18bab533667ab  ./web/app/comp
 f96d79bbd65957c584ca3825fa751f5bad2853b02969da9c4b63784f090ebf57  ./web/app/composables/useCoachTrackEvents.ts
 01e40ca610ad2414469f0ce18bde6eb5f2077153b3a4bcca9ec9c17dc18c0463  ./web/app/composables/useCoalescedFrameNavigation.test.ts
 adcb3695e44269366cf5c0715545bdd90284cfe19c59ac2c3d626b77db6b4003  ./web/app/composables/useCoalescedFrameNavigation.ts
-050f4734d2654b13cdf32068d2455515dd8fa47915c5101bb1476143ed669598  ./web/app/composables/useCoreDomain.ts
+c2cae42bc463e8671317fb20c0411f767028738e9c7f6a856daf5d9c6ee5ea04  ./web/app/composables/useCoreDomain.ts
 c1ed00dc7415bfebfd748801993aa21a5d065d71fd61dda1728fc649f56705e9  ./web/app/composables/useDvrPlayback.test.ts
 b2b61ede3eba8a777587a56506a3f52b022d29954c434c6583553b4efa557ac1  ./web/app/composables/useDvrPlayback.ts
 ccd5323131297c6132c3c975ca0824dab8aa1d1a3f988d3d3f68b3aa569d4c58  ./web/app/composables/useIdentityAssignmentController.ts
@@ -681,7 +681,7 @@ ed029e632d45c778914c396ccce59190510fc34840c27ba082839eb6b465fff9  ./web/app/comp
 bf47d5c3c650b25f20dac952500a5c7e0280d6f180c61c300f33c08529527311  ./web/app/composables/useTextWidths.ts
 d0efd072e39bb5c7979ccf95061f62811d565883764dce352e07e2a2cb3aebf2  ./web/app/layouts/annotation.vue
 41e5166ec6a1495c55763fd9d7139c4ddc3aea7898f82e6cb9dc1fd005dc3a78  ./web/app/layouts/auth.vue
-e006762357c754d7b8a6268ff8835d03e7af8e486d11cc18c6b31279a026e46e  ./web/app/layouts/coach.vue
+f9954f0b0b4f0fa0ea7c55d58305ff3bc1fe9dd9b5496fd0f433d1e269551745  ./web/app/layouts/coach.vue
 819755c227a4cede2fa227df211b5f36f19f5b8f060af789aaebeba3f6712241  ./web/app/layouts/control.vue
 0893c688a5540d650c31d30f9b0fa3d4e090c6f8c7e7002c9b4841e4721a5fa9  ./web/app/layouts/default.vue
 544a178d265fd37b8683f2de7ca9638219b5929f31d21ac675b9ee31e409baaf  ./web/app/lib/annotationCommandQueue.test.ts
@@ -694,7 +694,7 @@ bd0e7dd3fb870474836c46efc752daad18194083ebb44d2e3aac94594eed9a99  ./web/app/lib/
 f17502244467e495dbc3c48d8dc087e91edb4bd918282c58c04df714ed09b41d  ./web/app/lib/annotationRealtimeClient.ts
 84f26e2214387c2c435dcdaea5fce6af619e085bb62a72238b18d55b45077a99  ./web/app/lib/coachDomain.ts
 b30652d38e7361693dfad2103c4b1cb55dfada88dcf29ef2f57bdaff89c5e408  ./web/app/lib/coreDomain.test.ts
-81e891b9084cbf201cbf776596011ca762b0366f5ed2eb9cfe2d0e1c727a471e  ./web/app/lib/coreDomain.ts
+87416566451e824ed19e8d25809e7950321e51e128dc195c8914b06f3ce36d4a  ./web/app/lib/coreDomain.ts
 3bde2fd08768a429e9db1f15588e73449ef7a360072233151ccb0bc74786e033  ./web/app/lib/courtCamera.test.ts
 b2290d196b63b85c78a3bfaab7b7c9ed6b05dd64285c47c74190aca7c49b8a09  ./web/app/lib/courtCamera.ts
 b1a47619705f1feb5dac05a8ec43ff2200144452af4285133a2832ad4acf1a0f  ./web/app/lib/dvrTimeline.test.ts
@@ -731,7 +731,7 @@ eaf47d314bf6aa6d16a4820f0a571c16cec5e7b25eb33b2e30c5bde638590424  ./web/app/lib/
 fe032879a11926928cb20d115e0ddc281d030023d7ebed03c97a24ee2ee877bf  ./web/app/pages/control/index.vue
 b66ef02530c884f1471ba9b882bff323dd151c213071958efd3b62a668fcec1c  ./web/app/pages/control/jobs.vue
 b40ecb0b96e401ff0b51fe28daf3da90287d1b7749e98504900147285feea03f  ./web/app/pages/director/[matchId].vue
-3b57d31b0166427e3136d5989ea0c7a1a2d2ca47a97dabe1a04699ba32376c68  ./web/app/pages/index.vue
+22fd504b217abdac54443fad49a718fe220a16b3eaeff505032666d465bc98cf  ./web/app/pages/index.vue
 52d37cadffee9243161feeb92cb416ce44e5f16f9a6208b601dd00a168ba8d70  ./web/app/pages/login.vue
 69a0f7dd20a08ee17460b15c5d24c93b9150a59017c75e8ecc1b419f0a7cb9f3  ./web/app/pages/matches/[matchId]/history.vue
 daa7069d74cb25c92101bc44027e44ab3352a62d153268cc6adf631d76b74a31  ./web/app/pages/matches/[matchId]/live.vue
@@ -743,7 +743,7 @@ a2250b66c3b55e67b9720b809ce04d97e4418a866d5911c781d0efb7997e723f  ./web/app/page
 370f04b3ada7ea5cd87586310fdd983e9cddcc64548a305a625171a205b55a55  ./web/app/pages/matches/new.vue
 cf27a5861e4e2018ab54699e5ee30c394cafddbe3072c7a4490dff04db8f618f  ./web/app/pages/settings.vue
 7fc7bd0bbeb85b8c4a175d778f7397fe3f98709958443f520407aaf736c8648c  ./web/app/pages/stage/[matchId].vue
-b4faef41868e822a1f2e7edae45c854e40f9376da20ba8994dcc29d75223e5f8  ./web/app/services/annotation-workstation/analysis-frame-chunks.service.ts
+06013b4aaa60add6cda8a59faa05c5746ddbee069ad4939c1e9d6e9271b6488b  ./web/app/services/annotation-workstation/analysis-frame-chunks.service.ts
 7a65bdeb7841f638fa7507643b3e8bce64f3c1208a0ec7b97c35f90ef45d8b55  ./web/app/services/annotation-workstation/analysis-review.service.ts
 404c00c385044c167713ca99994cf2d2f37eb5ca84552bdc28555445f8d97a22  ./web/app/services/annotation-workstation/analysis-revision.service.test.ts
 5559fb41b0078eb34c1d182639ec51970a68749bd11e88bde2dc0b8e546167a8  ./web/app/services/annotation-workstation/analysis-revision.service.ts
@@ -862,7 +862,7 @@ d8ad05b95351b7802161728b8252077db7b36e4d5f766ffb59dfbb4efcf57150  ./web/app/util
 45fb02725a46c853b5471b4b9b3a5ebce74bad959a9b315023ff6d608b094a9e  ./web/codegen.ts
 473afc31d9e54a60a0f1b294d44401d0e62e18c7d73940352b40bd5e353faa0d  ./web/graphql/README.md
 0b83eda11270d137a0bde40b291f2a991dbd2b801b79d0804e3ac2b460244604  ./web/graphql/health.graphql
-1f316d78149937cd30df2888049a2a28fb8b0b63bee4248f1040fc00b906ce36  ./web/nuxt.config.ts
+f33c83572ddda33978e8c90e78c74cd62f7fcb7a4dbb617f89f2d9f60cdeb6b1  ./web/nuxt.config.ts
 12f3137d5eb4ab735fa30a8b6f91bd93f92444482b6de9dec82a21ea08df536c  ./web/package.json
 7bc2feec35658553dd2f74ad65155017648b9d465f417f52712cb504aff1bf59  ./web/public/icons/apple-touch-icon.png
 2399c0f8bc6d3c0aa47c91a56f81b6844208fd3a125196f5ff0d2f340d2987f2  ./web/public/icons/pwa-192.png

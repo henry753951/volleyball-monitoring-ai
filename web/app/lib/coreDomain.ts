@@ -239,7 +239,9 @@ export function createGraphQLTransport(
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ query, variables }),
       })
-      const payload = (await response.json()) as { data?: T; errors?: GraphQLErrorLike[] }
+      const payload = (await response.json().catch(() => ({
+        errors: [{ message: '伺服器暫時沒有回應，請稍後再試。' }],
+      }))) as { data?: T; errors?: GraphQLErrorLike[] }
       if (!response.ok || payload.errors?.length) {
         throw new GraphQLRequestError(
           payload.errors?.length

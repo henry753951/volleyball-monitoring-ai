@@ -92,6 +92,12 @@ async function sha256(bytes: Uint8Array) {
   return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('')
 }
 
+const RETRY_MS = 1_000
+const RETRY_MAX_MS = 15_000
+export function overlayRetryDelay(attempts: number) {
+  return Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** Math.max(0, attempts - 1))
+}
+
 export function createAnalysisFrameChunksService(
   analysisRunId: MaybeRefOrGetter<string | null>,
   frame: MaybeRefOrGetter<number>,
@@ -104,6 +110,8 @@ export function createAnalysisFrameChunksService(
   const controllers = new Map<number, AbortController>()
   let manifestController: AbortController | null = null
   let generation = 0
+  /** Failed chunks wait before they are asked for again; the frame watcher runs on every frame. */
+  const failed = new Map<number, { attempts: number; retryAt: number }>()
 
   function abortAll() {
     manifestController?.abort()
@@ -120,6 +128,7 @@ export function createAnalysisFrameChunksService(
       abortAll()
       manifest.value = null
       chunks.value = new Map()
+      failed.clear()
       error.value = null
       pending.value = false
       if (!id || !isEnabled) return
@@ -147,6 +156,7 @@ export function createAnalysisFrameChunksService(
 
   async function loadChunk(meta: AnalysisDataManifestChunk, currentGeneration: number) {
     if (chunks.value.has(meta.chunk_index) || controllers.has(meta.chunk_index)) return
+    if (Date.now() < (failed.get(meta.chunk_index)?.retryAt ?? 0)) return
     const controller = new AbortController()
     controllers.set(meta.chunk_index, controller)
     try {
@@ -170,11 +180,20 @@ export function createAnalysisFrameChunksService(
         parsed.analysisDataVersion !== manifest.value?.analysis_data_version
       )
         throw new Error('AnalysisData chunk metadata mismatch')
-      if (currentGeneration === generation)
+      if (currentGeneration === generation) {
+        failed.delete(meta.chunk_index)
+        error.value = null
         chunks.value = new Map(chunks.value).set(meta.chunk_index, parsed)
+      }
     } catch (cause) {
-      if (!controller.signal.aborted && currentGeneration === generation)
+      if (!controller.signal.aborted && currentGeneration === generation) {
+        const attempts = (failed.get(meta.chunk_index)?.attempts ?? 0) + 1
+        failed.set(meta.chunk_index, {
+          attempts,
+          retryAt: Date.now() + overlayRetryDelay(attempts),
+        })
         error.value = cause instanceof Error ? cause : new Error('AnalysisData chunk failed')
+      }
     } finally {
       if (controllers.get(meta.chunk_index) === controller) controllers.delete(meta.chunk_index)
     }

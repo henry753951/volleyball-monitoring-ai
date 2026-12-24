@@ -64,6 +64,30 @@ describe('useCoachAnalytics refresh visibility', () => {
     wrapper.unmount()
   })
 
+  it('shows the first answer when it takes longer than the polling interval', async () => {
+    vi.useFakeTimers()
+    const slow = deferred<unknown>()
+    analyticsRequest.mockReturnValueOnce(slow.promise)
+
+    let state!: ReturnType<typeof useCoachAnalytics>
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          state = useCoachAnalytics(ref('match-1'), { refreshIntervalMs: 100 })
+          return () => h('div')
+        },
+      }),
+    )
+    await vi.advanceTimersByTimeAsync(350)
+    expect(analyticsRequest).toHaveBeenCalledTimes(1)
+    slow.resolve({ teams: [], players: [], tracks: [] })
+    await flushPromises()
+
+    expect(state.pending.value).toBe(false)
+    expect(analyticsRequest).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
   it('does not drop a manual refresh requested during a background refresh', async () => {
     const first = deferred<unknown>()
     analyticsRequest

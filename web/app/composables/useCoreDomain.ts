@@ -54,12 +54,14 @@ export function useMatches() {
   const matches = useState<Match[]>('core-matches', () => [])
   const pending = useState('core-matches-pending', () => false)
   const error = useState<Error | null>('core-matches-error', () => null)
+  const loaded = useState('core-matches-loaded', () => false)
 
   const refresh = async () => {
     pending.value = true
     error.value = null
     try {
       matches.value = await useCoreDomain().matches()
+      loaded.value = true
     } catch (cause) {
       error.value = cause instanceof Error ? cause : new Error('無法載入場次')
     } finally {
@@ -67,7 +69,13 @@ export function useMatches() {
     }
   }
 
-  return { matches: readonly(matches), pending: readonly(pending), error: readonly(error), refresh }
+  return {
+    matches: readonly(matches),
+    pending: readonly(pending),
+    error: readonly(error),
+    loaded: readonly(loaded),
+    refresh,
+  }
 }
 
 export function useCreateMatchSetup() {
