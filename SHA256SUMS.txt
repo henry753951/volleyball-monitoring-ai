@@ -114,7 +114,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./examples/__i
 30439ffd58a73f0aceae3cd06e5d761ae6b9e9d7f3b5d5945e0d963a73ecaa2d  ./infra/docker/worker.Dockerfile
 4fe8e62a7d6dad42c145d4ad9fa7d28f09a25abd521ed2a14036a883f5405a14  ./infra/k8s/README.md
 e7436805e695fe58489ee89300dea10c93a32340aab125e6c5533d6d4907a8e6  ./infra/ome/Logger.xml
-4b39d8daeb91f5284bc27b7df9bb11ccf039579bc369ee12f57fd0d9c73beb0b  ./infra/ome/Server.xml
+4a2730d15e090895510e8e1db488bdf6a91f46834dc7fd005fa64b934eb6eaad  ./infra/ome/Server.xml
 e508b23b620f605d15eeaed92bfa600667a38dd318057744a4fb62769937b297  ./infra/ome/record_map.xml
 18ab2d611b684f73a14e94f0cd48d336840ad701778270e536acb7162fcdb955  ./infra/traefik/README.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./infra/traefik/certs/.gitkeep
