@@ -27,8 +27,10 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
   }
 
   function send(next: Omit<StageCue, 'id'>) {
-    cue.value = { ...next, id: crypto.randomUUID() }
-    localStorage.setItem(storageKey, JSON.stringify(cue.value))
+    // Built from the read-only cue, `next` may hold proxies, which a channel refuses to carry.
+    const json = JSON.stringify({ ...next, id: crypto.randomUUID() })
+    cue.value = JSON.parse(json) as StageCue
+    localStorage.setItem(storageKey, json)
     post({ type: 'cue', cue: cue.value })
   }
 

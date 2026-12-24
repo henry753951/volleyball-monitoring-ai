@@ -46,6 +46,11 @@ function tick() {
   }
   frame = requestAnimationFrame(tick)
 }
+useStalledVideo(() => video.value, {
+  playing: () => props.active && !props.loop && !done,
+  patienceMs: 7_000,
+  onStalled: end,
+})
 watch(
   () => props.active,
   active => active && play(),

@@ -52,6 +52,8 @@ const courtClipPath = `url(#${courtClipId})`
 const routeArrowUrl = `url(#${routeArrowId})`
 const landingHeatUrl = `url(#${landingHeatId})`
 const sideLabels = computed(() => props.sideLabels ?? DEFAULT_SIDE_LABELS)
+/** With this many routes the markers would hide the lines. */
+const CROWDED = 24
 const routeEvents = computed(() =>
   props.events.filter(event => event.routeStart !== null && event.routeEnd !== null),
 )
@@ -166,7 +168,11 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
       </div>
     </header>
 
-    <div class="route-map__canvas" :data-mode="displayMode">
+    <div
+      class="route-map__canvas"
+      :class="{ crowded: !activeEventId && routeEvents.length > CROWDED }"
+      :data-mode="displayMode"
+    >
       <div
         class="court-stage"
         role="group"
@@ -511,7 +517,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   background: var(--ink-2);
 }
 .route-map__modes button {
-  min-height: 36px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -866,5 +872,14 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
     animation: none;
     stroke-dasharray: 3 7;
   }
+}
+.crowded .route-marker .route-start-marker,
+.crowded .route-marker .route-outcome-glyph,
+.crowded .route-marker .route-end-ring {
+  display: none;
+}
+.crowded .route-line .route-path-flow {
+  stroke-width: 0.7;
+  opacity: 0.5;
 }
 </style>

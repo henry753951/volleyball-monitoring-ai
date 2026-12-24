@@ -45,7 +45,7 @@ const model = defineModel<string>({ required: true })
   background: var(--shade);
 }
 .ui-tabs__trigger {
-  min-height: 40px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 7px;

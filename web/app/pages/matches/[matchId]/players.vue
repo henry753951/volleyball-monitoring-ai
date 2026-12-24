@@ -21,6 +21,19 @@ provideIdentityAssignmentService()
 const matchId = computed(() => String(route.params.matchId))
 const analyticsState = useCoachAnalytics(matchId)
 const analytics = computed(() => analyticsState.data.value)
+const coachMatch = useCoachMatchState(matchId)
+/** Every finished clip, so an export does not wait for each hit to be opened once. */
+const exportClips = computed(
+  () =>
+    new Map(
+      (coachMatch.data.value?.match.rallies ?? []).flatMap(rally => {
+        const clip = rally.submission.clip
+        return clip?.status === 'completed' && clip.duration_us
+          ? [[rally.id, { clip: { id: clip.id, duration_us: clip.duration_us } }] as const]
+          : []
+      }),
+    ),
+)
 const viewMode = ref<ViewMode>('players')
 const viewTabs = [
   { value: 'players', label: '球員' },
@@ -1079,7 +1092,7 @@ function teamActionCounts(teamId: string) {
                 <CoachHighlightExport
                   :match-id="matchId"
                   :events="filteredEvents"
-                  :replays="eventState.replays"
+                  :replays="exportClips"
                   :subject-label="highlightSubjectLabel"
                   :filter-label="selectedActionLabel"
                   :loading="eventState.pending.value"
@@ -1103,7 +1116,7 @@ function teamActionCounts(teamId: string) {
                 </div>
                 <span>{{ filteredEvents.length }} 球，點一下看影片</span>
               </header>
-              <UiScrollArea v-if="filteredEvents.length" class="action-records__scroll">
+              <div v-if="filteredEvents.length" class="action-records__scroll">
                 <div class="action-records__list">
                   <button
                     v-for="event in filteredEvents"
@@ -1134,7 +1147,7 @@ function teamActionCounts(teamId: string) {
                     <ChevronRight :size="17" />
                   </button>
                 </div>
-              </UiScrollArea>
+              </div>
               <div v-else class="action-records__empty">
                 <UserRoundSearch :size="20" /><strong>{{
                   eventState.error.value ? '球種紀錄載入失敗' : '沒有符合的紀錄'
@@ -1570,6 +1583,8 @@ function teamActionCounts(teamId: string) {
 }
 .action-records__scroll {
   max-height: 480px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
 }
 .action-records__list button,
 .team-roster-summary__rows button {
