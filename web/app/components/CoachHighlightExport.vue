@@ -259,21 +259,21 @@ async function startExport() {
 
 <style scoped>
 .highlight-export {
-  min-width: 0;
-  min-height: 64px;
+  width: min(300px, 100%);
+  min-height: 56px;
 }
 .highlight-export__primary {
   position: relative;
   width: 100%;
-  min-height: 64px;
+  min-height: 56px;
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr) 18px;
   align-items: center;
   gap: 10px;
   padding: 7px 12px;
   border: 0;
-  border-radius: 12px;
-  background: #172533;
+  border-radius: 6px;
+  background: var(--ink);
   color: #f7fbff;
   text-align: left;
   text-decoration: none;
@@ -284,7 +284,7 @@ async function startExport() {
   touch-action: manipulation;
 }
 .highlight-export__primary:hover:not(:disabled) {
-  background: #0f3f6e;
+  background: var(--ink-3);
 }
 .highlight-export__primary:active:not(:disabled) {
   transform: scale(0.985);
@@ -320,12 +320,12 @@ async function startExport() {
   white-space: nowrap;
 }
 .highlight-export__primary strong {
-  font-size: 0.69rem;
-  font-weight: 760;
+  font-size: 0.95rem;
+  font-weight: 620;
 }
 .highlight-export__primary small {
-  color: #b7c8d8;
-  font-size: 0.55rem;
+  color: var(--mist);
+  font-size: 0.8rem;
   line-height: 1.25;
 }
 .highlight-export__primary[data-tone='error'] small {
@@ -333,7 +333,7 @@ async function startExport() {
 }
 .highlight-export__percent {
   color: #d5e9fb;
-  font-size: 0.58rem;
+  font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
 }
 .highlight-export__progress {
@@ -350,7 +350,7 @@ async function startExport() {
   height: 100%;
   display: block;
   border-radius: inherit;
-  background: #0875dd;
+  background: var(--chalk);
   transform-origin: left center;
   transition: transform 160ms linear;
 }

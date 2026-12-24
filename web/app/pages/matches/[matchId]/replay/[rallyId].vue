@@ -177,11 +177,7 @@ const scoringPlayerNames = computed(() => {
     .filter((name, index, names) => names.indexOf(name) === index)
 })
 const scoringPlayerLabel = computed(() =>
-  scoringPlayerNames.value.length
-    ? scoringPlayerNames.value.join('、')
-    : terminalEvent.value
-      ? eventActorLabel(terminalEvent.value)
-      : '尚無終點事件',
+  scoringPlayerNames.value.length ? scoringPlayerNames.value.join('、') : '未確認',
 )
 const timelineDuration = computed(() => {
   const clipSeconds = Number(clipDurationUs.value) / 1_000_000
@@ -591,7 +587,7 @@ onBeforeUnmount(() => {
       <header class="replay-header">
         <div class="replay-header__identity">
           <span>第 {{ replay.rally.display_set_number }} 局</span
-          ><strong>回合 {{ replay.rally.display_ordinal }}</strong>
+          ><strong>第 {{ replay.rally.display_ordinal }} 回合</strong>
         </div>
         <div class="replay-header__outcome">
           <div>
@@ -616,14 +612,6 @@ onBeforeUnmount(() => {
           <div>
             <dt>擊球</dt>
             <dd>{{ timelineEvents.length }}</dd>
-          </div>
-          <div>
-            <dt>球員</dt>
-            <dd>{{ replay.analysis?.tracks.length ?? 0 }}</dd>
-          </div>
-          <div>
-            <dt>球路</dt>
-            <dd>{{ replay.analysis?.paths.length ?? 0 }}</dd>
           </div>
         </dl>
       </header>
@@ -775,9 +763,7 @@ onBeforeUnmount(() => {
                     </div>
                   </section>
                   <section class="settings-section">
-                    <header>
-                      <strong>AI 分析資料</strong><span>關閉可省流量，不會刪除分析</span>
-                    </header>
+                    <header><strong>AI 分析資料</strong><span>關掉可以省流量</span></header>
                     <div class="settings-list">
                       <label
                         ><span>下載 AI 分析資料</span
@@ -786,7 +772,7 @@ onBeforeUnmount(() => {
                     </div>
                   </section>
                   <section class="settings-section">
-                    <header><strong>影像疊圖</strong><span>不改寫分析資料</span></header>
+                    <header><strong>影像疊圖</strong></header>
                     <div class="settings-list">
                       <label v-for="option in overlayLayerOptions" :key="option[0]"
                         ><span>{{ option[1] }}</span
@@ -798,7 +784,7 @@ onBeforeUnmount(() => {
                     </div>
                   </section>
                   <section class="settings-section">
-                    <header><strong>虛擬球場</strong><span>只高亮有效擊球者</span></header>
+                    <header><strong>虛擬球場</strong></header>
                     <div class="settings-list">
                       <label
                         ><span>其他球員站位</span
@@ -941,7 +927,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 18px;
   padding: 0 4px 8px;
-  border-bottom: 1px solid #dce2e8;
+  border-bottom: 1px solid var(--rule);
 }
 .replay-header__identity {
   display: flex;
@@ -952,11 +938,11 @@ onBeforeUnmount(() => {
 .replay-header__identity span,
 .replay-header__outcome span,
 .replay-header__metrics dt {
-  color: #78818c;
-  font-size: 0.64rem;
+  color: var(--slate);
+  font-size: 0.86rem;
 }
 .replay-header__identity strong {
-  font-size: 0.95rem;
+  font-size: 1.05rem;
   letter-spacing: -0.015em;
 }
 .replay-header__outcome {
@@ -967,18 +953,19 @@ onBeforeUnmount(() => {
 }
 .replay-header__outcome > div {
   min-width: 0;
-  display: grid;
-  gap: 2px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 .replay-header__outcome strong {
   overflow: hidden;
-  color: #252a30;
-  font-size: 0.78rem;
+  color: var(--ink);
+  font-size: 0.94rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .replay-header__outcome > div:first-child strong {
-  color: #bd6d2e;
+  color: var(--ink);
 }
 .replay-header__metrics {
   display: flex;
@@ -993,7 +980,7 @@ onBeforeUnmount(() => {
 }
 .replay-header__metrics dd {
   margin: 0;
-  font-size: 0.78rem;
+  font-size: 0.94rem;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
 }
@@ -1017,8 +1004,8 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-rows: minmax(0, 1fr) 52px;
   overflow: hidden;
-  border-radius: 16px;
-  background: #05080c;
+  border-radius: 6px;
+  background: var(--ink);
   color: #fff;
   box-shadow: 0 16px 42px #0f172a21;
 }
@@ -1068,7 +1055,7 @@ onBeforeUnmount(() => {
   border-radius: 7px;
   background: #080b10c7;
   color: #d6dde5;
-  font-size: 0.6rem;
+  font-size: 0.8rem;
   font-weight: 650;
   pointer-events: none;
   backdrop-filter: blur(12px);
@@ -1081,7 +1068,7 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   color: #9ba3ad;
-  font-size: 0.78rem;
+  font-size: 0.94rem;
 }
 .replay-transport {
   display: flex;
@@ -1089,7 +1076,7 @@ onBeforeUnmount(() => {
   gap: 3px;
   padding: 0 9px;
   border-top: 1px solid #ffffff0d;
-  background: rgba(17, 21, 27, 0.92);
+  background: var(--ink-2);
   backdrop-filter: blur(18px) saturate(145%);
 }
 .replay-transport button {
@@ -1101,9 +1088,9 @@ onBeforeUnmount(() => {
   gap: 4px;
   padding: 0;
   border: 0;
-  border-radius: 11px;
+  border-radius: 6px;
   background: transparent;
-  color: #dfe5eb;
+  color: var(--rule);
 }
 .replay-transport button:hover {
   background: #ffffff0d;
@@ -1121,7 +1108,7 @@ onBeforeUnmount(() => {
 .replay-transport code {
   margin-left: 5px;
   color: #edf1f5;
-  font-size: 0.69rem;
+  font-size: 0.86rem;
   font-variant-numeric: tabular-nums;
 }
 .replay-transport code span {
@@ -1131,7 +1118,7 @@ onBeforeUnmount(() => {
   flex: 1;
 }
 .transport-rate {
-  font-size: 0.58rem;
+  font-size: 0.8rem;
   font-weight: 750;
 }
 .playback-menu {
@@ -1145,7 +1132,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   background: transparent;
   color: #b9c2cc;
-  font-size: 0.7rem;
+  font-size: 0.94rem;
   font-weight: 700;
 }
 .playback-menu button:hover,
@@ -1159,7 +1146,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 10px 16px 12px;
   border: 1px solid #dfe4e9;
-  border-radius: 14px;
+  border-radius: 6px;
   background: #fff;
   box-shadow: 0 8px 24px #1822300a;
 }
@@ -1176,11 +1163,11 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 .replay-timeline__labels strong {
-  font-size: 0.72rem;
+  font-size: 0.94rem;
 }
 .replay-timeline__labels small {
-  color: #7c8590;
-  font-size: 0.62rem;
+  color: var(--slate);
+  font-size: 0.86rem;
   font-variant-numeric: tabular-nums;
 }
 .replay-track {
@@ -1208,9 +1195,9 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 8px 10px;
   border: 1px solid #e2e7ec;
-  border-radius: 11px;
-  background: #f8fafb;
-  color: #242a31;
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink-3);
   text-align: left;
 }
 .replay-events > button:hover,
@@ -1225,9 +1212,9 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   border-radius: 9px;
-  background: #e8eef5;
+  background: var(--shade);
   color: #526170;
-  font-size: 0.68rem;
+  font-size: 0.86rem;
   font-weight: 760;
 }
 .replay-events__copy {
@@ -1242,12 +1229,12 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 .replay-events__copy strong {
-  font-size: 0.68rem;
+  font-size: 0.86rem;
 }
 .replay-events__copy small,
 .replay-events time {
-  color: #737e89;
-  font-size: 0.56rem;
+  color: var(--slate);
+  font-size: 0.8rem;
 }
 .replay-events time {
   font-variant-numeric: tabular-nums;
@@ -1261,8 +1248,8 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: linear-gradient(
     90deg,
-    #1266c4 var(--timeline-progress),
-    #dfe5eb var(--timeline-progress)
+    var(--ink) var(--timeline-progress),
+    var(--rule) var(--timeline-progress)
   );
   content: '';
 }
@@ -1313,14 +1300,14 @@ onBeforeUnmount(() => {
   background: #ff7b72;
 }
 .replay-point:focus-visible {
-  box-shadow: 0 0 0 4px #1266c43d;
+  box-shadow: 0 0 0 4px var(--ink) 3d;
 }
 .replay-loading,
 .replay-state {
   height: 100%;
   min-height: 0;
   grid-row: 1/-1;
-  border-radius: 18px;
+  border-radius: 6px;
 }
 .replay-loading {
   background: linear-gradient(100deg, #f1f3f5 20%, #e7ebef 40%, #f1f3f5 60%);
@@ -1336,7 +1323,7 @@ onBeforeUnmount(() => {
   color: #707782;
 }
 .replay-state span {
-  font-size: 0.72rem;
+  font-size: 0.94rem;
 }
 .replay-experience:fullscreen {
   height: 100dvh;
@@ -1354,11 +1341,11 @@ onBeforeUnmount(() => {
   gap: 3px;
 }
 .settings-section > header strong {
-  font-size: 0.8rem;
+  font-size: 1.05rem;
 }
 .settings-section > header span {
-  color: #747d88;
-  font-size: 0.66rem;
+  color: var(--slate);
+  font-size: 0.86rem;
   line-height: 1.4;
 }
 .settings-modes {
@@ -1366,27 +1353,27 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(4, 1fr);
   gap: 5px;
   padding: 4px;
-  border-radius: 12px;
-  background: #e5eaf0;
+  border-radius: 6px;
+  background: var(--shade);
 }
 .settings-modes button {
   min-height: 38px;
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: #66707b;
-  font-size: 0.68rem;
+  color: var(--slate);
+  font-size: 0.86rem;
   font-weight: 720;
 }
 .settings-modes button.active {
   background: #fff;
-  color: #1266c4;
+  color: var(--ink);
   box-shadow: 0 2px 7px #11182716;
 }
 .settings-list {
   overflow: hidden;
   border: 1px solid #e1e5ea;
-  border-radius: 13px;
+  border-radius: 6px;
   background: #fff;
 }
 .settings-list label {
@@ -1397,7 +1384,7 @@ onBeforeUnmount(() => {
   gap: 12px;
   padding: 0 12px;
   color: #39414a;
-  font-size: 0.72rem;
+  font-size: 0.94rem;
 }
 .settings-list label + label {
   border-top: 1px solid #edf0f3;
@@ -1408,7 +1395,7 @@ onBeforeUnmount(() => {
 }
 .settings-segmented > span {
   color: #555f6a;
-  font-size: 0.7rem;
+  font-size: 0.94rem;
   font-weight: 700;
 }
 .settings-segmented > div {
@@ -1416,21 +1403,21 @@ onBeforeUnmount(() => {
   grid-template-columns: 1fr 1fr;
   gap: 4px;
   padding: 4px;
-  border-radius: 12px;
-  background: #e5eaf0;
+  border-radius: 6px;
+  background: var(--shade);
 }
 .settings-segmented button {
   min-height: 38px;
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: #66707b;
-  font-size: 0.68rem;
+  color: var(--slate);
+  font-size: 0.86rem;
   font-weight: 720;
 }
 .settings-segmented button.active {
   background: #fff;
-  color: #1266c4;
+  color: var(--ink);
   box-shadow: 0 2px 7px #11182716;
 }
 @keyframes shimmer {
@@ -1523,17 +1510,17 @@ onBeforeUnmount(() => {
 <style scoped>
 .replay-workspace {
   gap: 0;
-  background: #f4f6f8;
+  background: var(--paper);
 }
 .replay-header {
   min-height: 56px;
   gap: 22px;
   padding: 0 18px;
-  border-bottom: 1px solid #dbe1e6;
-  background: #f7f9fa;
+  border-bottom: 1px solid var(--rule);
+  background: var(--paper);
 }
 .replay-header__identity strong {
-  font-size: 0.9rem;
+  font-size: 1.05rem;
 }
 .replay-header__outcome {
   gap: 28px;
@@ -1548,7 +1535,7 @@ onBeforeUnmount(() => {
 .replay-grid {
   grid-template-columns: minmax(0, 1.8fr) minmax(246px, 0.55fr);
   gap: 0;
-  border-bottom: 1px solid #242a31;
+  border-bottom: 1px solid var(--ink-3);
 }
 .replay-player {
   grid-template-rows: minmax(0, 1fr) 50px;
@@ -1580,22 +1567,22 @@ onBeforeUnmount(() => {
 .replay-court {
   min-width: 0;
   border-radius: 0 !important;
-  border-left: 1px solid #29313a;
+  border-left: 1px solid var(--ink-3);
   box-shadow: none !important;
 }
 .replay-timeline {
   padding: 9px 18px;
   border: 0;
   border-radius: 0;
-  background: #f8fafb;
+  background: var(--paper);
   box-shadow: none;
 }
 .replay-track::before {
   height: 3px;
   background: linear-gradient(
     90deg,
-    #0670df var(--timeline-progress),
-    #dce2e8 var(--timeline-progress)
+    var(--ink) var(--timeline-progress),
+    var(--rule) var(--timeline-progress)
   );
 }
 .replay-point {

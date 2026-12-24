@@ -1,262 +1,267 @@
 <script setup lang="ts">
 import type { CoachMatchState } from '~/lib/coachDomain'
-import { rosterPositionLabel } from '~/lib/rosterPositions'
 import type { RosterPosition } from '~/lib/coreDomain'
+import { rosterPositionLabel } from '~/lib/rosterPositions'
 import { rallyClipUrl, type StagePlayerCard } from '~/utils/stagePresentation'
+import type StageCurtain from './StageCurtain.vue'
 
-const props = defineProps<{ match: CoachMatchState['match']; player: StagePlayerCard }>()
+const props = defineProps<{
+  match: CoachMatchState['match']
+  player: StagePlayerCard
+  points: number
+  still?: boolean
+}>()
 
-const home = computed(() => props.match.teams[0]?.id === props.player.teamId)
-const team = computed(() => props.match.teams.find(item => item.id === props.player.teamId))
+const PICTURE_MS = 7_500
+const COURT_MS = 11_000
+
 const position = computed(() =>
   props.player.position === 'UNSPECIFIED'
     ? ''
     : (rosterPositionLabel(props.player.position as RosterPosition).split(' · ')[1] ?? ''),
 )
+/** Western names take a line each; a Chinese name stays in one piece. */
+const nameLines = computed(() => props.player.name.trim().split(/\s+/).slice(0, 3))
 const stats = computed(() => {
   const { player } = props
-  const percent = (value: number | null) => (value === null ? null : Math.round(value * 100))
+  const percent = player.spikeRate === null ? null : Math.round(player.spikeRate * 100)
   return [
-    { label: '擊球', value: player.total, unit: '' },
+    { label: '得分', value: props.points, unit: '' },
     { label: '殺球', value: player.spikes, unit: '' },
-    { label: '殺球成功率', value: player.spikes ? percent(player.spikeRate) : null, unit: '%' },
-    { label: '發球', value: player.serves, unit: '' },
-    { label: '最快發球（約）', value: player.topServeKmh, unit: 'km/h' },
+    { label: '殺球成功', value: player.spikes ? percent : null, unit: '%' },
+    { label: '最快發球', value: player.topServeKmh, unit: 'km/h' },
     { label: '接球', value: player.receives, unit: '' },
-    { label: '舉球', value: player.sets, unit: '' },
-    { label: '攔網', value: player.blocks, unit: '' },
+    { label: '發球', value: player.serves, unit: '' },
   ]
-    .filter(item => item.value)
-    .slice(0, 6)
+    .filter(stat => stat.value)
+    .slice(0, 3)
 })
 
-const LEAD_SECONDS = 1.6
-const TAIL_SECONDS = 1.8
 const clip = computed(() => {
-  const rally = props.match.rallies.find(item => item.id === props.player.highlight?.rallyId)
-  return rally ? rallyClipUrl(rally) : null
+  const highlight = props.player.highlight
+  const rally = props.match.rallies.find(item => item.id === highlight?.rallyId)
+  const url = rally ? rallyClipUrl(rally) : null
+  return url && highlight
+    ? {
+        url,
+        hit: highlight.atSeconds,
+        from: Math.max(0, highlight.atSeconds - 1.8),
+        to: highlight.atSeconds + 1.8,
+        aim: `${15 + 70 * Math.min(1, Math.max(0, highlight.along))}% 50%`,
+      }
+    : null
 })
-/** The panel shows part of the picture: aim it at the end where the player hits. */
-const aim = computed(() => 15 + 70 * Math.min(1, Math.max(0, props.player.highlight?.along ?? 0.5)))
-const start = computed(() => Math.max(0, (props.player.highlight?.atSeconds ?? 0) - LEAD_SECONDS))
-function rewind(event: Event) {
-  const video = event.target as HTMLVideoElement
-  video.currentTime = start.value
-  void video.play().catch(() => undefined)
+const curtain = useTemplateRef<InstanceType<typeof StageCurtain>>('curtain')
+const caption = computed(() => (props.player.spikes ? '殺球路線' : '發球路線'))
+const showsCourt = ref(!clip.value)
+const emit = defineEmits<{ court: [shown: boolean] }>()
+watch(showsCourt, shown => emit('court', shown), { immediate: true })
+
+let timer: ReturnType<typeof setTimeout> | undefined
+/** The camera pulls focus between the player's best moment and the court behind it. */
+async function openPicture() {
+  await curtain.value?.pull(0, 1)
+  showsCourt.value = false
+  if (props.player.routes.length) timer = setTimeout(() => void openCourt(), PICTURE_MS)
 }
-function loop(event: Event) {
-  const video = event.target as HTMLVideoElement
-  if (video.currentTime > (props.player.highlight?.atSeconds ?? 0) + TAIL_SECONDS) rewind(event)
+async function openCourt() {
+  showsCourt.value = true
+  await curtain.value?.pull(1, 0)
+  timer = setTimeout(() => void openPicture(), COURT_MS)
 }
-const nameSize = computed(() =>
-  Math.min(132, Math.max(58, 2100 / Math.max(1, props.player.name.length))),
-)
+function ready() {
+  if (!timer) timer = setTimeout(() => void openPicture(), props.still ? 0 : 500)
+}
+onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <div class="player" :class="{ away: !home }">
-    <video
-      v-if="clip"
-      class="player__video"
-      :style="{ objectPosition: `${aim}% 50%` }"
-      :src="clip"
-      muted
-      playsinline
-      @loadedmetadata="rewind"
-      @timeupdate="loop"
-      @ended="rewind"
+  <div class="player">
+    <StageCurtain ref="curtain" :initial="[0, 1920]" blurred :still="still">
+      <div v-if="clip" class="player__picture">
+        <StageClip
+          :src="clip.url"
+          :from="clip.from"
+          :to="clip.to"
+          :hit="clip.hit"
+          :style="{ objectPosition: clip.aim }"
+          loop
+          @ready="ready"
+        />
+      </div>
+    </StageCurtain>
+    <div class="player__light" />
+    <StageFit
+      class="player__number"
+      :text="player.jersey"
+      :size="250"
+      :width="470"
+      :weight="780"
+      :widest="104"
     />
-    <div class="player__panel" />
-    <div class="player__number">{{ player.jersey }}</div>
-    <div class="player__head">
-      <span
-        >{{ team?.name }}<template v-if="position"> / {{ position }}</template></span
-      >
-      <h1 :style="{ fontSize: `${nameSize}px` }">
-        <i v-for="(word, index) in player.name.split(' ')" :key="index"
-          ><b :style="{ animationDelay: `${0.45 + index * 0.09}s` }">{{ word }}</b></i
-        >
-      </h1>
-    </div>
-    <dl v-if="stats.length" class="player__stats">
-      <div
-        v-for="(stat, index) in stats"
-        :key="stat.label"
-        :style="{ animationDelay: `${0.8 + index * 0.08}s` }"
-      >
+    <h1>
+      <StageFit
+        v-for="(line, index) in nameLines"
+        :key="line"
+        :text="line"
+        :size="nameLines.length > 1 ? 66 : 100"
+        :width="560"
+        :weight="700"
+        :widest="102"
+        :style="{ animationDelay: `${0.45 + index * 0.06}s` }"
+      />
+    </h1>
+    <p v-if="position">{{ position }}</p>
+    <dl v-if="stats.length">
+      <div v-for="(stat, index) in stats" :key="stat.label" :style="{ '--i': index }">
         <dt>{{ stat.label }}</dt>
         <dd>
-          <BitsCountUp :to="stat.value ?? 0" :delay="0.9 + index * 0.08" :duration="1.1" /><small
+          <BitsCountUp :to="stat.value ?? 0" :delay="0.7" :duration="0.9" /><small
             v-if="stat.unit"
             >{{ stat.unit }}</small
           >
         </dd>
       </div>
     </dl>
-    <p v-else class="player__none">這場還沒有擊球紀錄</p>
-    <div v-if="player.routes.length" class="player__court">
-      <span>{{ player.spikes ? '殺球路線' : '發球路線' }}<em>亮色為得分</em></span>
-      <StageCourt :routes="player.routes" color="var(--team)" :delay="1.5" />
+    <p v-else class="player__none">這場還沒有紀錄</p>
+    <div v-if="showsCourt && player.routes.length" class="player__key">
+      <strong>{{ caption }}</strong
+      ><span><i />得分</span><span class="lost"><i />其他</span>
     </div>
   </div>
 </template>
 
 <style scoped>
 .player {
-  --team: var(--home);
   position: absolute;
   inset: 0;
-  overflow: hidden;
 }
-.player.away {
-  --team: var(--away);
-}
-.player__video {
+.player__picture {
   position: absolute;
-  top: 0;
-  right: 0;
-  width: 1290px;
-  height: 100%;
-  object-fit: cover;
+  inset: 0 0 0 560px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 26%);
+  mask-image: linear-gradient(90deg, transparent, #000 26%);
 }
-.player__panel {
+.player__light {
   position: absolute;
   inset: 0;
-  background: #0b111b;
-  clip-path: polygon(0 0, 1130px 0, 860px 100%, 0 100%);
-  animation: slab 0.6s cubic-bezier(0.7, 0, 0.2, 1) both;
-}
-.player__panel::after {
-  position: absolute;
-  inset: 0;
-  background: var(--team);
-  clip-path: polygon(1096px 0, 1130px 0, 860px 100%, 826px 100%);
-  content: '';
+  background:
+    radial-gradient(
+      620px 640px at 60px 300px,
+      color-mix(in srgb, var(--kit) 34%, transparent),
+      transparent
+    ),
+    linear-gradient(90deg, #0b0d10d9, transparent 46%);
 }
 .player__number {
   position: absolute;
-  top: -72px;
-  left: 60px;
-  color: var(--team);
-  font-size: 560px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  opacity: 0.34;
-  animation: slam 0.55s 0.25s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+  top: 178px;
+  left: 98px;
+  background: linear-gradient(#fff 35%, #ffffff8c);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: up 0.7s 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-.player__head {
+.player h1 {
   position: absolute;
-  top: 300px;
-  left: 90px;
-  width: 860px;
-}
-.player__head span {
-  color: #ffd60a;
-  font-size: 40px;
-  font-weight: 700;
-}
-.player__head h1 {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 0.24em;
-  margin: 6px 0 0;
-  font-weight: 800;
-  line-height: 0.98;
-}
-.player__head h1 i {
-  overflow: hidden;
-  padding-bottom: 0.14em;
-  font-style: normal;
-}
-.player__head h1 b {
-  display: block;
-  font-weight: 800;
-  animation: rise 0.55s cubic-bezier(0.2, 0.9, 0.2, 1) both;
-}
-.player__stats {
-  position: absolute;
-  bottom: 84px;
-  left: 90px;
-  width: 760px;
+  top: 456px;
+  left: 110px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 34px 26px;
+  gap: 8px;
   margin: 0;
 }
-.player__stats div {
-  padding-top: 12px;
-  border-top: 4px solid var(--team);
-  animation: rise 0.5s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+.player h1 span {
+  animation: up 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-.player__stats dt {
-  color: #b9c4d1;
-  font-size: 27px;
-  font-weight: 600;
-}
-.player__stats dd {
-  margin: 0;
-  font-size: 104px;
-  font-weight: 700;
-  line-height: 1.02;
-}
-.player__stats small {
-  margin-left: 8px;
-  color: #dbe3ec;
-  font-size: 34px;
-}
-.player__none {
+.player p {
   position: absolute;
-  bottom: 120px;
-  left: 90px;
+  top: 636px;
+  left: 110px;
   margin: 0;
-  color: #b9c4d1;
-  font-size: 42px;
+  color: var(--mist);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1;
+  animation: up 0.6s 0.6s both;
 }
-.player__court {
+.player .player__none {
+  top: 880px;
+}
+.player dl {
   position: absolute;
-  right: 56px;
-  bottom: 56px;
-  width: 700px;
-  padding: 18px 0 0;
-  border-radius: 10px;
-  background: #0b111bdb;
-  animation: rise 0.5s 1.2s cubic-bezier(0.2, 0.9, 0.2, 1) both;
-}
-.player__court span {
+  bottom: 92px;
+  left: 110px;
   display: flex;
-  justify-content: space-between;
-  padding: 0 30px;
-  font-size: 32px;
-  font-weight: 700;
+  margin: 0;
 }
-.player__court em {
-  color: #b9c4d1;
-  font-size: 24px;
-  font-style: normal;
+.player dl div {
+  min-width: 128px;
+  padding: 0 34px;
+  border-left: 1px solid #ffffff33;
+  animation: up 0.6s calc(0.6s + var(--i) * 0.07s) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.player dl div:first-child {
+  padding-left: 0;
+  border: 0;
+}
+.player dt {
+  color: var(--mist);
+  font-size: 26px;
   font-weight: 500;
 }
-@keyframes slab {
-  from {
-    transform: translateX(-100%);
-  }
+.player dd {
+  margin: 8px 0 0;
+  font-size: 88px;
+  font-stretch: 92%;
+  font-weight: 720;
+  line-height: 1;
+  white-space: nowrap;
 }
-@keyframes slam {
+.player small {
+  margin-left: 5px;
+  color: var(--mist);
+  font-size: 30px;
+  font-weight: 500;
+}
+.player__key {
+  position: absolute;
+  top: 92px;
+  right: 110px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 34px;
+  font-size: 28px;
+  font-weight: 500;
+  animation: up 0.5s 0.6s both;
+}
+.player__key strong {
+  font-size: 32px;
+  font-weight: 650;
+}
+.player__key span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.player__key i {
+  width: 34px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--kit);
+}
+.player__key .lost {
+  color: var(--mist);
+}
+.player__key .lost i {
+  height: 3px;
+  background: #ffffff73;
+}
+@keyframes up {
   from {
     opacity: 0;
-    transform: scale(1.7);
-  }
-}
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(70px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .player * {
-    animation-duration: 1ms !important;
-    animation-delay: 0s !important;
+    transform: translateY(28px);
   }
 }
 </style>

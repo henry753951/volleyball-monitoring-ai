@@ -15,7 +15,7 @@ The signature is a continuous media rail: score, video, key points and analysis 
 
 **Key Characteristics:**
 
-- Content-first iPad screens with compact translucent chrome.
+- Content-first iPad screens under one graphite bar.
 - A deep graphite PC workstation with one uninterrupted video/timeline composition.
 - Signal colors reserved for transport and processing state.
 - Dense lists and rails in place of explanatory cards.
@@ -23,19 +23,35 @@ The signature is a continuous media rail: score, video, key points and analysis 
 
 ## Colors
 
-Coach surfaces use cool white and pale blue-gray under daylight or arena lighting. Annotation surfaces use neutral graphite so video remains the visual authority. Blue denotes selectable/AI-ready state, green denotes committed mapping or immutable submission, amber denotes active processing/buffering and red is reserved for errors, destructive actions and the playhead.
+The tokens live in `app/assets/css/main.css`. Everything is graphite, white and gray; the match picture brings the colour. Only four things may be coloured: the home kit (`--home`), the away kit (`--away`), the ball (`--ball`) and what is on air (`--onair`). The director sets both kit colours; on the big screen they arrive with the cue.
 
-**The State Has One Color Rule.** A state color keeps the same meaning across list, timeline, badge and control; decoration never borrows it.
+**The Thin Colour Rule.** A kit colour is an edge, an underline, a bar or a route. It never fills a panel; at most it fades out behind the leading row.
+
+**The State Has One Color Rule.** Green means "next" on the director's desk and red means "on air". Neither is used for anything else there.
 
 ## Typography
 
-Use the platform system stack so Chinese and Latin labels retain native metrics on iPad and Windows. Scores and page titles use stronger weight and tighter tracking; body copy stays near zero tracking; timecodes, frame indices and track IDs alone may use a tabular monospace stack.
+Figures, and all text on the big screen, use Archivo Variable (`--figures`), with Noto Sans TC for Chinese on the big screen. Coach and director pages keep the platform stack for text. A long name first gets narrower letters and only then smaller ones (`fitText`).
 
-**The Measurement Type Rule.** Monospace is for time, frame, revision and track identifiers only—not for product personality.
+**The Measurement Type Rule.** Monospace is for time, frame, revision and track identifiers only, not for product personality.
+
+## Big screen
+
+The stage is always 1920x1080 and scaled to its window. There are three layers: the arena out of focus (`StageBackdrop`), one court in three dimensions (`StageCourt`) and the picture (`StageCurtain`).
+
+- From a picture to a board the camera pulls focus, and back again.
+- From one picture to another a thin line draws the new picture over the old one. Nothing opens before the first frame is there.
+- From board to board only the camera above the court moves.
+- The two team plates are never replaced. The score in the corner grows into the headline of a board and shrinks back.
+- All of it uses the timing in `app/lib/stageMotion.ts`.
+
+## Score sheet
+
+Rallies are shown as the scorer writes them (`Scoresheet`): one box per rally with the new score of the side that won it, home high and away low. It replaces long rally lists on the coach pages and the director's desk.
 
 ## Layout
 
-Coach screens use one compact top toolbar, a content canvas and a three-destination bottom tab bar in match context. Lists expose score and status at the outer level. Rally replay gives the media/court workspace most of the viewport and moves overlay options into a secondary drawer.
+Coach screens use one top bar with the match title and the four sections, and give the rest to the content. Every page fits the viewport; only lists scroll. The director's desk sizes both monitors from the height of the window, so the take button is always visible.
 
 The Annotation workstation uses a thin window-style toolbar, a video workspace with a fixed but resizable-feeling inspector, a transport row, buffer rail, editable timeline and compact command deck. No nested card grid is used inside the editor.
 
@@ -43,13 +59,13 @@ The Annotation workstation uses a thin window-style toolbar, a video workspace w
 
 ## Elevation & Depth
 
-Coach chrome floats using translucent material and a soft offset shadow only where content passes underneath. Content surfaces are primarily separated by tone and spacing. Annotation depth is tonal: video black, editor graphite, inspector charcoal and floating popovers one step lighter.
+Content surfaces are primarily separated by tone and spacing. Annotation depth is tonal: video black, editor graphite, inspector charcoal and floating popovers one step lighter.
 
 **The Chrome Floats, Content Does Not Rule.** Shadows belong to toolbars, drawers and transient surfaces; ordinary rows stay flat.
 
 ## Shapes
 
-Large product surfaces use gently continuous 14–18px corners on iPad. Compact PC controls use 6–9px corners. Pills are limited to short status badges and segmented controls. Timeline masks stay low-radius so duration remains visually measurable.
+Corners are small: 3–6px on controls and panels, 10px on the one leading panel of the home page. Pills are limited to short status badges and segmented controls. Timeline masks stay low-radius so duration remains visually measurable.
 
 ## Do's and Don'ts
 
