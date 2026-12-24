@@ -94,19 +94,21 @@ const leaders = computed(() =>
     : null,
 )
 
-/** Every board says what it would show right now, so nobody has to open it to find out. */
+/**
+ * Every board says what it would show right now. One without figures cannot be chosen, so an empty
+ * board never reaches the audience.
+ */
 const boards = computed(() => {
   const current = match.value
   if (!current || !teams.value) return []
   const results = stageSets(current)
   const score = stageScore(current, null)
-  const spikes = analytics.data.value
-    ? stageTeamRows(current, analytics.data.value).find(row => row.label === '殺球得分')
-    : undefined
+  const compared = analytics.data.value ? stageTeamRows(current, analytics.data.value) : []
+  const spikes = compared.find(row => row.label === '殺球得分')
   const best = [...(leaders.value?.home ?? []), ...(leaders.value?.away ?? [])].toSorted(
     (left, right) => right.points - left.points,
   )[0]
-  const items: { scene: StageScene; label: string; detail: string }[] = [
+  const items: { scene: StageScene; label: string; detail: string; empty?: boolean }[] = [
     { scene: { kind: 'live' }, label: '比賽畫面', detail: '直播或整場回放' },
     {
       scene: { kind: 'card' },
@@ -117,6 +119,7 @@ const boards = computed(() => {
       scene: { kind: 'sets' },
       label: '局數比分',
       detail: score ? `局數 ${score.home.sets}：${score.away.sets}` : '',
+      empty: !results.some(set => set.home + set.away > 0),
     },
     {
       scene: { kind: 'flow', setNumber: setNumber.value },
@@ -125,16 +128,19 @@ const boards = computed(() => {
         .filter(set => set.number === setNumber.value)
         .map(set => `${set.home}：${set.away}`)
         .join('')}`,
+      empty: !sheet.value?.points.some(point => point.winner),
     },
     {
       scene: { kind: 'teams' },
       label: '兩隊比較',
       detail: spikes ? `殺球得分 ${spikes.home}：${spikes.away}` : '還沒有數據',
+      empty: !compared.length,
     },
     {
       scene: { kind: 'leaders' },
       label: '得分排行',
       detail: best ? `#${best.jersey} ${best.points} 分領先` : '還沒有得分紀錄',
+      empty: !best,
     },
   ]
   return items
@@ -246,6 +252,7 @@ const playerReels = computed(() =>
             type="button"
             class="cue"
             :class="cueState(item.scene)"
+            :disabled="item.empty"
             @click="pick(item.scene)"
           >
             <strong>{{ item.label }}</strong
@@ -283,6 +290,7 @@ const playerReels = computed(() =>
                 ><span>{{ item.name }}</span>
               </button>
             </div>
+            <p v-if="!squad.players.length">名單裡還沒有球員，到控制台編輯場次加入。</p>
           </section>
           <p v-if="!squads.length" class="empty">
             {{ analytics.error.value ? '球員資料載入失敗，會自動再試。' : '載入球員中' }}
@@ -762,6 +770,11 @@ const playerReels = computed(() =>
   font-size: 0.76rem;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.squads section > p {
+  margin: 0;
+  color: var(--mist);
+  font-size: 0.88rem;
 }
 .squads section > div {
   display: grid;

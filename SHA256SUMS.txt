@@ -728,7 +728,7 @@ eaf47d314bf6aa6d16a4820f0a571c16cec5e7b25eb33b2e30c5bde638590424  ./web/app/lib/
 4e246253db39c664cf003c1d505f95bf975f1f8560580278deb636c62c09ef79  ./web/app/pages/annotate/[matchId].vue
 fe032879a11926928cb20d115e0ddc281d030023d7ebed03c97a24ee2ee877bf  ./web/app/pages/control/index.vue
 b66ef02530c884f1471ba9b882bff323dd151c213071958efd3b62a668fcec1c  ./web/app/pages/control/jobs.vue
-c4af8e5b6b2f0e61d055303799d976d43585ced5e323ea5bb1a2915fd5dc48f3  ./web/app/pages/director/[matchId].vue
+20dd947c8e32914b5fabf081a6155bc1a7dad6e03bb28617926b7b0b3cb03f0d  ./web/app/pages/director/[matchId].vue
 3b57d31b0166427e3136d5989ea0c7a1a2d2ca47a97dabe1a04699ba32376c68  ./web/app/pages/index.vue
 52d37cadffee9243161feeb92cb416ce44e5f16f9a6208b601dd00a168ba8d70  ./web/app/pages/login.vue
 69a0f7dd20a08ee17460b15c5d24c93b9150a59017c75e8ecc1b419f0a7cb9f3  ./web/app/pages/matches/[matchId]/history.vue
