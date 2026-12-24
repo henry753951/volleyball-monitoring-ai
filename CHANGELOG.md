@@ -1,5 +1,28 @@
 # Changelog
 
+## [2.3.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.2.1...v2.3.0) (2026-12-24)
+
+
+### Features
+
+* **web:** redesign the big screen, director's desk and coach pages ([e6b4be6](https://github.com/henry753951/volleyball-monitoring-ai/commit/e6b4be639888b999af6fd48e9b3b826ee4eb9500))
+* **web:** redesign the big screen, director's desk and coach pages ([bc51c54](https://github.com/henry753951/volleyball-monitoring-ai/commit/bc51c545aac08a8611577f8114a853fe8cd512aa))
+
+
+### Bug Fixes
+
+* **web:** draw the routes again only when they change ([ae57b2c](https://github.com/henry753951/volleyball-monitoring-ai/commit/ae57b2cff3ec0a19ec546ad2db6c1a7fa811c4f9))
+* **web:** enable highlight exports right away and thin out crowded route maps ([5b1190b](https://github.com/henry753951/volleyball-monitoring-ai/commit/5b1190bb07f18e147af01ca260ccfa478aaddf0e))
+* **web:** give the list of hits its height back and enlarge small buttons ([d2670f4](https://github.com/henry753951/volleyball-monitoring-ai/commit/d2670f4da624750fce6b5cbb3c2b97cd1b467a6c))
+* **web:** keep boards without figures off the big screen ([095df4a](https://github.com/henry753951/volleyball-monitoring-ai/commit/095df4a75bb8fdc1d858e2a8acbaa0fe80780ee9))
+* **web:** let the director's cues reach the big screen again ([aceea3f](https://github.com/henry753951/volleyball-monitoring-ai/commit/aceea3f98cf2adfcfbb15caa2d60d2a1e7a7351b))
+* **web:** let the director's cues reach the big screen again ([687c86e](https://github.com/henry753951/volleyball-monitoring-ai/commit/687c86e5142c7706d4f316cdeb07e5ea09d929bc))
+
+
+### Maintenance
+
+* refresh checksums ([5cff6e6](https://github.com/henry753951/volleyball-monitoring-ai/commit/5cff6e6563a73f5797c4de6a46c368fe83fc2bcb))
+
 ## [2.2.1](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.2.0...v2.2.1) (2026-12-24)
 
 
