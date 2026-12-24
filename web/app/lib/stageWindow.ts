@@ -27,3 +27,22 @@ export async function openStageWindow(url: string): Promise<boolean> {
     : 'popup,width=1280,height=720'
   return window.open(url, 'vollyai-stage', features) !== null
 }
+
+/**
+ * Brings the big screen to the front without loading it again: the audience may be watching. Only
+ * the window that opened it can do so; from another one the browser answers with a new empty window.
+ */
+export function raiseStageWindow(): boolean {
+  const opened = window.open('', 'vollyai-stage')
+  if (!opened) return false
+  try {
+    if (opened.location.href === 'about:blank') {
+      opened.close()
+      return false
+    }
+  } catch {
+    return false
+  }
+  opened.focus()
+  return true
+}

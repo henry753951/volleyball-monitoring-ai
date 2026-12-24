@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ReplayContactEvent } from '~/lib/coachDomain'
-import { replayBallEventKindKey, replayBallEventLabel } from './replayBallEventPresentation'
+import { replayBallEventKindKey, replayBallEventKindLabel } from './replayBallEventPresentation'
 
 function event(
   sequence_index: number,
@@ -28,8 +28,8 @@ describe('replay ball-event presentation', () => {
     expect(replayBallEventKindKey(events, events[1]!)).toBe('serve_receive')
     expect(replayBallEventKindKey(events, events[3]!)).toBe('spike_receive')
     expect(replayBallEventKindKey(events, events[5]!)).toBe('receive')
-    expect(replayBallEventLabel(events, events[3]!)).toBe('接殺 · 失敗')
-    expect(replayBallEventLabel(events, events[4]!)).toBe('HIT')
+    expect(replayBallEventKindLabel(events, events[3]!)).toBe('接殺')
+    expect(replayBallEventKindLabel(events, events[4]!)).toBe('HIT')
   })
 
   it('reads the type of an unlabelled hit from its hitter and keeps human labels', () => {
@@ -44,7 +44,7 @@ describe('replay ball-event presentation', () => {
       hit(event(5, 'contact'), 'standing'),
     ]
 
-    expect(events.map(item => replayBallEventLabel(events, item))).toEqual([
+    expect(events.map(item => replayBallEventKindLabel(events, item))).toEqual([
       '發球',
       '接發',
       '舉球',

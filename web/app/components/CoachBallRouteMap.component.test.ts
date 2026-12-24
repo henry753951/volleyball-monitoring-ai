@@ -24,125 +24,91 @@ const events: CoachPlayerActionEvent[] = [
 ]
 
 describe('CoachBallRouteMap', () => {
-  it('renders a directional route with distinct start and landing endpoints', () => {
+  it('draws a route from where it was hit to where it landed, without clamping', () => {
     const wrapper = mount(CoachBallRouteMap, { props: { events, label: '殺球' } })
 
-    expect(wrapper.findAll('.route-line')).toHaveLength(1)
-    expect(wrapper.findAll('.route-marker')).toHaveLength(1)
-    expect(wrapper.findAll('.route-marker-label')).toHaveLength(0)
-    expect(wrapper.findAll('.route-path-base')).toHaveLength(0)
-    expect(wrapper.find('.route-path-flow').attributes('marker-end')).toMatch(
-      /^url\(#.+-route-arrow\)$/,
-    )
-    expect(Number(wrapper.find('.route-start').attributes('cx'))).toBeCloseTo(-10.8)
-    expect(Number(wrapper.find('.route-start').attributes('cy'))).toBeCloseTo(21.6)
-    expect(Number(wrapper.find('.route-end').attributes('cx'))).toBeCloseTo(187.2)
-    expect(Number(wrapper.find('.route-end').attributes('cy'))).toBeCloseTo(71.1)
-    expect(wrapper.text()).toContain('1 條完整球路 · 1 個落點')
+    expect(wrapper.findAll('.route')).toHaveLength(1)
+    expect(Number(wrapper.find('.route__start').attributes('cx'))).toBeCloseTo(-108)
+    expect(Number(wrapper.find('.route__start').attributes('cy'))).toBeCloseTo(216)
+    expect(Number(wrapper.find('.route__end').attributes('cx'))).toBeCloseTo(1872)
+    expect(Number(wrapper.find('.route__end').attributes('cy'))).toBeCloseTo(711)
+    expect(wrapper.text()).toContain('1 條球路 · 1 個落點')
   })
 
-  it('keeps readable side fallbacks while rally metadata is still loading', () => {
-    const wrapper = mount(CoachBallRouteMap, { props: { events, label: '殺球' } })
-
-    expect(wrapper.text()).toContain('左側')
-    expect(wrapper.text()).toContain('右側')
-    expect(wrapper.text()).not.toContain('—')
-  })
-
-  it('labels only the canonical teams assigned to each court side', () => {
+  it('does not turn the court for the side of the hit', () => {
     const wrapper = mount(CoachBallRouteMap, {
+      props: { events: [{ ...events[0]!, courtSide: 'right' }], label: '殺球' },
+    })
+    expect(Number(wrapper.find('.route__start').attributes('cx'))).toBeCloseTo(-108)
+  })
+
+  it('leaves out a position far outside the hall', () => {
+    const wrapper = mount(CoachBallRouteMap, {
+      props: { events: [{ ...events[0]!, routeStart: { x: -48, y: 518 } }], label: '殺球' },
+    })
+    expect(wrapper.findAll('.route')).toHaveLength(0)
+    expect(wrapper.text()).toContain('0 條球路 · 1 個落點')
+    expect(wrapper.text()).toContain('沒有球路')
+  })
+
+  it('names both sides, with a plain word until the teams are known', () => {
+    const plain = mount(CoachBallRouteMap, { props: { events, label: '殺球' } })
+    expect(plain.text()).toContain('左側')
+    expect(plain.text()).toContain('右側')
+    const named = mount(CoachBallRouteMap, {
       props: {
         events,
         label: '殺球',
         sideLabels: {
-          left: { teamShortName: 'IRI' },
+          left: { teamShortName: 'IRI', teamName: 'Iran' },
           right: { teamShortName: 'PAK' },
         },
       },
     })
-
-    expect(wrapper.findAll('.court-side-name')).toHaveLength(2)
-    expect(wrapper.text()).toContain('IRI')
-    expect(wrapper.text()).toContain('PAK')
-    expect(wrapper.findAll('.court-side-scope')).toHaveLength(0)
-    expect(wrapper.text()).not.toContain('[選手方]')
-    expect(wrapper.text()).not.toContain('[隊伍方]')
+    expect(named.text()).toContain('Iran')
+    expect(named.text()).toContain('PAK')
   })
 
-  it('shows the current selection role beside the owning court side', () => {
+  it('marks a failed hit with a cross', () => {
     const wrapper = mount(CoachBallRouteMap, {
-      props: {
-        events,
-        label: '殺球',
-        subjectSide: 'left',
-        sideLabels: {
-          left: { teamShortName: 'IRI', subjectRole: 'player' },
-          right: { teamShortName: 'ALG' },
-        },
-      },
+      props: { events: [{ ...events[0]!, outcome: 'lost' }], label: '殺球' },
     })
-
-    expect(wrapper.get('.court-side-name--left').text().replace(/\s+/g, ' ')).toContain(
-      'IRI [選手側]',
-    )
-    expect(wrapper.text()).toContain('ALG')
-    expect(wrapper.get('.court-side-name--right').text()).not.toContain('選手側')
+    expect(wrapper.get('.route--lost path.route__end').attributes('d')).toContain('L')
+    expect(wrapper.get('.route').attributes('aria-label')).toContain('失敗')
   })
 
-  it('marks a failed route at its landing point', () => {
-    const failedEvent = { ...events[0]!, outcome: 'lost' as const }
-    const wrapper = mount(CoachBallRouteMap, {
-      props: { events: [failedEvent], label: '殺球' },
-    })
-
-    expect(wrapper.find('.route-outcome-lost').exists()).toBe(true)
-    expect(wrapper.find('.route-outcome-glyph').attributes('d')).toContain('L')
-    expect(wrapper.get('.route-hit-target').attributes('aria-label')).toContain('失敗')
-  })
-
-  it('opens the short replay from the route without navigating away', async () => {
+  it('opens the hit and says which one is under the finger', async () => {
     const wrapper = mount(CoachBallRouteMap, { props: { events, label: '殺球' } })
+    const route = wrapper.get('.route')
 
-    await wrapper.get('.route-path-flow').trigger('click')
-
-    expect(wrapper.emitted('select')).toEqual([[events[0]]])
-    expect(wrapper.get('.route-hit-target').attributes('role')).toBe('button')
-    expect(wrapper.get('.route-hit-target').attributes('aria-label')).toContain('開啟短回放')
-  })
-
-  it('switches to a landing heatmap without clamping out-of-court coordinates', async () => {
-    const wrapper = mount(CoachBallRouteMap, { props: { events, label: '全部球種' } })
-
-    await wrapper.get('button:nth-of-type(2)').trigger('click')
-
-    expect(wrapper.findAll('.landing-heat')).toHaveLength(1)
-    expect(Number(wrapper.find('.landing-point').attributes('cx'))).toBeGreaterThan(180)
-    expect(wrapper.find('.route-map__canvas').attributes('data-mode')).toBe('landings')
-  })
-
-  it('preserves canonical route and landing coordinates for either event side', async () => {
-    const wrapper = mount(CoachBallRouteMap, {
-      props: {
-        events: events.map(event => ({ ...event, courtSide: 'right' as const })),
-        label: '殺球',
-      },
-    })
-
-    expect(Number(wrapper.find('.route-start').attributes('cx'))).toBeCloseTo(-10.8)
-    expect(Number(wrapper.find('.route-end').attributes('cx'))).toBeCloseTo(187.2)
-
-    await wrapper.get('button:nth-of-type(2)').trigger('click')
-
-    expect(Number(wrapper.find('.landing-point').attributes('cx'))).toBeCloseTo(187.2)
-  })
-
-  it('reports transient route focus for a linked timeline without changing coordinates', async () => {
-    const wrapper = mount(CoachBallRouteMap, { props: { events, label: '殺球' } })
-
-    await wrapper.get('.route-line').trigger('pointerenter')
-    await wrapper.get('.route-line').trigger('pointerleave')
+    await route.trigger('pointerenter')
+    expect(wrapper.get('header p').text()).toBe('第 3 回合 · 殺球 · 成功')
+    await route.trigger('pointerleave')
+    await route.trigger('click')
 
     expect(wrapper.emitted('focus')).toEqual([[events[0]], [null]])
-    expect(Number(wrapper.find('.route-start').attributes('cx'))).toBeCloseTo(-10.8)
+    expect(wrapper.emitted('select')).toEqual([[events[0]]])
+  })
+
+  it('fades the others only when the chosen hit is on this court', async () => {
+    const wrapper = mount(CoachBallRouteMap, {
+      props: { events, label: '殺球', selectedEventId: 'somewhere-else' },
+    })
+    expect(wrapper.find('.is-faded').exists()).toBe(false)
+  })
+
+  it('counts landings per zone and keeps a ball outside the lines outside', async () => {
+    const wrapper = mount(CoachBallRouteMap, {
+      props: {
+        events: [events[0]!, { ...events[0]!, id: 'route-2', routeEnd: { x: 0.9, y: 0.5 } }],
+        label: '全部球種',
+      },
+    })
+    await wrapper.findAll('header button')[1]!.trigger('click')
+
+    expect(wrapper.find('.route-map__court').attributes('data-mode')).toBe('landings')
+    expect(wrapper.findAll('.landing')).toHaveLength(2)
+    expect(Number(wrapper.find('.landing').attributes('cx'))).toBeCloseTo(1872)
+    expect(wrapper.findAll('.zone-count').map(zone => zone.text())).toEqual(['1'])
   })
 })

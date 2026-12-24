@@ -1,6 +1,9 @@
 <script setup lang="ts">
 const viewerState = useViewerState()
 const pending = ref(false)
+// The server never knows who is signed in; show it once both sides agree.
+const mounted = ref(false)
+onMounted(() => (mounted.value = true))
 
 async function logout() {
   if (pending.value) return
@@ -19,7 +22,12 @@ async function logout() {
 </script>
 
 <template>
-  <button v-if="viewerState.viewer.value" class="auth-session-button" type="button" @click="logout">
+  <button
+    v-if="mounted && viewerState.viewer.value"
+    class="auth-session-button"
+    type="button"
+    @click="logout"
+  >
     {{ pending ? '登出中' : '登出' }}
   </button>
 </template>
@@ -29,20 +37,20 @@ async function logout() {
   min-height: 44px;
   padding: 0 12px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--r2);
   background: transparent;
   color: inherit;
   cursor: pointer;
   font: inherit;
-  font-size: 0.92rem;
-  font-weight: 650;
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
   white-space: nowrap;
 }
 .auth-session-button:hover {
-  background: #ffffff1a;
+  background: var(--edge);
 }
 .auth-session-button:focus-visible {
-  outline: 3px solid var(--ball) !important;
-  outline-offset: -3px;
+  outline-color: var(--ball);
+  outline-offset: -2px;
 }
 </style>

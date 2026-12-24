@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { CoachMatchAnalytics, CoachRally } from '~/lib/coachDomain'
 import {
-  coachIdentityLabel,
   coachRallyContactCount,
   coachRallyNeighbours,
-  playerContactShare,
+  coachRallyScore,
   playerParticipation,
   teamContactCount,
   teamParticipation,
@@ -72,13 +71,6 @@ const analytics = {
 } as CoachMatchAnalytics
 
 describe('coach presentation values', () => {
-  it('shows a roster jersey beside the player name and keeps safe fallbacks', () => {
-    expect(coachIdentityLabel('林嘉偉', '18', 'ID 6')).toBe('#18 林嘉偉')
-    expect(coachIdentityLabel('林嘉偉', null, 'ID 6')).toBe('林嘉偉')
-    expect(coachIdentityLabel(null, '18', 'ID 6')).toBe('#18')
-    expect(coachIdentityLabel(null, null, 'ID 6')).toBe('ID 6')
-  })
-
   it('uses the completed analysis count instead of stale manual contacts', () => {
     expect(coachRallyContactCount(rally)).toBe(8)
   })
@@ -109,10 +101,6 @@ describe('coach presentation values', () => {
       'rally-2',
       'rally-1',
     ])
-  })
-
-  it('computes player share across mapped contact events', () => {
-    expect(playerContactShare(analytics, 'player-a')).toBe(0.75)
   })
 
   it('includes roster and anonymous global identities in a team view', () => {
@@ -146,5 +134,21 @@ describe('coach presentation values', () => {
 
     expect(teamParticipation(legacy, 'team-a')).toBe(1)
     expect(teamContactCount(legacy, 'team-a')).toBe(1)
+  })
+})
+
+describe('coachRallyScore', () => {
+  const rally = (rightTeam: string) =>
+    ({
+      id: 'r',
+      left_score_after: 10,
+      right_score_after: 6,
+      submission: { right_team_id: rightTeam },
+    }) as CoachRally
+  const teams = [{ id: 'home' }, { id: 'away' }]
+  it('keeps the first team first after the sides changed', () => {
+    expect(coachRallyScore({ teams, rallies: [rally('away')] }, 'r')).toEqual({ home: 10, away: 6 })
+    expect(coachRallyScore({ teams, rallies: [rally('home')] }, 'r')).toEqual({ home: 6, away: 10 })
+    expect(coachRallyScore({ teams, rallies: [] }, 'r')).toBeNull()
   })
 })

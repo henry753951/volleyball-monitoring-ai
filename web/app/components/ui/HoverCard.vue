@@ -36,7 +36,7 @@ withDefaults(
     <HoverCardTrigger as-child><slot name="trigger" /></HoverCardTrigger>
     <HoverCardPortal v-if="!disabled">
       <HoverCardContent
-        :class="['ui-hover-card', contentClass]"
+        :class="['surface-dark', 'ui-hover-card', contentClass]"
         :side="side"
         :align="align"
         :side-offset="sideOffset"
@@ -51,14 +51,14 @@ withDefaults(
 
 <style>
 .ui-hover-card {
-  z-index: 1350;
+  z-index: var(--z-tooltip);
   width: min(250px, calc(100vw - 24px));
   overflow: hidden;
-  border: 1px solid #3f3f46;
-  border-radius: 11px;
-  background: #111114;
-  color: #fafafa;
-  box-shadow: 0 18px 48px #000b;
+  border: 1px solid var(--line-2);
+  border-radius: var(--float-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--lift-2);
   transform-origin: var(--reka-hover-card-content-transform-origin);
 }
 .ui-hover-card[data-side='left'] {
@@ -68,23 +68,21 @@ withDefaults(
   --ui-hover-card-offset: -6px;
 }
 .ui-hover-card[data-state='open'] {
-  animation: ui-hover-card-in 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ui-hover-card-in var(--t-base) var(--ease-out) both;
 }
 .ui-hover-card[data-state='closed'] {
-  animation: ui-hover-card-out 110ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: ui-hover-card-out var(--t-fast) var(--ease-in) both;
 }
 .ui-hover-card__arrow {
-  fill: #111114;
+  fill: var(--surface);
 }
 @keyframes ui-hover-card-in {
   from {
     opacity: 0;
-    filter: blur(3px);
     transform: translateX(var(--ui-hover-card-offset, 0)) scale(0.97);
   }
   to {
     opacity: 1;
-    filter: blur(0);
     transform: translateX(0) scale(1);
   }
 }

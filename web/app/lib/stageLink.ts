@@ -30,25 +30,97 @@ export interface StageCue {
   sceneId: string
   scene: StageScene
   scorebug: boolean
+  /** The side of the score in the corner; footage often has its own score on one side. */
+  corner: 'left' | 'right'
   /** Play every newly analysed rally once, then go back to the match. */
   autoReplay: boolean
   /** The colour of each kit; it marks a team everywhere on the big screen. */
   colors: TeamColors
+  layers: StageLayers
+  /** When the scene was put on air, so a replay is not played again long after it. */
+  takenAt: number
 }
 
+/** What the analysis draws over a replay. A live picture has no analysis yet. */
+export interface StageLayers {
+  on: boolean
+  ball: boolean
+  boxes: boolean
+  names: boolean
+}
+export const DEFAULT_LAYERS: StageLayers = { on: true, ball: true, boxes: false, names: true }
+
+/** What is really on the big screen. It differs from the cue once a replay has ended. */
+export interface StageAir {
+  /** The cue it belongs to. */
+  sceneId: string
+  scene: StageScene
+  at: number
+}
+
+export type StageClipState = 'none' | 'loading' | 'ready' | 'failed'
+
+/** Measured on the big screen, once a second. `null` means there is nothing to measure. */
+export interface StageHealth {
+  fps: number | null
+  /** Frames that came too late in the last 5 seconds. */
+  late: number
+  /** Video frames the decoder skipped in the last 5 seconds. */
+  dropped: number
+  bufferS: number | null
+  bitrateKbps: number | null
+  /** Speed of the line while the live stream loads. */
+  downKbps: number | null
+  liveDelayS: number | null
+  /** The scene that was taken or prepared last and still has to load. */
+  clipState: StageClipState
+  clipProgress: number
+  /** That scene waits to go on air by itself. */
+  clipWaiting: boolean
+  /** 0 draws everything; every step up leaves something out on a busy computer. */
+  level: number
+  sceneId: string
+  size: { width: number; height: number }
+  hidden: boolean
+  fullscreen: boolean
+  at: number
+}
+
+/** A small copy of the picture on air for the director's monitor. */
+export interface StagePictureMessage {
+  type: 'picture'
+  jpeg: ArrayBuffer
+  /** What the score needs to agree with the picture. */
+  rallyId: string | null
+  decided: boolean
+  live: boolean
+}
+
+/** A window that is still open on an older version ignores the types it does not know. */
 export type StageMessage =
   | { type: 'cue'; cue: StageCue }
   | { type: 'hello' }
-  | { type: 'alive'; showing: string }
+  | { type: 'alive'; showing: string; air?: StageAir }
   | { type: 'bye' }
+  | { type: 'ask' }
+  | { type: 'ack'; id: string; at: number }
+  | { type: 'prepare'; scene: StageScene | null }
+  | { type: 'layers'; layers: StageLayers }
+  | { type: 'health'; health: StageHealth }
+  | { type: 'failed'; scene: StageScene }
+  | { type: 'watch' }
+  | StagePictureMessage
 
 export const DEFAULT_CUE: StageCue = {
   id: 'start',
   sceneId: 'start',
   scene: { kind: 'live' },
   scorebug: true,
+  corner: 'left',
   autoReplay: true,
   colors: DEFAULT_COLORS,
+  layers: DEFAULT_LAYERS,
+  takenAt: 0,
 }
 
 const SCENE_KINDS = new Set([
@@ -74,11 +146,16 @@ function parseColor(value: unknown, fallback: string) {
   return typeof value === 'string' && HEX.test(value) ? value : fallback
 }
 
-export function parseStageCue(value: unknown): StageCue | null {
-  if (!value || typeof value !== 'object') return null
-  const cue = value as Partial<StageCue>
-  const scene = cue.scene as Record<string, unknown> | undefined
-  if (typeof cue.id !== 'string' || !scene || !SCENE_KINDS.has(String(scene.kind))) return null
+export function parseStageLayers(value: unknown): StageLayers {
+  const layers = (value && typeof value === 'object' ? value : {}) as Partial<StageLayers>
+  const pick = (key: keyof StageLayers) =>
+    typeof layers[key] === 'boolean' ? layers[key] : DEFAULT_LAYERS[key]
+  return { on: pick('on'), ball: pick('ball'), boxes: pick('boxes'), names: pick('names') }
+}
+
+export function parseStageScene(value: unknown): StageScene | null {
+  const scene = value as Record<string, unknown> | null | undefined
+  if (!scene || typeof scene !== 'object' || !SCENE_KINDS.has(String(scene.kind))) return null
   if (scene.kind === 'player' && typeof scene.rosterEntryId !== 'string') return null
   if (scene.kind === 'rally' && typeof scene.rallyId !== 'string') return null
   if (scene.kind === 'flow' && !isNumberOrNull(scene.setNumber)) return null
@@ -89,17 +166,50 @@ export function parseStageCue(value: unknown): StageCue | null {
       (scene.rosterEntryId !== null && typeof scene.rosterEntryId !== 'string'))
   )
     return null
+  return value as StageScene
+}
+
+export function parseStageCue(value: unknown): StageCue | null {
+  if (!value || typeof value !== 'object') return null
+  const cue = value as Partial<StageCue>
+  const scene = parseStageScene(cue.scene)
+  if (typeof cue.id !== 'string' || !scene) return null
   return {
     id: cue.id,
     sceneId: typeof cue.sceneId === 'string' ? cue.sceneId : cue.id,
-    scene: cue.scene as StageScene,
+    scene,
     scorebug: cue.scorebug !== false,
+    corner: cue.corner === 'right' ? 'right' : 'left',
     autoReplay: cue.autoReplay !== false,
     colors: {
       home: parseColor(cue.colors?.home, DEFAULT_COLORS.home),
       away: parseColor(cue.colors?.away, DEFAULT_COLORS.away),
     },
+    layers: parseStageLayers(cue.layers),
+    takenAt: typeof cue.takenAt === 'number' ? cue.takenAt : 0,
   }
+}
+
+export function parseStageAir(value: unknown): StageAir | null {
+  const air = value as Partial<StageAir> | null
+  const scene = parseStageScene(air?.scene)
+  return scene && typeof air?.sceneId === 'string'
+    ? { sceneId: air.sceneId, scene, at: typeof air.at === 'number' ? air.at : 0 }
+    : null
+}
+
+/** Longer than any replay or reel should still be on screen after a reload. */
+const REPLAY_OVER_MS = { rally: 45_000, reel: 90_000 }
+
+/**
+ * What a big screen that just opened has to show. A replay ends by itself, so an old one must not
+ * be played to the audience a second time.
+ */
+export function openingScene(cue: StageCue, air: StageAir | null, now: number): StageScene {
+  const current = air?.sceneId === cue.sceneId ? air : { scene: cue.scene, at: cue.takenAt }
+  const { scene } = current
+  if (scene.kind !== 'rally' && scene.kind !== 'reel') return scene
+  return now - current.at < REPLAY_OVER_MS[scene.kind] ? scene : { kind: 'live' }
 }
 
 /** Scenes that fill the screen with a picture; the others are played on the court. */

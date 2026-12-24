@@ -7,14 +7,19 @@ const props = defineProps<{
   match: CoachMatchState['match']
   /** Another scene covers the replayed match; a live source keeps running. */
   paused?: boolean
+  /** The audience sees the match now. */
+  onAir?: boolean
 }>()
 /** Kept by the parent, so the match goes on where another scene interrupted it. */
 const position = defineModel<number>('position', { default: 0 })
-const emit = defineEmits<{ rally: [value: CoachRally | null]; live: [value: boolean] }>()
+const emit = defineEmits<{
+  rally: [value: CoachRally | null]
+  live: [value: boolean]
+  /** There is something to look at. Without it the big screen shows the teams instead. */
+  picture: [value: boolean]
+}>()
 
 const RETRY_MS = 5_000
-const CLIP_RETRY_MS = 1_000
-const CLIP_RETRY_MAX_MS = 15_000
 const endpoints = usePublicEndpoints()
 const captureId = computed(() => liveCaptureId(props.match))
 const manifestUrl = ref<string | null>(null)
@@ -49,55 +54,150 @@ function onPlaying(value: boolean) {
 }
 watch(playing, value => emit('live', value), { immediate: true })
 
-/** Without a live source the match plays back rally by rally, without the breaks. */
+/**
+ * Without a live source the match plays back rally by rally, without the breaks. The next clip is
+ * loaded behind the current one, and the last picture stays until it can play.
+ */
 const reel = computed(() => (captureId.value ? [] : playableRallies(props.match)))
-const current = computed(() => reel.value[position.value % Math.max(1, reel.value.length)] ?? null)
-const clipUrl = computed(() => (current.value ? rallyClipUrl(current.value) : null))
-watch(current, rally => emit('rally', rally), { immediate: true })
-function next() {
-  position.value += 1
+const at = computed(() => position.value % Math.max(1, reel.value.length))
+interface Player {
+  rally: CoachRally
+  url: string
 }
-/** Clips that cannot be loaded are skipped slowly, so a bad network is not flooded with requests. */
-let failures = 0
-let skip: ReturnType<typeof setTimeout> | undefined
-function skipFailed() {
-  clearTimeout(skip)
-  skip = setTimeout(next, Math.min(CLIP_RETRY_MAX_MS, CLIP_RETRY_MS * 2 ** failures))
-  failures += 1
+function playerAt(index: number): Player | null {
+  const rally = reel.value[index % Math.max(1, reel.value.length)]
+  const url = rally ? rallyClipUrl(rally) : null
+  return rally && url ? { rally, url } : null
 }
-function clipPlaying() {
-  failures = 0
-}
-onBeforeUnmount(() => clearTimeout(skip))
-const clip = useTemplateRef<HTMLVideoElement>('clip')
+const wanted = computed(() => playerAt(at.value))
+/** The clip on screen. It changes only when the wanted one can play. */
+const shown = shallowRef<Player | null>(null)
+const players = computed(() => {
+  const list: Player[] = []
+  for (const player of [shown.value, wanted.value, playerAt(at.value + 1)])
+    if (player && !list.some(item => item.url === player.url)) list.push(player)
+  return list
+})
 watch(
-  () => props.paused,
-  paused => {
-    if (paused) clip.value?.pause()
-    else void clip.value?.play().catch(() => undefined)
+  () => (captureId.value ? null : shown.value?.rally.id),
+  id => emit('rally', reel.value.find(rally => rally.id === id) ?? null),
+  { immediate: true },
+)
+watch(
+  [captureId, played, shown],
+  () => emit('picture', captureId.value ? played.value : shown.value !== null),
+  { immediate: true },
+)
+
+const clips = new Map<string, { restart: () => void }>()
+const ready = new Set<string>()
+/** Asked for again under a new key. */
+const attempts = reactive(new Map<string, number>())
+let again: ReturnType<typeof setTimeout> | undefined
+let failures = 0
+function bring() {
+  const next = wanted.value
+  if (!next || !ready.has(next.url)) return
+  failures = 0
+  shown.value = next
+}
+watch(captureId, () => {
+  shown.value = null
+  ready.clear()
+})
+watch(
+  () => wanted.value?.url,
+  url => {
+    clearTimeout(again)
+    bring()
+    if (url && failed.has(url)) void retryLater(url)
   },
 )
+function onReady(url: string) {
+  ready.add(url)
+  failed.delete(url)
+  if (url === wanted.value?.url) bring()
+}
+function over(url: string) {
+  if (url !== wanted.value?.url) return
+  if (reel.value.length < 2) {
+    clips.get(url)?.restart()
+    return
+  }
+  ready.delete(url)
+  position.value = (at.value + 1) % reel.value.length
+}
+
+/**
+ * A bad line must not race through the match: a clip that cannot be read is asked for again, more
+ * and more slowly, and only one that the server does not have is left out.
+ */
+const CLIP_RETRY_MS = 1_000
+const CLIP_RETRY_MAX_MS = 30_000
+const SKIP_MS = 5_000
+const failed = new Set<string>()
+function onFailed(url: string) {
+  failed.add(url)
+  ready.delete(url)
+  if (url === wanted.value?.url) void retryLater(url)
+}
+async function retryLater(url: string) {
+  clearTimeout(again)
+  const status = await fetch(url, { headers: { Range: 'bytes=0-0' }, credentials: 'include' })
+    .then(answer => {
+      void answer.body?.cancel()
+      return answer.status
+    })
+    .catch(() => 0)
+  if (url !== wanted.value?.url) return
+  const missing = status === 404 || status === 410
+  const wait = Math.min(CLIP_RETRY_MAX_MS, CLIP_RETRY_MS * 2 ** failures) * (1 + Math.random() / 4)
+  failures += 1
+  again = setTimeout(
+    () => (missing ? over(url) : ask(url)),
+    missing ? Math.max(SKIP_MS, wait) : wait,
+  )
+}
+function ask(url: string) {
+  failed.delete(url)
+  attempts.set(url, (attempts.get(url) ?? 0) + 1)
+}
+function lineIsBack() {
+  const url = wanted.value?.url
+  if (!url || !failed.has(url)) return
+  clearTimeout(again)
+  failures = 0
+  ask(url)
+}
+onMounted(() => window.addEventListener('online', lineIsBack))
+onBeforeUnmount(() => {
+  clearTimeout(again)
+  window.removeEventListener('online', lineIsBack)
+})
 </script>
 
 <template>
   <div class="live">
     <template v-if="captureId">
-      <StageFeed v-if="manifestUrl" :src="manifestUrl" @playing="onPlaying" />
+      <StageFeed v-if="manifestUrl" :src="manifestUrl" :on-air="onAir" @playing="onPlaying" />
       <p v-if="!played">正在連接直播</p>
       <p v-else-if="!playing" class="live__lost" role="status">直播訊號中斷，正在重新連接</p>
     </template>
-    <video
-      v-else-if="clipUrl"
-      ref="clip"
-      :key="clipUrl"
-      :src="clipUrl"
-      :autoplay="!paused"
-      muted
-      playsinline
-      @ended="next"
-      @playing="clipPlaying"
-      @error="skipFailed"
-    />
+    <template v-else-if="players.length">
+      <StageLiveClip
+        v-for="item in players"
+        :key="`${item.url} ${attempts.get(item.url) ?? 0}`"
+        :ref="node => (node ? clips.set(item.url, node as never) : clips.delete(item.url))"
+        :url="item.url"
+        :class="{ waiting: item.url !== shown?.url }"
+        :playing="item.url === shown?.url && !paused"
+        :early="shown !== null"
+        @ready="onReady(item.url)"
+        @failed="onFailed(item.url)"
+        @over="over(item.url)"
+      />
+      <p v-if="!shown">載入比賽畫面</p>
+    </template>
     <p v-else>等待比賽畫面</p>
   </div>
 </template>
@@ -112,6 +212,9 @@ watch(
 }
 .live video {
   object-fit: cover;
+}
+.live video.waiting {
+  visibility: hidden;
 }
 .live p {
   position: absolute;
@@ -129,7 +232,7 @@ watch(
   width: fit-content;
   margin: 0 auto;
   padding: 14px 32px;
-  background: #0a1f22;
+  background: #14171cf2;
   font-size: 34px;
 }
 </style>

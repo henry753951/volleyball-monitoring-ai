@@ -1,16 +1,48 @@
 <script setup lang="ts">
 import { useFullscreen, useIdle, useWakeLock } from '@vueuse/core'
 import { Maximize } from 'lucide-vue-next'
+import type { StageScene } from '~/lib/stageLink'
+import type StageProgram from '~/components/stage/StageProgram.vue'
+import { createCatchUp } from '~/utils/stageCatchUp'
+import { STAGE_LEVEL } from '~/utils/stageLevel'
 
 definePageMeta({ layout: false })
 useHead({ title: '大螢幕 · VollyAI' })
 
 const matchId = String(useRoute().params.matchId)
 const state = useCoachMatchState(matchId)
-const analytics = useCoachAnalytics(matchId, { refreshIntervalMs: 15_000 })
+const analytics = useCoachAnalytics(matchId, { refreshIntervalMs: 15_000, profile: 'summary' })
 useCoachSocket()
 const link = useStageLink(matchId, 'stage')
-const match = computed(() => state.data.value?.match ?? null)
+/** Known data can be here before the page from the server is taken over, which must look the same. */
+const ready = ref(!useNuxtApp().isHydrating)
+onMounted(() => (ready.value = true))
+const match = computed(() => (ready.value ? (state.data.value?.match ?? null) : null))
+const catchUp = createCatchUp(Date.now())
+const caughtUp = ref(0)
+watch(state.lastUpdatedAt, at => (caughtUp.value = catchUp(at?.getTime() ?? null)), {
+  immediate: true,
+})
+
+const program = useTemplateRef<InstanceType<typeof StageProgram>>('program')
+const { level } = useStageHealth(
+  {
+    video: () => program.value?.videoOnScreen() ?? null,
+    sceneId: () => link.air.value.sceneId,
+    clip: () => program.value?.clip() ?? { state: 'none', progress: 0, waiting: false },
+    size: () => program.value?.size() ?? { width: 0, height: 0 },
+  },
+  link.reportHealth,
+)
+useStageCopy(
+  {
+    video: () => program.value?.videoOnScreen() ?? null,
+    facts: () => program.value?.facts() ?? { rallyId: null, decided: false, live: false },
+    busy: () => level.value >= STAGE_LEVEL.calm,
+    watched: link.watched,
+  },
+  link.sendPicture,
+)
 
 const root = useTemplateRef<HTMLElement>('root')
 const { isFullscreen, toggle } = useFullscreen(root)
@@ -29,14 +61,20 @@ onMounted(() => void wakeLock.request('screen').catch(() => undefined))
   >
     <StageProgram
       v-if="match"
+      ref="program"
       :match="match"
       :analytics="analytics.data.value"
       :cue="link.cue.value"
+      :prepare="link.prepared.value as StageScene | null"
+      :layers="link.layers.value"
+      :level="level"
+      :catch-up="caughtUp"
       @showing="link.showing.value = $event"
+      @scene="link.report"
+      @failed="link.reportFailed"
     />
-    <p v-else role="status">
-      {{ state.error.value ? '讀不到這場比賽，請確認已登入' : '載入比賽中' }}
-    </p>
+    <!-- The audience may be watching already, so loading shows nothing. -->
+    <p v-else-if="state.error.value" role="status">讀不到這場比賽，請確認已登入</p>
     <button v-if="!isFullscreen && !idle" type="button" @click="toggle">
       <Maximize :size="20" />全螢幕
     </button>
@@ -62,6 +100,7 @@ onMounted(() => void wakeLock.request('screen').catch(() => undefined))
 }
 .stage-page button {
   position: absolute;
+  z-index: 1;
   right: 24px;
   bottom: 24px;
   min-height: 48px;

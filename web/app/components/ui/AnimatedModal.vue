@@ -35,7 +35,7 @@ function handleOpenChange(open: boolean) {
     <DialogPortal>
       <DialogOverlay class="animated-modal__backdrop" />
       <DialogContent
-        class="animated-modal"
+        class="surface-dark animated-modal"
         :class="[`animated-modal--${width}`, `animated-modal--height-${height}`]"
       >
         <header class="animated-modal__header" :class="`animated-modal__header--${headerLayout}`">
@@ -51,7 +51,11 @@ function handleOpenChange(open: boolean) {
             </div>
           </div>
           <DialogClose as-child>
-            <UiButton variant="ghost" size="icon-sm" :aria-label="closeLabel"
+            <UiButton
+              class="animated-modal__close"
+              variant="ghost"
+              size="icon"
+              :aria-label="closeLabel"
               ><X :size="17"
             /></UiButton>
           </DialogClose>
@@ -67,38 +71,38 @@ function handleOpenChange(open: boolean) {
 .animated-modal__backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1000;
-  background: rgb(0 0 0 / 72%);
+  z-index: var(--z-scrim);
+  background: var(--scrim);
 }
 .animated-modal__backdrop[data-state='open'] {
-  animation: modal-overlay-in 160ms ease-out both;
+  animation: modal-overlay-in var(--t-fast) ease-out both;
 }
 .animated-modal__backdrop[data-state='closed'] {
-  animation: modal-overlay-out 130ms ease-in both;
+  animation: modal-overlay-out var(--t-fast) ease-in both;
 }
 .animated-modal {
   position: fixed;
   top: 50%;
   left: 50%;
-  z-index: 1001;
+  z-index: var(--z-dialog);
   width: min(720px, calc(100vw - 32px));
   max-height: min(86dvh, 860px);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
-  border: 1px solid #27272a;
-  border-radius: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--dialog-radius);
   outline: 0;
-  background: #09090b;
-  color: #fafafa;
-  box-shadow: 0 24px 80px rgb(0 0 0 / 70%);
+  background: var(--dialog-bg);
+  color: var(--text);
+  box-shadow: var(--lift-3);
   transform: translate(-50%, -50%);
 }
 .animated-modal[data-state='open'] {
-  animation: modal-content-in 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: modal-content-in var(--t-base) var(--ease-out) both;
 }
 .animated-modal[data-state='closed'] {
-  animation: modal-content-out 140ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: modal-content-out var(--t-fast) var(--ease-in) both;
 }
 .animated-modal--compact {
   width: min(520px, calc(100vw - 32px));
@@ -117,14 +121,14 @@ function handleOpenChange(open: boolean) {
   height: min(86dvh, 860px);
 }
 .animated-modal__header {
-  min-height: 54px;
+  min-height: var(--dialog-head);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
   padding: 10px 12px 10px 18px;
-  border-bottom: 1px solid #27272a;
-  background: #09090b;
+  border-bottom: 1px solid var(--line);
+  background: var(--dialog-bg);
 }
 .animated-modal__header-main {
   min-width: 0;
@@ -164,19 +168,22 @@ function handleOpenChange(open: boolean) {
 }
 .animated-modal__title {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: var(--dialog-title);
   font-weight: 700;
-  letter-spacing: -0.01em;
 }
 .animated-modal__description {
   margin: 0;
-  color: #a1a1aa;
-  font-size: 0.63rem;
+  color: var(--text-2);
+  font-size: var(--dialog-note);
+}
+.animated-modal .animated-modal__close {
+  width: var(--dialog-close);
+  min-height: var(--dialog-close);
 }
 .animated-modal__content {
   min-height: 0;
   overflow: hidden;
-  background: #09090b;
+  background: var(--dialog-bg);
 }
 .animated-modal__footer {
   min-height: 54px;
@@ -185,8 +192,8 @@ function handleOpenChange(open: boolean) {
   justify-content: flex-end;
   gap: 8px;
   padding: 10px 14px;
-  border-top: 1px solid #27272a;
-  background: #09090b;
+  border-top: 1px solid var(--line);
+  background: var(--dialog-bg);
 }
 @keyframes modal-overlay-in {
   from {

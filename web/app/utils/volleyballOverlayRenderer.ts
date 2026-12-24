@@ -843,8 +843,10 @@ function drawCourtRadar(
   context.stroke()
   context.setLineDash([])
   for (const player of players) {
-    const px = court.x + Math.max(0, Math.min(1, player.court.x)) * court.width
-    const py = court.y + Math.max(0, Math.min(1, player.court.y)) * court.height
+    // Not clamped: somebody outside the lines is drawn outside, as far as the box reaches.
+    const px = court.x + player.court.x * court.width
+    const py = court.y + player.court.y * court.height
+    if (px < x || px > x + width || py < y || py > y + height) continue
     const color = trackColor(player.trackId)
     context.beginPath()
     context.arc(px, py, 3.5, 0, Math.PI * 2)

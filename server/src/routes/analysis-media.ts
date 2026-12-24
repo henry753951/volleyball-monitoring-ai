@@ -17,6 +17,8 @@ import {
   type GeneratedDatasetFile,
 } from '../media/analysis-dataset.js'
 import { readClipFrameTimeline, timingManifestIdentity } from '../media/clip-timing-coverage.js'
+import { matchesEtag } from '../http/etag.js'
+import { overlayChunkCompression } from '../http/response-compression.js'
 import type { MediaObjectReader } from '../media/playback-domain.js'
 import { authenticateDevelopmentAnnotationRequest } from '../realtime/auth.js'
 
@@ -116,7 +118,7 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
           )
           .header('ETag', etag)
           .type(asset.contentType)
-        if (request.headers['if-none-match'] === etag) return reply.status(304).send()
+        if (matchesEtag(request.headers['if-none-match'], etag)) return reply.status(304).send()
         if (range) {
           const start = Number(range[1])
           const requestedEnd = range[2] ? Number(range[2]) : total - 1
@@ -961,7 +963,7 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
             )
           }
         }
-        return reply.header('Cache-Control', 'private, no-store').send({
+        const body = JSON.stringify({
           schema_version: manifest.schemaVersion,
           analysis_id: manifest.analysisRun.analysisId,
           analysis_data_version: manifest.analysisDataVersion,
@@ -983,11 +985,17 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
           })),
           action_taxonomy: manifest.actionTaxonomy,
         })
+        // Weak: the same manifest may leave as br, gzip or plain bytes.
+        const etag = `W/"${sha256Bytes(Buffer.from(body))}"`
+        reply.header('Cache-Control', 'private, no-cache').header('ETag', etag)
+        if (matchesEtag(request.headers['if-none-match'], etag)) return reply.status(304).send()
+        return reply.type('application/json; charset=utf-8').send(body)
       },
     )
 
     app.get<{ Params: { analysisRunId: string; chunkIndex: string } }>(
       '/api/v1/analysis-runs/:analysisRunId/analysis-frame-chunks/:chunkIndex',
+      { compress: overlayChunkCompression },
       async (request, reply) => {
         if (
           !UUID.test(request.params.analysisRunId) ||
@@ -1020,9 +1028,13 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
           include: { asset: { select: { bucket: true, objectKey: true, contentType: true } } },
         })
         if (!chunk) return reply.status(404).send({ code: 'NOT_FOUND' })
-        const etag = `"${chunk.sha256}"`
-        reply.header('Cache-Control', 'private, max-age=31536000, immutable').header('ETag', etag)
-        if (request.headers['if-none-match'] === etag) return reply.status(304).send()
+        // Weak: a compressed chunk has other bytes under the same content.
+        const etag = `W/"${chunk.sha256}"`
+        reply
+          .header('Cache-Control', 'private, max-age=31536000, immutable')
+          .header('ETag', etag)
+          .header('Vary', 'accept-encoding')
+        if (matchesEtag(request.headers['if-none-match'], etag)) return reply.status(304).send()
         return reply
           .header('Content-Length', chunk.byteLength.toString())
           .type(chunk.asset.contentType)

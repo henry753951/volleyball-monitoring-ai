@@ -41,6 +41,7 @@ import { createAnnotationPresenceService } from './realtime/annotation-presence.
 import { createAnnotationSnapshotEventService } from './realtime/annotation-events.js'
 import { createAiProgressService } from './realtime/ai-progress.js'
 import { annotationWebSocketRoutes } from './realtime/annotation-ws.js'
+import { createCoachChangeWatcher } from './realtime/coach-change-watcher.js'
 import { CoachMatchEventHub, coachWebSocketRoutes } from './realtime/coach-ws.js'
 import { configureCoachAnalyticsGraphQL } from './graphql/coach-analytics.js'
 import { providerWorkWebSocketRoutes } from './realtime/provider-work-ws.js'
@@ -53,6 +54,7 @@ import {
   rotateAiWorkerToken,
   setAiWorkerTokenEnabled,
 } from './services/ai-worker-access.js'
+import { coachReadCache } from './services/coach-read-cache.js'
 import { createMatchCleanupCoordinator } from './services/match-cleanup-coordinator.js'
 import { configureMediaTimelineCache } from './services/media-timeline.js'
 
@@ -86,7 +88,13 @@ const annotationPresence = redis
   : null
 const aiProgress = redis ? createAiProgressService(redis) : null
 const annotationEvents = redis ? createAnnotationSnapshotEventService(redis) : null
-const coachMatchEvents = new CoachMatchEventHub()
+const coachMatchEvents = new CoachMatchEventHub(matchId => coachReadCache.invalidate(matchId))
+const coachChangeWatcher = createCoachChangeWatcher({
+  database: db,
+  hasAudience: () => coachMatchEvents.audience > 0,
+  onError: error => app.log.warn({ error }, 'Coach change check failed'),
+  publish: matchId => coachMatchEvents.publish(matchId, 'analysis_state_updated'),
+})
 configureCoachAnalyticsGraphQL(matchId =>
   coachMatchEvents.publish(matchId, 'identity_mapping_updated'),
 )
@@ -318,6 +326,7 @@ app.get('/health/ready', async (_req, reply) => {
 
 const port = Number(process.env.PORT ?? 4000)
 app.addHook('onClose', async () => {
+  coachChangeWatcher.stop()
   await matchCleanupCoordinator.stop()
   annotationEvents?.close()
   annotationPresence?.close()
@@ -327,3 +336,4 @@ app.addHook('onClose', async () => {
 })
 await app.listen({ port, host: '0.0.0.0' })
 matchCleanupCoordinator.start()
+coachChangeWatcher.start()

@@ -1,153 +1,114 @@
 <script setup lang="ts">
-import type { CoachMetric } from '~/lib/coachDomain'
+import { knownHitsLine } from '~/utils/playerBoard'
 import { stageLeaders } from '~/utils/stageHighlights'
-import { leadingSide, stageScore, stageSets, stageTeamRows } from '~/utils/stagePresentation'
+import {
+  leadingSide,
+  liveCaptureId,
+  rowShare,
+  stageScore,
+  stageSets,
+  stageTeamRows,
+} from '~/utils/stagePresentation'
 
 const route = useRoute()
 const matchId = computed(() => String(route.params.matchId))
-const analyticsState = useCoachAnalytics(matchId)
+const analyticsState = useCoachAnalytics(matchId, { profile: 'summary' })
 const analytics = computed(() => analyticsState.data.value)
 const coach = useCoachMatchState(matchId)
 const match = computed(() => coach.data.value?.match ?? null)
-/** After the match the sets won say more than the points of the last set. */
-const score = computed(() => {
-  const value = match.value ? stageScore(match.value, null) : null
-  return value
-    ? {
-        ...value,
-        home: { ...value.home, points: value.home.sets },
-        away: { ...value.away, points: value.away.sets },
-      }
-    : null
-})
+const ready = computed(() => Boolean(match.value && analytics.value))
+const error = computed(() => analyticsState.error.value ?? coach.error.value)
+const pending = computed(() => analyticsState.pending.value || coach.pending.value)
+function retry() {
+  void analyticsState.refresh()
+  void coach.refresh()
+}
+const score = computed(() => (match.value ? stageScore(match.value, null) : null))
+const inPlay = computed(() => match.value !== null && liveCaptureId(match.value) !== null)
 const sets = computed(() =>
   match.value ? stageSets(match.value).filter(set => set.home + set.away > 0) : [],
 )
 const rows = computed(() =>
   match.value && analytics.value ? stageTeamRows(match.value, analytics.value) : [],
 )
-const share = (value: number, row: { home: number; away: number }) =>
-  `${(value / Math.max(row.home, row.away, 1)) * 100}%`
+const SIDES = ['home', 'away'] as const
 const SHOWN_LEADERS = 6
 const leaders = computed(() => {
   if (!match.value || !analytics.value) return null
   const { home, away } = stageLeaders(match.value, analytics.value)
   return { home: home.slice(0, SHOWN_LEADERS), away: away.slice(0, SHOWN_LEADERS) }
 })
-const labels: Record<string, string> = {
-  rally_count: '回合',
-  resolved_rally_win_rate: '已確認賽果比例',
-  contact_event_count: '擊球事件',
-  participant_event_count: '球員參與事件',
-  court_position_samples: '球場位置樣本',
-  complete_path_rate: '完整球路比例',
-  identity_coverage: '球員識別覆蓋',
-  action_samples: '動作分類樣本',
-  human_ball_event_samples: '人工球種樣本',
-}
-const dependencyLabels: Record<string, string> = {
-  analysis_result: '分析結果',
-  contact_association: '擊球關聯',
-  court_pos: '球場座標',
-  immutable_submission: '已提交回合',
-  manual_identity_mapping: '球員識別',
-  provider_action_extension: '動作分類',
-  human_ball_event: '人工球種標記',
-  resolved_outcome: '已確認賽果',
-}
+/** Without a name a hit is in the figures of the team, but not in those of any player. */
+const known = computed(() => knownHitsLine(analytics.value?.action_events ?? []))
+const hasLeaders = computed(() => Boolean(leaders.value?.home.length || leaders.value?.away.length))
 
-const capabilities = computed(() => [
-  { label: '人工球種', available: analytics.value?.feature_availability.ball_events ?? false },
-  { label: '球員識別', available: analytics.value?.feature_availability.identity ?? false },
-  { label: '球場座標', available: analytics.value?.feature_availability.court_positions ?? false },
-  { label: '動作分類', available: analytics.value?.feature_availability.action ?? false },
-])
-
-function metricValue(key: string, metric: CoachMetric) {
-  return key.endsWith('_rate') || key.endsWith('_coverage')
-    ? `${(metric.value * 100).toFixed(1)}%`
-    : new Intl.NumberFormat('zh-TW').format(metric.value)
-}
-
-function metricDependencies(metric: CoachMetric) {
-  return (
-    metric.feature_dependencies
-      .map(dependency => dependencyLabels[dependency] ?? dependency)
-      .join(' · ') || '—'
-  )
-}
+const page = useTemplateRef<HTMLElement>('page')
+useKeptScroll(`${matchId.value}:stats`, page)
 </script>
 
 <template>
-  <section class="stats">
-    <div v-if="analyticsState.pending.value" class="stats__wait" aria-busy="true" />
-    <div v-else-if="!analytics" class="stats__state" role="alert">
-      <p>統計載入失敗。{{ analyticsState.error.value?.message }}</p>
-      <button type="button" @click="analyticsState.refresh">重試</button>
-    </div>
-    <template v-else>
-      <MatchScoreStrip v-if="score" :score="score" :sets="sets" />
-      <ul class="compare" aria-label="兩隊比較">
-        <li v-for="row in rows" :key="row.label">
-          <em>{{ row.label }}</em>
-          <div
-            v-for="side in ['home', 'away'] as const"
-            :key="side"
-            :class="[side, { ahead: (leadingSide(row) ?? side) === side }]"
-          >
-            <b
-              >{{ row[side] }}<small v-if="row.unit">{{ row.unit }}</small></b
-            ><span><i :style="{ width: share(row[side], row) }" /></span>
-          </div>
-        </li>
-      </ul>
-
-      <h2>得分排行</h2>
-      <div class="leaders">
-        <ol v-for="side in ['home', 'away'] as const" :key="side" :class="side">
-          <li v-for="player in leaders?.[side] ?? []" :key="player.id">
-            <b>{{ player.jersey }}</b
-            ><strong>{{ player.name }}</strong
-            ><span>殺球 {{ player.spikes }}　發球 {{ player.aces }}</span
-            ><em>{{ player.points }}</em>
+  <section ref="page" class="stats">
+    <h1 class="page-heading" tabindex="-1">統計</h1>
+    <template v-if="ready">
+      <MatchScoreStrip v-if="score" :score="score" :sets="sets" :in-play="inPlay" />
+      <UiState v-if="!rows.length" title="還沒有統計" line="回合分析完成後會出現在這裡。" />
+      <div v-else class="stats__body">
+        <ul class="compare" aria-label="兩隊比較">
+          <li v-for="(row, index) in rows" :key="row.label">
+            <em>{{ row.label }}</em>
+            <div
+              v-for="side in SIDES"
+              :key="side"
+              :class="[side, { ahead: (leadingSide(row) ?? side) === side }]"
+            >
+              <b
+                >{{ row[side] }}<small v-if="row.unit">{{ row.unit }}</small></b
+              ><span
+                ><i
+                  :style="{
+                    transform: `scaleX(${rowShare(row, side)})`,
+                    animationDelay: `${index * 40}ms`,
+                  }"
+              /></span>
+            </div>
           </li>
-          <li v-if="!leaders?.[side].length" class="none">還沒有得分紀錄</li>
-        </ol>
-      </div>
+        </ul>
 
-      <details>
-        <summary>資料完整度</summary>
-        <p>
-          <span v-for="capability in capabilities" :key="capability.label"
-            >{{ capability.label }}：{{ capability.available ? '有' : '沒有' }}</span
-          >
-        </p>
-        <div class="table">
-          <table>
-            <thead>
-              <tr>
-                <th>指標</th>
-                <th>結果</th>
-                <th>樣本</th>
-                <th>排除</th>
-                <th>未知</th>
-                <th>資料依據</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="(metric, key) in analytics.metrics" :key="key">
-                <th>{{ labels[String(key)] || key }}</th>
-                <td class="metric-value">{{ metricValue(String(key), metric) }}</td>
-                <td>{{ metric.sample_count }}</td>
-                <td>{{ metric.excluded_count }}</td>
-                <td>{{ metric.unknown_count }}</td>
-                <td class="metric-dependencies">{{ metricDependencies(metric) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </details>
+        <template v-if="hasLeaders">
+          <h2>得分排行</h2>
+          <p v-if="known" class="stats__known">{{ known }}，其他的沒有算進來。</p>
+          <div class="leaders">
+            <ol v-for="side in SIDES" :key="side">
+              <li v-for="player in leaders?.[side] ?? []" :key="player.id">
+                <UiRow
+                  :number="player.jersey"
+                  :title="player.name"
+                  :sub="`殺球 ${player.spikes} · 發球 ${player.aces}`"
+                  :figure="player.points"
+                  :edge="`var(--${side})`"
+                  :to="{ path: `/matches/${matchId}/players`, query: { player: player.id } }"
+                />
+              </li>
+              <li v-if="!leaders?.[side].length" class="none">還沒有得分</li>
+            </ol>
+          </div>
+        </template>
+      </div>
     </template>
+    <UiState
+      v-else-if="error"
+      kind="error"
+      title="統計讀不到"
+      :line="error.message"
+      :error="error"
+      :retrying="pending"
+      @retry="retry"
+    />
+    <template v-else-if="pending">
+      <div class="surface-dark wait__strip"><UiSkeleton shape="strip" /></div>
+      <div class="stats__body"><UiSkeleton :count="6" row="62px" /></div>
+    </template>
+    <UiState v-else title="找不到這場比賽" />
   </section>
 </template>
 
@@ -155,23 +116,18 @@ function metricDependencies(metric: CoachMetric) {
 .stats {
   height: 100%;
   overflow: hidden auto;
+  overscroll-behavior: contain;
 }
-.stats__wait {
-  height: 100%;
-  background: var(--shade);
+.stats__body {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: var(--s3) var(--s5) var(--s6);
 }
-.stats__state {
-  padding: 60px 22px;
-  text-align: center;
-}
-.stats__state button {
-  min-height: 44px;
-  padding: 0 22px;
-  border: 0;
-  border-radius: 4px;
-  background: var(--ink);
-  color: var(--chalk);
-  font-weight: 700;
+.wait__strip {
+  height: 91px;
+  box-sizing: border-box;
+  padding: var(--s3) var(--s5);
+  background: var(--bg);
 }
 .compare,
 .leaders ol {
@@ -179,16 +135,12 @@ function metricDependencies(metric: CoachMetric) {
   padding: 0;
   list-style: none;
 }
-.home {
+.compare .home {
   --kit: var(--home);
+  flex-direction: row-reverse;
 }
-.away {
+.compare .away {
   --kit: var(--away);
-}
-.compare {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 14px 26px 0;
 }
 .compare li {
   position: relative;
@@ -196,160 +148,129 @@ function metricDependencies(metric: CoachMetric) {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 170px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--line);
 }
 .compare div {
   display: flex;
   align-items: center;
   gap: 20px;
-  color: var(--slate);
-}
-.compare .home {
-  flex-direction: row-reverse;
+  color: var(--text-2);
 }
 .compare .ahead {
-  color: var(--ink);
+  color: var(--text);
 }
 .compare b {
   width: 104px;
   flex: none;
   font-family: var(--figures);
-  font-size: 1.75rem;
+  font-size: var(--text-2xl);
   font-variant-numeric: tabular-nums;
-  font-weight: 560;
+  font-weight: var(--weight-strong);
   white-space: nowrap;
 }
 .compare .home b {
   text-align: right;
 }
 .compare .ahead b {
-  font-weight: 720;
+  font-weight: var(--weight-figure);
 }
 .compare small {
   margin-left: 3px;
-  font-size: 0.84rem;
-  font-weight: 500;
+  font-size: var(--text-sm);
 }
 .compare span {
   height: 6px;
   flex: 1;
-  display: flex;
   overflow: hidden;
-  border-radius: 3px;
-  background: var(--shade);
-}
-.compare .home span {
-  justify-content: flex-end;
+  border-radius: var(--r1);
+  background: var(--surface-2);
 }
 .compare i {
+  width: 100%;
   height: 100%;
-  border-radius: 3px;
+  display: block;
   background: var(--kit);
+  transform-origin: 0 50%;
+}
+.compare .home i {
+  transform-origin: 100% 50%;
 }
 .compare em {
   position: absolute;
   inset: 0;
-  color: var(--slate);
-  font-size: 0.95rem;
+  color: var(--text-2);
+  font-size: var(--text-base);
   font-style: normal;
   line-height: 62px;
   text-align: center;
   pointer-events: none;
 }
 .stats h2 {
-  max-width: 1028px;
-  margin: 34px auto 10px;
-  padding: 0 26px;
-  font-size: 1.05rem;
-  font-weight: 650;
+  margin: var(--s6) 0 var(--s2);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+}
+.stats__known {
+  margin: 0 0 var(--s3);
+  color: var(--text-2);
+  font-size: var(--text-md);
 }
 .leaders {
-  max-width: 1028px;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 40px;
-  margin: 0 auto;
-  padding: 0 26px;
+  gap: 0 var(--s6);
 }
 .leaders li {
-  min-height: 56px;
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto 48px;
-  align-items: center;
-  gap: 14px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
 }
 .leaders li.none {
+  min-height: var(--row);
   display: flex;
-  color: var(--slate);
+  align-items: center;
+  color: var(--text-2);
 }
-.leaders b {
-  border-left: 3px solid var(--kit);
-  font-family: var(--figures);
-  font-size: 1.15rem;
-  font-weight: 660;
-  line-height: 30px;
-  text-align: center;
+/* The bars grow once out of the middle of the page. */
+@media (prefers-reduced-motion: no-preference) {
+  .compare i {
+    animation: compare-grow var(--t-slow) var(--ease-out) backwards;
+  }
 }
-.leaders strong {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.leaders span {
-  color: var(--slate);
-  font-size: 0.88rem;
-  white-space: nowrap;
-}
-.leaders em {
-  font-family: var(--figures);
-  font-size: 1.5rem;
-  font-style: normal;
-  font-weight: 700;
-  text-align: right;
-}
-.stats details {
-  max-width: 1028px;
-  margin: 40px auto 28px;
-  padding: 0 26px;
-  border-top: 1px solid var(--rule);
-}
-.stats summary {
-  min-height: 48px;
-  display: list-item;
-  padding-top: 14px;
-  color: var(--slate);
-  font-weight: 700;
-  cursor: pointer;
-}
-.stats details p {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 26px;
-  margin: 0 0 14px;
-}
-.table {
-  overflow-x: auto;
-}
-.stats table {
-  width: 100%;
-  min-width: 640px;
-  border-collapse: collapse;
-  font-size: 0.92rem;
-  font-variant-numeric: tabular-nums;
-}
-.stats :is(th, td) {
-  padding: 10px 12px 10px 0;
-  border-bottom: 1px solid var(--rule);
-  text-align: left;
+@keyframes compare-grow {
+  from {
+    transform: scaleX(0);
+  }
 }
 @media (max-width: 860px) {
   .leaders {
     grid-template-columns: 1fr;
   }
+  .compare li {
+    gap: 130px;
+  }
   .compare b {
     width: 84px;
+  }
+}
+/* On a phone the name stands above the bars, which would have no room beside it. */
+@media (max-width: 620px) {
+  .stats__body {
+    padding-inline: var(--s4);
+  }
+  .compare li {
+    height: 72px;
+    align-items: end;
+    gap: var(--s4);
+    padding-bottom: var(--s2);
+  }
+  .compare div {
+    gap: var(--s2);
+  }
+  .compare b {
+    width: 88px;
+  }
+  .compare em {
+    font-size: var(--text-sm);
+    line-height: 32px;
   }
 }
 </style>

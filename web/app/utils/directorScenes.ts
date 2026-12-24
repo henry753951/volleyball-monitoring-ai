@@ -1,0 +1,116 @@
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import type { StageScene } from '~/lib/stageLink'
+import { REEL_LABELS, type StageLeader, type StageSheet } from './stageHighlights'
+import { stagePlayer, stageScore, stageSets, stageTeamRows, stageTeams } from './stagePresentation'
+
+type Match = CoachMatchState['match']
+
+export interface DirectorBoard {
+  scene: StageScene
+  label: string
+  detail: string
+  empty?: boolean
+}
+
+/**
+ * Every board says what it would show right now. One without figures cannot be chosen, so an empty
+ * board never reaches the audience. The order is the order of the number keys.
+ */
+export function directorBoards(
+  match: Match,
+  analytics: CoachMatchAnalytics | null,
+  sheet: StageSheet | null,
+  setNumber: number,
+  leaders: { home: StageLeader[]; away: StageLeader[] } | null,
+): DirectorBoard[] {
+  const teams = stageTeams(match)
+  if (!teams) return []
+  const results = stageSets(match)
+  const score = stageScore(match, null)
+  const compared = analytics ? stageTeamRows(match, analytics) : []
+  const spikes = compared.find(row => row.label === '殺球得分')
+  const best = [...(leaders?.home ?? []), ...(leaders?.away ?? [])].toSorted(
+    (left, right) => right.points - left.points,
+  )[0]
+  const set = results.find(item => item.number === setNumber)
+  return [
+    { scene: { kind: 'live' }, label: '比賽畫面', detail: '直播或整場回放' },
+    {
+      scene: { kind: 'card' },
+      label: '對戰卡',
+      detail: `${teams.home.name} 對 ${teams.away.name}`,
+    },
+    {
+      scene: { kind: 'sets' },
+      label: '局數比分',
+      detail: score ? `局數 ${score.home.sets}：${score.away.sets}` : '還沒有比分',
+      empty: !results.some(item => item.home + item.away > 0),
+    },
+    {
+      scene: { kind: 'flow', setNumber },
+      label: '本局走勢',
+      detail: `第 ${setNumber} 局${set ? ` ${set.home}：${set.away}` : ''}`,
+      empty: !sheet?.points.some(point => point.winner),
+    },
+    {
+      scene: { kind: 'teams' },
+      label: '兩隊比較',
+      detail: spikes ? `殺球得分 ${spikes.home}：${spikes.away}` : '還沒有數據',
+      empty: !compared.length,
+    },
+    {
+      scene: { kind: 'leaders' },
+      label: '得分排行',
+      detail: best ? `#${best.jersey} ${best.points} 分領先` : '還沒有得分紀錄',
+      empty: !best,
+    },
+  ]
+}
+
+const BOARD_LABELS = {
+  live: '比賽畫面',
+  card: '對戰卡',
+  sets: '局數比分',
+  flow: '本局走勢',
+  teams: '兩隊比較',
+  leaders: '得分排行',
+} as const
+
+/** What the operator calls a scene. */
+export function sceneLabel(
+  scene: StageScene,
+  match: Match,
+  analytics: CoachMatchAnalytics | null,
+): string {
+  if (scene.kind === 'rally') {
+    const rally = match.rallies.find(item => item.id === scene.rallyId)
+    return rally
+      ? `第 ${rally.display_set_number} 局 第 ${rally.display_ordinal} 回合`
+      : '找不到這個回合'
+  }
+  if (scene.kind === 'player' || (scene.kind === 'reel' && scene.rosterEntryId)) {
+    const player = analytics && stagePlayer(analytics, scene.rosterEntryId!)
+    const name = player ? `#${player.jersey} ${player.name}` : '球員'
+    return scene.kind === 'reel' ? `${name} 集錦` : name
+  }
+  if (scene.kind === 'reel')
+    return `${REEL_LABELS[scene.reel]}${scene.setNumber === null ? '' : ` 第 ${scene.setNumber} 局`}`
+  if (scene.kind === 'flow' && scene.setNumber !== null) return `本局走勢 第 ${scene.setNumber} 局`
+  return BOARD_LABELS[scene.kind]
+}
+
+/** Back to the page the operator came from; never to another match or an outside address. */
+export function directorReturnPath(matchId: string, from: unknown): string {
+  const home = `/matches/${matchId}`
+  const fallback = `${home}/live`
+  if (typeof from !== 'string' || !from.startsWith('/')) return fallback
+  if (from === '/') return from
+  try {
+    const url = new URL(from, 'http://desk.invalid')
+    return url.origin === 'http://desk.invalid' && url.pathname.startsWith(`${home}/`)
+      ? url.pathname + url.search
+      : fallback
+  } catch {
+    return fallback
+  }
+}

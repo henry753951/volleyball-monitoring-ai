@@ -18,7 +18,7 @@ describe('ClipDownloadDialog', () => {
       global,
     })
     expect(wrapper.get('input[value="dataset"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('此片段尚未完成 AI 分析')
+    expect(wrapper.text()).toContain('這個片段還沒有分析好')
   })
 
   it('downloads the server-streamed dataset ZIP for the selected analysis', async () => {
@@ -28,8 +28,7 @@ describe('ClipDownloadDialog', () => {
       props: { open: true, rallyId: 'rally-1', analysisRunId: 'analysis-1', title: 'Test case' },
       global,
     })
-    expect(wrapper.text()).toContain('來源與裁切資訊')
-    expect(wrapper.text()).toContain('擊球 JSONL')
+    expect(wrapper.text()).toContain('分析資料與人工修正')
     await wrapper.get('input[value="dataset"]').setValue(true)
     await wrapper.findAll('button').at(-1)!.trigger('click')
     const anchor = append.mock.calls.at(-1)?.[0] as HTMLAnchorElement

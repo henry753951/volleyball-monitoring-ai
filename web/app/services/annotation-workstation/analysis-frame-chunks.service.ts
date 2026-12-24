@@ -1,5 +1,7 @@
 import { parseAnalysisFrameChunk, type AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { computed, readonly, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
+import { netHealth } from '~/lib/netHealth'
+import { joinPieces, requestBytes } from '~/lib/netRequest'
 import type { OverlayFrameTiming } from '~/utils/overlayFrameTimeline'
 
 interface AnalysisDataManifestChunk {
@@ -98,6 +100,14 @@ export function overlayRetryDelay(attempts: number) {
   return Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** Math.max(0, attempts - 1))
 }
 
+/** Chunks behind the picture stay, so a small step back needs no request. */
+const KEPT_BEHIND = 2
+const LATER = '疊圖稍後補上'
+const MISSING = '這個回合沒有疊圖資料'
+
+/** The server has answered, and asking again would give the same answer. */
+class MissingOverlay extends Error {}
+
 export function createAnalysisFrameChunksService(
   analysisRunId: MaybeRefOrGetter<string | null>,
   frame: MaybeRefOrGetter<number>,
@@ -107,49 +117,88 @@ export function createAnalysisFrameChunksService(
   const chunks = shallowRef(new Map<number, AnalysisFrameChunk>())
   const pending = ref(false)
   const error = shallowRef<Error | null>(null)
+  /** The overlay is missing for now and is being asked for again. */
+  const retrying = ref(false)
   const controllers = new Map<number, AbortController>()
   let manifestController: AbortController | null = null
   let generation = 0
-  /** Failed chunks wait before they are asked for again; the frame watcher runs on every frame. */
+  let manifestFailures = 0
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
   const failed = new Map<number, { attempts: number; retryAt: number }>()
 
   function abortAll() {
+    clearTimeout(retryTimer)
     manifestController?.abort()
     manifestController = null
     for (const controller of controllers.values()) controller.abort()
     controllers.clear()
   }
 
-  const stopChunkWatch = watch(
+  function failLater(cause: unknown) {
+    const missing = cause instanceof MissingOverlay
+    retrying.value = !missing
+    error.value = new Error(missing ? MISSING : LATER, { cause })
+  }
+
+  async function read(url: string | URL, signal: AbortSignal) {
+    const { pieces } = await requestBytes(
+      url,
+      { credentials: 'include', signal },
+      {
+        onResponse(response) {
+          if (response.ok) return
+          if ([403, 404, 410].includes(response.status)) throw new MissingOverlay()
+          throw new Error(`AnalysisData returned ${response.status}`)
+        },
+      },
+    )
+    return joinPieces(pieces)
+  }
+
+  async function loadManifest(id: string, currentGeneration: number) {
+    clearTimeout(retryTimer)
+    const controller = new AbortController()
+    manifestController = controller
+    pending.value = !manifestFailures
+    try {
+      const bytes = await read(
+        `/api/v1/analysis-runs/${encodeURIComponent(id)}/analysis-data-manifest`,
+        controller.signal,
+      )
+      const next = parseManifest(JSON.parse(new TextDecoder().decode(bytes)))
+      if (currentGeneration !== generation) return
+      manifestFailures = 0
+      error.value = null
+      retrying.value = false
+      manifest.value = next
+    } catch (cause) {
+      if (controller.signal.aborted || currentGeneration !== generation) return
+      manifestFailures += 1
+      failLater(cause)
+      if (retrying.value)
+        retryTimer = setTimeout(
+          () => void loadManifest(id, currentGeneration),
+          overlayRetryDelay(manifestFailures),
+        )
+    } finally {
+      if (manifestController === controller) manifestController = null
+      if (currentGeneration === generation) pending.value = false
+    }
+  }
+
+  const stopRunWatch = watch(
     [() => toValue(analysisRunId), () => toValue(enabled)],
-    async ([id, isEnabled]) => {
+    ([id, isEnabled]) => {
       generation += 1
-      const currentGeneration = generation
       abortAll()
       manifest.value = null
       chunks.value = new Map()
       failed.clear()
+      manifestFailures = 0
       error.value = null
+      retrying.value = false
       pending.value = false
-      if (!id || !isEnabled) return
-      pending.value = true
-      const controller = new AbortController()
-      manifestController = controller
-      try {
-        const response = await fetch(
-          `/api/v1/analysis-runs/${encodeURIComponent(id)}/analysis-data-manifest`,
-          { credentials: 'include', signal: controller.signal },
-        )
-        if (!response.ok) throw new Error(`AnalysisData manifest returned ${response.status}`)
-        const next = parseManifest(await response.json())
-        if (currentGeneration === generation) manifest.value = next
-      } catch (cause) {
-        if (!controller.signal.aborted && currentGeneration === generation)
-          error.value = cause instanceof Error ? cause : new Error('AnalysisData manifest failed')
-      } finally {
-        if (manifestController === controller) manifestController = null
-        if (currentGeneration === generation) pending.value = false
-      }
+      if (id && isEnabled) void loadManifest(id, generation)
     },
     { immediate: true },
   )
@@ -163,9 +212,7 @@ export function createAnalysisFrameChunksService(
       const url = new URL(meta.url, window.location.origin)
       if (url.origin !== window.location.origin)
         throw new Error('AnalysisData chunk URL must be same-origin')
-      const response = await fetch(url, { credentials: 'include', signal: controller.signal })
-      if (!response.ok) throw new Error(`AnalysisData chunk returned ${response.status}`)
-      const bytes = new Uint8Array(await response.arrayBuffer())
+      const bytes = await read(url, controller.signal)
       if (
         BigInt(bytes.byteLength) !== BigInt(meta.byte_length) ||
         (await sha256(bytes)) !== meta.sha256.toLowerCase()
@@ -180,46 +227,85 @@ export function createAnalysisFrameChunksService(
         parsed.analysisDataVersion !== manifest.value?.analysis_data_version
       )
         throw new Error('AnalysisData chunk metadata mismatch')
-      if (currentGeneration === generation) {
-        failed.delete(meta.chunk_index)
+      if (currentGeneration !== generation || controller.signal.aborted) return
+      failed.delete(meta.chunk_index)
+      if (!failed.size) {
         error.value = null
-        chunks.value = new Map(chunks.value).set(meta.chunk_index, parsed)
+        retrying.value = false
       }
+      chunks.value = new Map(chunks.value).set(meta.chunk_index, parsed)
     } catch (cause) {
-      if (!controller.signal.aborted && currentGeneration === generation) {
-        const attempts = (failed.get(meta.chunk_index)?.attempts ?? 0) + 1
-        failed.set(meta.chunk_index, {
-          attempts,
-          retryAt: Date.now() + overlayRetryDelay(attempts),
-        })
-        error.value = cause instanceof Error ? cause : new Error('AnalysisData chunk failed')
-      }
+      if (controller.signal.aborted || currentGeneration !== generation) return
+      const attempts = (failed.get(meta.chunk_index)?.attempts ?? 0) + 1
+      failed.set(meta.chunk_index, {
+        attempts,
+        // A chunk named by the manifest should exist, so a refusal is asked again, but slowly.
+        retryAt:
+          Date.now() +
+          (cause instanceof MissingOverlay ? RETRY_MAX_MS : overlayRetryDelay(attempts)),
+      })
+      failLater(cause)
+      retrying.value = true
     } finally {
       if (controllers.get(meta.chunk_index) === controller) controllers.delete(meta.chunk_index)
+      if (currentGeneration === generation && failed.has(meta.chunk_index)) planRetry()
     }
   }
 
-  watch(
-    [manifest, () => toValue(frame), () => toValue(enabled)],
-    ([currentManifest, currentFrame, isEnabled]) => {
-      if (!isEnabled || !currentManifest || !Number.isSafeInteger(currentFrame) || currentFrame < 0)
-        return
-      const targetIndex = Math.floor(currentFrame / currentManifest.chunk_frame_count)
-      const wanted = new Set([targetIndex, targetIndex + 1])
+  const targetChunk = computed(() => {
+    const currentFrame = toValue(frame)
+    return manifest.value && Number.isSafeInteger(currentFrame) && currentFrame >= 0
+      ? Math.floor(currentFrame / manifest.value.chunk_frame_count)
+      : null
+  })
+
+  function loadAround(target: number) {
+    const currentManifest = manifest.value
+    if (!currentManifest || !toValue(enabled)) return
+    for (const index of [target, target + 1]) {
+      const meta = currentManifest.chunks.find(chunk => chunk.chunk_index === index)
+      if (meta) void loadChunk(meta, generation)
+    }
+  }
+
+  /** Also works while the picture is paused, when no new frame asks for the chunk. */
+  function planRetry() {
+    clearTimeout(retryTimer)
+    const target = targetChunk.value
+    if (target === null || !failed.size) return
+    const next = Math.min(...[...failed.values()].map(item => item.retryAt))
+    retryTimer = setTimeout(() => loadAround(target), Math.max(0, next - Date.now()))
+  }
+
+  // Follows the chunk, not the frame: this runs every two seconds instead of on every picture.
+  const stopChunkWatch = watch(
+    targetChunk,
+    target => {
+      if (target === null) return
+      const wanted = (index: number) => index === target || index === target + 1
       for (const [index, controller] of controllers)
-        if (!wanted.has(index)) {
+        if (!wanted(index)) {
           controller.abort()
           controllers.delete(index)
         }
-      chunks.value = new Map([...chunks.value].filter(([index]) => wanted.has(index)))
-      const currentGeneration = generation
-      for (const index of wanted) {
-        const meta = currentManifest.chunks.find(chunk => chunk.chunk_index === index)
-        if (meta) void loadChunk(meta, currentGeneration)
-      }
+      for (const index of failed.keys()) if (!wanted(index)) failed.delete(index)
+      const kept = [...chunks.value].filter(
+        ([index]) => index >= target - KEPT_BEHIND && index <= target + 1,
+      )
+      if (kept.length !== chunks.value.size) chunks.value = new Map(kept)
+      loadAround(target)
+      planRetry()
     },
     { immediate: true },
   )
+
+  const stopRecovery = netHealth.onRecover(() => {
+    const id = toValue(analysisRunId)
+    if (!id || !toValue(enabled)) return
+    if (!manifest.value && retrying.value && !manifestController) void loadManifest(id, generation)
+    for (const item of failed.values()) item.retryAt = 0
+    if (failed.size && targetChunk.value !== null) loadAround(targetChunk.value)
+  })
 
   const currentChunk = computed(() => {
     const currentFrame = toValue(frame)
@@ -231,7 +317,10 @@ export function createAnalysisFrameChunksService(
   })
 
   function dispose() {
+    generation += 1
+    stopRunWatch()
     stopChunkWatch()
+    stopRecovery()
     abortAll()
   }
   return {
@@ -240,6 +329,7 @@ export function createAnalysisFrameChunksService(
     error: readonly(error),
     manifest: readonly(manifest),
     pending: readonly(pending),
+    retrying: readonly(retrying),
     dispose,
   }
 }

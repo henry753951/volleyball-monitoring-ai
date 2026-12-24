@@ -24,7 +24,7 @@ export default defineNuxtConfig({
           name: 'viewport',
           content: 'width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no',
         },
-        { name: 'theme-color', content: '#fafaf9' },
+        { name: 'theme-color', content: '#0b0d10' },
         { name: 'apple-mobile-web-app-capable', content: 'yes' },
         { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
         { name: 'apple-mobile-web-app-title', content: 'VollyAI' },
@@ -82,8 +82,8 @@ export default defineNuxtConfig({
       scope: '/',
       display: 'standalone',
       orientation: 'landscape',
-      background_color: '#fafaf9',
-      theme_color: '#fafaf9',
+      background_color: '#f4f5f7',
+      theme_color: '#0b0d10',
       icons: [
         { src: '/icons/pwa-192.png', sizes: '192x192', type: 'image/png' },
         { src: '/icons/pwa-512.png', sizes: '512x512', type: 'image/png' },
@@ -116,7 +116,11 @@ export default defineNuxtConfig({
           handler: 'NetworkOnly',
         },
         {
-          urlPattern: ({ url }: { url: URL }) => url.pathname.startsWith('/api/v1/analysis'),
+          // Only the overlay data. Clips have their own store, and exports are too large.
+          urlPattern: ({ url }: { url: URL }) =>
+            /^\/api\/v1\/analysis-runs\/[^/]+\/(analysis-data-manifest|analysis-frame-chunks\/)/.test(
+              url.pathname,
+            ),
           handler: 'NetworkFirst',
           options: {
             cacheName: 'analysis-read-cache',

@@ -24,7 +24,15 @@ export interface CoachMatchInvalidation {
 export class CoachMatchEventHub {
   private readonly listeners = new Set<(event: CoachMatchInvalidation) => void>()
 
+  /** `beforePublish` runs first, so a page that refreshes on the message cannot get an old answer. */
+  constructor(private readonly beforePublish?: (matchId: string) => void) {}
+
+  get audience() {
+    return this.listeners.size
+  }
+
   publish(matchId: string, reason: CoachMatchInvalidation['reason']): void {
+    this.beforePublish?.(matchId)
     const event: CoachMatchInvalidation = {
       match_id: matchId,
       reason,

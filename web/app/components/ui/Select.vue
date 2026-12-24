@@ -43,7 +43,7 @@ const ariaLabel = computed(() =>
     </SelectTrigger>
     <SelectPortal>
       <SelectContent
-        class="ui-select__content"
+        class="surface-dark ui-select__content"
         position="popper"
         :side-offset="5"
         :collision-padding="12"
@@ -71,26 +71,21 @@ const ariaLabel = computed(() =>
 .ui-select__trigger {
   width: 100%;
   min-width: 0;
-  height: 36px;
+  height: var(--control);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 0 10px;
-  border: 1px solid #27272a;
-  border-radius: 8px;
-  outline: 0;
-  background: #18181b;
-  color: #fafafa;
-  font-size: 0.72rem;
+  border: 1px solid var(--field-line);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--float-text);
   text-align: left;
 }
-.ui-select__trigger:focus-visible {
-  border-color: #71717a;
-  box-shadow: 0 0 0 2px #fafafa24;
-}
 .ui-select__trigger[data-placeholder] {
-  color: #a1a1aa;
+  color: var(--text-2);
 }
 .ui-select__trigger:disabled {
   cursor: not-allowed;
@@ -98,15 +93,15 @@ const ariaLabel = computed(() =>
 }
 .ui-select__content {
   /* SelectPortal renders under body; keep it above Dialog/Sheet surfaces. */
-  z-index: 1300;
+  z-index: var(--z-select);
   min-width: var(--reka-select-trigger-width);
   max-height: min(320px, calc(100dvh - 32px));
   overflow: hidden;
-  border: 1px solid #3f3f46;
-  border-radius: 10px;
-  background: #202023;
-  color: #fafafa;
-  box-shadow: 0 14px 32px #0009;
+  border: 1px solid var(--line-2);
+  border-radius: var(--float-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--lift-2);
 }
 .ui-select__viewport {
   max-height: inherit;
@@ -115,18 +110,18 @@ const ariaLabel = computed(() =>
 }
 .ui-select__item {
   position: relative;
-  min-height: 36px;
+  min-height: var(--control);
   display: flex;
   align-items: center;
   padding: 7px 10px 7px 30px;
-  border-radius: 7px;
+  border-radius: 4px;
   outline: 0;
-  font-size: 0.72rem;
+  font-size: var(--float-text);
   cursor: default;
   user-select: none;
 }
 .ui-select__item[data-highlighted] {
-  background: #3f3f46;
+  background: var(--surface-3);
 }
 .ui-select__item[data-disabled] {
   opacity: 0.45;

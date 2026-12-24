@@ -1,17 +1,35 @@
 <template>
-  <div
-    class="portrait-only fixed inset-0 z-[100] hidden place-items-center bg-stone-950 p-8 text-center text-white"
-  >
-    <div>
-      <p class="text-xl font-semibold">請將 iPad 旋轉為橫向</p>
-      <p class="mt-2 text-sm text-white/70">標註時間軸與教練球場視圖以橫向操作設計。</p>
-    </div>
+  <div class="surface-dark guard">
+    <p>請把裝置轉成橫向</p>
+    <small>這個畫面需要較寬的空間。</small>
   </div>
 </template>
 
 <style scoped>
+.guard {
+  position: fixed;
+  z-index: var(--z-guard);
+  /* The bar stays, so there is always a way out: an installed app has no back button. */
+  inset: calc(var(--bar) + env(safe-area-inset-top)) 0 0;
+  display: none;
+  align-content: center;
+  justify-items: center;
+  gap: var(--s2);
+  padding: var(--s6);
+  background: var(--bg);
+  text-align: center;
+}
+.guard p {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-strong);
+}
+.guard small {
+  color: var(--text-2);
+  font-size: var(--text-md);
+}
 @media (orientation: portrait) and (max-width: 1024px) {
-  .portrait-only {
+  .guard {
     display: grid;
   }
 }

@@ -1,0 +1,254 @@
+/*
+ * The only place for colour, size and time. Components use the role names (--bg, --text ...),
+ * so the same component works on paper and on graphite. See DESIGN.md.
+ */
+:root {
+  /* Graphite and white; colour is kept for the two kits, the ball and what is on air. */
+  --ink: #0b0d10;
+  --ink-2: #15181d;
+  --ink-3: #232830;
+  --edge: #ffffff1f;
+  --chalk: #f5f7f9;
+  --mist: #98a2ae;
+  --paper: #f4f5f7;
+  --shade: #e8eaee;
+  --rule: #d8dce2;
+  --slate: #5a6470;
+  --home: #3d8bff;
+  --away: #ff6242;
+  --ball: #f7cf47;
+  --onair: #e8121d;
+  --next: #34c27b;
+
+  /* Kinds of hit, light enough for the dark court and unlike the two kits. utils/hitColors.ts holds the same values. */
+  --hit-serve: #ff9f0a;
+  --hit-receive: #59cdb4;
+  --hit-set: #c07bf0;
+  --hit-attack: #f36bc4;
+  --hit-block: #b9c2cc;
+  --hit-other: #7d8794;
+
+  --court-out: #0f1215;
+  --court-floor: #1e2329;
+  --court-line: #ffffffa8;
+  --court-net: #fffffff2;
+
+  /* Type: 12 13 14 16 18 22 28 40 56 */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.5rem;
+  --text-score: 3.5rem;
+  --weight: 400;
+  --weight-strong: 600;
+  --weight-figure: 700;
+  --leading-tight: 1.2;
+  --leading: 1.45;
+  --figures: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  --gutter: 22px;
+  --bar: 56px;
+  --row: 56px;
+
+  /* cell, control or panel, dialog, dot or switch */
+  --r1: 3px;
+  --r2: 6px;
+  --r3: 10px;
+  --r-round: 999px;
+
+  /* Only for things that float. */
+  --lift-1: 0 1px 2px #0b0d1014;
+  --lift-2: 0 12px 32px #0b0d1059;
+  --lift-3: 0 24px 80px #0b0d1099;
+  --scrim: #0b0d10a8;
+
+  /* --ease-move is MOVE_EASE of lib/stageMotion.ts. */
+  --t-press: 90ms;
+  --t-fast: 140ms;
+  --t-base: 220ms;
+  --t-slow: 320ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-move: cubic-bezier(0.7, 0, 0.16, 1);
+
+  --z-sticky: 2;
+  --z-bar: 40;
+  --z-scrim: 1000;
+  --z-dialog: 1001;
+  --z-guard: 1100;
+  --z-popover: 1200;
+  --z-select: 1300;
+  --z-tooltip: 1350;
+
+  --tap: 44px;
+  --tap-lg: 48px;
+  --icon: 20px;
+  --icon-sm: 16px;
+
+  /* Measures of the primitives; the desktop tools below keep their own. */
+  --control: var(--tap);
+  --control-sm: 32px;
+  --control-pad: 16px;
+  --control-text: var(--text-md);
+  --control-text-sm: var(--text-sm);
+  --control-weight: var(--weight-strong);
+  --control-radius: var(--r2);
+  --field-label: var(--slate);
+  --field-line: #b9c0c9;
+  --field-radius: var(--r2);
+  --float-radius: var(--r2);
+  --float-text: var(--text-sm);
+  --dialog-bg: var(--ink-2);
+  --dialog-radius: var(--r3);
+  --dialog-head: 60px;
+  --dialog-title: var(--text-base);
+  --dialog-note: var(--text-sm);
+  --dialog-close: var(--tap);
+  --switch-w: 44px;
+  --switch-h: 26px;
+}
+
+:root,
+.surface-light {
+  --bg: var(--paper);
+  --surface: #fff;
+  --surface-2: var(--shade);
+  --surface-3: var(--rule);
+  --float: #fff;
+  --hover: var(--shade);
+  --text: var(--ink);
+  --text-2: var(--slate);
+  --line: var(--rule);
+  --line-2: #b9c0c9;
+  --fill: var(--ink);
+  --fill-hover: #2b313a;
+  --on-fill: var(--chalk);
+  --chosen: #fff;
+  --switch-on: var(--fill);
+  --switch-off: #838d99;
+  --switch-thumb: #fff;
+  --focus: var(--ink);
+  --good: #12805a;
+  --bad: #b8323a;
+  --warn: #8a5a00;
+  --danger: #b8323a;
+  --danger-hover: #9c2830;
+}
+
+/* The top bar, pictures, the court and all that floats above them. */
+.surface-dark {
+  --field-line: #ffffff38;
+  --bg: var(--ink);
+  --surface: var(--ink-2);
+  --surface-2: var(--ink-3);
+  --surface-3: #343b45;
+  --float: var(--ink-2);
+  --hover: var(--ink-3);
+  --text: var(--chalk);
+  --text-2: var(--mist);
+  --line: var(--edge);
+  --line-2: #ffffff38;
+  --fill: var(--chalk);
+  --fill-hover: #d8dce2;
+  --on-fill: var(--ink);
+  --chosen: #3b434e;
+  --switch-on: var(--fill);
+  --switch-off: #6b7683;
+  --switch-thumb: var(--ink);
+  --focus: var(--ball);
+  --good: #42d98a;
+  --bad: #ff7a72;
+  --warn: #f5b955;
+}
+.surface-light,
+.surface-dark {
+  color: var(--text);
+}
+
+/*
+ * The annotation and control desks (app.vue sets the class on <html>): dense, made for a mouse.
+ * They keep the look they had, in one place, until they move to the roles above.
+ */
+.ui-tool,
+.ui-tool .surface-dark {
+  --field-line: #27272a;
+  --bg: #09090b;
+  --surface: #18181b;
+  --surface-2: #27272a;
+  --surface-3: #3f3f46;
+  --float: #1b1f25;
+  --hover: #27272a;
+  --text: #fafafa;
+  --text-2: #a1a1aa;
+  --line: #27272a;
+  --line-2: #3f3f46;
+  --fill: #fafafa;
+  --fill-hover: #e4e4e7;
+  --on-fill: #09090b;
+  --chosen: #fff;
+  --switch-on: #1672d4;
+  --switch-off: #c7ced6;
+  --switch-thumb: #fff;
+  --focus: #fafafa;
+  --danger: #dc2626;
+  --danger-hover: #b91c1c;
+}
+.ui-tool {
+  --lift-2: 0 14px 40px #000a;
+  --lift-3: 0 24px 80px #000000b3;
+  --scrim: #000000b8;
+  --control: 36px;
+  --control-pad: 14px;
+  --control-text: 0.75rem;
+  --control-text-sm: 0.7rem;
+  --control-weight: 650;
+  --control-radius: 8px;
+  --field-label: #57534e;
+  --field-radius: 0.85rem;
+  --float-radius: 11px;
+  --float-text: 0.72rem;
+  --dialog-bg: #09090b;
+  --dialog-radius: 12px;
+  --dialog-head: 54px;
+  --dialog-title: 0.8rem;
+  --dialog-note: 0.63rem;
+  --dialog-close: 32px;
+  --switch-w: 42px;
+  --switch-h: 25px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-press: 1ms;
+    --t-fast: 1ms;
+    --t-base: 1ms;
+    --t-slow: 1ms;
+  }
+}
+
+/* No weight of its own, so a component can place its own ring. */
+:where(
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [tabindex],
+  [role='button'],
+  [role='tab']
+):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

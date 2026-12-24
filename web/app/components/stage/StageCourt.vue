@@ -12,7 +12,7 @@ import {
   type CourtViewName,
   type Spot,
 } from '~/lib/courtCamera'
-import { MOVE_EASE, MOVE_S, prefersStill, STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stageMotion'
+import { curve, FOCUS, prefersStill, STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stageMotion'
 import type { StageRoute } from '~/utils/stagePresentation'
 
 /** The one court of the big screen, in three dimensions. Scenes only move the camera. */
@@ -25,6 +25,10 @@ const props = defineProps<{
   /** Nothing is drawn while a picture covers it. */
   covered?: boolean
   still?: boolean
+  /** The camera stands still between two scenes, on a busy computer. */
+  calm?: boolean
+  /** Screen pixels per stage pixel; a small monitor needs no full-size drawing. */
+  scale?: number
 }>()
 
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
@@ -38,45 +42,108 @@ const GRAVITY = 9.8
 const TOUCH_HEIGHT = 1.9
 const SPIKE_HEIGHT = 2.9
 
+/** A slow camera looks the same at half the rate. */
+const DRIFT_FRAME_MS = 32
+const FADE_OUT_MS = 500
+
 let camera = COURT_CAMERAS[props.view]
 let running: ReturnType<typeof animate> | null = null
 let frame = 0
 let routesSince = 0
 let flightSince = 0
+let driftedS = 0
+let lastFrame = 0
+let lastDrawn = 0
+let coveredSince = 0
+
+/** At a tenth of the light nobody sees the camera drift, so a board stands still. */
+const drifts = () => !props.still && !props.calm && props.view !== 'board' && !prefersStill()
+const routesMove = (now: number) =>
+  !props.still &&
+  props.routes.length > 0 &&
+  now - routesSince < (0.25 + ROUTES_SPREAD_S + ROUTE_S) * 1_000 + 100
+
+/** Draws one picture, and more only as long as something moves in it. */
+function wake() {
+  if (!frame) frame = requestAnimationFrame(tick)
+}
+function tick(now: number) {
+  frame = 0
+  // It is still seen for a moment while the picture above it comes up.
+  if (props.covered && now - coveredSince > FADE_OUT_MS) return
+  const passed = Math.min(100, now - lastFrame)
+  lastFrame = now
+  const moves = running !== null || routesMove(now) || (props.flight.length > 1 && !props.still)
+  if (drifts()) driftedS += passed / 1_000
+  if (moves || now - lastDrawn >= DRIFT_FRAME_MS || !drifts()) {
+    lastDrawn = now
+    draw(now)
+  }
+  if (moves || drifts()) wake()
+}
+
 watch(
   () => props.view,
   view => {
     running?.stop()
+    running = null
     const from = camera
     const to = COURT_CAMERAS[view]
     if (props.still || props.covered || prefersStill()) {
       camera = to
+      wake()
       return
     }
     running = animate(0, 1, {
-      duration: MOVE_S * 1.35,
-      ease: MOVE_EASE,
+      duration: FOCUS.s * 1.5,
+      ease: curve(FOCUS.ease),
       onUpdate: at => (camera = mixCameras(from, to, at)),
+      onComplete: () => {
+        camera = to
+        running = null
+      },
     })
+    wake()
   },
 )
+watch(
+  () => props.covered,
+  covered => {
+    if (covered) coveredSince = performance.now()
+    wake()
+  },
+)
+watch([() => props.color, () => props.still, () => props.calm, () => props.scale], wake, {
+  flush: 'post',
+})
 // The figures are fetched again every few seconds; only new ones may start the drawing over.
 watch(
   () => JSON.stringify(props.routes),
-  () => (routesSince = performance.now()),
+  () => {
+    routesSince = performance.now()
+    wake()
+  },
 )
 watch(
   () => JSON.stringify(props.flight),
-  () => (flightSince = performance.now()),
+  () => {
+    flightSince = performance.now()
+    wake()
+  },
 )
+const pixels = computed(() => {
+  const ratio = import.meta.client ? window.devicePixelRatio || 1 : 1
+  const share = Math.min(1, Math.max(0.2, (props.scale ?? 1) * ratio))
+  return { width: Math.round(STAGE_WIDTH * share), height: Math.round(STAGE_HEIGHT * share) }
+})
 
 function draw(now: number) {
-  frame = requestAnimationFrame(draw)
   const context = canvas.value?.getContext('2d')
   if (!context) return
+  const { width, height } = pixels.value
+  context.setTransform(width / STAGE_WIDTH, 0, 0, height / STAGE_HEIGHT, 0, 0)
   context.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT)
-  if (props.covered) return
-  const drift = props.still ? 0 : Math.sin((now / 1_000 / DRIFT_S) * Math.PI * 2) * DRIFT_DEGREES
+  const drift = Math.sin((driftedS / DRIFT_S) * Math.PI * 2) * DRIFT_DEGREES
   const project = projector({ ...camera, turn: camera.turn + drift })
   const light = camera.light
 
@@ -298,7 +365,7 @@ function drawBall(context: CanvasRenderingContext2D, project: Project, now: numb
 
 onMounted(() => {
   routesSince = flightSince = performance.now()
-  frame = requestAnimationFrame(draw)
+  wake()
 })
 onBeforeUnmount(() => {
   running?.stop()
@@ -310,8 +377,9 @@ onBeforeUnmount(() => {
   <canvas
     ref="canvas"
     class="court"
-    :width="STAGE_WIDTH"
-    :height="STAGE_HEIGHT"
+    :class="{ covered }"
+    :width="pixels.width"
+    :height="pixels.height"
     aria-hidden="true"
   />
 </template>
@@ -320,5 +388,13 @@ onBeforeUnmount(() => {
 .court {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
+  transition: opacity 0.2s linear;
+}
+/* It goes only when the picture in front of it can be seen, so the screen is never empty. */
+.court.covered {
+  opacity: 0;
+  transition-delay: 0.25s;
 }
 </style>

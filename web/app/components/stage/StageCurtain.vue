@@ -1,93 +1,156 @@
 <script setup lang="ts">
 import { animate } from 'motion-v'
-import { MOVE_EASE, MOVE_S, prefersStill, STAGE_WIDTH } from '~/lib/stageMotion'
+import { curve, FOCUS, prefersStill, secondsFor, STAGE_WIDTH, WIPE } from '~/lib/stageMotion'
 
 /**
- * Holds one picture. A picture reaches the screen in two ways: a thin line draws it over the
- * previous one, or the camera pulls focus from it to the board in front and back again.
+ * Holds one picture. It reaches the screen in two ways: a thin line draws it over the previous
+ * one, or it comes up in front of the blurred arena and goes back. Every move starts from where
+ * the picture is now, so a scene can be changed at any moment without a jump.
+ *
+ * The moves are written straight to the elements and use only transforms and opacity: the video
+ * is never clipped, filtered or painted again.
  */
-export type Opening = readonly [start: number, end: number]
+const props = defineProps<{ hidden?: boolean; still?: boolean }>()
 
-const props = defineProps<{ initial: Opening; blurred?: boolean; still?: boolean }>()
-const opening = shallowRef<Opening>(props.initial)
-const focus = ref(props.blurred ? 0 : 1)
-let running: ReturnType<typeof animate> | null = null
-let settle: (() => void) | null = null
+const root = useTemplateRef<HTMLElement>('root')
+const box = useTemplateRef<HTMLElement>('box')
+const content = useTemplateRef<HTMLElement>('content')
+const line = useTemplateRef<HTMLElement>('line')
 
-function finish() {
-  running?.stop()
-  settle?.()
+/* What is visible: the part between `start` and `end`, at the strength `shown`. */
+let start = 0
+let end = STAGE_WIDTH
+let shown = props.hidden ? 0 : 1
+
+function paint() {
+  if (!root.value || !box.value || !content.value || !line.value) return
+  const open = end - start
+  root.value.classList.toggle('hidden', open < 0.5 || shown < 0.004)
+  box.value.style.opacity = String(shown)
+  // A window that slides over a picture that stands still.
+  const shift = start > 0.5 ? start : end - STAGE_WIDTH
+  box.value.style.transform = `translateX(${shift}px)`
+  content.value.style.transform = `translateX(${-shift}px)`
+  // Closing from the left before the line of the opening has arrived on the right.
+  const cut = start > 0.5 && end < STAGE_WIDTH - 0.5
+  box.value.style.clipPath = cut ? `inset(0 ${STAGE_WIDTH - open}px 0 0)` : ''
+  const edge = [start, end].find(at => at > 0.5 && at < STAGE_WIDTH - 0.5)
+  line.value.style.visibility = edge === undefined || open < 0.5 ? 'hidden' : 'inherit'
+  line.value.style.opacity = String(shown)
+  if (edge !== undefined) line.value.style.transform = `translateX(${edge}px)`
 }
-function play(update: (at: number) => void): Promise<void> {
-  finish()
-  if (props.still || prefersStill()) {
-    update(1)
-    return Promise.resolve()
+
+type Part = 'start' | 'end' | 'shown'
+const moves = new Map<Part, { stop: () => void }>()
+function move(
+  part: Part,
+  to: number,
+  timing: { s: number; ease: readonly [number, number, number, number] },
+  onStep?: (at: number) => void,
+) {
+  moves.get(part)?.stop()
+  const from = part === 'start' ? start : part === 'end' ? end : shown
+  const full = part === 'shown' ? 1 : STAGE_WIDTH
+  const put = (value: number) => {
+    if (part === 'start') start = value
+    else if (part === 'end') end = value
+    else shown = value
+    paint()
+    onStep?.(value)
   }
-  update(0)
-  return new Promise(resolve => {
-    settle = () => {
-      settle = null
-      running = null
-      update(1)
+  return new Promise<void>(resolve => {
+    const done = () => {
+      moves.delete(part)
       resolve()
     }
-    running = animate(0, 1, {
-      duration: MOVE_S,
-      ease: MOVE_EASE,
-      onUpdate: update,
-      onComplete: () => settle?.(),
+    if (from === to || props.still || prefersStill()) {
+      put(to)
+      done()
+      return
+    }
+    const running = animate(from, to, {
+      duration: secondsFor(timing.s, (to - from) / full),
+      ease: curve(timing.ease),
+      onUpdate: put,
+      onComplete: () => {
+        put(to)
+        done()
+      },
+    })
+    moves.set(part, {
+      stop: () => {
+        running.stop()
+        done()
+      },
     })
   })
 }
-function move(from: Opening, to: Opening) {
-  focus.value = 1
-  return play(at => {
-    opening.value = [from[0] + (to[0] - from[0]) * at, from[1] + (to[1] - from[1]) * at]
-  })
-}
-function pull(from: 0 | 1, to: 0 | 1) {
-  opening.value = props.initial[1] > props.initial[0] ? props.initial : [0, STAGE_WIDTH]
-  return play(at => {
-    focus.value = from + (to - from) * at
-  })
-}
-function set(value: 0 | 1) {
-  finish()
-  focus.value = value
-}
-onBeforeUnmount(finish)
-defineExpose({ move, pull, set, finish })
 
-const look = computed(() => {
-  const [start, end] = opening.value
-  const soft = 1 - focus.value
-  return {
-    clipPath: `inset(0 ${STAGE_WIDTH - end}px 0 ${start}px)`,
-    opacity: Math.min(1, focus.value * 1.6),
-    transform: soft ? `scale(${1 + soft * 0.05})` : 'none',
-    filter: soft > 0.01 && soft < 0.99 ? `blur(${soft * 22}px)` : 'none',
+/** The line runs from left to right and leaves this picture behind it. */
+function wipeIn(onEdge?: (x: number) => void) {
+  moves.get('shown')?.stop()
+  moves.get('start')?.stop()
+  if (shown < 0.004 || end <= start) end = 0
+  shown = 1
+  start = 0
+  return move('end', STAGE_WIDTH, WIPE, onEdge)
+}
+/** The line runs from left to right and takes this picture away. */
+function wipeOut(onEdge?: (x: number) => void) {
+  return move('start', STAGE_WIDTH, WIPE, onEdge)
+}
+function fade(to: 0 | 1) {
+  // From nothing, the whole picture comes up.
+  if (to === 1 && shown < 0.004) {
+    moves.get('start')?.stop()
+    moves.get('end')?.stop()
+    start = 0
+    end = STAGE_WIDTH
   }
+  return move('shown', to, FOCUS)
+}
+/** Shows or hides it at once; only for a picture that something else covers. */
+function set(to: 0 | 1) {
+  for (const part of ['start', 'end', 'shown'] as const) moves.get(part)?.stop()
+  start = 0
+  end = STAGE_WIDTH
+  shown = to
+  paint()
+}
+const covers = () => shown > 0.996 && start < 0.5 && end > STAGE_WIDTH - 0.5
+const visible = () => shown > 0.004 && end - start > 0.5
+/** How much of the screen this picture takes now. */
+const share = () => (shown * Math.max(0, end - start)) / STAGE_WIDTH
+
+onMounted(paint)
+onBeforeUnmount(() => {
+  for (const running of moves.values()) running.stop()
 })
-const hidden = computed(() => opening.value[1] - opening.value[0] < 0.5 || focus.value < 0.004)
-const line = computed(() => {
-  const at = opening.value.find(edge => edge > 0.5 && edge < STAGE_WIDTH - 0.5)
-  return hidden.value || at === undefined ? null : at
-})
+defineExpose({ wipeIn, wipeOut, fade, set, covers, visible, share, root })
 </script>
 
 <template>
-  <div class="curtain" :class="{ hidden }">
-    <div class="curtain__content" :style="look"><slot /></div>
-    <i v-if="line !== null" :style="{ transform: `translateX(${line}px)` }" />
+  <div ref="root" class="curtain">
+    <div ref="box" class="curtain__box">
+      <div ref="content" class="curtain__content"><slot /></div>
+    </div>
+    <i ref="line" />
   </div>
 </template>
 
 <style scoped>
 .curtain,
+.curtain__box,
 .curtain__content {
   position: absolute;
   inset: 0;
+}
+.curtain__box {
+  overflow: hidden;
+  will-change: transform, opacity;
+}
+.curtain__content {
+  will-change: transform;
 }
 .curtain.hidden {
   visibility: hidden;
@@ -99,8 +162,8 @@ const line = computed(() => {
   width: 4px;
   height: 100%;
   background: #fff;
-  box-shadow:
-    0 0 26px 3px #ffffff8c,
-    0 0 90px 30px #0000008c;
+  box-shadow: 0 0 40px 10px #00000073;
+  visibility: hidden;
+  will-change: transform;
 }
 </style>

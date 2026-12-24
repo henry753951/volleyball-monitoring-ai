@@ -1,14 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
+import { clearMatchStore } from './useMatchStore'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useCoachMatchState } from './useCoachMatchState'
 
 const matchStateRequest = vi.hoisted(() => vi.fn())
 
-vi.mock('~/lib/coachDomain', () => ({
+vi.mock('~/lib/coachDomain', async original => ({
+  ...(await original<typeof import('~/lib/coachDomain')>()),
   createCoachDomainClient: () => ({ matchState: matchStateRequest }),
 }))
-vi.mock('~/lib/coreDomain', () => ({ createGraphQLTransport: vi.fn() }))
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -18,7 +19,8 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-afterEach(() => {
+afterEach(async () => {
+  await clearMatchStore()
   matchStateRequest.mockReset()
 })
 
@@ -33,7 +35,7 @@ describe('useCoachMatchState refresh coalescing', () => {
         setup() {
           state = useCoachMatchState(ref('match-1'), {
             refreshIntervalMs: 0,
-            profile: 'annotation',
+            profile: 'coach',
           })
           return () => h('div')
         },
@@ -41,7 +43,7 @@ describe('useCoachMatchState refresh coalescing', () => {
     )
 
     expect(matchStateRequest).toHaveBeenCalledTimes(1)
-    expect(matchStateRequest).toHaveBeenCalledWith('match-1', 'annotation')
+    expect(matchStateRequest).toHaveBeenCalledWith('match-1', 'coach', expect.anything())
     const coalesced = state.refresh()
     first.resolve({ match: { id: 'stale' } })
     await coalesced
@@ -50,6 +52,31 @@ describe('useCoachMatchState refresh coalescing', () => {
     expect(matchStateRequest).toHaveBeenCalledTimes(1)
     expect(state.data.value).toEqual({ match: { id: 'stale' } })
     expect(state.refreshing.value).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('reads again when the annotation desk changed something during a request', async () => {
+    const first = deferred<unknown>()
+    matchStateRequest
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ match: { id: 'after the change' } })
+    let state!: ReturnType<typeof useCoachMatchState>
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          state = useCoachMatchState(ref('match-1'), {
+            refreshIntervalMs: 0,
+            profile: 'annotation',
+          })
+          return () => h('div')
+        },
+      }),
+    )
+    const refreshed = state.refresh()
+    first.resolve({ match: { id: 'before the change' } })
+    await refreshed
+    expect(state.data.value).toEqual({ match: { id: 'after the change' } })
+    expect(matchStateRequest).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
 

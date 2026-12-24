@@ -52,19 +52,6 @@ const drawn = computed(() => {
         <clipPath :id="`${id}-home`"><rect width="1920" :height="NET_Y" /></clipPath>
         <clipPath :id="`${id}-away`"><rect :y="NET_Y" width="1920" height="540" /></clipPath>
         <clipPath :id="`${id}-in`"><rect class="along" width="1920" height="1080" /></clipPath>
-        <linearGradient
-          v-for="side in ['home', 'away'] as const"
-          :id="`${id}-${side}-fill`"
-          :key="side"
-          gradientUnits="userSpaceOnUse"
-          x1="0"
-          x2="0"
-          :y1="side === 'home' ? NET_Y - TALLEST : NET_Y + TALLEST"
-          :y2="NET_Y"
-        >
-          <stop :class="side" stop-opacity="0.6" />
-          <stop :class="side" offset="1" stop-opacity="0.05" />
-        </linearGradient>
       </defs>
       <path class="level" :d="`M${LEFT} ${NET_Y}H${RIGHT}`" />
       <g :clip-path="`url(#${id}-in)`">
@@ -74,7 +61,7 @@ const drawn = computed(() => {
           :clip-path="`url(#${id}-${side})`"
           :class="side"
         >
-          <path :d="drawn.area" :fill="`url(#${id}-${side}-fill)`" />
+          <path class="area" :d="drawn.area" />
           <path class="line" :d="drawn.line" />
         </g>
         <text
@@ -108,7 +95,7 @@ const drawn = computed(() => {
   font-weight: 500;
   line-height: 104px;
   text-align: center;
-  animation: show 0.5s 0.4s both;
+  animation: show var(--board-in) var(--board-delay) both;
 }
 .home {
   --kit: var(--home);
@@ -116,8 +103,9 @@ const drawn = computed(() => {
 .away {
   --kit: var(--away);
 }
-stop {
-  stop-color: var(--kit);
+.area {
+  fill: var(--kit);
+  fill-opacity: 0.14;
 }
 .level {
   stroke: #ffffff59;
@@ -137,11 +125,11 @@ stop {
 }
 .along {
   transform-origin: 0 0;
-  animation: along 1.5s 0.5s cubic-bezier(0.5, 0, 0.2, 1) both;
+  animation: along var(--board-draw) var(--board-delay) both;
 }
 .end {
   fill: var(--chalk);
-  animation: show 0.3s 1.9s both;
+  animation: show var(--layer) 0.75s both;
 }
 @keyframes along {
   from {

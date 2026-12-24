@@ -3,17 +3,21 @@ import type { CoachMatchState } from '~/lib/coachDomain'
 import type { RosterPosition } from '~/lib/coreDomain'
 import { rosterPositionLabel } from '~/lib/rosterPositions'
 import { rallyClipUrl, type StagePlayerCard } from '~/utils/stagePresentation'
+import { BOARD } from '~/lib/stageMotion'
 import type StageCurtain from './StageCurtain.vue'
 
 const props = defineProps<{
   match: CoachMatchState['match']
   player: StagePlayerCard
   points: number
+  /** The director's monitors show the court only: that is what comes first. */
   still?: boolean
 }>()
 
 const PICTURE_MS = 7_500
 const COURT_MS = 11_000
+/** Long enough to see where the balls went before the clip covers them. */
+const FIRST_COURT_MS = 5_500
 
 const position = computed(() =>
   props.player.position === 'UNSPECIFIED'
@@ -57,37 +61,47 @@ const caption = computed(() => (props.player.spikes ? '殺球路線' : '發球�
 const showsCourt = ref(true)
 const emit = defineEmits<{ court: [shown: boolean] }>()
 watch(showsCourt, shown => emit('court', shown), { immediate: true })
+/** The clip plays only while it can be seen. */
+const plays = ref(false)
 
 let timer: ReturnType<typeof setTimeout> | undefined
-/** The camera pulls focus between the player's best moment and the court behind it. */
+const openedAt = Date.now()
+/** Court and legend go when the clip starts to open: nothing of them may lie on top of it. */
 async function openPicture() {
-  await curtain.value?.pull(0, 1)
+  plays.value = true
   showsCourt.value = false
   if (props.player.routes.length) timer = setTimeout(() => void openCourt(), PICTURE_MS)
+  await curtain.value?.fade(1)
 }
 async function openCourt() {
   showsCourt.value = true
-  await curtain.value?.pull(1, 0)
   timer = setTimeout(() => void openPicture(), COURT_MS)
+  await curtain.value?.fade(0)
+  if (showsCourt.value) plays.value = false
 }
-function ready() {
-  if (!timer) timer = setTimeout(() => void openPicture(), props.still ? 0 : 500)
+function onState(state: string) {
+  if (state !== 'ready' || timer) return
+  const wait = props.player.routes.length ? FIRST_COURT_MS - (Date.now() - openedAt) : 0
+  timer = setTimeout(() => void openPicture(), Math.max(0, wait))
 }
 onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
   <div class="player">
-    <StageCurtain ref="curtain" :initial="[0, 1920]" blurred :still="still">
+    <StageCurtain v-if="!still" ref="curtain" hidden>
       <div v-if="clip" class="player__picture">
         <StageClip
+          :key="clip.url"
           :src="clip.url"
           :from="clip.from"
           :to="clip.to"
           :hit="clip.hit"
-          :style="{ objectPosition: clip.aim }"
+          :active="plays"
+          :style="{ '--aim': clip.aim }"
           loop
-          @ready="ready"
+          stored
+          @state="onState"
         />
       </div>
     </StageCurtain>
@@ -109,7 +123,7 @@ onBeforeUnmount(() => clearTimeout(timer))
         :width="560"
         :weight="700"
         :widest="102"
-        :style="{ animationDelay: `${0.45 + index * 0.06}s` }"
+        :style="{ animationDelay: `${BOARD.inDelay + index * BOARD.step}s` }"
       />
     </h1>
     <p v-if="position">{{ position }}</p>
@@ -117,7 +131,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       <div v-for="(stat, index) in stats" :key="stat.label" :style="{ '--i': index }">
         <dt>{{ stat.label }}</dt>
         <dd>
-          <BitsCountUp :to="stat.value ?? 0" :delay="0.7" :duration="0.9" /><small
+          <BitsCountUp :to="stat.value ?? 0" :delay="BOARD.inDelay" :duration="BOARD.count" /><small
             v-if="stat.unit"
             >{{ stat.unit }}</small
           >
@@ -125,10 +139,12 @@ onBeforeUnmount(() => clearTimeout(timer))
       </div>
     </dl>
     <p v-else class="player__none">這場還沒有紀錄</p>
-    <div v-if="showsCourt && player.routes.length" class="player__key">
-      <strong>{{ caption }}</strong
-      ><span><i />得分</span><span class="lost"><i />其他</span>
-    </div>
+    <Transition name="key">
+      <div v-if="showsCourt && player.routes.length" class="player__key">
+        <strong>{{ caption }}</strong
+        ><span><i />得分</span><span class="lost"><i />其他</span>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -146,23 +162,14 @@ onBeforeUnmount(() => clearTimeout(timer))
 .player__light {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(
-      620px 640px at 60px 300px,
-      color-mix(in srgb, var(--kit) 34%, transparent),
-      transparent
-    ),
-    linear-gradient(90deg, #0b0d10d9, transparent 46%);
+  background: linear-gradient(90deg, #0b0d10d9, transparent 46%);
 }
 .player__number {
   position: absolute;
   top: 178px;
   left: 98px;
-  background: linear-gradient(#fff 35%, #ffffff8c);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: up 0.7s 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+  color: var(--chalk);
+  animation: up var(--board-in) var(--board-delay) both;
 }
 .player h1 {
   position: absolute;
@@ -173,7 +180,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   margin: 0;
 }
 .player h1 span {
-  animation: up 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: up var(--board-in) both;
 }
 .player p {
   position: absolute;
@@ -184,7 +191,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   font-size: 30px;
   font-weight: 500;
   line-height: 1;
-  animation: up 0.6s 0.6s both;
+  animation: up var(--board-in) var(--board-delay) both;
 }
 .player .player__none {
   top: 880px;
@@ -200,7 +207,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   min-width: 128px;
   padding: 0 34px;
   border-left: 1px solid #ffffff33;
-  animation: up 0.6s calc(0.6s + var(--i) * 0.07s) cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: up var(--board-in) calc(var(--board-delay) + var(--i) * var(--board-step)) both;
 }
 .player dl div:first-child {
   padding-left: 0;
@@ -235,7 +242,7 @@ onBeforeUnmount(() => clearTimeout(timer))
   gap: 34px;
   font-size: 28px;
   font-weight: 500;
-  animation: up 0.5s 0.6s both;
+  animation: up var(--board-in) var(--board-delay) both;
 }
 .player__key strong {
   font-size: 32px;
@@ -259,10 +266,16 @@ onBeforeUnmount(() => clearTimeout(timer))
   height: 3px;
   background: #ffffff73;
 }
+.key-leave-active {
+  transition: opacity var(--plate-out);
+}
+.key-leave-to {
+  opacity: 0;
+}
 @keyframes up {
   from {
     opacity: 0;
-    transform: translateY(28px);
+    transform: translateY(18px);
   }
 }
 </style>

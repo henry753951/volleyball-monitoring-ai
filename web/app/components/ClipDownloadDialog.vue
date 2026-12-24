@@ -39,13 +39,10 @@ function download() {
 <template>
   <UiAnimatedModal :open="open" title="下載片段" width="compact" @close="emit('close')">
     <div class="download-dialog">
-      <DialogDescription
-        >選擇要下載「{{ title }}」的原始片段，或可直接交給 ML
-        工程師使用的完整資料集。</DialogDescription
-      >
+      <DialogDescription>{{ title }}</DialogDescription>
       <label :class="{ selected: mode === 'video' }"
         ><input v-model="mode" type="radio" value="video" /><Film :size="18" /><span
-          ><strong>只下載影片</strong><small>原始 canonical clip，不重新編碼。</small></span
+          ><strong>影片</strong><small>原始畫質的片段。</small></span
         ></label
       >
       <label :class="{ selected: mode === 'dataset', disabled: !analysisRunId }"
@@ -55,11 +52,11 @@ function download() {
           value="dataset"
           :disabled="!analysisRunId"
         /><FileArchive :size="18" /><span
-          ><strong>ML 實驗資料集 ZIP</strong
+          ><strong>完整資料（ZIP）</strong
           ><small>{{
             analysisRunId
-              ? '含原始片段、來源與裁切資訊、影片與 PTS 時間軸、AnalysisData、分開的球員／球／場地／動作／擊球 JSONL、人工修正、ReID、模型版本與逐檔 checksum。'
-              : '此片段尚未完成 AI 分析。'
+              ? '影片，加上球員、球、場地和擊球的分析資料與人工修正。給研究人員用。'
+              : '這個片段還沒有分析好。'
           }}</small></span
         ></label
       >
@@ -81,8 +78,8 @@ function download() {
 }
 .download-dialog > p {
   margin: 0 0 5px;
-  color: #a1a1aa;
-  font-size: 0.7rem;
+  color: var(--text-2);
+  font-size: var(--text-sm);
   line-height: 1.55;
 }
 .download-dialog label {
@@ -92,16 +89,16 @@ function download() {
   align-items: center;
   gap: 10px;
   padding: 10px;
-  border: 1px solid #34383d;
-  border-radius: 10px;
-  background: #15181b;
-  color: #b9c0c7;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  color: var(--text);
   cursor: pointer;
 }
 .download-dialog label.selected {
-  border-color: #7794aa;
-  background: #1b252d;
-  color: #f1f5f8;
+  border-color: var(--fill);
+  background: var(--surface-2);
+  color: var(--text);
 }
 .download-dialog label.disabled {
   cursor: not-allowed;
@@ -112,11 +109,11 @@ function download() {
   gap: 3px;
 }
 .download-dialog strong {
-  font-size: 0.7rem;
+  font-size: var(--text-sm);
 }
 .download-dialog small {
-  color: #858e97;
-  font-size: 0.58rem;
+  color: var(--text-2);
+  font-size: var(--text-xs);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }

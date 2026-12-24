@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Clapperboard, Download, RotateCcw } from 'lucide-vue-next'
+import { Clapperboard, Download } from 'lucide-vue-next'
 import {
   coachHighlightFingerprint,
   coachHighlightFingerprintSource,
@@ -37,7 +37,7 @@ type ExportJob = {
 
 const job = shallowRef<ExportJob | null>(null)
 const error = ref('')
-const restoring = ref(false)
+const starting = ref(false)
 const fingerprint = ref('')
 let controller: AbortController | null = null
 let generation = 0
@@ -62,7 +62,6 @@ const entries = computed(() =>
       : []
   }),
 )
-const unavailableCount = computed(() => Math.max(0, props.events.length - entries.value.length))
 const requestSignature = computed(() =>
   coachHighlightFingerprintSource({
     subjectLabel: props.subjectLabel,
@@ -71,73 +70,90 @@ const requestSignature = computed(() =>
   }),
 )
 const running = computed(() => job.value?.status === 'queued' || job.value?.status === 'running')
-const failed = computed(() => Boolean(error.value) || job.value?.status === 'failed')
-const primaryLabel = computed(() => {
-  if (failed.value) return '重新輸出精采回放'
-  if (running.value) return '正在製作精采回放'
-  return '輸出精采回放'
-})
-function friendlyExportError(value: { code?: string; message?: string } | null | undefined) {
-  if (value?.code === 'CLIP_SOURCE_MISSING' || value?.code === 'HIGHLIGHT_SOURCE_MISSING')
-    return '部分回放來源已不存在，請先重新產生片段後再輸出。'
-  if (value?.code === 'CLIP_UNAVAILABLE') return '部分片段已更新，請重新整理後再輸出。'
-  return value?.message || '影片輸出失敗，請再試一次。'
+/** Known reasons in plain words; anything else is not text for a coach. */
+function exportErrorText(code?: string) {
+  if (code === 'CLIP_SOURCE_MISSING' || code === 'HIGHLIGHT_SOURCE_MISSING')
+    return '有些影片已經不在了，做不出來。'
+  if (code === 'CLIP_UNAVAILABLE') return '有些影片剛更新，請再試一次。'
+  return '影片沒有做成，請再試一次。'
 }
-const supportingCopy = computed(() => {
-  if (failed.value) return error.value || friendlyExportError(job.value?.error)
-  if (props.loading) return '正在確認回放片段'
-  if (restoring.value) return '正在尋找已輸出的資料版本'
-  if (!props.events.length) return '目前篩選沒有球種事件'
-  if (!entries.value.length) return '目前事件尚無可播放影片'
+/** A dropped line while waiting is not a failed video. */
+class ExportRefused extends Error {}
+const line = computed(() => {
+  if (error.value) return error.value
+  if (job.value?.status === 'completed') return `${job.value.total_events} 球，已經做好`
   if (running.value)
-    return job.value?.status === 'queued'
-      ? `${entries.value.length} 段 · 等待後端處理`
-      : `${entries.value.length} 段 · 已完成 ${job.value?.progress ?? 0}%`
-  const missing = unavailableCount.value ? ` · ${unavailableCount.value} 段尚無影片` : ''
-  return `${entries.value.length} 段回放${missing}`
+    return job.value?.status === 'queued' ? '排隊中' : `已完成 ${job.value?.progress ?? 0}%`
+  if (!props.events.length) return ''
+  if (!entries.value.length) return props.loading ? '' : '這些球還沒有影片'
+  return entries.value.length < props.events.length
+    ? `${props.events.length} 球中有 ${entries.value.length} 球有影片`
+    : `${entries.value.length} 球接成一段影片`
 })
 
-onBeforeUnmount(() => {
+/** Going through the players quickly should not ask the server once for each of them. */
+const RESTORE_AFTER_MS = 500
+let restoreTimer: ReturnType<typeof setTimeout> | undefined
+function restoreSoon() {
+  forget()
+  clearTimeout(restoreTimer)
+  restoreTimer = setTimeout(() => void restoreExisting(), RESTORE_AFTER_MS)
+}
+function forget() {
   generation += 1
   controller?.abort()
+  controller = null
+  job.value = null
+  error.value = ''
+  fingerprint.value = ''
+}
+onBeforeUnmount(() => {
+  clearTimeout(restoreTimer)
+  forget()
 })
-onMounted(() => void restoreExisting())
-watch([requestSignature, () => props.loading], () => void restoreExisting())
+onMounted(restoreSoon)
+watch([requestSignature, () => props.loading], restoreSoon)
 
 async function readResponse(response: Response) {
   const body = (await response.json().catch(() => null)) as
     | ExportJob
     | { code?: string; message?: string }
     | null
-  if (!response.ok) throw new Error(friendlyExportError(body && 'code' in body ? body : null))
+  if (!response.ok)
+    throw new ExportRefused(exportErrorText(body && 'code' in body ? body.code : undefined))
   return body as ExportJob
 }
 
 async function poll(jobId: string, signal: AbortSignal) {
+  let wait = 1_000
   while (!signal.aborted) {
-    await new Promise<void>(resolve => window.setTimeout(resolve, 1_000))
+    await new Promise<void>(resolve => window.setTimeout(resolve, wait))
     if (signal.aborted) return
-    const response = await fetch(
-      `/api/v1/matches/${encodeURIComponent(props.matchId)}/highlight-exports/${encodeURIComponent(jobId)}`,
-      { signal },
-    )
-    job.value = await readResponse(response)
-    if (job.value.status === 'completed' || job.value.status === 'failed') return
+    try {
+      const response = await fetch(
+        `/api/v1/matches/${encodeURIComponent(props.matchId)}/highlight-exports/${encodeURIComponent(jobId)}`,
+        { signal },
+      )
+      // The server is busy or restarting; the job itself goes on.
+      if (response.status >= 500) throw new Error(`HTTP ${response.status}`)
+      const next = await readResponse(response)
+      if (signal.aborted) return
+      job.value = next
+      wait = 1_000
+    } catch (cause) {
+      if (signal.aborted || cause instanceof ExportRefused) throw cause
+      wait = Math.min(wait * 2, 10_000)
+    }
+    if (job.value?.status === 'completed' || job.value?.status === 'failed') return
   }
 }
 
+/** Looks for a video that was made before. Without an answer the button simply makes a new one. */
 async function restoreExisting() {
-  const currentGeneration = ++generation
-  controller?.abort()
-  controller = null
-  job.value = null
-  error.value = ''
-  fingerprint.value = ''
-  restoring.value = false
   if (props.loading || !entries.value.length) return
+  const currentGeneration = ++generation
   const currentController = new AbortController()
   controller = currentController
-  restoring.value = true
   try {
     const currentFingerprint = await coachHighlightFingerprint({
       subjectLabel: props.subjectLabel,
@@ -150,27 +166,28 @@ async function restoreExisting() {
       `/api/v1/matches/${encodeURIComponent(props.matchId)}/highlight-exports?source_fingerprint=${currentFingerprint}`,
       { signal: currentController.signal },
     )
-    if (response.status === 204) return
-    job.value = await readResponse(response)
-    if (running.value) await poll(job.value.id, currentController.signal)
+    if (response.status === 204 || !response.ok) return
+    const found = await readResponse(response)
+    if (currentGeneration !== generation || found.status === 'failed') return
+    job.value = found
+    if (running.value) await poll(found.id, currentController.signal)
+    if (job.value?.status === 'failed') error.value = exportErrorText(job.value.error?.code)
   } catch (cause) {
-    if (!(cause instanceof DOMException && cause.name === 'AbortError'))
-      error.value = '無法確認既有影片版本，仍可重新輸出。'
+    if (!currentController.signal.aborted) console.warn('[highlight export]', cause)
   } finally {
-    if (currentGeneration === generation) {
-      restoring.value = false
-      controller = null
-    }
+    if (currentGeneration === generation) controller = null
   }
 }
 
 async function startExport() {
-  if (running.value || restoring.value || props.loading || !entries.value.length) return
+  if (running.value || starting.value || props.loading || !entries.value.length) return
   const currentGeneration = ++generation
   controller?.abort()
-  controller = new AbortController()
+  const currentController = new AbortController()
+  controller = currentController
   error.value = ''
   job.value = null
+  starting.value = true
   try {
     const currentFingerprint =
       fingerprint.value ||
@@ -192,172 +209,88 @@ async function startExport() {
           filter_label: props.filterLabel,
           events: entries.value,
         }),
-        signal: controller.signal,
+        signal: currentController.signal,
       },
     )
-    job.value = await readResponse(response)
-    if (job.value.status !== 'completed') await poll(job.value.id, controller.signal)
-    if (job.value?.status === 'failed') error.value = friendlyExportError(job.value.error)
+    const started = await readResponse(response)
+    if (currentGeneration !== generation) return
+    job.value = started
+    starting.value = false
+    if (started.status !== 'completed') await poll(started.id, currentController.signal)
+    if (job.value?.status === 'failed') error.value = exportErrorText(job.value.error?.code)
   } catch (cause) {
-    if (!(cause instanceof DOMException && cause.name === 'AbortError'))
-      error.value = cause instanceof Error ? cause.message : '影片輸出失敗，請再試一次。'
+    if (currentController.signal.aborted) return
+    console.warn('[highlight export]', cause)
+    error.value = cause instanceof ExportRefused ? cause.message : '沒有連線，請稍後再試。'
   } finally {
+    starting.value = false
     if (currentGeneration === generation) controller = null
   }
 }
 </script>
 
 <template>
-  <div
-    class="highlight-export"
-    :data-state="error ? 'failed' : (job?.status ?? 'idle')"
-    aria-live="polite"
-  >
-    <a
+  <div class="highlight-export">
+    <UiButton
       v-if="job?.status === 'completed' && job.download_url"
-      class="highlight-export__primary"
       :href="job.download_url"
       :download="job.download_filename"
+      size="lg"
+      block
+      ><Download :size="18" />下載精彩影片</UiButton
     >
-      <Clapperboard :size="20" />
-      <span>
-        <strong>下載精采回放</strong>
-        <small>{{ job.total_events }} 段 · MP4 已完成</small>
-      </span>
-      <Download :size="18" />
-    </a>
-    <button
+    <UiButton
       v-else
-      type="button"
-      class="highlight-export__primary"
-      :disabled="loading || restoring || !entries.length || running"
-      :data-tone="failed ? 'error' : undefined"
-      :aria-busy="running"
+      size="lg"
+      block
+      :disabled="loading || !entries.length || running"
+      :loading="starting"
       @click="startExport"
+      ><Clapperboard :size="18" />{{ running ? '正在做影片' : '做成精彩影片' }}</UiButton
     >
-      <RotateCcw v-if="failed" :size="20" />
-      <Clapperboard v-else :size="20" />
-      <span>
-        <strong>{{ primaryLabel }}</strong>
-        <small :role="failed ? 'alert' : undefined">{{ supportingCopy }}</small>
-      </span>
-      <b v-if="running" class="highlight-export__percent">{{ job?.progress ?? 0 }}%</b>
-      <Download v-else :size="18" />
-      <span
-        v-if="running"
-        class="highlight-export__progress"
-        role="progressbar"
-        :aria-valuenow="job?.progress ?? 0"
-        aria-valuemin="0"
-        aria-valuemax="100"
-      >
-        <i :style="{ transform: `scaleX(${(job?.progress ?? 0) / 100})` }" />
-      </span>
-    </button>
+    <div
+      v-if="running"
+      class="highlight-export__bar"
+      role="progressbar"
+      aria-label="影片進度"
+      :aria-valuenow="job?.progress ?? 0"
+      aria-valuemin="0"
+      aria-valuemax="100"
+    >
+      <i :style="{ transform: `scaleX(${(job?.progress ?? 0) / 100})` }" />
+    </div>
+    <p :class="{ 'is-error': error }" aria-live="polite">{{ line }}</p>
   </div>
 </template>
 
 <style scoped>
 .highlight-export {
-  width: min(300px, 100%);
-  min-height: 56px;
-}
-.highlight-export__primary {
-  position: relative;
-  width: 100%;
-  min-height: 56px;
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) 18px;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 12px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--ink);
-  color: #f7fbff;
-  text-align: left;
-  text-decoration: none;
-  overflow: hidden;
-  transition:
-    background 140ms ease,
-    transform 100ms ease-out;
-  touch-action: manipulation;
+  gap: var(--s2);
 }
-.highlight-export__primary:hover:not(:disabled) {
-  background: var(--ink-3);
-}
-.highlight-export__primary:active:not(:disabled) {
-  transform: scale(0.985);
-}
-.highlight-export__primary[data-tone='error'] {
-  background: #3d252c;
-}
-.highlight-export__primary[data-tone='error']:hover:not(:disabled) {
-  background: #512a34;
-}
-.highlight-export__primary:focus-visible,
-.highlight-export__primary[data-tone='error']:focus-visible {
-  outline: 3px solid rgb(8 117 221 / 26%);
-  outline-offset: 2px;
-}
-.highlight-export__primary:disabled {
-  cursor: not-allowed;
-  opacity: 0.58;
-}
-.highlight-export[data-state='queued'] .highlight-export__primary:disabled,
-.highlight-export[data-state='running'] .highlight-export__primary:disabled {
-  opacity: 1;
-}
-.highlight-export__primary > span {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-.highlight-export__primary strong,
-.highlight-export__primary small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.highlight-export__primary strong {
-  font-size: 0.95rem;
-  font-weight: 620;
-}
-.highlight-export__primary small {
-  color: var(--mist);
-  font-size: 0.8rem;
-  line-height: 1.25;
-}
-.highlight-export__primary[data-tone='error'] small {
-  color: #f0bdc7;
-}
-.highlight-export__percent {
-  color: #d5e9fb;
-  font-size: 0.85rem;
+.highlight-export p {
+  min-height: 1.4em;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
+  line-height: 1.4;
 }
-.highlight-export__progress {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
+.highlight-export p.is-error {
+  color: var(--bad);
+}
+.highlight-export__bar {
   height: 4px;
-  display: block;
   overflow: hidden;
-  background: #32485c;
+  border-radius: var(--r1);
+  background: var(--surface-2);
 }
-.highlight-export__progress i {
+.highlight-export__bar i {
   width: 100%;
   height: 100%;
   display: block;
-  border-radius: inherit;
-  background: var(--chalk);
-  transform-origin: left center;
-  transition: transform 160ms linear;
-}
-@media (prefers-reduced-motion: reduce) {
-  .highlight-export__primary,
-  .highlight-export__progress i {
-    transition: none;
-  }
+  background: var(--fill);
+  transform-origin: 0 50%;
+  transition: transform var(--t-base) linear;
 }
 </style>

@@ -1,19 +1,5 @@
 import type { CoachMatchAnalytics, CoachRally } from '~/lib/coachDomain'
 
-export function coachIdentityLabel(
-  name: string | null | undefined,
-  jerseyNumber: string | null | undefined,
-  fallback: string,
-) {
-  const normalizedName = name?.trim()
-  const normalizedJerseyNumber = jerseyNumber?.trim()
-  if (normalizedJerseyNumber && normalizedName)
-    return `#${normalizedJerseyNumber} ${normalizedName}`
-  if (normalizedName) return normalizedName
-  if (normalizedJerseyNumber) return `#${normalizedJerseyNumber}`
-  return fallback
-}
-
 export function coachRallyContactCount(rally: CoachRally) {
   return rally.submission.analysis?.contact_count ?? rally.submission.contact_count
 }
@@ -41,6 +27,19 @@ export function coachRallyNeighbours(rallies: CoachRally[], currentRallyId: stri
   }
 }
 
+/** The score after a rally, first team of the match first, whatever side it played on. */
+export function coachRallyScore(
+  match: { teams: ReadonlyArray<{ id: string }>; rallies: CoachRally[] },
+  rallyId: string,
+) {
+  const rally = match.rallies.find(item => item.id === rallyId)
+  if (!rally) return null
+  const { left_score_after: left, right_score_after: right } = rally
+  return rally.submission.right_team_id === match.teams[0]?.id
+    ? { home: right, away: left }
+    : { home: left, away: right }
+}
+
 export function playerParticipation(analytics: CoachMatchAnalytics, rosterEntryId: string) {
   const rallies = new Map<string, CoachMatchAnalytics['tracks'][number]>()
   for (const track of analytics.tracks) {
@@ -50,12 +49,6 @@ export function playerParticipation(analytics: CoachMatchAnalytics, rosterEntryI
   return [...rallies.values()].sort(
     (left, right) => right.set_number - left.set_number || right.rally_ordinal - left.rally_ordinal,
   )
-}
-
-export function playerContactShare(analytics: CoachMatchAnalytics, rosterEntryId: string) {
-  const total = analytics.players.reduce((sum, player) => sum + player.contact_count, 0)
-  const player = analytics.players.find(candidate => candidate.roster_entry_id === rosterEntryId)
-  return total > 0 && player ? player.contact_count / total : 0
 }
 
 export function teamTracks(analytics: CoachMatchAnalytics, teamId: string) {

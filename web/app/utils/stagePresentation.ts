@@ -70,6 +70,11 @@ export function leadingSide(row: StageTeamRow): 'home' | 'away' | null {
   return row.home > row.away !== Boolean(row.fewerIsBetter) ? 'home' : 'away'
 }
 
+/** How full a bar is, 0 to 1: a percentage is a share of 100, a count is compared with the other team. */
+export function rowShare(row: StageTeamRow, side: 'home' | 'away') {
+  return row[side] / (row.unit === '%' ? 100 : Math.max(row.home, row.away, 1))
+}
+
 /** Balls faster than this are measuring errors, not volleyball. */
 const FASTEST_KMH = 130
 const REGULAR_SET_POINTS = 25

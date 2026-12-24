@@ -14,3 +14,10 @@ fallback. It must not mutate Prisma directly. The durable command transaction ow
 - transaction outbox creation.
 
 Redis may fan out presence and already-committed events, but PostgreSQL is authoritative.
+
+# Coach realtime boundary
+
+`/ws/coach` only says that a match changed; pages read the new state through GraphQL. Changes made
+by the worker are found by `coach-change-watcher.ts`, which looks at recently updated rows while at
+least one page is connected. Draft keystrokes and AI percentages are not reported, so pages keep a
+slow poll.

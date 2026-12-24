@@ -7,6 +7,6 @@
   display: inline-flex;
   align-items: center;
   gap: 0.22rem;
-  color: #71717a;
+  color: var(--text-2);
 }
 </style>

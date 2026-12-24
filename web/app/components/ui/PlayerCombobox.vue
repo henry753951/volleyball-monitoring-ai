@@ -67,7 +67,7 @@ function openFromAnchor() {
     ></ComboboxAnchor>
     <ComboboxPortal>
       <ComboboxContent
-        class="player-combobox__content"
+        class="surface-dark player-combobox__content"
         position="popper"
         align="end"
         :side-offset="6"
@@ -137,10 +137,10 @@ function openFromAnchor() {
   align-items: center;
   gap: 7px;
   padding: 0 8px;
-  border: 1px solid #3f3f46;
+  border: 1px solid var(--line-2);
   border-radius: 8px;
-  background: #18181b;
-  color: #a1a1aa;
+  background: var(--surface);
+  color: var(--text-2);
   transition:
     border-color 140ms ease-out,
     background-color 140ms ease-out,
@@ -149,7 +149,7 @@ function openFromAnchor() {
 }
 .player-combobox__anchor:hover {
   border-color: #52525b;
-  background: #202024;
+  background: var(--surface-2);
 }
 .player-combobox__anchor:focus-within {
   border-color: #71717a;
@@ -162,7 +162,7 @@ function openFromAnchor() {
   border: 0;
   outline: 0;
   background: transparent;
-  color: #f4f4f5;
+  color: var(--text);
   font-size: 0.67rem;
   cursor: text;
   text-overflow: ellipsis;
@@ -176,24 +176,24 @@ function openFromAnchor() {
   padding: 0 !important;
   border: 0 !important;
   background: transparent !important;
-  color: #a1a1aa !important;
+  color: var(--text-2) !important;
 }
 .player-combobox__content {
-  z-index: 1300;
+  z-index: var(--z-select);
   max-width: calc(100vw - 24px);
   overflow: hidden;
-  border: 1px solid #3f3f46;
-  border-radius: 11px;
-  background: #18181b;
-  color: #fafafa;
-  box-shadow: 0 18px 48px #000b;
+  border: 1px solid var(--line-2);
+  border-radius: var(--float-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--lift-2);
   transform-origin: var(--reka-combobox-content-transform-origin);
 }
 .player-combobox__content[data-state='open'] {
-  animation: player-combobox-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: player-combobox-in var(--t-base) var(--ease-out) both;
 }
 .player-combobox__content[data-state='closed'] {
-  animation: player-combobox-out 120ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: player-combobox-out var(--t-fast) var(--ease-in) both;
 }
 .player-combobox__layout {
   width: max(240px, var(--reka-combobox-trigger-width));
@@ -207,7 +207,7 @@ function openFromAnchor() {
 }
 .player-combobox__empty {
   padding: 18px;
-  color: #a1a1aa;
+  color: var(--text-2);
   font-size: 0.67rem;
   text-align: center;
 }
@@ -234,7 +234,7 @@ function openFromAnchor() {
   cursor: default;
 }
 .player-combobox__item[data-highlighted] {
-  background: #27272a;
+  background: var(--surface-2);
 }
 .player-combobox__item[data-state='checked'] {
   color: #86efac;
@@ -292,7 +292,7 @@ function openFromAnchor() {
   display: block;
   min-width: 0;
   overflow: hidden;
-  color: #a1a1aa;
+  color: var(--text-2);
   font-size: 0.55rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -310,12 +310,10 @@ function openFromAnchor() {
 @keyframes player-combobox-in {
   from {
     opacity: 0;
-    filter: blur(3px);
     transform: translateY(-4px) scale(0.98);
   }
   to {
     opacity: 1;
-    filter: blur(0);
     transform: translateY(0) scale(1);
   }
 }

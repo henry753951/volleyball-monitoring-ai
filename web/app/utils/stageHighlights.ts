@@ -46,7 +46,7 @@ export const REEL_LABELS: Record<StageReelKind, string> = {
   best: '精彩回顧',
   spikes: '殺球得分',
   aces: '發球得分',
-  long: '最長來回',
+  long: '長回合',
 }
 export const MOMENT_LABELS: Record<StageMoment['kind'], string> = {
   spike: '殺球得分',

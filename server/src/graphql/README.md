@@ -9,3 +9,13 @@
 - Media/HLS, playback cursor resolve, AI callback and FlatBuffers use REST/binary endpoints.
 
 Do not hand-edit the generated SDL.
+
+## Polled coach documents
+
+`coachMatchState` and `coachMatchAnalytics` take two optional arguments. Callers without them get
+the complete, unchanged document.
+
+- `profile`: `coach` (state) or `summary` / `tracks` (analytics) leaves out what coach pages do not read.
+- `knownHash`: the `content_hash` of the last answer to the same query and profile, or `""` for the
+  first one. An equal answer is only `{ "unchanged": true, "content_hash": "..." }`. These callers
+  share one database read per second and match; every coach push clears it.

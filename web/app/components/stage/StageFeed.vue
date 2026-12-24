@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import type Hls from 'hls.js'
+import { emptyVideo } from '~/utils/emptyVideo'
+import { bufferedAhead } from '~/utils/stageClipReady'
+import { feedFacts } from '~/utils/stageMeasure'
 
 /** The live picture for viewers: always playing, always near the live edge, never giving up. */
-const props = defineProps<{ src: string }>()
+const props = defineProps<{
+  src: string
+  /** The audience sees it now. */
+  onAir: boolean
+}>()
 const emit = defineEmits<{ playing: [value: boolean] }>()
 
 const BEHIND_S = 4
@@ -10,6 +17,9 @@ const TOO_FAR_BEHIND_S = 12
 const CHECK_MS = 1_000
 const STALLED_MS = 6_000
 const RECONNECT_MS = 10_000
+/** It normally holds about four seconds. Under the first figure it is about to stand still. */
+const SHORT_S = 1.5
+const ENOUGH_S = 2.5
 
 const video = useTemplateRef<HTMLVideoElement>('video')
 const lastFrame = useTemplateRef<HTMLCanvasElement>('lastFrame')
@@ -20,6 +30,7 @@ let generation = 0
 let lastTime = 0
 let movedAt = 0
 let connectedAt = 0
+let short = false
 
 watch(playing, value => emit('playing', value))
 
@@ -53,13 +64,38 @@ async function connect() {
     maxLiveSyncPlaybackRate: 1.1,
     backBufferLength: 10,
   })
+  const rates: number[] = []
+  hls.on(HlsRuntime.Events.FRAG_LOADED, (_event, { frag }) => {
+    const { total } = frag.stats
+    if (!total || !frag.duration) return
+    rates.push((total * 8) / frag.duration / 1_000)
+    if (rates.length > 5) rates.shift()
+  })
+  const running = hls
+  feedFacts.set(element, () => ({
+    bitrateKbps: rates.length ? rates.reduce((sum, rate) => sum + rate, 0) / rates.length : null,
+    downKbps: running.bandwidthEstimate ? running.bandwidthEstimate / 1_000 : null,
+    // Behind the newest part of the stream; the way from the camera to the server is not in it.
+    liveDelayS: running.latency > 0 ? running.latency : null,
+  }))
   hls.attachMedia(element)
   hls.loadSource(props.src)
+}
+function lineIsBack() {
+  if (!playing.value) void connect()
+}
+
+/** Clips for later leave the line to the live picture while it runs dry. */
+function shareLine(element: HTMLVideoElement) {
+  const ahead = bufferedAhead(element.buffered, element.currentTime)
+  short = props.onAir && lastTime > 0 && ahead < (short ? ENOUGH_S : SHORT_S)
+  yieldToLive(short)
 }
 
 function check() {
   const element = video.value
   if (!element) return
+  shareLine(element)
   const now = Date.now()
   if (element.currentTime !== lastTime) {
     lastTime = element.currentTime
@@ -74,6 +110,7 @@ function check() {
 onMounted(() => {
   void connect()
   timer = setInterval(check, CHECK_MS)
+  window.addEventListener('online', lineIsBack)
 })
 watch(
   () => props.src,
@@ -82,7 +119,10 @@ watch(
 onBeforeUnmount(() => {
   generation += 1
   clearInterval(timer)
+  window.removeEventListener('online', lineIsBack)
   hls?.destroy()
+  yieldToLive(false)
+  if (video.value) emptyVideo(video.value)
 })
 </script>
 

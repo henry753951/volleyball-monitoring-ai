@@ -10,11 +10,11 @@
   align-items: center;
   justify-content: center;
   padding: 0 0.34rem;
-  border: 1px solid #3f3f46;
+  border: 1px solid var(--line-2);
   border-bottom-width: 2px;
   border-radius: 0.3rem;
-  background: #09090b;
-  color: #fafafa;
+  background: var(--bg);
+  color: var(--text);
   font:
     700 0.66rem 'Cascadia Mono',
     Consolas,

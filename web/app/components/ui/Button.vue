@@ -1,128 +1,220 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { RouterLink, type RouteLocationRaw } from 'vue-router'
+
 defineOptions({ inheritAttrs: false })
 
+/**
+ * `default`, `outline`, `destructive` and `size="icon"` are the names the desktop tools use;
+ * new code uses `primary`, `secondary`, `ghost`, `danger`, `link` and UiIconButton.
+ */
 const props = withDefaults(
   defineProps<{
-    variant?: 'default' | 'secondary' | 'ghost' | 'outline' | 'destructive' | 'link'
-    size?: 'default' | 'sm' | 'icon' | 'icon-sm'
+    variant?:
+      | 'primary'
+      | 'secondary'
+      | 'ghost'
+      | 'danger'
+      | 'link'
+      | 'default'
+      | 'outline'
+      | 'destructive'
+    /** md 44px (36px in the desktop tools), lg 48px, sm 32px for desktop tools only. */
+    size?: 'md' | 'lg' | 'sm' | 'default' | 'icon' | 'icon-lg' | 'icon-sm'
     type?: 'button' | 'submit' | 'reset'
     disabled?: boolean
+    /** Keeps the width and blocks a second press. */
+    loading?: boolean
+    /** Fills the width it is given. */
+    block?: boolean
+    to?: RouteLocationRaw
+    replace?: boolean
+    href?: string
   }>(),
   {
-    variant: 'default',
-    size: 'default',
+    variant: 'primary',
+    size: 'md',
     type: 'button',
     disabled: false,
+    loading: false,
+    block: false,
+    replace: false,
   },
 )
+
+const VARIANT: Record<string, string> = { default: 'primary', destructive: 'danger' }
+const off = computed(() => props.disabled || props.loading)
+const classes = computed(() => [
+  'ui-button',
+  `ui-button--${VARIANT[props.variant] ?? props.variant}`,
+  `ui-button--${props.size === 'default' ? 'md' : props.size}`,
+  { 'is-loading': props.loading, 'is-off': off.value, 'ui-button--block': props.block },
+])
 </script>
 
 <template>
+  <RouterLink
+    v-if="to && !off"
+    v-bind="$attrs"
+    :to="to"
+    :replace="replace"
+    :class="classes"
+    draggable="false"
+    ><slot
+  /></RouterLink>
+  <a v-else-if="href && !off" v-bind="$attrs" :href="href" :class="classes" draggable="false"
+    ><slot
+  /></a>
   <button
+    v-else
     v-bind="$attrs"
     :type="props.type"
-    :disabled="props.disabled"
-    class="ui-button"
-    :class="[`ui-button--${props.variant}`, `ui-button--${props.size}`]"
+    :disabled="off"
+    :aria-busy="loading || undefined"
+    :class="classes"
   >
     <slot />
+    <span v-if="loading" class="ui-button__wait" aria-hidden="true" />
   </button>
 </template>
 
 <style scoped>
 .ui-button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
   min-width: 0;
-  min-height: 2.25rem;
-  padding: 0.5rem 0.875rem;
+  min-height: var(--control);
+  padding: 0.5rem var(--control-pad);
   border: 1px solid transparent;
-  border-radius: 0.5rem;
-  background: #fafafa;
-  color: #09090b;
+  border-radius: var(--control-radius);
+  background: var(--fill);
+  color: var(--on-fill);
   font: inherit;
-  font-size: 0.75rem;
-  font-weight: 650;
+  font-size: var(--control-text);
+  font-weight: var(--control-weight);
   line-height: 1;
+  text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color 120ms ease-out,
-    color 120ms ease-out,
-    border-color 120ms ease-out,
-    transform 90ms ease-out;
+    background-color var(--t-fast) ease-out,
+    color var(--t-fast) ease-out,
+    border-color var(--t-fast) ease-out,
+    transform var(--t-press) ease-out;
 }
-.ui-button:hover:not(:disabled) {
-  background: #e4e4e7;
+.ui-button :deep(svg) {
+  flex: none;
 }
-.ui-button:active:not(:disabled) {
+.ui-button:active:not(.is-off) {
   transform: scale(0.98);
 }
-.ui-button:disabled {
+.ui-button.is-off {
   opacity: 0.42;
   cursor: not-allowed;
 }
 .ui-button--secondary {
-  background: #27272a;
-  color: #fafafa;
-}
-.ui-button--secondary:hover:not(:disabled) {
-  background: #3f3f46;
+  background: var(--surface-2);
+  color: var(--text);
 }
 .ui-button--ghost {
   background: transparent;
-  color: #a1a1aa;
-}
-.ui-button--ghost:hover:not(:disabled) {
-  background: #27272a;
-  color: #fafafa;
+  color: var(--text-2);
 }
 .ui-button--outline {
-  border-color: #3f3f46;
+  border-color: var(--line-2);
   background: transparent;
-  color: #fafafa;
+  color: var(--text);
 }
-.ui-button--outline:hover:not(:disabled) {
-  background: #27272a;
-}
-.ui-button--destructive {
-  background: #dc2626;
+.ui-button--danger {
+  background: var(--danger);
   color: #fff;
-}
-.ui-button--destructive:hover:not(:disabled) {
-  background: #b91c1c;
 }
 .ui-button--link {
   min-height: auto;
   padding: 0;
   background: transparent;
-  color: #d4d4d8;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
   text-underline-offset: 4px;
 }
-.ui-button--link:hover:not(:disabled) {
-  background: transparent;
-  color: #fff;
-  text-decoration: underline;
+/* A tap must not leave a hover colour behind on an iPad. */
+@media (hover: hover) {
+  .ui-button--primary:hover:not(.is-off) {
+    background: var(--fill-hover);
+  }
+  .ui-button--secondary:hover:not(.is-off) {
+    background: var(--surface-3);
+  }
+  .ui-button--ghost:hover:not(.is-off),
+  .ui-button--outline:hover:not(.is-off) {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .ui-button--danger:hover:not(.is-off) {
+    background: var(--danger-hover);
+  }
+  .ui-button--link:hover:not(.is-off) {
+    text-decoration-color: currentColor;
+  }
+}
+.ui-button--lg {
+  min-height: var(--tap-lg);
+  padding-inline: 20px;
+  font-size: var(--text-base);
 }
 .ui-button--sm {
-  min-height: 2rem;
+  min-height: var(--control-sm);
   padding: 0.375rem 0.75rem;
-  font-size: 0.7rem;
+  font-size: var(--control-text-sm);
 }
 .ui-button--icon {
-  width: 2.25rem;
+  width: var(--control);
+  flex: none;
+  padding: 0;
+}
+.ui-button--icon-lg {
+  width: var(--tap-lg);
+  min-height: var(--tap-lg);
+  flex: none;
   padding: 0;
 }
 .ui-button--icon-sm {
-  width: 2rem;
-  min-height: 2rem;
+  width: var(--control-sm);
+  min-height: var(--control-sm);
+  flex: none;
   padding: 0;
 }
+.ui-button--block {
+  width: 100%;
+}
+.ui-button.is-loading {
+  opacity: 0.8;
+  cursor: progress;
+}
+.ui-button.is-loading > :deep(:not(.ui-button__wait)) {
+  opacity: 0.35;
+}
+.ui-button__wait {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: ui-button-wait 0.8s linear infinite;
+}
+@keyframes ui-button-wait {
+  to {
+    transform: rotate(1turn);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .ui-button {
-    transition-duration: 1ms;
+  .ui-button__wait {
+    animation-duration: 4s;
   }
 }
 </style>
