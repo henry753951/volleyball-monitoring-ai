@@ -60,12 +60,13 @@ watch(
     })
   },
 )
+// The figures are fetched again every few seconds; only new ones may start the drawing over.
 watch(
-  () => props.routes,
+  () => JSON.stringify(props.routes),
   () => (routesSince = performance.now()),
 )
 watch(
-  () => props.flight,
+  () => JSON.stringify(props.flight),
   () => (flightSince = performance.now()),
 )
 
