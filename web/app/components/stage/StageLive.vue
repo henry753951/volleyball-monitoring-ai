@@ -1,62 +1,53 @@
 <script setup lang="ts">
 import type { CoachMatchState, CoachRally } from '~/lib/coachDomain'
-import type { CaptureSession } from '~/lib/coreDomain'
-import {
-  liveMediaBackend,
-  omeLiveManifestUrl,
-  type OmeLivePlaybackSource,
-} from '~/lib/omeLivePlayback'
-import { playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
+import { omeLiveManifestUrl } from '~/lib/omeLivePlayback'
+import { liveCaptureId, playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
 
 const props = defineProps<{ match: CoachMatchState['match'] }>()
 /** Kept by the parent, so the match goes on where another scene interrupted it. */
 const position = defineModel<number>('position', { default: 0 })
 const emit = defineEmits<{ rally: [value: CoachRally | null]; live: [value: boolean] }>()
 
-const config = useRuntimeConfig()
+const RETRY_MS = 5_000
 const endpoints = usePublicEndpoints()
-const liveCapture = computed(
-  () => props.match.captures.find(capture => capture.status.toLowerCase() === 'live') ?? null,
-)
-const session = shallowRef<CaptureSession | null>(null)
-const failed = ref(false)
+const captureId = computed(() => liveCaptureId(props.match))
+const manifestUrl = ref<string | null>(null)
+const playing = ref(false)
+const played = ref(false)
+let retry: ReturnType<typeof setTimeout> | undefined
 
+async function open(id: string) {
+  const session = await useCoreDomain()
+    .captureSession(id)
+    .catch(() => null)
+  if (id !== captureId.value) return
+  if (session?.ingestPath)
+    manifestUrl.value = omeLiveManifestUrl(endpoints.liveHlsBaseUrl.value, session.ingestPath)
+  else retry = setTimeout(() => void open(id), RETRY_MS)
+}
 watch(
-  () => liveCapture.value?.id ?? null,
-  async id => {
-    session.value = null
-    failed.value = false
-    if (!id) return
-    try {
-      session.value = await useCoreDomain().captureSession(id)
-    } catch {
-      failed.value = true
-    }
+  captureId,
+  id => {
+    clearTimeout(retry)
+    manifestUrl.value = null
+    playing.value = false
+    played.value = false
+    if (id && import.meta.client) void open(id)
   },
   { immediate: true },
 )
-const source = computed<OmeLivePlaybackSource | null>(() => {
-  const capture = session.value
-  if (
-    failed.value ||
-    !capture?.ingestPath ||
-    liveMediaBackend(config.public.liveMediaBackend) !== 'ome_experiment'
-  )
-    return null
-  return {
-    backend: 'ome_llhls',
-    captureSessionId: capture.id,
-    manifestUrl: omeLiveManifestUrl(endpoints.liveHlsBaseUrl.value, capture.ingestPath),
-    presentationAnchors: capture.livePresentationAnchors ?? [],
-  }
-})
-watch(source, value => emit('live', Boolean(value)), { immediate: true })
+onBeforeUnmount(() => clearTimeout(retry))
+function onPlaying(value: boolean) {
+  playing.value = value
+  if (value) played.value = true
+}
+watch(playing, value => emit('live', value), { immediate: true })
 
-/** Without a live picture the match plays back rally by rally, without the breaks. */
-const reel = computed(() => playableRallies(props.match))
+/** Without a live source the match plays back rally by rally, without the breaks. */
+const reel = computed(() => (captureId.value ? [] : playableRallies(props.match)))
 const current = computed(() => reel.value[position.value % Math.max(1, reel.value.length)] ?? null)
 const clipUrl = computed(() => (current.value ? rallyClipUrl(current.value) : null))
-watch([current, source], ([rally, live]) => emit('rally', live ? null : rally), { immediate: true })
+watch(current, rally => emit('rally', rally), { immediate: true })
 function next() {
   position.value += 1
 }
@@ -64,14 +55,11 @@ function next() {
 
 <template>
   <div class="live">
-    <VideoOverlayPlayer
-      v-if="source"
-      class="live__player"
-      :live-source="source"
-      :controls="false"
-      :analysis-data-enabled="false"
-      @live-error="failed = true"
-    />
+    <template v-if="captureId">
+      <StageFeed v-if="manifestUrl" :src="manifestUrl" @playing="onPlaying" />
+      <p v-if="!played">正在連接直播</p>
+      <p v-else-if="!playing" class="live__lost" role="status">直播訊號中斷，正在重新連接</p>
+    </template>
     <video
       v-else-if="clipUrl"
       :key="clipUrl"
@@ -82,21 +70,19 @@ function next() {
       @ended="next"
       @error="next"
     />
-    <p v-else>{{ liveCapture ? '正在連接直播' : '等待比賽畫面' }}</p>
+    <p v-else>等待比賽畫面</p>
   </div>
 </template>
 
 <style scoped>
 .live,
-.live__player,
 .live video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
-.live video,
-.live :deep(video) {
+.live video {
   object-fit: cover;
 }
 .live p {
@@ -108,5 +94,16 @@ function next() {
   color: #aeb9c7;
   font-size: 54px;
   font-weight: 600;
+}
+.live .live__lost {
+  inset: auto 0 64px;
+  justify-self: center;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 14px 32px;
+  border-radius: 8px;
+  background: #070b12d9;
+  color: #fff;
+  font-size: 34px;
 }
 </style>

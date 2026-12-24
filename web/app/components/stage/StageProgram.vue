@@ -5,7 +5,7 @@ import '@fontsource/barlow-condensed/700.css'
 import '@fontsource/barlow-condensed/800.css'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import { sameScene, type StageCue, type StageScene } from '~/lib/stageLink'
-import { playableRallies, stagePlayer, stageScore } from '~/utils/stagePresentation'
+import { liveCaptureId, playableRallies, stagePlayer, stageScore } from '~/utils/stagePresentation'
 
 const props = defineProps<{
   match: CoachMatchState['match']
@@ -46,7 +46,10 @@ function show(next: StageScene) {
 }
 watch(
   () => props.cue,
-  cue => show(cue.scene),
+  (cue, previous) => {
+    // Changing an option must not bring back a replay that has already ended.
+    if (cue.sceneId !== previous.sceneId) show(cue.scene)
+  },
 )
 onUnmounted(() => {
   clearTimeout(swapTimer)
@@ -54,6 +57,8 @@ onUnmounted(() => {
 })
 
 const live = ref(false)
+/** The live picture stays connected behind the other scenes, so going back to it is instant. */
+const holdLive = computed(() => !props.still && liveCaptureId(props.match) !== null)
 const reelPosition = ref(0)
 const reelRally = shallowRef<CoachRally | null>(null)
 const decided = ref(false)
@@ -101,6 +106,7 @@ const label = computed(() => {
   if (scene.value.kind === 'player')
     return player.value ? `#${player.value.jersey} ${player.value.name}` : '球員'
   if (scene.value.kind === 'rally') return `第 ${shownRally.value?.display_ordinal ?? '—'} 回合回放`
+  if (scene.value.kind === 'live' && holdLive.value && !live.value) return '正在連接直播'
   if (scene.value.kind === 'live')
     return live.value ? '直播' : `比賽回放 · 第 ${shownRally.value?.display_ordinal ?? '—'} 回合`
   return { card: '對戰卡', sets: '局數比分', teams: '兩隊比較' }[scene.value.kind]
@@ -112,14 +118,15 @@ watch(label, value => emit('showing', value), { immediate: true })
   <div ref="frame" class="stage-frame">
     <div class="stage" :style="{ transform: `translate(-50%, -50%) scale(${scale})` }">
       <StageLive
-        v-if="scene.kind === 'live'"
+        v-if="scene.kind === 'live' || holdLive"
+        v-show="scene.kind === 'live'"
         v-model:position="reelPosition"
         :match="match"
         @live="live = $event"
         @rally="reelRally = $event"
       />
       <StageRally
-        v-else-if="scene.kind === 'rally'"
+        v-if="scene.kind === 'rally'"
         :key="scene.rallyId"
         :match="match"
         :rally-id="scene.rallyId"

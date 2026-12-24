@@ -52,6 +52,8 @@ export type MediaSourceRuntimeOptions = {
   leaseSeconds?: number
   maxAttempts?: number
   owner?: string
+  /** How long a stopped RTMP source may wait for its last recording file. */
+  lastRecordingWaitMs?: number
   pollIntervalMs?: number
   recordingRoot: string
   run: MediaSourceRunner
@@ -217,19 +219,19 @@ export class MediaSourceRuntime {
       for (const work of claimedDraining) this.#launchDraining(work)
     }
 
+    // Stopping must not wait for a source slot: other sources may hold them for hours.
+    if (drainAvailable > 0) {
+      const stopped = await claimStoppedMediaSourceWork(
+        this.options.database,
+        this.#owner,
+        drainAvailable,
+        this.options.leaseSeconds ?? 30,
+      )
+      for (const work of stopped) if (!this.#active.has(work.id)) this.#launchStopped(work)
+    }
+
     const running = [...this.#active.values()].filter(active => active.phase === 'source').length
-    let available = (this.options.concurrency ?? 2) - running
-    if (available <= 0) return
-    const stopped = await claimStoppedMediaSourceWork(
-      this.options.database,
-      this.#owner,
-      available,
-      this.options.leaseSeconds ?? 30,
-    )
-    for (const work of stopped) this.#launchStopped(work)
-    available =
-      (this.options.concurrency ?? 2) -
-      [...this.#active.values()].filter(active => active.phase === 'source').length
+    const available = (this.options.concurrency ?? 2) - running
     if (available <= 0) return
     const claimed = await claimMediaSourceWork(
       this.options.database,
@@ -268,7 +270,9 @@ export class MediaSourceRuntime {
       stopRequested: true,
       work,
     }
-    active.promise = this.#completeStopped(work).finally(() => this.#active.delete(work.id))
+    active.promise = this.#completeStopped(work)
+      .catch(error => this.options.log?.(`media-source stop failed: ${errorCode(error)}`))
+      .finally(() => this.#active.delete(work.id))
     this.#active.set(work.id, active)
   }
 
@@ -283,11 +287,38 @@ export class MediaSourceRuntime {
       stopRequested: false,
       work,
     }
-    active.promise = this.#drain(work).finally(() => this.#active.delete(work.id))
+    active.promise = this.#drain(work)
+      .catch(error => this.options.log?.(`media-source stop failed: ${errorCode(error)}`))
+      .finally(() => this.#active.delete(work.id))
     this.#active.set(work.id, active)
   }
 
+  /**
+   * The encoder may still be sending, so the last minute sits in an open recording file.
+   * Returns false when this worker shuts down first; the next one then takes the stop over.
+   */
+  async #lastRtmpRecordingClosed(work: ClaimedMediaSourceWork): Promise<boolean> {
+    if (work.sourceKind !== 'rtmp') return true
+    const count = () => countMediaSourceRecordings(this.options.recordingRoot, work.ingestPath)
+    const before = await count()
+    const deadline = Date.now() + (this.options.lastRecordingWaitMs ?? 80_000)
+    while (!this.#stopping && Date.now() < deadline && (await count()) === before) {
+      const capture = await this.options.database.captureSession.findUnique({
+        select: { sourceOnline: true },
+        where: { id: work.captureSessionId },
+      })
+      if (!capture?.sourceOnline) {
+        // The stream server closes the file a moment after the encoder has gone.
+        await new Promise(resolvePromise => setTimeout(resolvePromise, 5_000))
+        break
+      }
+      await new Promise(resolvePromise => setTimeout(resolvePromise, 1_000))
+    }
+    return !this.#stopping
+  }
+
   async #completeStopped(work: ClaimedMediaSourceWork): Promise<void> {
+    if (!(await this.#lastRtmpRecordingClosed(work))) return
     const expectedSegments = await countMediaSourceRecordings(
       this.options.recordingRoot,
       work.ingestPath,
@@ -401,6 +432,7 @@ export class MediaSourceRuntime {
       )
       return
     }
+    if (!(await this.#lastRtmpRecordingClosed(active.work))) return
     const expectedSegments = await countMediaSourceRecordings(
       this.options.recordingRoot,
       active.work.ingestPath,

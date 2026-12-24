@@ -81,8 +81,10 @@ async function ensureOmeProvisionalEpoch(database: PrismaClient, captureSessionI
       orderBy: { sequenceIndex: 'desc' },
       where: { captureSessionId },
     })
+    // The indexer adopts the provisional epoch before it publishes the recording.
+    // Its origin does not change, so a mark made in between stays valid.
     if (
-      latestEpoch?.discontinuityReason === OME_PROVISIONAL_EPOCH_REASON &&
+      latestEpoch &&
       latestEpoch.captureTimeOriginUs === latestSegment.captureEndUs &&
       latestEpoch.captureFrameOrigin === latestSegment.firstFrameIndex + latestSegment.frameCount
     )

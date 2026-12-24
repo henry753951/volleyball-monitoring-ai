@@ -65,7 +65,8 @@
               </Encodes>
             </OutputProfile>
           </OutputProfiles>
-          <Providers><RTMP /><SRT /><RTSPPull /></Providers>
+          <!-- An encoder that lost its network must not be locked out by its own dead connection. -->
+          <Providers><RTMP><BlockDuplicateStreamName>false</BlockDuplicateStreamName></RTMP><SRT /><RTSPPull /></Providers>
           <Publishers>
             <AppWorkerCount>1</AppWorkerCount>
             <StreamWorkerCount>4</StreamWorkerCount>

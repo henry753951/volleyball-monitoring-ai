@@ -7,6 +7,8 @@ import {
   type SampleIndex,
 } from '@volleyball-monitoring/media/sample-index'
 
+const END_ROUNDING_TOLERANCE_US = 2_000n
+
 export interface ClipSourceSegment {
   id: string
   captureEpochId: string
@@ -170,8 +172,10 @@ export function selectCanonicalClipRange(
   // A rally END boundary is an observed source frame, not the gap after it.
   // Keep the sample whose start is exactly the requested end so zero post-roll
   // clips can still map that immutable boundary without approximating timing.
+  // A boundary marked live is computed from the nominal frame rate, so the
+  // recorded frame may start a fraction of a millisecond after it.
   let endOrdinalExclusive = allSamples.findIndex(
-    sample => sample.captureTimeUs > requestedEndCaptureUs,
+    sample => sample.captureTimeUs > requestedEndCaptureUs + END_ROUNDING_TOLERANCE_US,
   )
   if (endOrdinalExclusive < 0) endOrdinalExclusive = allSamples.length
   if (firstOrdinal < 0 || endOrdinalExclusive <= firstOrdinal) {

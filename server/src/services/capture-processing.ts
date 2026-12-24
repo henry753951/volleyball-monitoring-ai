@@ -427,9 +427,18 @@ export async function stopCapture(
         const finalized = (await finalizeCaptureIfDrainedInTransaction(tx, capture.id)) ?? capture
         return { ...finalized, timeline: null }
       }
-      const managedSource = ['local_mp4', 'youtube', 'youtube_live', 'youtube_vod'].includes(
-        capture.sourceKind,
-      )
+      // A worker that watches an RTMP source also waits for its last recording file.
+      const watchedRtmp =
+        capture.sourceKind === 'rtmp' &&
+        (await tx.mediaSourceWork.count({
+          where: {
+            captureSessionId: capture.id,
+            status: { in: ['REQUESTED', 'RUNNING', 'DRAINING', 'STOP_REQUESTED'] },
+          },
+        })) > 0
+      const managedSource =
+        watchedRtmp ||
+        ['local_mp4', 'youtube', 'youtube_live', 'youtube_vod'].includes(capture.sourceKind)
       if (managedSource) {
         if (capture.status !== 'STOPPING') {
           const stopping = await tx.captureSession.update({

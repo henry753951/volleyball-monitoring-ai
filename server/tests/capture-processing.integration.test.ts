@@ -225,6 +225,24 @@ describe('capture lifecycle and processing retry', () => {
     await expect(db.outboxEvent.count({ where: { aggregateId: capture.id } })).resolves.toBe(2)
   })
 
+  it('lets the worker that watches an RTMP source finish it', async () => {
+    const capture = await startCapture(db, operator, {
+      matchId: ids.match,
+      ingestPath: `rtmp-${randomUUID()}`,
+      sourceKind: 'rtmp',
+    })
+    const work = await db.mediaSourceWork.create({
+      data: { captureSessionId: capture.id, sourceKind: 'rtmp', status: 'REQUESTED' },
+    })
+    await expect(stopCapture(db, operator, capture.id)).resolves.toMatchObject({
+      status: 'STOPPING',
+    })
+    await db.mediaSourceWork.delete({ where: { id: work.id } })
+    await expect(stopCapture(db, operator, capture.id)).resolves.toMatchObject({
+      status: 'FINISHED',
+    })
+  })
+
   it('rejects unsafe paths and non-operator identities', async () => {
     await expect(
       startCapture(db, operator, {

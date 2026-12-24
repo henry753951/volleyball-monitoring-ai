@@ -27,6 +27,7 @@ export type MediaSourceProcessOptions = {
   ffmpegCommand?: string
   ffprobeCommand?: string
   recordingExtentSeconds?: number
+  rtmpOfflineGraceSeconds?: number
   sourceOnline?: (captureSessionId: string) => Promise<boolean>
   youtubeAuthSnapshot?: () => Promise<YoutubeAuthSnapshot>
 }
@@ -44,7 +45,8 @@ const VOD_COMPLETION_MIN_TOLERANCE_US = 5_000_000n
 const YOUTUBE_PREFLIGHT_RANGE_BYTES = 64 * 1024
 const LIVE_RELAY_PROGRESS_TIMEOUT_MS = 20_000
 const RTMP_SOURCE_POLL_MS = 500
-const RTMP_SOURCE_OFFLINE_GRACE_MS = 15_000
+/** An encoder may drop out in the middle of a match; ending the match is the operator's call. */
+const DEFAULT_RTMP_OFFLINE_GRACE_SECONDS = 600
 const LOCAL_CHECKPOINT_FILE = '.source-checkpoint-v1.json'
 const LOCAL_PENDING_CHECKPOINT_FILE = '.source-checkpoint-v1.pending.json'
 
@@ -755,8 +757,18 @@ async function probeYoutube(
           extractorArgsOverride ?? options.youtubeVodExtractorArgs ?? options.youtubeExtractorArgs,
         )
       : buildYoutubeProbeArgs(url, options)
-  const result = await runProcess(options.ytDlpCommand ?? 'yt-dlp', args, signal)
-  return JSON.parse(result.stdout.toString('utf8')) as YoutubeMetadata
+  try {
+    const result = await runProcess(options.ytDlpCommand ?? 'yt-dlp', args, signal)
+    return JSON.parse(result.stdout.toString('utf8')) as YoutubeMetadata
+  } catch (error) {
+    // yt-dlp exits with an error for a scheduled broadcast instead of describing it.
+    if (error instanceof Error && /live event will begin|premieres in/i.test(error.message))
+      throw new MediaSourceProcessError(
+        'YOUTUBE_UPCOMING',
+        'YouTube live stream has not started yet',
+      )
+    throw error
+  }
 }
 
 export function youtubePlayerClient(extractorArgs: string): string | null {
@@ -968,7 +980,9 @@ async function waitForRtmpRecording(
 ): Promise<SourceCompletion> {
   const directory = safeChild(options.recordingRoot, work.ingestPath)
   await mkdir(directory, { recursive: true })
-  let sawSource = false
+  const graceMs = (options.rtmpOfflineGraceSeconds ?? DEFAULT_RTMP_OFFLINE_GRACE_SECONDS) * 1_000
+  // After a worker restart the encoder may already have come and gone.
+  let sawSource = work.captureStatus === 'LIVE'
   let classified = false
   let offlineSince: number | null = null
   while (!signal.aborted) {
@@ -978,9 +992,10 @@ async function waitForRtmpRecording(
       ? await options.sourceOnline(work.captureSessionId)
       : recordingCount > 0
     if (online || (!hasOnlineProbe && recordingCount > 0)) {
-      if (offlineSince !== null) {
+      // The stream monitor marks the break when the encoder drops. A second mark written
+      // here would be later than the new recording and split the one after it.
+      if (offlineSince !== null && !hasOnlineProbe)
         await writeSourceRestartMarker(options.recordingRoot, work.ingestPath)
-      }
       offlineSince = null
       sawSource = true
       if (!classified) {
@@ -990,12 +1005,11 @@ async function waitForRtmpRecording(
     }
     if (sawSource && !online) {
       offlineSince ??= Date.now()
-      if (Date.now() - offlineSince >= RTMP_SOURCE_OFFLINE_GRACE_MS) {
+      if (Date.now() - offlineSince >= graceMs) {
         const expectedSegments = await stableRecordingCount(directory, signal, () =>
           rtmpSourceRemainedOffline(options.sourceOnline, work.captureSessionId),
         )
         if (expectedSegments === null) {
-          await writeSourceRestartMarker(options.recordingRoot, work.ingestPath)
           offlineSince = null
           continue
         }

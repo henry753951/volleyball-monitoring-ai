@@ -9,6 +9,8 @@ import {
   stageScore,
   stageSets,
   stageTeamRows,
+  liveCaptureId,
+  stageNameSize,
 } from './stagePresentation'
 
 const HOME = { id: 'home', name: 'Iran', shortName: 'IRI' }
@@ -150,14 +152,34 @@ describe('stage presentation', () => {
   })
 })
 
+describe('live match', () => {
+  const capture = (status: string, source_kind: string) =>
+    ({ ...match, captures: [{ id: 'c', status, source_kind }] }) as unknown as typeof match
+
+  it('is on air only with a live source, not while a file is imported', () => {
+    expect(liveCaptureId(capture('live', 'rtmp'))).toBe('c')
+    expect(liveCaptureId(capture('LIVE', 'youtube_live'))).toBe('c')
+    expect(liveCaptureId(capture('live', 'local_mp4'))).toBeNull()
+    expect(liveCaptureId(capture('finished', 'rtmp'))).toBeNull()
+  })
+
+  it('shrinks team names that would break inside a word', () => {
+    expect(stageNameSize('伊朗', 190)).toBe(190)
+    expect(stageNameSize('成功大學', 190)).toBe(160)
+    expect(stageNameSize('Chinese Taipei', 190)).toBeLessThan(190)
+  })
+})
+
 describe('stage cue', () => {
   it('accepts complete cues only', () => {
     expect(parseStageCue({ id: '1', scene: { kind: 'live' } })).toEqual({
       id: '1',
+      sceneId: '1',
       scene: { kind: 'live' },
       scorebug: true,
       autoReplay: true,
     })
+    expect(parseStageCue({ id: '2', sceneId: '1', scene: { kind: 'live' } })?.sceneId).toBe('1')
     expect(parseStageCue({ id: '1', scene: { kind: 'player' } })).toBeNull()
     expect(parseStageCue({ id: '1', scene: { kind: 'other' } })).toBeNull()
     expect(parseStageCue(null)).toBeNull()

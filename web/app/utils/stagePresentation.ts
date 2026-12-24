@@ -1,3 +1,4 @@
+import { isLiveCaptureSource } from '~/lib/mediaTimeline'
 import type {
   CoachMatchAnalytics,
   CoachMatchState,
@@ -123,6 +124,26 @@ export function stageSets(match: MatchFacts): StageSetResult[] {
       winner: ended && home !== away ? (home > away ? 'home' : 'away') : null,
     }
   })
+}
+
+/** The largest size, up to `base`, at which the longest word of a team name fits its column. */
+export function stageNameSize(name: string, base: number, width = 640): number {
+  const longest = Math.max(
+    ...name
+      .split(/\s+/)
+      .map(word => [...word].reduce((sum, char) => sum + (char > '\u2e7f' ? 1 : 0.52), 0)),
+  )
+  return Math.min(base, Math.floor(width / longest))
+}
+
+/** The source that is on air now. An imported file is also "live" while it is processed. */
+export function liveCaptureId(match: Match): string | null {
+  return (
+    match.captures.find(
+      capture =>
+        capture.status.toLowerCase() === 'live' && isLiveCaptureSource(capture.source_kind),
+    )?.id ?? null
+  )
 }
 
 export function playableRallies(match: Match): CoachRally[] {

@@ -20,6 +20,7 @@ const next = shallowRef<StageScene>({ kind: 'card' })
 const nextCue = computed(() => ({
   ...DEFAULT_CUE,
   id: JSON.stringify(next.value),
+  sceneId: JSON.stringify(next.value),
   scene: next.value,
 }))
 const blocked = ref(false)
@@ -33,15 +34,15 @@ const SCENES: ReadonlyArray<{ scene: StageScene; label: string }> = [
 
 function take(scene: StageScene = next.value) {
   const { autoReplay, scorebug } = link.cue.value
-  link.send({ autoReplay, scene, scorebug })
+  link.send({ autoReplay, scene, sceneId: crypto.randomUUID(), scorebug })
 }
 function pick(scene: StageScene) {
   if (sameScene(scene, next.value)) take(scene)
   else next.value = scene
 }
 function setOption(option: 'autoReplay' | 'scorebug', value: boolean) {
-  const { autoReplay, scene, scorebug } = link.cue.value
-  link.send({ autoReplay, scene, scorebug, [option]: value })
+  const { autoReplay, scene, sceneId, scorebug } = link.cue.value
+  link.send({ autoReplay, scene, sceneId, scorebug, [option]: value })
 }
 async function openStage() {
   blocked.value = !(await openStageWindow(`/stage/${matchId}`))

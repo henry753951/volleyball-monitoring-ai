@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, readdir, rename, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -129,6 +129,50 @@ describe('media source process', () => {
       sourceDurationUs: null,
     })
     expect(classified).toEqual([])
+  })
+
+  it.each([
+    ['ends an RTMP source that went away while the worker was restarting', 'LIVE', 1],
+    ['keeps waiting for an encoder that has not connected yet', 'STARTING', 0],
+  ])('%s', async (_name, captureStatus, expectedSegments) => {
+    const root = await mkdtemp(join(tmpdir(), 'vollyai-rtmp-gone-'))
+    temporaryPaths.push(root)
+    await mkdir(join(root, 'gone'))
+    if (expectedSegments) await writeFile(join(root, 'gone', 'a.mp4'), 'recording')
+    const controller = new AbortController()
+    let finished = false
+    const promise = createMediaSourceProcess({
+      ...youtubeOptions,
+      recordingRoot: root,
+      rtmpOfflineGraceSeconds: 0,
+      sourceOnline: async () => false,
+    })(
+      {
+        id: '92000000-0000-4000-8000-000000000010',
+        captureSessionId: '92000000-0000-4000-8000-000000000011',
+        captureStatus,
+        sourceKind: 'rtmp',
+        sourceUrl: null,
+        importKey: null,
+        attempts: 2,
+        status: 'RUNNING',
+        segmentBaseAt: new Date('2026-08-19T00:00:00.000Z'),
+        resumeSegmentIndex: 0,
+        resumeCaptureTimeUs: 0n,
+        ingestPath: 'gone',
+      },
+      { classified: async () => undefined, resumed: async () => undefined },
+      controller.signal,
+    ).then(value => {
+      finished = true
+      return value
+    })
+    if (captureStatus === 'STARTING') {
+      await new Promise(resolve => setTimeout(resolve, 700))
+      expect(finished).toBe(false)
+      controller.abort()
+    }
+    await expect(promise).resolves.toMatchObject({ expectedSegments, sourceKind: 'rtmp' })
   })
 
   it('routes completed live broadcasts through the VOD pipeline', () => {

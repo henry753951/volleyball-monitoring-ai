@@ -2,7 +2,7 @@
 import { MonitorPlay, RotateCcw, X } from 'lucide-vue-next'
 import type { CoachRally } from '~/lib/coachDomain'
 import { coachRallyContactCount } from '~/utils/coachPresentation'
-import { stageScore, stageSets } from '~/utils/stagePresentation'
+import { liveCaptureId, stageScore, stageSets } from '~/utils/stagePresentation'
 
 const route = useRoute()
 const matchId = computed(() => String(route.params.matchId))
@@ -18,6 +18,7 @@ const feed = computed(() =>
   ),
 )
 const isLive = ref(false)
+const onAir = computed(() => match.value !== null && liveCaptureId(match.value) !== null)
 const playing = shallowRef<CoachRally | null>(null)
 const score = computed(() => (match.value ? stageScore(match.value, playing.value, false) : null))
 const setResults = computed(() => (match.value ? stageSets(match.value) : []))
@@ -58,7 +59,9 @@ function scoreLabel() {
           ><b>{{ score[side].points }}</b>
         </div>
         <div class="score-ribbon__sets">
-          <strong :class="{ live: isLive }">{{ isLive ? '直播中' : '比賽回放' }}</strong>
+          <strong :class="{ live: isLive }">{{
+            isLive ? '直播中' : onAir ? '連接中' : '比賽回放'
+          }}</strong>
           <ol>
             <li
               v-for="set in setResults"
@@ -230,6 +233,9 @@ function scoreLabel() {
   min-width: 0;
   overflow: hidden;
   background: #070b12;
+}
+.live-video {
+  --feed-fit: contain;
 }
 .live-video :deep(video) {
   object-fit: contain;

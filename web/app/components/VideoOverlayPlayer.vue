@@ -204,6 +204,7 @@ const omePlayback = createOmeLivePlaybackService(video, useMediaPlaybackPreferen
   },
   onError: error => emit('liveError', error),
 })
+onBeforeUnmount(() => omePlayback.dispose())
 const resolvedOverlayFrame = ref(props.overlayFrame)
 const overlay = useAnalysisFrameChunks(
   () => props.analysisRunId ?? null,

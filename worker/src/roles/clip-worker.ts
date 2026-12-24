@@ -103,7 +103,7 @@ async function failClipJob(database: PrismaClient, jobId: string, error: unknown
       data: {
         status: terminal ? JobStatus.FAILED : JobStatus.QUEUED,
         leasedUntil: null,
-        availableAt: new Date(Date.now() + Math.min(60_000, 1_000 * 2 ** current.attemptCount)),
+        availableAt: new Date(Date.now() + Math.min(5_000, 1_000 * 2 ** current.attemptCount)),
         errorCode: 'CLIP_GENERATION_FAILED',
         errorMessage:
           error instanceof Error ? error.message.slice(0, 500) : 'clip generation failed',
