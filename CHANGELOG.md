@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.2.1](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.2.0...v2.2.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **live:** finish an RTMP source at once when no worker watches it ([a81e41d](https://github.com/henry753951/volleyball-monitoring-ai/commit/a81e41d86d706eb856a3ad6c802401dabd9558f0))
+* **live:** keep the last picture, the last minute and clean cuts after a reconnect ([f428edc](https://github.com/henry753951/volleyball-monitoring-ai/commit/f428edc88baee0a1cf2bd3c919dc676d1cb5026a))
+* **live:** let an encoder replace its own dead connection ([7ac5da8](https://github.com/henry753951/volleyball-monitoring-ai/commit/7ac5da84b4a1f0b63a0d43c5f44c6d9d1e582c1a))
+* **live:** make a real live match work from encoder to big screen ([f08a974](https://github.com/henry753951/volleyball-monitoring-ai/commit/f08a9748c0d6e0c6884593a41df8a47d2468a5be))
+* **live:** make a real live match work from encoder to big screen ([76b9ef7](https://github.com/henry753951/volleyball-monitoring-ai/commit/76b9ef712b73011179bff2387f44cea13406cb4e))
+
 ## [2.2.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.1.0...v2.2.0) (2026-12-23)
 
 
