@@ -62,6 +62,12 @@ export interface StageTeamRow {
   home: number
   away: number
   unit?: string
+  /** Errors: the lower figure is the better one. */
+  fewerIsBetter?: boolean
+}
+export function leadingSide(row: StageTeamRow): 'home' | 'away' | null {
+  if (row.home === row.away) return null
+  return row.home > row.away !== Boolean(row.fewerIsBetter) ? 'home' : 'away'
 }
 
 /** Balls faster than this are measuring errors, not volleyball. */
@@ -124,16 +130,6 @@ export function stageSets(match: MatchFacts): StageSetResult[] {
       winner: ended && home !== away ? (home > away ? 'home' : 'away') : null,
     }
   })
-}
-
-/** The largest size, up to `base`, at which the longest word of a team name fits its column. */
-export function stageNameSize(name: string, base: number, width = 640): number {
-  const longest = Math.max(
-    ...name
-      .split(/\s+/)
-      .map(word => [...word].reduce((sum, char) => sum + (char > '\u2e7f' ? 1 : 0.52), 0)),
-  )
-  return Math.min(base, Math.floor(width / longest))
 }
 
 /** The source that is on air now. An imported file is also "live" while it is processed. */
@@ -290,7 +286,10 @@ export function stageTeamRows(match: Match, analytics: CoachMatchAnalytics): Sta
     row('殺球得分', id => of(id, 'spike').filter(event => event.outcome === 'won').length),
     row('殺球成功率', id => percent(rate(of(id, 'spike'))), '%'),
     row('接球成功率', id => percent(rate(of(id, 'receive'))), '%'),
-    row('發球失誤', id => of(id, 'serve').filter(event => event.outcome === 'lost').length),
+    {
+      ...row('發球失誤', id => of(id, 'serve').filter(event => event.outcome === 'lost').length),
+      fewerIsBetter: true,
+    },
     row('最快發球（約）', id => topSpeed(of(id, 'serve')), 'km/h'),
   ].filter(item => item.home > 0 || item.away > 0)
 }

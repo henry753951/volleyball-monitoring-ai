@@ -47,8 +47,8 @@ onMounted(() => void wakeLock.request('screen').catch(() => undefined))
 .stage-page {
   position: fixed;
   inset: 0;
-  background: #000;
-  color: #dbe3ec;
+  background: var(--ink);
+  color: var(--chalk);
 }
 .stage-page--quiet {
   cursor: none;
@@ -70,9 +70,9 @@ onMounted(() => void wakeLock.request('screen').catch(() => undefined))
   gap: 10px;
   padding: 0 20px;
   border: 0;
-  border-radius: 8px;
-  background: #ffd60a;
-  color: #070b12;
+  border-radius: 4px;
+  background: var(--chalk);
+  color: var(--ink);
   font-size: 1rem;
   font-weight: 700;
 }

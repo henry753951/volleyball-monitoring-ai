@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import { parseStageCue } from '~/lib/stageLink'
+import { DEFAULT_COLORS, parseStageCue } from '~/lib/stageLink'
 import {
   eventSpeedKmh,
   listedMatchSets,
@@ -10,7 +10,7 @@ import {
   stageSets,
   stageTeamRows,
   liveCaptureId,
-  stageNameSize,
+  leadingSide,
 } from './stagePresentation'
 
 const HOME = { id: 'home', name: 'Iran', shortName: 'IRI' }
@@ -163,10 +163,11 @@ describe('live match', () => {
     expect(liveCaptureId(capture('finished', 'rtmp'))).toBeNull()
   })
 
-  it('shrinks team names that would break inside a word', () => {
-    expect(stageNameSize('伊朗', 190)).toBe(190)
-    expect(stageNameSize('成功大學', 190)).toBe(160)
-    expect(stageNameSize('Chinese Taipei', 190)).toBeLessThan(190)
+  it('calls the side with fewer errors the better one', () => {
+    const row = { label: '', home: 14, away: 2 }
+    expect(leadingSide(row)).toBe('home')
+    expect(leadingSide({ ...row, fewerIsBetter: true })).toBe('away')
+    expect(leadingSide({ ...row, home: 2 })).toBeNull()
   })
 })
 
@@ -178,10 +179,24 @@ describe('stage cue', () => {
       scene: { kind: 'live' },
       scorebug: true,
       autoReplay: true,
+      colors: DEFAULT_COLORS,
     })
     expect(parseStageCue({ id: '2', sceneId: '1', scene: { kind: 'live' } })?.sceneId).toBe('1')
     expect(parseStageCue({ id: '1', scene: { kind: 'player' } })).toBeNull()
     expect(parseStageCue({ id: '1', scene: { kind: 'other' } })).toBeNull()
     expect(parseStageCue(null)).toBeNull()
+  })
+
+  it('checks reels, set numbers and team colours', () => {
+    const reel = { kind: 'reel', reel: 'spikes', setNumber: 2, rosterEntryId: null }
+    expect(parseStageCue({ id: '1', scene: reel })?.scene).toEqual(reel)
+    expect(parseStageCue({ id: '1', scene: { ...reel, reel: 'other' } })).toBeNull()
+    expect(parseStageCue({ id: '1', scene: { ...reel, rosterEntryId: 4 } })).toBeNull()
+    expect(parseStageCue({ id: '1', scene: { kind: 'flow', setNumber: '2' } })).toBeNull()
+    const colors = { home: '#112233', away: 'url(x)' }
+    expect(parseStageCue({ id: '1', scene: { kind: 'live' }, colors })?.colors).toEqual({
+      home: '#112233',
+      away: DEFAULT_COLORS.away,
+    })
   })
 })

@@ -20,31 +20,29 @@ async function logout() {
 
 <template>
   <button v-if="viewerState.viewer.value" class="auth-session-button" type="button" @click="logout">
-    <span>{{ pending ? '登出中…' : 'volley-ai' }}</span>
-    <small>登出</small>
+    {{ pending ? '登出中' : '登出' }}
   </button>
 </template>
 
 <style scoped>
 .auth-session-button {
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 9px;
-  border: 1px solid #ffffff24;
-  border-radius: 8px;
-  background: #ffffff0d;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   color: inherit;
   cursor: pointer;
   font: inherit;
-  font-size: 0.69rem;
+  font-size: 0.92rem;
+  font-weight: 650;
+  white-space: nowrap;
 }
-.auth-session-button small {
-  color: #9ca9be;
-  font-size: 0.62rem;
+.auth-session-button:hover {
+  background: #ffffff1a;
 }
-.auth-session-button:active {
-  transform: scale(0.98);
+.auth-session-button:focus-visible {
+  outline: 3px solid var(--ball) !important;
+  outline-offset: -3px;
 }
 </style>

@@ -1,516 +1,285 @@
 <script setup lang="ts">
-import { MonitorPlay, RotateCcw, X } from 'lucide-vue-next'
+import { MonitorPlay } from 'lucide-vue-next'
 import type { CoachRally } from '~/lib/coachDomain'
-import { coachRallyContactCount } from '~/utils/coachPresentation'
+import { MOMENT_LABELS, stageMoments, stageSheets } from '~/utils/stageHighlights'
 import { liveCaptureId, stageScore, stageSets } from '~/utils/stagePresentation'
 
 const route = useRoute()
 const matchId = computed(() => String(route.params.matchId))
 const coach = useCoachMatchState(matchId)
+const analytics = useCoachAnalytics(matchId, { refreshIntervalMs: 15_000 })
 const match = computed(() => coach.data.value?.match ?? null)
-const latestRally = computed(() => match.value?.rallies[0] ?? null)
-const teamById = computed(() => new Map((match.value?.teams ?? []).map(team => [team.id, team])))
-const feed = computed(() =>
-  (match.value?.rallies ?? []).toSorted(
-    (left, right) =>
-      right.display_set_number - left.display_set_number ||
-      right.display_ordinal - left.display_ordinal,
-  ),
-)
+
 const isLive = ref(false)
 const onAir = computed(() => match.value !== null && liveCaptureId(match.value) !== null)
 const playing = shallowRef<CoachRally | null>(null)
 const score = computed(() => (match.value ? stageScore(match.value, playing.value, false) : null))
-const setResults = computed(() => (match.value ? stageSets(match.value) : []))
-const announcedRally = shallowRef<typeof latestRally.value>(null)
-let initialRallyId: string | null = null
-
-watch(
-  () => latestRally.value?.id ?? null,
-  (id, previous) => {
-    if (!id) return
-    if (initialRallyId === null) {
-      initialRallyId = id
-      return
-    }
-    if (previous && id !== previous) announcedRally.value = latestRally.value
-  },
+const sets = computed(() =>
+  match.value ? stageSets(match.value).filter(set => set.home + set.away > 0) : [],
 )
+const note = computed(() => (isLive.value ? '直播' : onAir.value ? '連接中' : '回放'))
 
-function scoreLabel() {
-  if (!score.value) return '場次'
-  const { away, home } = score.value
-  return `${home.team.name} ${home.points} 比 ${away.points} ${away.team.name}`
-}
+const sheets = computed(() => (match.value ? stageSheets(match.value) : []))
+const chosenSet = ref<number | null>(null)
+const shownSet = computed(() => chosenSet.value ?? sheets.value.at(-1)?.setNumber ?? 1)
+const sheet = computed(() => sheets.value.find(item => item.setNumber === shownSet.value) ?? null)
+const finished = computed(
+  () =>
+    new Set(
+      (match.value?.rallies ?? [])
+        .filter(rally => rally.submission.analysis?.status === 'completed')
+        .map(rally => rally.id),
+    ),
+)
+const RECENT = 6
+const recent = computed(() =>
+  match.value && analytics.data.value
+    ? stageMoments(match.value, analytics.data.value)
+        .filter(moment => moment.player)
+        .slice(-RECENT)
+        .toReversed()
+    : [],
+)
+const open = (rallyId: string) => navigateTo(`/matches/${matchId.value}/replay/${rallyId}`)
 </script>
 
 <template>
-  <section class="live-board" :aria-label="scoreLabel()">
-    <div v-if="coach.pending.value" class="live-board__loading" aria-busy="true" />
-    <div v-else-if="coach.error.value && !match" class="live-board__state" role="alert">
-      <strong>無法載入場次</strong><span>{{ coach.error.value.message }}</span
-      ><button type="button" @click="coach.refresh">重試</button>
+  <section class="live-page">
+    <div v-if="coach.pending.value" class="live-page__wait" aria-busy="true" />
+    <div v-else-if="!match" class="live-page__state" role="alert">
+      <p>{{ coach.error.value ? `場次載入失敗。${coach.error.value.message}` : '找不到場次。' }}</p>
+      <button type="button" @click="coach.refresh">重試</button>
     </div>
-    <div v-else-if="!match" class="live-board__state">找不到場次。</div>
     <template v-else>
-      <div v-if="score" class="score-ribbon">
-        <div v-for="side in ['home', 'away'] as const" :key="side" class="team" :class="side">
-          <span>{{ score[side].team.name }}</span
-          ><b>{{ score[side].points }}</b>
-        </div>
-        <div class="score-ribbon__sets">
-          <strong :class="{ live: isLive }">{{
-            isLive ? '直播中' : onAir ? '連接中' : '比賽回放'
-          }}</strong>
-          <ol>
-            <li
-              v-for="set in setResults"
-              :key="set.number"
-              :class="[set.winner, { current: set.number === score.setNumber }]"
-            >
-              <small>第 {{ set.number }} 局</small>{{ set.home }}:{{ set.away }}
+      <MatchScoreStrip v-if="score" :score="score" :sets="sets" :note="note" :live="isLive" />
+      <div class="live-page__body">
+        <div class="watch">
+          <div class="watch__video">
+            <StageLive :match="match" @live="isLive = $event" @rally="playing = $event" />
+          </div>
+          <div class="watch__under">
+            <p v-if="playing">
+              第 {{ playing.display_set_number }} 局第 {{ playing.display_ordinal }} 回合
+            </p>
+            <NuxtLink :to="`/director/${matchId}`"><MonitorPlay :size="19" />導播台</NuxtLink>
+          </div>
+          <ol v-if="recent.length" class="recent" aria-label="最近的得分">
+            <li v-for="moment in recent" :key="`${moment.rallyId}${moment.kind}`">
+              <NuxtLink :to="`/matches/${matchId}/replay/${moment.rallyId}`" :class="moment.side">
+                <b>{{ moment.player?.jersey }}</b>
+                <span
+                  ><strong>{{ moment.player?.name }}</strong
+                  >{{ MOMENT_LABELS[moment.kind] }}</span
+                >
+                <em>{{ moment.points.home }}:{{ moment.points.away }}</em>
+              </NuxtLink>
             </li>
           </ol>
         </div>
-      </div>
-
-      <div class="live-stage">
-        <div class="live-video">
-          <StageLive :match="match" @live="isLive = $event" @rally="playing = $event" />
-          <p v-if="playing" class="live-video__label">
-            第 {{ playing.display_set_number }} 局 · 第 {{ playing.display_ordinal }} 回合
-          </p>
-          <NuxtLink class="live-video__director" :to="`/director/${matchId}`"
-            ><MonitorPlay :size="18" />投到大螢幕</NuxtLink
-          >
-        </div>
-
-        <aside class="live-feed" aria-label="最近回合">
-          <div class="live-feed__header">
-            <strong>最近回合</strong><NuxtLink :to="`/matches/${matchId}/rallies`">全部</NuxtLink>
+        <aside aria-label="回合">
+          <div class="live-page__sets">
+            <button
+              v-for="item in sheets"
+              :key="item.setNumber"
+              type="button"
+              :aria-pressed="item.setNumber === shownSet"
+              @click="chosenSet = item.setNumber"
+            >
+              第 {{ item.setNumber }} 局
+            </button>
           </div>
-          <UiScrollArea class="live-feed__scroll">
-            <div>
-              <ol>
-                <li v-for="rally in feed" :key="rally.id">
-                  <NuxtLink :to="`/matches/${matchId}/replay/${rally.id}`">
-                    <span
-                      ><b>回合 {{ rally.display_ordinal }}</b
-                      ><small>第 {{ rally.set_number }} 局</small></span
-                    >
-                    <span class="live-feed__result"
-                      ><strong>{{
-                        teamById.get(rally.submission.scoring_team_id ?? '')?.shortName ||
-                        (rally.submission.score_resolution === 'unknown' ? '結果待確認' : '—')
-                      }}</strong
-                      ><small>{{ coachRallyContactCount(rally) }} 擊球</small></span
-                    >
-                    <i :class="`state-${rally.processing_status}`" />
-                  </NuxtLink>
-                </li>
-              </ol>
-              <p v-if="!match.rallies.length">尚無回合</p>
-            </div>
-          </UiScrollArea>
+          <Scoresheet
+            v-if="sheet"
+            :points="sheet.points"
+            :enabled="finished"
+            :state="id => ({ current: id === playing?.id })"
+            @pick="open"
+          />
+          <p v-else>標好第一個回合後，會出現在這裡。</p>
         </aside>
       </div>
     </template>
-
-    <div v-if="announcedRally" class="rally-toast" role="status">
-      <RotateCcw :size="18" />
-      <div>
-        <strong>新回合已完成</strong
-        ><span>第 {{ announcedRally.set_number }} 局 · #{{ announcedRally.display_ordinal }}</span>
-      </div>
-      <NuxtLink :to="`/matches/${matchId}/replay/${announcedRally.id}`">查看</NuxtLink>
-      <button type="button" aria-label="關閉通知" @click="announcedRally = null">
-        <X :size="16" />
-      </button>
-    </div>
   </section>
 </template>
 
 <style scoped>
-.live-board {
+.live-page {
   height: 100%;
-  min-height: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 1px;
-  overflow: hidden;
-}
-.score-ribbon {
-  --home: #1f7bff;
-  --away: #ff4a3d;
-  min-height: 104px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: stretch;
-  overflow: hidden;
-  background: #0b111b;
-  color: #fff;
-}
-.team {
-  min-width: 0;
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 24px;
-  padding: 0 26px;
-  background: linear-gradient(90deg, #1f7bff59, transparent);
-}
-.team.away {
-  order: 3;
-  flex-direction: row-reverse;
-  background: linear-gradient(270deg, #ff4a3d59, transparent);
-}
-.team span {
+  flex-direction: column;
   overflow: hidden;
-  font-size: clamp(1.1rem, 2.2vw, 1.7rem);
-  font-weight: 700;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.team b {
-  font-size: clamp(3.4rem, 7vw, 5.4rem);
-  font-variant-numeric: tabular-nums;
-  line-height: 0.9;
+.live-page__wait {
+  flex: 1;
+  background: var(--shade);
 }
-.score-ribbon__sets {
-  order: 2;
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  gap: 8px;
-}
-.score-ribbon__sets strong {
-  padding: 3px 12px;
-  border-radius: 4px;
-  background: #ffffff24;
-  font-size: 0.82rem;
-}
-.score-ribbon__sets strong.live {
-  background: #e5202e;
-}
-.score-ribbon__sets ol {
-  display: flex;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.score-ribbon__sets li {
-  padding: 4px 10px;
-  border-bottom: 3px solid #ffffff3d;
-  color: #c6d0dc;
-  font-size: 0.95rem;
-  font-variant-numeric: tabular-nums;
-  font-weight: 650;
+.live-page__state {
+  margin: auto;
   text-align: center;
 }
-.score-ribbon__sets li.home {
-  border-color: var(--home);
+.live-page__state button {
+  min-height: 44px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--chalk);
+  font-weight: 700;
 }
-.score-ribbon__sets li.away {
-  border-color: var(--away);
-}
-.score-ribbon__sets li.current {
-  background: #ffffff1f;
-  color: #fff;
-}
-.score-ribbon__sets small {
-  display: block;
-  font-size: 0.72rem;
-  font-weight: 500;
-}
-.live-stage {
+.live-page__body {
   min-height: 0;
+  flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(230px, 24vw, 330px);
+  grid-template-columns: minmax(0, 1fr) clamp(260px, 29vw, 380px);
 }
-.live-video {
-  position: relative;
-  min-width: 0;
-  overflow: hidden;
-  background: #070b12;
+.watch {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
-.live-video {
+/* The whole picture is always visible; what is left of the height belongs to the list below. */
+.watch__video {
   --feed-fit: contain;
+  position: relative;
+  width: 100%;
+  min-height: 0;
+  max-height: calc(100dvh - 56px - 88px - 60px);
+  flex: none;
+  aspect-ratio: 16 / 9;
+  background: var(--ink);
 }
-.live-video :deep(video) {
+.watch__video :deep(video) {
   object-fit: contain;
 }
-.live-video :deep(.live p) {
-  font-size: 1.2rem;
+.watch__video :deep(.live p) {
+  font-size: 1.15rem;
 }
-.live-video__label,
-.live-video__director {
-  position: absolute;
-  bottom: 16px;
-  margin: 0;
-  border-radius: 8px;
-  font-size: 0.95rem;
-  font-weight: 650;
+.watch__video :deep(.live .live__lost) {
+  inset: auto 0 20px;
+  padding: 10px 20px;
+  font-size: 1rem;
 }
-.live-video__label {
-  left: 16px;
-  padding: 10px 16px;
-  background: #070b12d9;
-  color: #fff;
-}
-.live-video__director {
-  right: 16px;
-  min-height: 48px;
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 18px;
-  background: #ffd60a;
-  color: #070b12;
-  text-decoration: none;
-}
-.live-video__director:focus-visible {
-  outline: 3px solid #fff;
-  outline-offset: 2px;
-}
-.live-feed {
-  min-height: 0;
-  display: grid;
-  grid-template-rows: 48px minmax(0, 1fr);
-  overflow: hidden;
-  background: #fff;
-  border-left: 1px solid #e2e6ea;
-}
-.live-feed__header {
-  height: 48px;
+.watch__under {
+  height: 60px;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px;
-  border-bottom: 1px solid #e8ebef;
+  padding: 0 8px 0 18px;
 }
-.live-feed__header strong {
-  font-size: 0.86rem;
+.watch__under p {
+  margin: 0;
+  color: var(--slate);
+  font-size: 0.95rem;
 }
-.live-feed__header a {
-  color: #0a66d8;
-  font-size: 0.72rem;
+.watch__under a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-left: auto;
+  padding: 0 18px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--chalk);
   font-weight: 700;
   text-decoration: none;
 }
-.live-feed ol {
+.recent {
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  align-content: start;
+  gap: 0 20px;
   margin: 0;
-  padding: 0;
+  padding: 0 18px 12px;
+  overflow: hidden auto;
   list-style: none;
 }
-.live-feed__scroll {
-  height: 100%;
-  min-height: 0;
-}
-.live-feed li + li {
-  border-top: 1px solid #edf0f2;
-}
-.live-feed li a {
-  min-height: 62px;
+.recent a {
+  min-height: 56px;
   display: grid;
-  grid-template-columns: 72px 1fr 8px;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 9px;
-  padding: 7px 14px;
+  gap: 12px;
+  border-top: 1px solid var(--rule);
   color: inherit;
   text-decoration: none;
 }
-.live-feed li a:active {
-  background: #f2f6fb;
+.recent b {
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-left: 3px solid var(--home);
+  font-family: var(--figures);
+  font-size: 1.2rem;
+  font-weight: 680;
 }
-.live-feed li span {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
+.recent .away b {
+  border-color: var(--away);
 }
-.live-feed li b {
-  font-size: 1.12rem;
-  font-variant-numeric: tabular-nums;
+.recent span {
+  min-width: 0;
+  color: var(--slate);
+  font-size: 0.86rem;
 }
-.live-feed li small {
-  color: #828995;
-  font-size: 0.62rem;
-}
-.live-feed li strong {
+.recent strong {
+  display: block;
   overflow: hidden;
-  font-size: 0.76rem;
-  text-align: right;
+  color: var(--ink);
+  font-size: 0.98rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.live-feed li i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #2b74d6;
-}
-.live-feed li i[class*='processing'],
-.live-feed li i[class*='queued'],
-.live-feed li i[class*='clipping'] {
-  background: #e0a126;
-}
-.live-feed li i[class*='failed'] {
-  background: #d13b46;
-}
-.live-feed__scroll p {
-  padding: 20px;
-  color: #858c96;
-  font-size: 0.76rem;
-  text-align: center;
-}
-.live-board__loading {
-  height: 100%;
-  min-height: 0;
-  grid-row: 1 / -1;
-  border-radius: 18px;
-  background: linear-gradient(100deg, #eef1f4 20%, #e2e6ea 40%, #eef1f4 60%);
-  background-size: 200% 100%;
-  animation: shimmer 1.2s linear infinite;
-}
-.live-board__state {
-  height: 100%;
-  min-height: 0;
-  grid-row: 1 / -1;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 8px;
-  border-radius: 18px;
-  background: #fff;
-}
-.live-board__state span {
-  color: #747b86;
-  font-size: 0.78rem;
-}
-.live-board__state button {
-  min-height: 38px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 10px;
-  background: #e8edf4;
+.recent em {
+  font-family: var(--figures);
+  font-size: 1rem;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
-.rally-toast {
-  position: fixed;
-  right: max(18px, env(safe-area-inset-right));
-  bottom: calc(82px + env(safe-area-inset-bottom));
-  z-index: 50;
-  min-width: 290px;
-  display: grid;
-  grid-template-columns: auto 1fr auto auto;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 12px;
-  border-radius: 14px;
-  background: rgba(26, 30, 37, 0.94);
-  color: #fff;
-  box-shadow: 0 16px 42px #11182745;
-  backdrop-filter: blur(18px);
+.live-page aside {
+  --sheet-cell: #fff;
+  --sheet-hover: var(--shade);
+  --sheet-note: var(--slate);
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 6px 16px 20px;
+  border-left: 1px solid var(--rule);
 }
-.rally-toast div {
-  display: grid;
-  gap: 1px;
+.live-page__sets {
+  position: sticky;
+  z-index: 1;
+  top: -6px;
+  display: flex;
+  margin: 0 -10px 8px;
+  background: var(--paper);
 }
-.rally-toast strong {
-  font-size: 0.78rem;
-}
-.rally-toast span {
-  color: #b7bec8;
-  font-size: 0.67rem;
-}
-.rally-toast a {
-  color: #79b6ff;
-  font-size: 0.74rem;
-  font-weight: 750;
-  text-decoration: none;
-}
-.rally-toast button {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
+.live-page__sets button {
+  min-height: 48px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 8px;
   background: transparent;
-  color: #bec5ce;
+  color: var(--slate);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
 }
-@keyframes shimmer {
-  to {
-    background-position: -200% 0;
+.live-page__sets button[aria-pressed='true'] {
+  color: var(--ink);
+  box-shadow: inset 0 -2px var(--ink);
+}
+@media (max-width: 760px) {
+  .live-page__body {
+    display: block;
+    overflow: hidden auto;
   }
-}
-@media (max-width: 820px) {
-  .score-ribbon {
-    min-height: 92px;
-    grid-template-columns: 1fr 76px 1fr;
+  .recent {
+    max-height: 180px;
   }
-  .score-ribbon__team {
-    gap: 12px;
-    padding: 10px 14px;
+  .live-page aside {
+    border: 0;
   }
-  .live-stage {
-    min-height: 0;
-    grid-template-columns: 1fr;
-  }
-  .live-video {
-    aspect-ratio: 16/9;
-  }
-  .live-feed {
-    min-height: 180px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .live-board__loading {
-    animation: none;
-  }
-}
-</style>
-
-<style scoped>
-.live-board {
-  gap: 1px;
-  background: #dce1e6;
-}
-.score-ribbon {
-  min-height: clamp(78px, 13dvh, 106px);
-  border-radius: 0;
-  box-shadow: none;
-}
-.live-stage {
-  gap: 1px;
-}
-.live-video {
-  border-radius: 0;
-  box-shadow: none;
-}
-.live-feed {
-  border-radius: 0;
-  box-shadow: none;
-}
-.live-feed li a {
-  grid-template-columns: minmax(92px, 1fr) minmax(70px, 0.72fr) 8px;
-}
-.live-feed li b {
-  font-size: 0.74rem;
-}
-.live-feed__result {
-  display: grid !important;
-  justify-items: end;
-  gap: 2px !important;
-}
-.live-feed__result strong {
-  font-size: 0.72rem;
-}
-.live-feed__result small {
-  font-size: 0.58rem;
-}
-.live-board__loading,
-.live-board__state {
-  border-radius: 0;
 }
 </style>

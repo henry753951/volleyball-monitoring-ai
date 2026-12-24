@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import {
+  isLongRally,
+  reelSeconds,
+  stageLeaders,
+  stageMoments,
+  stageReel,
+  stageSheets,
+} from './stageHighlights'
+
+function rally(
+  ordinal: number,
+  winner: 'home' | 'away' | null,
+  [home, away]: [number, number],
+  setNumber = 1,
+  clip = 'completed',
+) {
+  // Teams change ends after the first set.
+  const swapped = setNumber % 2 === 0
+  return {
+    id: `r${setNumber}-${ordinal}`,
+    display_set_number: setNumber,
+    display_ordinal: ordinal,
+    scoring_team_id: winner,
+    left_score_after: swapped ? away : home,
+    right_score_after: swapped ? home : away,
+    submission: {
+      left_team_id: swapped ? 'away' : 'home',
+      right_team_id: swapped ? 'home' : 'away',
+      contact_count: 4,
+      clip: { id: 'clip', status: clip },
+    },
+  }
+}
+const match = {
+  teams: [
+    { id: 'home', name: 'Iran' },
+    { id: 'away', name: 'Taipei' },
+  ],
+  sets: [],
+  captures: [],
+  rallies: [
+    rally(1, 'home', [1, 0], 2),
+    rally(2, 'away', [1, 1]),
+    rally(1, 'home', [1, 0]),
+    rally(3, 'home', [2, 1]),
+    rally(4, 'home', [3, 1], 1, 'running'),
+    rally(5, null, [3, 1]),
+  ],
+} as unknown as CoachMatchState['match']
+
+let time = 0
+function hit(rallyId: string, action: string, player: string | null, team: string | null = null) {
+  time += 1
+  return {
+    id: `${time}`,
+    rally_id: rallyId,
+    roster_entry_id: player,
+    team_id: team,
+    action_key: action,
+    anchor_time_us: String(time * 1_000_000),
+  }
+}
+const analytics = {
+  players: [
+    { roster_entry_id: 'h1', team_id: 'home', jersey_number: '1', name: 'One' },
+    { roster_entry_id: 'a2', team_id: 'away', jersey_number: '2', name: 'Two' },
+  ],
+  action_events: [
+    // The home serve comes back over the net only as a bad reception.
+    hit('r1-1', 'serve', 'h1'),
+    hit('r1-1', 'receive', null),
+    // Away wins, but the last attack was from home: nobody's highlight.
+    hit('r1-2', 'serve', 'a2'),
+    hit('r1-2', 'spike', 'h1'),
+    // Eleven touches, decided by a home spike.
+    ...Array.from({ length: 9 }, () => hit('r1-3', 'receive', null)),
+    hit('r1-3', 'spike', 'h1'),
+    hit('r1-3', 'hit', null),
+    hit('r1-4', 'spike', 'h1'),
+    // The team is known, the player is not.
+    hit('r2-1', 'spike', null, 'home'),
+  ],
+} as unknown as CoachMatchAnalytics
+
+describe('stage highlights', () => {
+  const moments = stageMoments(match, analytics)
+
+  it('keeps the running score per set for both teams, whatever end they play', () => {
+    expect(
+      stageSheets(match).map(sheet => sheet.points.map(p => [p.winner, p.home, p.away])),
+    ).toEqual([
+      [
+        ['home', 1, 0],
+        ['away', 1, 1],
+        ['home', 2, 1],
+        ['home', 3, 1],
+        [null, 3, 1],
+      ],
+      [['home', 1, 0]],
+    ])
+    expect(isLongRally({ contacts: 10 })).toBe(true)
+    expect(isLongRally({ contacts: 9 })).toBe(false)
+  })
+
+  it('finds the hit that won a rally', () => {
+    expect(moments.map(moment => [moment.rallyId, moment.kind, moment.player?.jersey])).toEqual([
+      ['r1-1', 'ace', '1'],
+      ['r1-3', 'spike', '1'],
+      ['r1-3', 'long', undefined],
+      ['r2-1', 'spike', undefined],
+    ])
+    for (const moment of moments) {
+      expect(moment.from).toBeLessThanOrEqual(moment.at)
+      expect(moment.to).toBeGreaterThan(moment.at)
+      expect(moment.from).toBeGreaterThanOrEqual(0)
+    }
+  })
+
+  it('builds reels in playing order, only with named hitters', () => {
+    const all = { setNumber: null, rosterEntryId: null }
+    const ids = (reel: 'best' | 'spikes' | 'aces' | 'long', scope = {}) =>
+      stageReel(moments, { reel, ...all, ...scope }).map(moment => moment.rallyId)
+    expect(ids('best')).toEqual(['r1-1', 'r1-3'])
+    expect(ids('spikes')).toEqual(['r1-3'])
+    expect(ids('aces')).toEqual(['r1-1'])
+    expect(ids('long')).toEqual(['r1-3'])
+    expect(ids('best', { setNumber: 2 })).toEqual([])
+    expect(ids('best', { rosterEntryId: 'a2' })).toEqual([])
+    expect(reelSeconds([])).toBe(0)
+  })
+
+  it('counts points by the players who scored them', () => {
+    expect(stageLeaders(match, analytics)).toEqual({
+      home: [{ id: 'h1', jersey: '1', name: 'One', spikes: 1, aces: 1, points: 2 }],
+      away: [],
+    })
+  })
+})

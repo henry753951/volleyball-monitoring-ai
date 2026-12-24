@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleAlert, MonitorPlay } from 'lucide-vue-next'
+import { MonitorPlay } from 'lucide-vue-next'
 import { coachMatchStatus } from '~/utils/coachMatchStatus'
 import { listedMatchSets } from '~/utils/stagePresentation'
 
@@ -8,44 +8,53 @@ definePageMeta({ layout: 'coach' })
 const route = useRoute()
 const viewerState = useViewerState()
 const matchState = useMatches()
-const authRequired = computed(() => route.query.auth === 'required')
 const authUnavailable = computed(
   () => route.query.auth === 'unavailable' || Boolean(viewerState.error.value),
+)
+const authRequired = computed(
+  () => route.query.auth === 'required' || (viewerState.checked.value && !viewerState.viewer.value),
 )
 
 const cards = computed(() =>
   matchState.matches.value.map(match => {
-    const sets = listedMatchSets(match)
+    const sets = listedMatchSets(match).filter(set => set.home + set.away > 0)
     const [home, away] = match.teams
     const won = (side: 'home' | 'away') => sets.filter(set => set.winner === side).length
     return {
       id: match.id,
       title: match.title,
       status: coachMatchStatus(match),
-      place:
-        match.venue ||
-        (match.scheduledAt
+      place: [
+        match.venue,
+        match.scheduledAt
           ? new Intl.DateTimeFormat('zh-TW', {
               day: 'numeric',
               hour: '2-digit',
+              hour12: false,
               minute: '2-digit',
               month: 'numeric',
             }).format(new Date(match.scheduledAt))
-          : ''),
-      sets: sets.filter(set => set.home + set.away > 0),
+          : '',
+      ]
+        .filter(Boolean)
+        .join('　'),
+      sets,
       sides: [
-        { key: 'home', name: home?.name ?? '主隊', won: won('home') },
-        { key: 'away', name: away?.name ?? '客隊', won: won('away') },
+        { key: 'home' as const, name: home?.name ?? '主隊', won: won('home') },
+        { key: 'away' as const, name: away?.name ?? '客隊', won: won('away') },
       ],
     }
   }),
 )
-/** A running match always leads the page. */
-const ordered = computed(() =>
-  cards.value.toSorted(
-    (left, right) => Number(right.status.kind === 'live') - Number(left.status.kind === 'live'),
-  ),
+/** The match that is running leads the page, otherwise the latest one with a score. */
+const lead = computed(
+  () =>
+    cards.value.find(card => card.status.kind === 'live') ??
+    cards.value.find(card => card.sets.length) ??
+    cards.value[0] ??
+    null,
 )
+const others = computed(() => cards.value.filter(card => card.id !== lead.value?.id))
 
 onMounted(async () => {
   await viewerState.refresh()
@@ -54,286 +63,378 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="match-browser" aria-labelledby="match-browser-title">
-    <div class="match-browser__heading">
-      <div>
-        <h1 id="match-browser-title">場次</h1>
-      </div>
-      <span class="match-browser__count">{{ matchState.matches.value.length }} 場</span>
-    </div>
-
-    <div v-if="authUnavailable" class="state-panel state-panel--error" role="alert">
-      <CircleAlert :size="20" />
-      <div>
-        <strong>連線失敗</strong>
-        <p>
-          {{ viewerState.error.value?.message || '暫時無法取得場次。' }}
-        </p>
-      </div>
+  <section class="home">
+    <h1 class="visually-hidden">場次</h1>
+    <div v-if="authUnavailable" class="notice" role="alert">
+      <p>連線失敗。{{ viewerState.error.value?.message || '暫時無法取得場次。' }}</p>
       <button type="button" @click="viewerState.refresh">重試</button>
     </div>
-    <div
-      v-else-if="authRequired || (viewerState.checked.value && !viewerState.viewer.value)"
-      class="state-panel"
-      role="status"
-    >
-      請先登入以查看場次。
+    <div v-else-if="authRequired" class="notice" role="status">
+      <p>請先登入以查看場次。</p>
+      <NuxtLink to="/login">登入</NuxtLink>
     </div>
     <div
       v-else-if="viewerState.pending.value || matchState.pending.value"
-      class="match-list"
+      class="lead lead--loading"
       aria-busy="true"
-    >
-      <div v-for="n in 3" :key="n" class="match-row match-row--skeleton" />
-    </div>
-    <div v-else-if="matchState.error.value" class="state-panel state-panel--error" role="alert">
-      <CircleAlert :size="20" />
-      <div>
-        <strong>場次載入失敗</strong>
-        <p>{{ matchState.error.value.message }}</p>
-      </div>
+    />
+    <div v-else-if="matchState.error.value" class="notice" role="alert">
+      <p>場次載入失敗。{{ matchState.error.value.message }}</p>
       <button type="button" @click="matchState.refresh">重試</button>
     </div>
-    <div v-else-if="!matchState.matches.value.length" class="state-panel">
-      <p>目前沒有場次。</p>
-    </div>
-    <ol v-else class="match-grid">
-      <li v-for="(card, index) in ordered" :key="card.id" :class="{ lead: index === 0 }">
-        <NuxtLink :to="`/matches/${card.id}/live`" class="match-card">
-          <header>
-            <span :class="{ live: card.status.kind === 'live' }">{{ card.status.label }}</span>
-            <strong>{{ card.title }}</strong>
-            <small v-if="card.place">{{ card.place }}</small>
-          </header>
-          <div
-            v-for="side in card.sides"
-            :key="side.key"
-            class="match-card__team"
-            :class="side.key"
-          >
-            <span>{{ side.name }}</span>
-            <i
-              v-for="set in card.sets"
-              :key="set.number"
-              :class="{ won: set.winner === side.key }"
-              >{{ side.key === 'home' ? set.home : set.away }}</i
-            >
-            <b>{{ side.won }}</b>
+    <p v-else-if="!lead" class="notice">還沒有場次。到控制台建立第一場。</p>
+    <template v-else>
+      <article class="lead">
+        <NuxtLink :to="`/matches/${lead.id}/live`" class="lead__court" :aria-label="lead.title">
+          <div v-for="side in lead.sides" :key="side.key" class="lead__side" :class="side.key">
+            <strong>{{ side.name }}</strong
+            ><b>{{ side.won }}</b>
           </div>
+          <ol v-if="lead.sets.length">
+            <li v-for="set in lead.sets" :key="set.number">
+              <span :class="{ won: set.winner === 'home' }">{{ set.home }}</span
+              ><i>{{ set.number }}</i
+              ><span :class="{ won: set.winner === 'away' }">{{ set.away }}</span>
+            </li>
+          </ol>
         </NuxtLink>
-        <NuxtLink
-          :to="`/director/${card.id}`"
-          class="match-card__director"
-          :aria-label="`${card.title}：開啟導播台`"
-          ><MonitorPlay :size="18" />導播台</NuxtLink
-        >
-      </li>
-    </ol>
+        <footer>
+          <span class="status" :class="lead.status.kind">{{ lead.status.label }}</span>
+          <div>
+            <strong>{{ lead.title }}</strong
+            ><small v-if="lead.place">{{ lead.place }}</small>
+          </div>
+          <NuxtLink :to="`/matches/${lead.id}/live`">看比賽</NuxtLink>
+          <NuxtLink :to="`/director/${lead.id}`" class="primary"
+            ><MonitorPlay :size="19" />導播台</NuxtLink
+          >
+        </footer>
+      </article>
+
+      <ol class="matches">
+        <li v-for="card in others" :key="card.id">
+          <NuxtLink :to="`/matches/${card.id}/live`" class="match">
+            <div class="match__title">
+              <strong>{{ card.title }}</strong>
+              <small
+                ><span class="status" :class="card.status.kind">{{ card.status.label }}</span
+                >{{ card.place }}</small
+              >
+            </div>
+            <table :aria-label="`${card.title} 比分`">
+              <tbody>
+                <tr v-for="side in card.sides" :key="side.key">
+                  <th scope="row">{{ side.name }}</th>
+                  <td class="won">{{ side.won }}</td>
+                  <td
+                    v-for="set in card.sets"
+                    :key="set.number"
+                    :class="{ taken: set.winner === side.key }"
+                  >
+                    {{ set[side.key] }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </NuxtLink>
+          <NuxtLink
+            :to="`/director/${card.id}`"
+            class="match__director"
+            :aria-label="`${card.title}：開啟導播台`"
+            ><MonitorPlay :size="20"
+          /></NuxtLink>
+        </li>
+      </ol>
+    </template>
   </section>
 </template>
 
 <style scoped>
-.match-browser {
-  --home: #1f7bff;
-  --away: #ff4a3d;
+.home a {
+  color: inherit;
+  text-decoration: none;
 }
-.match-browser__heading {
+.home a:focus-visible,
+.home button:focus-visible {
+  outline: 3px solid var(--ink) !important;
+  outline-offset: 2px;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.notice {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin: 6px 2px 18px;
+  align-items: center;
+  gap: 18px;
+  padding: 40px 0;
+  font-size: 1.05rem;
 }
-.match-browser__heading h1 {
+.notice p {
   margin: 0;
-  font-size: 1.9rem;
-  letter-spacing: -0.02em;
 }
-.match-browser__count {
-  color: #56616f;
-  font-size: 0.9rem;
+.notice button,
+.notice a {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--chalk);
+  font: inherit;
+  font-weight: 700;
 }
-.match-list,
-.match-grid {
+.lead {
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--chalk);
+}
+.lead--loading {
+  height: 340px;
+  background: var(--shade);
+}
+/* Home left, away right, the sets between them. */
+.lead__court {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 16px;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0 40px;
+  padding: 40px 34px 34px;
+  background:
+    radial-gradient(60% 130% at 0 0, color-mix(in srgb, var(--home) 26%, transparent), transparent),
+    radial-gradient(
+      60% 130% at 100% 0,
+      color-mix(in srgb, var(--away) 24%, transparent),
+      transparent
+    );
+}
+.lead__side {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 14px;
+  border-bottom: 3px solid var(--home);
+}
+.lead__side.away {
+  order: 3;
+  flex-direction: row-reverse;
+  border-color: var(--away);
+}
+.lead__side strong {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--figures);
+  font-size: clamp(1.4rem, 3.4vw, 2.6rem);
+  font-weight: 680;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lead__side b {
+  font-family: var(--figures);
+  font-size: clamp(2.8rem, 6.4vw, 4.8rem);
+  font-stretch: 94%;
+  font-weight: 700;
+  line-height: 1;
+}
+.lead__court ol {
+  order: 2;
+  display: grid;
+  gap: 9px;
   margin: 0;
-  padding: 0 0 20px;
+  padding: 0;
   list-style: none;
 }
-.match-grid li {
-  position: relative;
-}
-.match-grid .lead {
-  grid-column: 1 / -1;
-}
-.match-card {
-  height: 100%;
+.lead__court li {
   display: grid;
-  align-content: space-between;
-  gap: 4px;
-  padding: 18px 20px 72px;
-  border-radius: 12px;
-  background: #0b111b;
-  color: #fff;
-  text-decoration: none;
-  transition: background 140ms ease-out;
-}
-.match-card:hover {
-  background: #172131;
-}
-.match-card:focus-visible,
-.match-card__director:focus-visible {
-  outline: 3px solid #0670df;
-  outline-offset: 3px;
-}
-.match-card header {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: 34px 30px 34px;
   align-items: center;
-  gap: 4px 10px;
-  margin-bottom: 14px;
+  color: var(--mist);
+  font-family: var(--figures);
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
-.match-card header span {
-  padding: 2px 9px;
-  border-radius: 4px;
-  background: #ffffff24;
+.lead__court li span:first-child {
+  text-align: right;
+}
+.lead__court li .won {
+  color: var(--chalk);
+  font-weight: 720;
+}
+.lead__court li i {
   font-size: 0.78rem;
-  font-weight: 650;
+  font-style: normal;
+  text-align: center;
 }
-.match-card header .live {
-  background: #e5202e;
+.lead footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px 14px 34px;
+  border-top: 1px solid var(--edge);
 }
-.match-card header strong {
+.lead footer div {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+.lead footer strong {
   overflow: hidden;
-  font-size: 0.98rem;
+  font-size: 1rem;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.match-card header small {
-  grid-column: 1 / -1;
-  color: #aeb9c7;
-  font-size: 0.82rem;
+.lead footer small {
+  color: var(--mist);
+  font-size: 0.88rem;
 }
-.match-card__team {
-  display: flex;
+.lead footer a {
+  min-height: 48px;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  border-left: 6px solid var(--home);
-  font-variant-numeric: tabular-nums;
-}
-.match-card__team.away {
-  border-color: var(--away);
-}
-.match-card__team span {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  padding: 5px 12px;
-  font-size: 1.35rem;
+  gap: 9px;
+  padding: 0 20px;
+  border-radius: 4px;
+  background: #ffffff1a;
+  font-size: 1rem;
   font-weight: 700;
+  white-space: nowrap;
+}
+.lead footer .primary {
+  background: var(--chalk);
+  color: var(--ink);
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.status.live::before {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--onair);
+  content: '';
+}
+.matches {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.matches li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px;
+  border-bottom: 1px solid var(--rule);
+}
+.match {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 0.8fr);
+  align-items: center;
+  gap: 28px;
+  padding: 16px 6px;
+}
+.matches li:hover {
+  background: var(--shade);
+}
+.match__title {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.match__title strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 1.08rem;
+  line-height: 1.35;
+}
+.match__title small {
+  overflow: hidden;
+  color: var(--slate);
+  font-size: 0.9rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.match-card__team i {
-  width: 34px;
-  color: #8f9baa;
+.match table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  table-layout: fixed;
+}
+.match th {
+  overflow: hidden;
+  padding: 2px 8px 2px 0;
   font-size: 1rem;
-  font-style: normal;
-  text-align: center;
-}
-.match-card__team i.won {
-  color: #fff;
   font-weight: 700;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.match-card__team b {
-  width: 44px;
-  color: #ffd60a;
-  font-size: 1.7rem;
-  text-align: center;
+.match td {
+  width: 38px;
+  padding: 2px 0;
+  color: var(--slate);
+  font-family: var(--figures);
+  font-size: 1rem;
+  text-align: right;
 }
-.lead .match-card {
-  padding: 26px 30px 84px;
+.match td.taken {
+  color: var(--ink);
+  font-weight: 800;
 }
-.lead .match-card__team span {
-  font-size: clamp(2.2rem, 5vw, 3.6rem);
-  line-height: 1.1;
+.match td.won {
+  width: 34px;
+  color: var(--ink);
+  font-size: 1.2rem;
+  font-weight: 760;
 }
-.lead .match-card__team i {
-  width: 56px;
-  font-size: 1.5rem;
+.match__director {
+  display: grid;
+  place-items: center;
 }
-.lead .match-card__team b {
-  width: 76px;
-  font-size: clamp(2.6rem, 5vw, 3.8rem);
-  line-height: 1;
+.match__director:hover {
+  background: var(--ink);
+  color: var(--chalk) !important;
 }
-.match-card__director {
-  position: absolute;
-  right: 16px;
-  bottom: 14px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 16px;
-  border-radius: 8px;
-  background: #ffffff1f;
-  color: #fff;
-  font-size: 0.92rem;
-  font-weight: 650;
-  text-decoration: none;
-}
-.lead .match-card__director {
-  background: #ffd60a;
-  color: #070b12;
-}
-.match-row--skeleton {
-  height: 190px;
-  border-radius: 12px;
-  background: #dde3ea;
-  animation: pulse 1.1s ease-in-out infinite alternate;
-}
-.state-panel {
-  min-height: 108px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 20px;
-  border-radius: 12px;
-  background: #fff;
-  color: #56616f;
-}
-.state-panel--error {
-  justify-content: flex-start;
-  color: #a3262e;
-}
-.state-panel p {
-  margin: 2px 0 0;
-}
-.state-panel button {
-  min-height: 44px;
-  margin-left: auto;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 8px;
-  background: #e9eef5;
-  color: #17202b;
-  font-weight: 700;
-}
-@keyframes pulse {
-  to {
-    opacity: 0.55;
+@media (max-width: 760px) {
+  .lead__court {
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    padding: 22px 18px;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .match-card {
-    transition: none;
+  .lead__court ol {
+    order: 4;
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: center;
+    gap: 22px;
   }
-  .match-row--skeleton {
-    animation: none;
+  .lead footer {
+    flex-wrap: wrap;
+  }
+  .lead footer div {
+    flex-basis: 60%;
+  }
+  .match {
+    grid-template-columns: 1fr;
+    gap: 10px;
   }
 }
 </style>

@@ -3,7 +3,11 @@ import type { CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import { omeLiveManifestUrl } from '~/lib/omeLivePlayback'
 import { liveCaptureId, playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
 
-const props = defineProps<{ match: CoachMatchState['match'] }>()
+const props = defineProps<{
+  match: CoachMatchState['match']
+  /** Another scene covers the replayed match; a live source keeps running. */
+  paused?: boolean
+}>()
 /** Kept by the parent, so the match goes on where another scene interrupted it. */
 const position = defineModel<number>('position', { default: 0 })
 const emit = defineEmits<{ rally: [value: CoachRally | null]; live: [value: boolean] }>()
@@ -51,6 +55,14 @@ watch(current, rally => emit('rally', rally), { immediate: true })
 function next() {
   position.value += 1
 }
+const clip = useTemplateRef<HTMLVideoElement>('clip')
+watch(
+  () => props.paused,
+  paused => {
+    if (paused) clip.value?.pause()
+    else void clip.value?.play().catch(() => undefined)
+  },
+)
 </script>
 
 <template>
@@ -62,9 +74,10 @@ function next() {
     </template>
     <video
       v-else-if="clipUrl"
+      ref="clip"
       :key="clipUrl"
       :src="clipUrl"
-      autoplay
+      :autoplay="!paused"
       muted
       playsinline
       @ended="next"
@@ -91,7 +104,7 @@ function next() {
   display: grid;
   place-items: center;
   margin: 0;
-  color: #aeb9c7;
+  color: var(--chalk, #f6f8f4);
   font-size: 54px;
   font-weight: 600;
 }
@@ -101,9 +114,7 @@ function next() {
   width: fit-content;
   margin: 0 auto;
   padding: 14px 32px;
-  border-radius: 8px;
-  background: #070b12d9;
-  color: #fff;
+  background: #0a1f22;
   font-size: 34px;
 }
 </style>

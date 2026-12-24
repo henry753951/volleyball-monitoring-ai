@@ -1,51 +1,35 @@
 <script setup lang="ts">
-import { Wifi, WifiOff } from 'lucide-vue-next'
-
-const { state, latencyMs } = useCoachSocket()
+const { state } = useCoachSocket()
 </script>
 
 <template>
-  <span
-    class="ws-ping"
-    :class="`ws-ping--${state}`"
-    :title="state === 'online' ? `WebSocket ${latencyMs ?? '—'} ms` : 'WebSocket 重新連線中'"
-  >
-    <Wifi v-if="state === 'online'" :size="14" aria-hidden="true" />
-    <WifiOff v-else :size="14" aria-hidden="true" />
-    <span
-      >WS
-      {{
-        state === 'online' ? `${latencyMs ?? '—'} ms` : state === 'connecting' ? '連線中' : '離線'
-      }}</span
-    >
-  </span>
+  <span class="link" :class="state" role="status">{{
+    state === 'online' ? '即時' : state === 'connecting' ? '連線中' : '已離線'
+  }}</span>
 </template>
 
 <style scoped>
-.ws-ping {
+.link {
   display: inline-flex;
-  min-height: 28px;
   align-items: center;
-  gap: 6px;
-  padding: 0 9px;
-  border-radius: 999px;
-  background: rgba(118, 118, 128, 0.1);
-  color: #5f6368;
-  font-size: 0.7rem;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
+  gap: 7px;
+  padding: 0 8px;
+  color: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
   white-space: nowrap;
 }
-.ws-ping--online {
-  color: #16734a;
+.link::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mist);
+  content: '';
 }
-.ws-ping--offline {
-  color: #b4232c;
+.link.online::before {
+  background: #37c07c;
 }
-@media (prefers-contrast: more) {
-  .ws-ping {
-    border: 1px solid currentColor;
-    background: #fff;
-  }
+.link.offline::before {
+  background: #ff5a62;
 }
 </style>

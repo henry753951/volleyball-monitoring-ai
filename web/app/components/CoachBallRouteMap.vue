@@ -414,7 +414,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
       <span><i class="legend-status legend-status--won">✓</i>成功</span>
       <span><i class="legend-status legend-status--lost">×</i>失敗</span>
       <span><i class="legend-status legend-status--unknown">·</i>未判定</span>
-      <span>虛線由起點前往箭頭；箭頭方向就是球路方向。</span>
+      <span>箭頭是球飛的方向。</span>
     </footer>
   </article>
 </template>
@@ -423,8 +423,8 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
 .route-map {
   min-width: 0;
   overflow: hidden;
-  border-radius: 16px;
-  background: #111a22;
+  border-radius: 8px;
+  background: var(--ink);
   color: #edf3f7;
 }
 .route-map__header {
@@ -455,13 +455,13 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
 .route-map__header strong {
   overflow: hidden;
   color: #f7fafc;
-  font-size: 0.76rem;
+  font-size: 0.98rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .route-map__header small {
   color: #8e9ba6;
-  font-size: 0.59rem;
+  font-size: 0.82rem;
   font-variant-numeric: tabular-nums;
 }
 .route-map__subject {
@@ -471,7 +471,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   gap: 4px;
   overflow: hidden;
   color: #b8c7d3;
-  font-size: 0.57rem;
+  font-size: 0.8rem;
   line-height: 1.2;
 }
 .route-map__subject-dot {
@@ -479,7 +479,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   height: 5px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: #72b7ff;
+  background: #ffffffd9;
 }
 .route-map__subject-value {
   min-width: 0;
@@ -500,7 +500,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   place-items: center;
   border-radius: 10px;
   background: #ffffff0d;
-  color: #ffca72;
+  color: var(--mist);
 }
 .route-map__modes {
   min-width: max-content;
@@ -508,7 +508,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   gap: 2px;
   padding: 3px;
   border-radius: 11px;
-  background: #070c11;
+  background: var(--ink-2);
 }
 .route-map__modes button {
   min-height: 36px;
@@ -520,20 +520,20 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   border-radius: 8px;
   background: transparent;
   color: #8f9aa5;
-  font-size: 0.62rem;
+  font-size: 0.88rem;
   font-weight: 720;
 }
 .route-map__modes button:hover {
   color: #dce4ea;
 }
 .route-map__modes button.active {
-  background: #26333f;
+  background: var(--ink-3);
   color: #fff;
 }
 .route-map__modes button:focus-visible,
 .route-hit-target:focus-visible,
 .landing-point:focus-visible {
-  outline: 2px solid #72b7ff;
+  outline: 2px solid #ffffffd9;
   outline-offset: 2px;
 }
 .route-map__canvas {
@@ -542,7 +542,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   display: grid;
   place-items: center;
   padding: 12px 18px;
-  background: #0d151c;
+  background: #0b0d10;
 }
 .route-map__canvas svg {
   width: 100%;
@@ -551,14 +551,14 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   filter: drop-shadow(0 1.2px 1.3px rgb(2 7 11 / 60%));
 }
 .court-apron {
-  fill: #17232c;
+  fill: #0f1215;
 }
 .court-floor {
-  fill: #315a69;
+  fill: #1e2329;
 }
 .court-lines {
   fill: none;
-  stroke: #d9edf2;
+  stroke: #ffffffb3;
   stroke-width: 0.8;
   opacity: 0.66;
 }
@@ -579,7 +579,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   letter-spacing: 0.45px;
   opacity: 0.9;
   paint-order: stroke;
-  stroke: #0d151c;
+  stroke: #0b0d10;
   stroke-linejoin: round;
   stroke-width: 1.4px;
 }
@@ -590,10 +590,10 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   text-anchor: end;
 }
 .court-side-name.team-tone-blue {
-  fill: #4da3ff;
+  fill: var(--home);
 }
 .court-side-name.team-tone-red {
-  fill: #ff7180;
+  fill: var(--away);
 }
 .court-side-role {
   fill: #dbe9f1;
@@ -623,17 +623,17 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   vector-effect: non-scaling-stroke;
 }
 .route-start {
-  fill: #0d151c;
-  stroke: #72b7ff;
+  fill: #0b0d10;
+  stroke: #ffffffd9;
   stroke-width: 1.25;
 }
 .route-start-core {
   fill: #f7fafc;
-  stroke: #72b7ff;
+  stroke: #ffffffd9;
   stroke-width: 0.55;
 }
 .route-end-ring {
-  fill: #0d151c;
+  fill: #0b0d10;
   stroke: var(--outcome-color, #ffb454);
   stroke-width: 1.45;
 }
@@ -668,7 +668,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   font-size: 3.4px;
   font-weight: 800;
   paint-order: stroke;
-  stroke: #0d151c;
+  stroke: #0b0d10;
   stroke-linejoin: round;
   stroke-width: 1.15px;
   text-anchor: middle;
@@ -725,7 +725,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
 }
 .route-line circle {
   fill: var(--route-color);
-  stroke: #0d151c;
+  stroke: #0b0d10;
   stroke-width: 1;
 }
 .landing-heat {
@@ -775,7 +775,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
 }
 .route-map__empty span {
   max-width: 36ch;
-  font-size: 0.66rem;
+  font-size: 0.85rem;
   line-height: 1.5;
 }
 .route-map__legend {
@@ -786,7 +786,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   padding: 0 16px;
   border-top: 1px solid #ffffff12;
   color: #83909b;
-  font-size: 0.56rem;
+  font-size: 0.8rem;
 }
 .route-map__legend span {
   display: inline-flex;
@@ -826,13 +826,13 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   color: #a46716;
 }
 .legend-start {
-  border: 2px solid #69b7ff;
+  border: 2px solid #5a6470;
   background: #fff;
 }
 .legend-end {
   border: 2px solid #ff7b72;
   background: transparent;
-  box-shadow: inset 0 0 0 1px #0d151c;
+  box-shadow: inset 0 0 0 1px #0b0d10;
 }
 @keyframes route-direction-flow {
   to {

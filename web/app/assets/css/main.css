@@ -1,8 +1,25 @@
+@import '@fontsource-variable/archivo/wdth.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
+  /* Graphite and white; colour is kept for the two kits, the ball and what is on air. */
+  --ink: #0b0d10;
+  --ink-2: #15181d;
+  --ink-3: #232830;
+  --edge: #ffffff1f;
+  --chalk: #f5f7f9;
+  --mist: #98a2ae;
+  --paper: #f4f5f7;
+  --shade: #e8eaee;
+  --rule: #d8dce2;
+  --slate: #5a6470;
+  --home: #3d8bff;
+  --away: #ff6242;
+  --ball: #f7cf47;
+  --onair: #e8121d;
+  --figures: 'Archivo Variable', ui-sans-serif, system-ui, sans-serif;
   color-scheme: light;
   font-family:
     ui-sans-serif,

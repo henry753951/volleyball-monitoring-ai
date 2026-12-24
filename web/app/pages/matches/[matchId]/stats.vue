@@ -1,20 +1,39 @@
 <script setup lang="ts">
-import { ArrowUpRight, Check, CircleAlert, Minus, ShieldCheck } from 'lucide-vue-next'
 import type { CoachMetric } from '~/lib/coachDomain'
+import { stageLeaders } from '~/utils/stageHighlights'
+import { leadingSide, stageScore, stageSets, stageTeamRows } from '~/utils/stagePresentation'
 
 const route = useRoute()
 const matchId = computed(() => String(route.params.matchId))
 const analyticsState = useCoachAnalytics(matchId)
 const analytics = computed(() => analyticsState.data.value)
-const resolvedRallies = computed(
-  () => analytics.value?.sets.reduce((sum, set) => sum + set.resolved_count, 0) ?? 0,
+const coach = useCoachMatchState(matchId)
+const match = computed(() => coach.data.value?.match ?? null)
+/** After the match the sets won say more than the points of the last set. */
+const score = computed(() => {
+  const value = match.value ? stageScore(match.value, null) : null
+  return value
+    ? {
+        ...value,
+        home: { ...value.home, points: value.home.sets },
+        away: { ...value.away, points: value.away.sets },
+      }
+    : null
+})
+const sets = computed(() =>
+  match.value ? stageSets(match.value).filter(set => set.home + set.away > 0) : [],
 )
-const totalContacts = computed(() => analytics.value?.metrics.contact_event_count?.value ?? 0)
-const identityCoverage = computed(() => analytics.value?.metrics.identity_coverage?.value ?? 0)
-const teamName = (id: string | null) =>
-  analytics.value?.teams.find(team => team.id === id)?.shortName ||
-  analytics.value?.teams.find(team => team.id === id)?.name ||
-  '未知'
+const rows = computed(() =>
+  match.value && analytics.value ? stageTeamRows(match.value, analytics.value) : [],
+)
+const share = (value: number, row: { home: number; away: number }) =>
+  `${(value / Math.max(row.home, row.away, 1)) * 100}%`
+const SHOWN_LEADERS = 6
+const leaders = computed(() => {
+  if (!match.value || !analytics.value) return null
+  const { home, away } = stageLeaders(match.value, analytics.value)
+  return { home: home.slice(0, SHOWN_LEADERS), away: away.slice(0, SHOWN_LEADERS) }
+})
 const labels: Record<string, string> = {
   rally_count: '回合',
   resolved_rally_win_rate: '已確認賽果比例',
@@ -60,502 +79,277 @@ function metricDependencies(metric: CoachMetric) {
 </script>
 
 <template>
-  <section class="stats-view">
-    <div v-if="analyticsState.pending.value" class="stats-loading" aria-busy="true" />
-    <div v-else-if="analyticsState.error.value && !analytics" class="stats-state" role="alert">
-      <CircleAlert :size="22" /><strong>統計載入失敗</strong
-      ><span>{{ analyticsState.error.value.message }}</span
-      ><button type="button" @click="analyticsState.refresh">重試</button>
+  <section class="stats">
+    <div v-if="analyticsState.pending.value" class="stats__wait" aria-busy="true" />
+    <div v-else-if="!analytics" class="stats__state" role="alert">
+      <p>統計載入失敗。{{ analyticsState.error.value?.message }}</p>
+      <button type="button" @click="analyticsState.refresh">重試</button>
     </div>
-    <UiScrollArea v-else-if="analytics" class="stats-scroll">
-      <div class="stats-content">
-        <header class="stats-heading">
-          <div>
-            <h1>分析總覽</h1>
-            <p>球種與結果以人工標記為準；AI 僅提供座標、追蹤與畫面疊圖。</p>
+    <template v-else>
+      <MatchScoreStrip v-if="score" :score="score" :sets="sets" />
+      <ul class="compare" aria-label="兩隊比較">
+        <li v-for="row in rows" :key="row.label">
+          <em>{{ row.label }}</em>
+          <div
+            v-for="side in ['home', 'away'] as const"
+            :key="side"
+            :class="[side, { ahead: (leadingSide(row) ?? side) === side }]"
+          >
+            <b
+              >{{ row[side] }}<small v-if="row.unit">{{ row.unit }}</small></b
+            ><span><i :style="{ width: share(row[side], row) }" /></span>
           </div>
-          <div class="stats-capabilities" aria-label="分析能力">
-            <span
-              v-for="capability in capabilities"
-              :key="capability.label"
-              :class="{ unavailable: !capability.available }"
-              ><Check v-if="capability.available" :size="13" /><Minus v-else :size="13" />{{
-                capability.label
-              }}</span
-            >
-          </div>
-        </header>
+        </li>
+      </ul>
 
-        <section class="overview-cards" aria-label="場次摘要">
-          <article>
-            <span>已確認回合</span><strong>{{ resolvedRallies }}</strong
-            ><small>共 {{ analytics.metrics.rally_count?.value ?? 0 }} 回合</small>
-          </article>
-          <article>
-            <span>擊球事件</span><strong>{{ totalContacts }}</strong
-            ><small>已審核片段</small>
-          </article>
-          <article>
-            <span>球員辨識</span><strong>{{ Math.round(identityCoverage * 100) }}%</strong
-            ><small>{{
-              analytics.unassigned_tracks.length
-                ? `${analytics.unassigned_tracks.length} 個追蹤待確認`
-                : '全部已確認'
-            }}</small>
-          </article>
-          <article class="quality">
-            <span><ShieldCheck :size="15" />分析可用性</span
-            ><strong>{{
-              analytics.feature_availability.court_positions ? '場地資料完整' : '等待場地資料'
-            }}</strong
-            ><small>{{
-              analytics.feature_availability.ball_events ? '含人工球種' : '等待人工球種標記'
-            }}</small>
-          </article>
-        </section>
-
-        <section class="stats-metrics" aria-labelledby="metric-title">
-          <header>
-            <h2 id="metric-title">場次指標</h2>
-            <span>{{ Object.keys(analytics.metrics).length }} 項</span>
-          </header>
-          <UiScrollArea horizontal class="stats-table-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>指標</th>
-                  <th>結果</th>
-                  <th>樣本</th>
-                  <th>排除</th>
-                  <th>未知</th>
-                  <th>資料依據</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(metric, key) in analytics.metrics" :key="key">
-                  <th>{{ labels[String(key)] || key }}</th>
-                  <td class="metric-value">{{ metricValue(String(key), metric) }}</td>
-                  <td>{{ metric.sample_count }}</td>
-                  <td>{{ metric.excluded_count }}</td>
-                  <td>{{ metric.unknown_count }}</td>
-                  <td class="metric-dependencies">{{ metricDependencies(metric) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </UiScrollArea>
-        </section>
-
-        <section class="team-outcomes">
-          <header>
-            <h2>隊伍回合結果</h2>
-            <span>僅計入已確認賽果</span>
-          </header>
-          <div class="team-outcomes__rows">
-            <div v-for="team in analytics.teams" :key="team.id">
-              <strong>{{ team.name }}</strong>
-              <dl>
-                <div>
-                  <dt>勝</dt>
-                  <dd>{{ team.wins }}</dd>
-                </div>
-                <div>
-                  <dt>負</dt>
-                  <dd>{{ team.losses }}</dd>
-                </div>
-                <div>
-                  <dt>未知</dt>
-                  <dd>{{ team.unknown }}</dd>
-                </div>
-                <div>
-                  <dt>樣本</dt>
-                  <dd>{{ team.sample_count }}</dd>
-                </div>
-              </dl>
-            </div>
-          </div>
-        </section>
-
-        <section class="set-summary">
-          <header>
-            <h2>各局累計</h2>
-            <span>隨審核資料更新</span>
-          </header>
-          <div class="set-table">
-            <div class="set-row heading">
-              <span>局</span
-              ><span v-for="team in analytics.teams" :key="team.id">{{
-                team.shortName || team.name
-              }}</span
-              ><span>回合</span>
-            </div>
-            <div v-for="set in analytics.sets" :key="set.set_number" class="set-row">
-              <b>{{ set.set_number }}</b
-              ><strong v-for="team in analytics.teams" :key="team.id">{{
-                set.team_points[team.id] ?? 0
-              }}</strong
-              ><span>{{ set.resolved_count }} / {{ set.rally_count }}</span>
-            </div>
-          </div>
-        </section>
-
-        <section class="rally-summary">
-          <header>
-            <h2>每一球</h2>
-            <span>點選後開啟該回合回放</span>
-          </header>
-          <div class="rally-list">
-            <NuxtLink v-for="rally in analytics.rallies" :key="rally.id" :to="rally.replay_url">
-              <span>總回合 {{ rally.ordinal }}</span
-              ><strong>{{ rally.contact_count }} 次擊球</strong
-              ><b :class="{ unknown: rally.score_resolution !== 'resolved' }">{{
-                rally.score_resolution === 'resolved' ? teamName(rally.scoring_team_id) : '結果未知'
-              }}</b
-              ><small>前往回放</small><ArrowUpRight :size="16" />
-            </NuxtLink>
-          </div>
-        </section>
-
-        <p v-if="!analytics.feature_availability.ball_events" class="stats-note">
-          目前沒有人工球種資料，因此不以動作模型推測發球、接發、殺球或成功率。
-        </p>
+      <h2>得分排行</h2>
+      <div class="leaders">
+        <ol v-for="side in ['home', 'away'] as const" :key="side" :class="side">
+          <li v-for="player in leaders?.[side] ?? []" :key="player.id">
+            <b>{{ player.jersey }}</b
+            ><strong>{{ player.name }}</strong
+            ><span>殺球 {{ player.spikes }}　發球 {{ player.aces }}</span
+            ><em>{{ player.points }}</em>
+          </li>
+          <li v-if="!leaders?.[side].length" class="none">還沒有得分紀錄</li>
+        </ol>
       </div>
-    </UiScrollArea>
+
+      <details>
+        <summary>資料完整度</summary>
+        <p>
+          <span v-for="capability in capabilities" :key="capability.label"
+            >{{ capability.label }}：{{ capability.available ? '有' : '沒有' }}</span
+          >
+        </p>
+        <div class="table">
+          <table>
+            <thead>
+              <tr>
+                <th>指標</th>
+                <th>結果</th>
+                <th>樣本</th>
+                <th>排除</th>
+                <th>未知</th>
+                <th>資料依據</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(metric, key) in analytics.metrics" :key="key">
+                <th>{{ labels[String(key)] || key }}</th>
+                <td class="metric-value">{{ metricValue(String(key), metric) }}</td>
+                <td>{{ metric.sample_count }}</td>
+                <td>{{ metric.excluded_count }}</td>
+                <td>{{ metric.unknown_count }}</td>
+                <td class="metric-dependencies">{{ metricDependencies(metric) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </template>
   </section>
 </template>
 
 <style scoped>
-.stats-view,
-.stats-scroll {
+.stats {
   height: 100%;
-  min-height: 0;
+  overflow: hidden auto;
 }
-.stats-content {
-  padding: 8px 2px 30px;
+.stats__wait {
+  height: 100%;
+  background: var(--shade);
 }
-.stats-heading {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 4px 0 18px;
-  border-bottom: 1px solid #dfe4e8;
+.stats__state {
+  padding: 60px 22px;
+  text-align: center;
 }
-.stats-heading h1 {
-  margin: 0;
-  font-size: 1.45rem;
-  line-height: 1.05;
-  letter-spacing: -0.035em;
-}
-.stats-heading p {
-  margin: 5px 0 0;
-  color: #707985;
-  font-size: 0.69rem;
-}
-.stats-capabilities {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 16px;
-}
-.stats-capabilities span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: #27795c;
-  font-size: 0.65rem;
+.stats__state button {
+  min-height: 44px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--chalk);
   font-weight: 700;
 }
-.stats-capabilities span.unavailable {
-  color: #8a919a;
+.compare,
+.leaders ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.overview-cards {
+.home {
+  --kit: var(--home);
+}
+.away {
+  --kit: var(--away);
+}
+.compare {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 14px 26px 0;
+}
+.compare li {
+  position: relative;
+  height: 62px;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 24px;
+  grid-template-columns: 1fr 1fr;
+  gap: 170px;
+  border-bottom: 1px solid var(--rule);
 }
-.overview-cards article {
-  min-height: 110px;
-  display: grid;
-  align-content: center;
-  gap: 4px;
-  padding: 16px;
-  border: 1px solid #e1e5e9;
-  border-radius: 14px;
-  background: #fff;
-}
-.overview-cards span {
+.compare div {
   display: flex;
   align-items: center;
-  gap: 5px;
-  color: #69717a;
-  font-size: 0.68rem;
+  gap: 20px;
+  color: var(--slate);
 }
-.overview-cards strong {
-  font-size: 1.7rem;
-  letter-spacing: -0.035em;
+.compare .home {
+  flex-direction: row-reverse;
 }
-.overview-cards small {
-  color: #8b929a;
-  font-size: 0.62rem;
+.compare .ahead {
+  color: var(--ink);
 }
-.overview-cards .quality strong {
-  font-size: 0.92rem;
+.compare b {
+  width: 104px;
+  flex: none;
+  font-family: var(--figures);
+  font-size: 1.75rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 560;
+  white-space: nowrap;
 }
-.stats-metrics,
-.team-outcomes,
-.set-summary,
-.rally-summary {
-  margin-top: 28px;
+.compare .home b {
+  text-align: right;
 }
-.stats-metrics > header,
-.team-outcomes > header,
-.set-summary > header,
-.rally-summary > header {
+.compare .ahead b {
+  font-weight: 720;
+}
+.compare small {
+  margin-left: 3px;
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+.compare span {
+  height: 6px;
+  flex: 1;
   display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #dfe4e8;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--shade);
 }
-.stats-metrics h2,
-.team-outcomes h2,
-.set-summary h2,
-.rally-summary h2 {
-  margin: 0;
-  font-size: 0.88rem;
+.compare .home span {
+  justify-content: flex-end;
 }
-.stats-metrics header span,
-.team-outcomes header span,
-.set-summary header span,
-.rally-summary header span {
-  color: #7b838e;
-  font-size: 0.62rem;
+.compare i {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--kit);
 }
-.stats-table-scroll {
-  width: 100%;
+.compare em {
+  position: absolute;
+  inset: 0;
+  color: var(--slate);
+  font-size: 0.95rem;
+  font-style: normal;
+  line-height: 62px;
+  text-align: center;
+  pointer-events: none;
 }
-.stats-metrics table {
-  width: 100%;
-  min-width: 820px;
-  border-collapse: collapse;
-  text-align: left;
-  font-size: 0.69rem;
-}
-.stats-metrics th,
-.stats-metrics td {
-  height: 56px;
-  padding: 0 12px;
-  border-bottom: 1px solid #e3e7eb;
-}
-.stats-metrics thead th {
-  height: 36px;
-  color: #7b848e;
-  font-size: 0.58rem;
+.stats h2 {
+  max-width: 1028px;
+  margin: 34px auto 10px;
+  padding: 0 26px;
+  font-size: 1.05rem;
   font-weight: 650;
 }
-.stats-metrics tbody th {
-  font-size: 0.72rem;
-}
-.stats-metrics td {
-  font-variant-numeric: tabular-nums;
-}
-.metric-value {
-  font-size: 1rem !important;
-  font-weight: 740;
-  letter-spacing: -0.02em;
-}
-.metric-dependencies {
-  max-width: 260px;
-  color: #7b848e;
-  font-size: 0.61rem;
-}
-.team-outcomes__rows > div {
-  min-height: 74px;
+.leaders {
+  max-width: 1028px;
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(340px, 0.75fr);
+  grid-template-columns: 1fr 1fr;
+  gap: 40px;
+  margin: 0 auto;
+  padding: 0 26px;
+}
+.leaders li {
+  min-height: 56px;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto 48px;
   align-items: center;
-  gap: 18px;
-  border-bottom: 1px solid #e2e6ea;
-  padding: 8px 12px;
+  gap: 14px;
+  border-top: 1px solid var(--rule);
 }
-.team-outcomes__rows > div > strong {
-  font-size: 0.78rem;
-}
-.team-outcomes dl {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  margin: 0;
-}
-.team-outcomes dl > div {
+.leaders li.none {
   display: flex;
-  align-items: baseline;
-  justify-content: flex-end;
-  gap: 7px;
+  color: var(--slate);
 }
-.team-outcomes dt {
-  color: #7e8791;
-  font-size: 0.59rem;
+.leaders b {
+  border-left: 3px solid var(--kit);
+  font-family: var(--figures);
+  font-size: 1.15rem;
+  font-weight: 660;
+  line-height: 30px;
+  text-align: center;
 }
-.team-outcomes dd {
-  margin: 0;
-  font-size: 0.83rem;
-  font-weight: 730;
+.leaders strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.leaders span {
+  color: var(--slate);
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+.leaders em {
+  font-family: var(--figures);
+  font-size: 1.5rem;
+  font-style: normal;
+  font-weight: 700;
+  text-align: right;
+}
+.stats details {
+  max-width: 1028px;
+  margin: 40px auto 28px;
+  padding: 0 26px;
+  border-top: 1px solid var(--rule);
+}
+.stats summary {
+  min-height: 48px;
+  display: list-item;
+  padding-top: 14px;
+  color: var(--slate);
+  font-weight: 700;
+  cursor: pointer;
+}
+.stats details p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 26px;
+  margin: 0 0 14px;
+}
+.table {
+  overflow-x: auto;
+}
+.stats table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: 0.92rem;
   font-variant-numeric: tabular-nums;
 }
-.set-summary,
-.rally-summary {
-  overflow: hidden;
-  border: 1px solid #e1e5e9;
-  border-radius: 14px;
-  background: #fff;
-}
-.set-summary > header,
-.rally-summary > header {
-  padding: 14px 16px;
-}
-.set-table {
-  display: grid;
-}
-.set-row {
-  min-height: 46px;
-  display: grid;
-  grid-template-columns: 48px repeat(2, minmax(70px, 1fr)) 90px;
-  align-items: center;
-  padding: 0 17px;
-  border-top: 1px solid #eef0f2;
-  text-align: center;
-  font-size: 0.75rem;
-}
-.set-row.heading {
-  min-height: 34px;
-  background: #f7f8f9;
-  color: #7a828a;
-  font-size: 0.62rem;
-}
-.set-row > *:first-child {
+.stats :is(th, td) {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--rule);
   text-align: left;
 }
-.set-row strong {
-  font-size: 1rem;
-}
-.rally-list {
-  display: grid;
-  max-height: 420px;
-  overflow: auto;
-}
-.rally-list a {
-  min-height: 50px;
-  display: grid;
-  grid-template-columns: 70px minmax(90px, 1fr) minmax(90px, 1fr) 80px 20px;
-  align-items: center;
-  gap: 10px;
-  padding: 0 16px;
-  border-top: 1px solid #eef0f2;
-  color: inherit;
-  text-decoration: none;
-}
-.rally-list a:first-child {
-  border: 0;
-}
-.rally-list a:hover {
-  background: #f6f8f9;
-}
-.rally-list span,
-.rally-list small {
-  color: #737b84;
-  font-size: 0.68rem;
-}
-.rally-list strong,
-.rally-list b {
-  font-size: 0.74rem;
-}
-.rally-list b {
-  color: #247154;
-}
-.rally-list b.unknown {
-  color: #8a7444;
-}
-.stats-note {
-  margin: 24px 0 0;
-  padding: 12px 0;
-  border-block: 1px solid #ead8b9;
-  color: #7b5d24;
-  font-size: 0.67rem;
-  line-height: 1.5;
-}
-.stats-loading {
-  height: 100%;
-  background: linear-gradient(100deg, #edf0f3 20%, #e2e6ea 40%, #edf0f3 60%);
-  background-size: 200% 100%;
-  animation: shimmer 1.2s linear infinite;
-}
-.stats-state {
-  height: 100%;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 8px;
-  color: #707984;
-}
-.stats-state span {
-  font-size: 0.7rem;
-}
-.stats-state button {
-  min-height: 38px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 9px;
-  background: #e4e9ef;
-  font-weight: 700;
-}
-@keyframes shimmer {
-  to {
-    background-position: -200% 0;
-  }
-}
-@media (max-width: 900px) {
-  .overview-cards {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-@media (max-width: 700px) {
-  .stats-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .stats-capabilities {
-    justify-content: flex-start;
-  }
-  .team-outcomes__rows > div {
+@media (max-width: 860px) {
+  .leaders {
     grid-template-columns: 1fr;
   }
-  .team-outcomes dl > div {
-    justify-content: flex-start;
-  }
-  .overview-cards {
-    grid-template-columns: 1fr;
-  }
-  .rally-list a {
-    grid-template-columns: 62px 1fr auto;
-  }
-  .rally-list small,
-  .rally-list b {
-    display: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .stats-loading {
-    animation: none;
-  }
-}
-.stats-content {
-  padding: clamp(22px, 3vw, 38px) clamp(22px, 4vw, 60px) calc(36px + env(safe-area-inset-bottom));
-}
-@media (max-width: 700px) {
-  .stats-content {
-    padding: 18px 16px calc(30px + env(safe-area-inset-bottom));
+  .compare b {
+    width: 84px;
   }
 }
 </style>
