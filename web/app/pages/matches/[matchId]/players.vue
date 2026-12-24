@@ -1103,7 +1103,7 @@ function teamActionCounts(teamId: string) {
                 </div>
                 <span>{{ filteredEvents.length }} 球，點一下看影片</span>
               </header>
-              <UiScrollArea v-if="filteredEvents.length" class="action-records__scroll">
+              <div v-if="filteredEvents.length" class="action-records__scroll">
                 <div class="action-records__list">
                   <button
                     v-for="event in filteredEvents"
@@ -1134,7 +1134,7 @@ function teamActionCounts(teamId: string) {
                     <ChevronRight :size="17" />
                   </button>
                 </div>
-              </UiScrollArea>
+              </div>
               <div v-else class="action-records__empty">
                 <UserRoundSearch :size="20" /><strong>{{
                   eventState.error.value ? '球種紀錄載入失敗' : '沒有符合的紀錄'
@@ -1570,6 +1570,8 @@ function teamActionCounts(teamId: string) {
 }
 .action-records__scroll {
   max-height: 480px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
 }
 .action-records__list button,
 .team-roster-summary__rows button {

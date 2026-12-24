@@ -200,6 +200,9 @@ body.coach-viewport-body {
   place-items: center;
 }
 .coach-toolbar__brand {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
   padding: 0 8px;
   font-family: var(--figures);
   font-size: 1.1rem;

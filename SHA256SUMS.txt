@@ -576,7 +576,7 @@ f83a1be4cf678e3590d9c3007e7fec507c44629028935e49c208731886660a94  ./web/app/comp
 e58e564652b1e81206444c0f426239a09641f5ec95de64255a7f7fb46cedd350  ./web/app/components/ClipDownloadDialog.component.test.ts
 e8a1ef7506d1db6e108e48db64e5b1b16416be2fab034b8ff326624e360d7634  ./web/app/components/ClipDownloadDialog.vue
 3802f925aed2886a2235edc9d187387f5adfe30a431e77e83651c8a9543678c9  ./web/app/components/CoachBallRouteMap.component.test.ts
-6756239539f8bb0d130cf017eb6b5188701c745e6b923c832f475375617d32d0  ./web/app/components/CoachBallRouteMap.vue
+ec8c2b36cd98bcda9d70b27fd42b392d6338ebf5639f860f269c27a0cc5ec0d5  ./web/app/components/CoachBallRouteMap.vue
 45128eb6e201e9822ac1e579494149515cb0ec91adac36bb4d32ffaa12e780d9  ./web/app/components/CoachEventReplayDialog.vue
 a2d8f603bd39e58d95d581d3a915bb41818d7231b874768c180dd7b75af9d873  ./web/app/components/CoachHighlightExport.vue
 51fab1de62997d579da78a7e0f7ff73580eb4c661e2fdadd699292590db45fd2  ./web/app/components/CoachTrackIdentityEditor.vue
@@ -642,7 +642,7 @@ ad6a28b1fcdfc946338b17969509f5c7cd8fbe19706389e02e017cef4f3771d3  ./web/app/comp
 cd29827393942cd844b6292e547df4c7a8c999a963edea29bc8fdc70eaf0f240  ./web/app/components/ui/Select.vue
 dc8daaf435ba241f2b2474093f5406efaa176a9af09545faddd370be5fbf9871  ./web/app/components/ui/Sheet.vue
 4664f8bc988daeff267dce43e543b59775d6dcfa81547eacd02cfc67c8bf5800  ./web/app/components/ui/Switch.vue
-cfd7263d4c79cabc3a24a00ce977c2f7e3d5779b126e26d71ac69170ca787173  ./web/app/components/ui/Tabs.vue
+e06dba14d85ba728dc27511d5b226c3293588e6a6158e4ff85c341fe7ec543da  ./web/app/components/ui/Tabs.vue
 c5267c9261f277459db358fb33bca87b84401b810cff3ffeff8664ba319455c0  ./web/app/components/ui/Tooltip.vue
 36f3745be63785423e8ead5194c98355f7830bdc219f5453f4d9abd82d53295c  ./web/app/composables/useAnalysisFrameChunks.test.ts
 27e7a1d4e7cdf1e5979d2b63ff2b31c2363c54dff06769219e65b92fe2e8b255  ./web/app/composables/useAnalysisFrameChunks.ts
@@ -681,7 +681,7 @@ ed029e632d45c778914c396ccce59190510fc34840c27ba082839eb6b465fff9  ./web/app/comp
 bf47d5c3c650b25f20dac952500a5c7e0280d6f180c61c300f33c08529527311  ./web/app/composables/useTextWidths.ts
 d0efd072e39bb5c7979ccf95061f62811d565883764dce352e07e2a2cb3aebf2  ./web/app/layouts/annotation.vue
 41e5166ec6a1495c55763fd9d7139c4ddc3aea7898f82e6cb9dc1fd005dc3a78  ./web/app/layouts/auth.vue
-89897ebd07c9d9f71c5c1bf375ef3b5b448a823c6a61f3c7ee0c356686f48104  ./web/app/layouts/coach.vue
+e006762357c754d7b8a6268ff8835d03e7af8e486d11cc18c6b31279a026e46e  ./web/app/layouts/coach.vue
 819755c227a4cede2fa227df211b5f36f19f5b8f060af789aaebeba3f6712241  ./web/app/layouts/control.vue
 0893c688a5540d650c31d30f9b0fa3d4e090c6f8c7e7002c9b4841e4721a5fa9  ./web/app/layouts/default.vue
 544a178d265fd37b8683f2de7ca9638219b5929f31d21ac675b9ee31e409baaf  ./web/app/lib/annotationCommandQueue.test.ts
@@ -736,7 +736,7 @@ b40ecb0b96e401ff0b51fe28daf3da90287d1b7749e98504900147285feea03f  ./web/app/page
 69a0f7dd20a08ee17460b15c5d24c93b9150a59017c75e8ecc1b419f0a7cb9f3  ./web/app/pages/matches/[matchId]/history.vue
 daa7069d74cb25c92101bc44027e44ab3352a62d153268cc6adf631d76b74a31  ./web/app/pages/matches/[matchId]/live.vue
 69a0f7dd20a08ee17460b15c5d24c93b9150a59017c75e8ecc1b419f0a7cb9f3  ./web/app/pages/matches/[matchId]/paths.vue
-4827a4214675623d1ac3d31916761d5c878b5deb6d9a27fbdc770afe942cef78  ./web/app/pages/matches/[matchId]/players.vue
+a4251cfc3791c2cad0d2f9505bbc15ec17189a5c3fa029f20aeac24f7e545f3b  ./web/app/pages/matches/[matchId]/players.vue
 a2250b66c3b55e67b9720b809ce04d97e4418a866d5911c781d0efb7997e723f  ./web/app/pages/matches/[matchId]/rallies.vue
 3ce7864ee480091e06d9f5d1ead1a6538a4c0f7cab2683e83b5efc6a58b3a47f  ./web/app/pages/matches/[matchId]/replay/[rallyId].vue
 4302c2c3145a2036a9f64e9ea182ee36db7030145c66b463ab1064d3788a128a  ./web/app/pages/matches/[matchId]/stats.vue

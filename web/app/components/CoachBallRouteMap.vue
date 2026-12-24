@@ -511,7 +511,7 @@ function outcomeMarkPath(event: CoachPlayerActionEvent) {
   background: var(--ink-2);
 }
 .route-map__modes button {
-  min-height: 36px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
