@@ -31,6 +31,16 @@ const finished = computed(
         .map(rally => rally.id),
     ),
 )
+/** The newest rally whose analysis came in while the page was open. */
+const announced = shallowRef<CoachRally | null>(null)
+let known: Set<string> | null = null
+watch(finished, ids => {
+  if (!match.value) return
+  const fresh =
+    known && match.value.rallies.find(rally => ids.has(rally.id) && !known!.has(rally.id))
+  if (fresh) announced.value = fresh
+  known = ids
+})
 const RECENT = 6
 const recent = computed(() =>
   match.value && analytics.data.value
@@ -58,10 +68,19 @@ const open = (rallyId: string) => navigateTo(`/matches/${matchId.value}/replay/$
             <StageLive :match="match" @live="isLive = $event" @rally="playing = $event" />
           </div>
           <div class="watch__under">
-            <p v-if="playing">
+            <NuxtLink
+              v-if="announced"
+              class="fresh"
+              role="status"
+              :to="`/matches/${matchId}/replay/${announced.id}`"
+              >第 {{ announced.display_ordinal }} 回合分析完成，看回放</NuxtLink
+            >
+            <p v-else-if="playing">
               第 {{ playing.display_set_number }} 局第 {{ playing.display_ordinal }} 回合
             </p>
-            <NuxtLink :to="`/director/${matchId}`"><MonitorPlay :size="19" />導播台</NuxtLink>
+            <NuxtLink class="desk" :to="`/director/${matchId}`"
+              ><MonitorPlay :size="19" />導播台</NuxtLink
+            >
           </div>
           <ol v-if="recent.length" class="recent" aria-label="最近的得分">
             <li v-for="moment in recent" :key="`${moment.rallyId}${moment.kind}`">
@@ -172,7 +191,14 @@ const open = (rallyId: string) => navigateTo(`/matches/${matchId.value}/replay/$
   color: var(--slate);
   font-size: 0.95rem;
 }
-.watch__under a {
+.watch__under .fresh {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink);
+  font-weight: 650;
+}
+.watch__under .desk {
   min-height: 44px;
   display: inline-flex;
   align-items: center;

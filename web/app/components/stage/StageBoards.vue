@@ -49,7 +49,10 @@ const leaders = computed(() => {
         <em>第 {{ set.number }} 局</em>
         <div v-for="side in SIDES" :key="side" :class="[side, { won: set.winner === side }]">
           <b>{{ set[side] }}</b>
-          <span class="ticks" aria-hidden="true"
+          <span
+            class="ticks"
+            :class="{ tight: (sheets.get(set.number)?.length ?? 0) > 46 }"
+            aria-hidden="true"
             ><i
               v-for="point in sheets.get(set.number) ?? []"
               :key="point.rallyId"
@@ -212,6 +215,9 @@ const leaders = computed(() => {
   display: flex;
   align-items: center;
   gap: 5px;
+}
+.ticks.tight {
+  gap: 2px;
 }
 .ticks i {
   width: 4px;

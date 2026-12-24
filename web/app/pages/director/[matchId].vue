@@ -63,9 +63,10 @@ useEventListener('keydown', event => {
   event.preventDefault()
   take()
 })
+const onAir = shallowRef<StageScene | null>(null)
 const cueState = (scene: StageScene) => ({
   next: sameScene(scene, next.value),
-  air: sameScene(scene, link.cue.value.scene),
+  air: onAir.value !== null && sameScene(scene, onAir.value),
 })
 
 type Tab = 'boards' | 'players' | 'rallies' | 'reels'
@@ -208,7 +209,12 @@ const playerReels = computed(() =>
       <section class="monitors" aria-label="畫面">
         <figure class="air">
           <div>
-            <StageProgram :match="match" :analytics="analytics.data.value" :cue="link.cue.value" />
+            <StageProgram
+              :match="match"
+              :analytics="analytics.data.value"
+              :cue="link.cue.value"
+              @scene="onAir = $event"
+            />
           </div>
           <figcaption>播出中</figcaption>
         </figure>

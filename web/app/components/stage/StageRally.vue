@@ -103,6 +103,11 @@ function finish() {
   emit('decided')
   holdTimer = setTimeout(() => emit('ended'), HOLD_MS)
 }
+useStalledVideo(() => video.value, {
+  playing: () => !finished.value,
+  patienceMs: 7_000,
+  onStalled: finish,
+})
 </script>
 
 <template>

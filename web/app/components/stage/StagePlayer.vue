@@ -53,7 +53,8 @@ const clip = computed(() => {
 })
 const curtain = useTemplateRef<InstanceType<typeof StageCurtain>>('curtain')
 const caption = computed(() => (props.player.spikes ? '殺球路線' : '發球路線'))
-const showsCourt = ref(!clip.value)
+/** The court is there from the start, so a clip that does not load leaves no empty screen. */
+const showsCourt = ref(true)
 const emit = defineEmits<{ court: [shown: boolean] }>()
 watch(showsCourt, shown => emit('court', shown), { immediate: true })
 

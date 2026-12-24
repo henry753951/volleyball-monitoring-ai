@@ -31,7 +31,7 @@ const props = defineProps<{
   /** The preview shows a scene without the move that leads to it. */
   still?: boolean
 }>()
-const emit = defineEmits<{ showing: [label: string] }>()
+const emit = defineEmits<{ showing: [label: string]; scene: [value: StageScene] }>()
 
 const frame = useTemplateRef<HTMLElement>('frame')
 const { width, height } = useElementSize(frame)
@@ -84,20 +84,31 @@ function firstFrame(id: number) {
   })
 }
 
+/** What is on its way to the screen; it differs from `scene` while a replay is still loading. */
+let target = scene.value
+/** The overlay on screen, if the scene is one. */
+let shown = first?.id ?? null
+
 async function show(next: StageScene) {
-  if (sameScene(next, scene.value)) return
+  if (sameScene(next, target)) return
+  target = next
   const mine = ++turn
-  const fromPicture = isPictureScene(scene.value)
-  const top = overlays.value.at(-1)
   liveCurtain.value?.finish()
   for (const overlay of overlays.value) curtains.get(overlay.id)?.finish()
+  // Whatever was still loading has been overtaken.
+  const top = overlays.value.find(overlay => overlay.id === shown)
+  overlays.value = top ? [top] : []
+  waiting.clear()
+  if (sameScene(next, scene.value)) return
+  const fromPicture = isPictureScene(scene.value)
 
   const overlay = overlayFor(next)
   if (overlay) {
-    overlays.value = [...(fromPicture && top ? [top] : []), overlay]
+    overlays.value = [...(top ? [top] : []), overlay]
     if (!props.still) await firstFrame(overlay.id)
     if (mine !== turn) return
     scene.value = next
+    shown = overlay.id
     const curtain = curtains.get(overlay.id)
     // A thin line draws one picture over another; from a board the picture comes into focus.
     if (fromPicture) await curtain?.move([0, 0], FULL)
@@ -106,6 +117,7 @@ async function show(next: StageScene) {
     return
   }
 
+  shown = null
   scene.value = next
   if (next.kind === 'live') {
     if (fromPicture && top) {
@@ -280,6 +292,8 @@ const label = computed(() => {
   }
 })
 watch(label, value => emit('showing', value), { immediate: true })
+// A replay goes back to the match by itself, so the director cannot tell from the last cue.
+watch(scene, value => emit('scene', value), { immediate: true })
 </script>
 
 <template>
