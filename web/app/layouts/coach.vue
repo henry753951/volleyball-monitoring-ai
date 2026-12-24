@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, ListTree } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, ListTree, MonitorPlay } from 'lucide-vue-next'
 
 const route = useRoute()
 const matchId = computed(() =>
@@ -87,7 +87,12 @@ watch(
         >
       </nav>
       <div class="coach-toolbar__actions">
-        <WsPingBadge /><a v-if="!hasMatchContext" href="/control" target="_blank" rel="noopener"
+        <NuxtLink
+          v-if="hasMatchContext"
+          :to="`/director/${matchId}`"
+          class="coach-toolbar__director"
+          ><MonitorPlay :size="18" />導播台</NuxtLink
+        ><WsPingBadge /><a v-if="!hasMatchContext" href="/control" target="_blank" rel="noopener"
           >控制台</a
         ><AuthSessionButton />
       </div>
@@ -255,6 +260,12 @@ body.coach-viewport-body {
   padding: 0 12px;
   font-size: 0.92rem;
   font-weight: 650;
+}
+.coach-toolbar__director {
+  gap: 8px;
+  border-radius: 4px;
+  background: #ffffff1a;
+  white-space: nowrap;
 }
 .coach-content {
   min-height: 0;

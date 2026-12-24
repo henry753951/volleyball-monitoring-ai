@@ -14,7 +14,7 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-08-01',
   devtools: { enabled: true },
   modules: ['@nuxtjs/tailwindcss', '@pinia/nuxt', '@vite-pwa/nuxt'],
-  css: ['~/assets/css/main.css', 'vant/lib/index.css'],
+  css: ['~/assets/css/main.css'],
   app: {
     head: {
       title: 'VollyAI',
@@ -55,6 +55,8 @@ export default defineNuxtConfig({
     '/matches/**': { ssr: false },
   },
   nitro: {
+    // Nothing in front of the web server compresses its files.
+    compressPublicAssets: { gzip: true, brotli: true },
     devProxy: {
       '/graphql': {
         target: `${developmentBackendOrigin}/graphql`,
@@ -67,7 +69,8 @@ export default defineNuxtConfig({
     },
   },
   pwa: {
-    registerType: 'autoUpdate',
+    // A release must never reload the big screen or a coach's page on its own.
+    registerType: 'prompt',
     strategies: 'generateSW',
     manifest: {
       id: '/',

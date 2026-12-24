@@ -1,9 +1,18 @@
 import { mount } from '@vue/test-utils'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { overlayRetryDelay } from '~/services/annotation-workstation/analysis-frame-chunks.service'
 import { useAnalysisFrameChunks } from './useAnalysisFrameChunks'
 
 afterEach(() => vi.unstubAllGlobals())
+
+describe('overlayRetryDelay', () => {
+  it('waits longer after each failure, up to a limit', () => {
+    expect([1, 2, 3, 4, 5, 9].map(overlayRetryDelay)).toEqual([
+      1_000, 2_000, 4_000, 8_000, 15_000, 15_000,
+    ])
+  })
+})
 
 describe('useAnalysisFrameChunks power state', () => {
   it('does not request or decode AnalysisData while disabled', async () => {

@@ -106,10 +106,17 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
           return reply.status(404).send({ code: 'NOT_FOUND' })
         const total = Number(asset.byteLength)
         const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '')
+        const etag = `"${asset.sha256}"`
         reply
           .header('Accept-Ranges', 'bytes')
-          .header('ETag', `"${asset.sha256}"`)
+          // A finished clip never changes; without its id the address means "the latest one".
+          .header(
+            'Cache-Control',
+            request.query.clipJobId ? 'private, max-age=31536000, immutable' : 'private, no-cache',
+          )
+          .header('ETag', etag)
           .type(asset.contentType)
+        if (request.headers['if-none-match'] === etag) return reply.status(304).send()
         if (range) {
           const start = Number(range[1])
           const requestedEnd = range[2] ? Number(range[2]) : total - 1
@@ -1013,10 +1020,11 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
           include: { asset: { select: { bucket: true, objectKey: true, contentType: true } } },
         })
         if (!chunk) return reply.status(404).send({ code: 'NOT_FOUND' })
+        const etag = `"${chunk.sha256}"`
+        reply.header('Cache-Control', 'private, max-age=31536000, immutable').header('ETag', etag)
+        if (request.headers['if-none-match'] === etag) return reply.status(304).send()
         return reply
-          .header('Cache-Control', 'private, max-age=300')
           .header('Content-Length', chunk.byteLength.toString())
-          .header('ETag', `"${chunk.sha256}"`)
           .type(chunk.asset.contentType)
           .send(await storage.getObject(chunk.asset.bucket, chunk.asset.objectKey))
       },

@@ -30,6 +30,8 @@ export function useCoachAnalytics(
         } catch (cause) {
           error.value = cause instanceof Error ? cause : new Error('無法同步分析資料')
         }
+        // The first answer is shown at once, even when a newer one is already wanted.
+        pending.value = false
         if (foregroundRequested) refreshing.value = true
       } while (refreshRequested)
     } finally {
@@ -60,6 +62,11 @@ export function useCoachAnalytics(
     return requestRefresh(true)
   }
 
+  /** A slow answer must not queue another poll behind itself, or loading would never end. */
+  function poll() {
+    if (!refreshPromise) void refreshInBackground()
+  }
+
   function handleInvalidation(event: Event) {
     const detail = (event as CustomEvent<{ match_id?: string }>).detail
     if (detail?.match_id !== toValue(matchId)) return
@@ -70,8 +77,7 @@ export function useCoachAnalytics(
   onMounted(() => {
     void refresh()
     const refreshIntervalMs = options.refreshIntervalMs ?? 2_000
-    if (refreshIntervalMs > 0)
-      interval = setInterval(() => void refreshInBackground(), refreshIntervalMs)
+    if (refreshIntervalMs > 0) interval = setInterval(poll, refreshIntervalMs)
     window.addEventListener('vollyai:match-state-invalidated', handleInvalidation)
   })
   onUnmounted(() => {

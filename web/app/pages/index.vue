@@ -73,15 +73,11 @@ onMounted(async () => {
       <p>請先登入以查看場次。</p>
       <NuxtLink to="/login">登入</NuxtLink>
     </div>
-    <div
-      v-else-if="viewerState.pending.value || matchState.pending.value"
-      class="lead lead--loading"
-      aria-busy="true"
-    />
-    <div v-else-if="matchState.error.value" class="notice" role="alert">
+    <div v-else-if="matchState.error.value && !cards.length" class="notice" role="alert">
       <p>場次載入失敗。{{ matchState.error.value.message }}</p>
       <button type="button" @click="matchState.refresh">重試</button>
     </div>
+    <div v-else-if="!matchState.loaded.value" class="lead lead--loading" aria-busy="true" />
     <p v-else-if="!lead" class="notice">還沒有場次。到控制台建立第一場。</p>
     <template v-else>
       <article class="lead">
