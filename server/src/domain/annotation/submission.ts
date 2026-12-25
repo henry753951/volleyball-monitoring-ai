@@ -94,7 +94,7 @@ async function markedSidesAt(
   const start = rally.boundaries.find(boundary => boundary.kind === 'START')?.captureTimeUs
   if (start === undefined) return null
   const markers = await tx.courtSideSwapMarker.findMany({
-    where: { matchId: rally.matchId },
+    where: { matchId: rally.matchId, effectiveRally: { voidedAt: null } },
     select: {
       leftTeamId: true,
       rightTeamId: true,
@@ -359,7 +359,7 @@ export async function submitRally(
   }
 
   const resolution = rally.scoreResolutionState
-  const side = rally.scoringCourtSide
+  const chosenSide = rally.scoringCourtSide
   // A rally submitted before its side change was marked still carries the old sides.
   const markedSides = await markedSidesAt(tx, rally)
   const effectiveAssignment = markedSides
@@ -371,8 +371,15 @@ export async function submitRally(
     resolution === 'RESOLVED'
       ? // Correcting contacts keeps the team; choosing a side again clears it first.
         (rally.scoringTeamId ??
-        (side === 'LEFT' ? effectiveAssignment.leftTeamId : effectiveAssignment.rightTeamId))
+        (chosenSide === 'LEFT' ? effectiveAssignment.leftTeamId : effectiveAssignment.rightTeamId))
       : null
+  // The side always belongs to the stored team, also when only the sides were marked anew.
+  const side =
+    scoringTeamId === null
+      ? null
+      : scoringTeamId === effectiveAssignment.leftTeamId
+        ? ('LEFT' as const)
+        : ('RIGHT' as const)
 
   const set = await tx.matchSet.findUnique({
     where: { id: rally.setId },

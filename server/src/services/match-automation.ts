@@ -51,6 +51,27 @@ const record = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null
 
+const OUTCOME_OPERATIONS = [
+  'SET_RALLY_OUTCOME',
+  'CLOSE_RALLY',
+  'CREATE_CORRECTION_DRAFT',
+  'CANCEL_CORRECTION_DRAFT',
+]
+
+/** The last result a person chose; what was chosen in a cancelled correction does not count. */
+export function lastChosenOutcome(
+  operations: readonly { operationKind: string; payload: unknown }[],
+) {
+  let chosen: unknown = null
+  let beforeCorrection: unknown = null
+  for (const operation of operations) {
+    if (operation.operationKind === 'CREATE_CORRECTION_DRAFT') beforeCorrection = chosen
+    else if (operation.operationKind === 'CANCEL_CORRECTION_DRAFT') chosen = beforeCorrection
+    else chosen = record(operation.payload)?.score_resolution ?? null
+  }
+  return chosen
+}
+
 function loadRallies(database: PrismaClient, matchId: string) {
   return database.rally.findMany({
     where: { matchId, activeSubmissionId: { not: null }, voidedAt: null },
@@ -60,10 +81,9 @@ function loadRallies(database: PrismaClient, matchId: string) {
       scoreResolutionState: true,
       scoringTeamId: true,
       operations: {
-        where: { operationKind: { in: ['SET_RALLY_OUTCOME', 'CLOSE_RALLY'] } },
-        orderBy: { resultRevision: 'desc' },
-        take: 1,
-        select: { payload: true },
+        where: { operationKind: { in: OUTCOME_OPERATIONS } },
+        orderBy: { resultRevision: 'asc' },
+        select: { operationKind: true, payload: true },
       },
       program: { select: { captureSession: { select: { status: true } } } },
       activeSubmission: {
@@ -144,8 +164,7 @@ function humanSide(rally: LoadedRally, projection: CanonicalMatchProjection): Si
 /** A person pressed "?" on purpose, for example for a replayed point. */
 function saidUnknown(rally: LoadedRally) {
   return (
-    rally.scoreResolutionState === 'UNKNOWN' &&
-    record(rally.operations[0]?.payload)?.score_resolution === 'unknown'
+    rally.scoreResolutionState === 'UNKNOWN' && lastChosenOutcome(rally.operations) === 'unknown'
   )
 }
 

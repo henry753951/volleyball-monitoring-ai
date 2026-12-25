@@ -10,6 +10,7 @@ import {
   setWinnerSide,
   type OutcomeRally,
 } from '../src/domain/rally-outcome.js'
+import { lastChosenOutcome } from '../src/services/match-automation.js'
 import { inferHitOutcomes, sideOfPosition } from '../src/services/coach-analytics.js'
 
 const SECOND = 1_000_000n
@@ -135,6 +136,23 @@ describe('sets', () => {
     expect(setWinnerSide(set, new Map([['r2', { side: 'RIGHT' as const }]]), 2)).toBe('RIGHT')
     expect(setWinnerSide(set, new Map(), 2)).toBe('LEFT')
     expect(setWinnerSide([rally(0)], new Map(), 0)).toBeNull()
+  })
+})
+
+describe('a deliberate unknown', () => {
+  const chosen = (score_resolution: string) => ({
+    operationKind: 'SET_RALLY_OUTCOME',
+    payload: { score_resolution },
+  })
+  const create = { operationKind: 'CREATE_CORRECTION_DRAFT', payload: {} }
+  const cancel = { operationKind: 'CANCEL_CORRECTION_DRAFT', payload: {} }
+  it('ignores what was chosen in a cancelled correction', () => {
+    expect(lastChosenOutcome([])).toBeNull()
+    expect(lastChosenOutcome([create, chosen('unknown'), cancel])).toBeNull()
+    expect(lastChosenOutcome([chosen('unknown'), create, chosen('resolved'), cancel])).toBe(
+      'unknown',
+    )
+    expect(lastChosenOutcome([chosen('resolved'), create, chosen('unknown')])).toBe('unknown')
   })
 })
 

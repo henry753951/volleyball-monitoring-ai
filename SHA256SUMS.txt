@@ -417,7 +417,7 @@ c25e2ab8d54c477dd986516b74411c21036377886cd245f0feb289384ecc880e  ./server/src/d
 d1be5213767a4088232f5c1378f73b86cdd781efde8bf370a2c9eb9921131014  ./server/src/domain/annotation/ball-event-submission-validation.ts
 ad8bb87a764c67b2d144a7ff8b478c57b49b29414a2b5354d8c7c2a92c497552  ./server/src/domain/annotation/room.ts
 eb8895f173ec8f89e65be447ec412a9ee81d272acd191c7435c55fba71ab5050  ./server/src/domain/annotation/submission-geometry-reuse.ts
-e6c5e90825e449e604bfe7828f70837ff7fc9e1124d3959eef573fa8e1b752c5  ./server/src/domain/annotation/submission.ts
+3cdf8dc16ca9f9c2a5a0a54cbc892133404df6868527a7561d7b5518933a8c94  ./server/src/domain/annotation/submission.ts
 55f6697334dc44f5a825ac837a62c242ee85bf9e337d6a48bf315df7eb5e0fa2  ./server/src/domain/rally-display-order.ts
 bd2beb39293bf1cef26ff295cabdcbd728cef1d7933841451c2beae6875d9d48  ./server/src/domain/rally-outcome.ts
 c30599d3d77fd0cc3ec1fd173b3cbb4d7c778dce32543f7d812b51bb4b602f73  ./server/src/graphql/README.md
@@ -475,7 +475,7 @@ a24fb72947ebbdaed8f430f0f66c3bbf5b52c8dbd7242f3a8ebdc4b337cf484f  ./server/src/r
 29dc8ee62da32da243cba2f0c90575ba5e1cea4c36a2d392ab96360c6c926812  ./server/src/services/README.md
 9a262b14dbab8a1dcee1edb4d71b211ff9f1920c331af88abf58288c965abee7  ./server/src/services/ai-worker-access.ts
 2f394d4695e25dbbdef20290628bf6be00c09b41191bdcacc89adc56acbb61e7  ./server/src/services/analysis-review.ts
-9ad7a1e395a3ab53c5f85c1ea5f3996e56518fd1dc3a2f6729cff8fe8d17ea83  ./server/src/services/annotation-command.ts
+e168f61ecdfff442dc759486eee806bea58ddca1c83f198d2649c4d866b6521f  ./server/src/services/annotation-command.ts
 46ade9235a91cf2f9cf5e748e9d9a0a0a6e35b7e53e5e8aab822f12f9041aef9  ./server/src/services/annotation-snapshot.ts
 6fdcfc7da9e3cf9894717051ec6a1daee46cf060339990813009dd9508afa9f5  ./server/src/services/canonical-match-projection.ts
 579a806cb628fc6d425569ec8bcb7b8d2af4c1375db7703411357cffee78f942  ./server/src/services/capture-processing.ts
@@ -483,11 +483,11 @@ c8e6d10a80ee89a24b760613edb734a900aea91ba79f0a771d04fd3ccec62edc  ./server/src/s
 2909ff7a740e13b5e9372976e21c41e0f90b957293b882a10e145057f72b2a33  ./server/src/services/coach-dashboard.ts
 f8ac5a65939f9fdb044655a7cd53f864e43276b32fda533f9436d6e8b1487339  ./server/src/services/coach-replay.ts
 ceb89cad090ca3fec6397e3f3dae1101b3d0ed7ef0fcd4e9231a335f59680ccc  ./server/src/services/core-domain.ts
-9d0aa531c137cd421dd6a0a98643474e6296ffbd96bc4fce9bc300e92e182c0d  ./server/src/services/correction-draft.ts
+19dbd5574fe5840c39eff1e57723e967319464b23909c0876b73b7a9ab759a93  ./server/src/services/correction-draft.ts
 13d54b2d5fb999b10bd02e18a3bb43217392ba7f763031a6de42106a1bd53c33  ./server/src/services/effective-contact-actor.ts
 71765f8b7c5cfa77ba9f694ddd9923cae4b6ab7b2a50bb84e80693a40f17480e  ./server/src/services/effective-contact-frame.ts
 7709f26dd0c310f5f645ad875b3261f31ea2da19a17f0e10ed101723ca144800  ./server/src/services/match-administration.ts
-64ceffd8f392293b016e4d4a77c6f3cfca4c74a210fa430909a38c2c4818dc21  ./server/src/services/match-automation.ts
+0a793a02af2ab5f24eb88f6edd6ca86d648bf0c5401ae0942ecc865c2dc6cdb9  ./server/src/services/match-automation.ts
 6b7479ad485856f1192ff4e866b9372b9b3912058f74da1125ad5cd3586469c0  ./server/src/services/match-cleanup-coordinator.ts
 380b7d01283c5beb56e304fb2021222f31e11ab75d9721dc6300f90426ed4d30  ./server/src/services/match-set-projection.ts
 c160208635fbeb92a922da8d08d138d6f2394bd1d46825bcba5847ef3681d28e  ./server/src/services/media-timeline-projection.ts
@@ -540,8 +540,8 @@ ac9ad1bfc262db9e8712701e199ea75f12b717321e2bfe850db6f4d548a64cbf  ./server/tests
 6331c11a9d2057b4e64a5159ea7fdc667daae36907aad1d0240779234f89bb51  ./server/tests/provider-job-callback.integration.test.ts
 5a167613d1b80d55dfe62bb8779c88c2037a77a47c45c292e21c2efbcce9d1ec  ./server/tests/provider-work-ws.test.ts
 8173891721cea793262cc122c1e76dd33222c1f47ba93e9cb5718dd747089fcd  ./server/tests/rally-administration.integration.test.ts
-54570f8d90b360a893f7ec95a8c991e3c65bdb797da84cda5d24df6478c513ce  ./server/tests/rally-outcome.test.ts
-083f7c42ef09dcc563f8a22975e94ccd4239512d09c6577c817e0c55a9d4c3ab  ./server/tests/rally-scan.integration.test.ts
+cd0ea1ea205c96419fdaf9a1fe41c32f91c5719e40933b2acfb88631ababd4c3  ./server/tests/rally-outcome.test.ts
+ae6d05cf0cd13b9fc352a15e633b9e09b9c875797d467f21bcdd16597e5f36b5  ./server/tests/rally-scan.integration.test.ts
 0e4a38ddf5acdc1147e22ec7a09bec58e0cde63d86a6e56a4ffe8e281de57983  ./server/tests/rally-scan.test.ts
 6f8b531951229a78651e06bf9feeef95222687d620eea7fc81c3e53e523088eb  ./server/tests/readiness.test.ts
 7c70a18703330d902b85bf7e8f4d80bc9e714d546b337d9bbb359f4edf456342  ./server/tests/reid-association-rerun.test.ts

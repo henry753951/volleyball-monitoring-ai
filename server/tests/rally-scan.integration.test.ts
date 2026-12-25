@@ -620,6 +620,27 @@ describe('rally scan lifecycle', () => {
     const projected = (await loadCanonicalMatchProjection(db, id.match)).segmentById.get(target)
     expect(projected).toMatchObject({ scoringCourtSide: 'left', scoringTeamId: id.right })
 
+    // Correcting only contacts, twice, after yet another side change: the team stays.
+    await swapCourtSides(operator, {
+      setId: id.set,
+      effectiveFromRallyId: ids[2]!,
+      effectiveFromRallyOrdinal: 1,
+      expectedLeftTeamId: id.right,
+      expectedRightTeamId: id.left,
+    })
+    for (let round = 0; round < 2; round += 1) {
+      const active = await db.rallySubmission.findFirstOrThrow({
+        where: { rallyId: target, status: 'ACTIVE' },
+      })
+      const again = await createCorrectionDraft(db, active.id, identity)
+      expect(await send('SUBMIT_RALLY', again.revision, {})).toMatchObject({ type: 'command_ack' })
+      expect(
+        await db.rallySubmission.findFirstOrThrow({
+          where: { rallyId: target, status: 'ACTIVE' },
+        }),
+      ).toMatchObject({ scoringTeamId: id.right, scoringCourtSide: 'RIGHT', leftTeamId: id.left })
+    }
+
     // A result that came in after the layout was worked out stops the write.
     await db.courtSideSwapMarker.deleteMany({ where: { matchId: id.match } })
     await db.match.update({ where: { id: id.match }, data: { layoutByHumanAt: null } })
