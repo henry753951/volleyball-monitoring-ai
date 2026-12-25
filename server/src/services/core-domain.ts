@@ -330,6 +330,10 @@ export async function updateMatchClipPolicy(
   return db.match.findUniqueOrThrow({ where: { id: matchId } })
 }
 
+/** From now on set ends and side changes of this match belong to people only. */
+const layoutTakenOver = (tx: Prisma.TransactionClient, matchId: string) =>
+  tx.match.update({ where: { id: matchId }, data: { layoutByHumanAt: new Date() } })
+
 export async function startNextSet(
   actor: AuthenticatedUser,
   input: StartNextSetInput,
@@ -451,14 +455,32 @@ export async function startNextSet(
     if (winnerProjection.scoringTeamId && winnerProjection.scoringTeamId !== winningTeamId)
       domainError('最後一回合的得分方與勝局隊伍不同，請先修正回合得分', 'BAD_USER_INPUT')
 
-    const markerSet = rawSets.find(set => set.id === winnerRally.setId)
-    if (!markerSet) domainError('Selected rally set not found', 'NOT_FOUND')
-    if (markerSet.winningRallyId && markerSet.winningRallyId !== winnerRally.id)
-      domainError('這個資料列已有另一個勝局標記；請先刪除原勝局標記', 'BAD_USER_INPUT')
+    const ownSet = rawSets.find(set => set.id === winnerRally.setId)
+    if (!ownSet) domainError('Selected rally set not found', 'NOT_FOUND')
+    // The rallies of a scanned match share one row, and a row holds one winner. The projection only
+    // follows the winning rally, so another free row serves as well.
+    const free = rawSets.filter(set => !set.winningTeamId)
+    const markerSet =
+      !ownSet.winningRallyId || ownSet.winningRallyId === winnerRally.id
+        ? ownSet
+        : (free.find(set => set.setNumber === winnerProjection.setNumber) ??
+          free[0] ??
+          (await tx.matchSet.create({
+            data: {
+              matchId,
+              setNumber: Math.max(...rawSets.map(set => set.setNumber), 0) + 1,
+              status: 'LIVE',
+              startedAt: new Date(),
+            },
+            include: { sideAssignments: true },
+          })))
+    if (!rawSets.includes(markerSet)) rawSets.push(markerSet)
+    await layoutTakenOver(tx, matchId)
     await tx.matchSet.update({
       data: {
         endedAt: new Date(),
         status: 'FINISHED',
+        winnerAutomatic: false,
         winningRallyId: winnerRally.id,
         winningTeamId,
       },
@@ -531,12 +553,14 @@ export async function reopenLastSet(
         })
     if (!winnerMarker) domainError('Set winner marker not found', 'BAD_USER_INPUT')
 
+    await layoutTakenOver(tx, matchId)
     // A winner is an independent result marker. Clearing it must never
     // rewrite set placement or remove any rally, point, or annotation data.
     return tx.matchSet.update({
       data: {
         endedAt: null,
         status: 'LIVE',
+        winnerAutomatic: false,
         winningRallyId: null,
         winningTeamId: null,
       },
@@ -774,6 +798,7 @@ export async function swapCourtSides(
       domainError('Court-side assignment changed; refresh before swapping again', 'BAD_USER_INPUT')
     }
 
+    await layoutTakenOver(tx, matchSet.matchId)
     const existingMarker = courtSideBoundaries.find(
       marker => marker.effectiveRallyId === selectedRally.id,
     )

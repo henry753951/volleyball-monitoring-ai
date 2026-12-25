@@ -6,10 +6,13 @@ import {
   UserRole,
   type AnnotationStatus,
 } from '@volleyball-monitoring/db/client'
+import { GraphQLError } from 'graphql'
 import {
   celebratingSide,
   detectSideChanges,
   inferOutcomes,
+  layoutFromChanges,
+  setWinnerSide,
   type OutcomeRally,
   type Side,
   type TeamLook,
@@ -24,13 +27,14 @@ import {
   type AcceptRallyProposalDependencies,
 } from './rally-scan.js'
 
-export const MATCH_AUTOMATION_INTERVAL_MS = 2_000
-const LOOK_BACK_MS = 120_000
+export const MATCH_AUTOMATION_INTERVAL_MS = 3_000
+/** After a failed read or a database error the same work waits this long. */
+const RETRY_MS = 30_000
+const ACCEPT_TRIES = 5
 /** Short tracks are often passers-by and say little about a team's shirt. */
 const MINIMUM_LOOK_FRAMES = 60
 const MINIMUM_LOOK_PLAYERS = 3
 const LOOK_MODEL = 'sports-osnet/x1/v1'
-const MAXIMUM_SETS = 5
 const ACCEPT_BATCH = 20
 const MAXIMUM_ANALYSIS_BYTES = 128 * 1024 * 1024
 
@@ -61,7 +65,6 @@ function loadRallies(database: PrismaClient, matchId: string) {
           scoreResolutionState: true,
           autoScoringCourtSide: true,
           autoScoringBasis: true,
-          autoSideChangeAt: true,
           boundaries: { select: { captureTimeUs: true } },
           ballEvents: { orderBy: { ordinal: 'asc' }, take: 1, select: { kind: true } },
           analysisRuns: {
@@ -131,252 +134,282 @@ function humanSide(rally: LoadedRally, projection: CanonicalMatchProjection): Si
   return resolved && side ? (side === 'left' ? 'LEFT' : 'RIGHT') : null
 }
 
-/** A match in which a person already placed set ends or side changes keeps them all to itself. */
-async function layoutIsAutomatic(database: PrismaClient, matchId: string) {
-  const [markers, sets] = await Promise.all([
+/** Set ends and side changes belong to automation until a person places or removes one. */
+async function layoutIsAutomatic(
+  database: PrismaClient | Prisma.TransactionClient,
+  matchId: string,
+) {
+  const [match, markers, sets] = await Promise.all([
+    database.match.findUnique({ where: { id: matchId }, select: { layoutByHumanAt: true } }),
     database.courtSideSwapMarker.count({ where: { matchId, automatic: false } }),
     database.matchSet.count({
       where: { matchId, winnerAutomatic: false, winningTeamId: { not: null } },
     }),
   ])
-  return markers === 0 && sets === 0
+  return match !== null && match.layoutByHumanAt === null && markers === 0 && sets === 0
+}
+
+export interface LayoutChange {
+  rallyId: string
+  leftTeamId: string
+  rightTeamId: string
+  /** The set that ends right before this rally, once its winner is known. */
+  ended: { setNumber: number; winningRallyId: string; winningTeamId: string } | null
 }
 
 /**
- * Records a set end. A scanned match has all its rallies on one set row, while a row holds one
- * winner, so the result goes to the row of that set number and later rows are made when missing.
+ * Makes the stored automatic set ends and side changes equal to `wanted`. They are replaced as a
+ * whole: analyses finish in any order, so an earlier guess may lie at the wrong rally.
  */
-async function endSet(
-  database: PrismaClient,
-  input: {
-    matchId: string
-    setNumber: number
-    winningRallyId: string
-    winningTeamId: string
-    leftTeamId: string
-    rightTeamId: string
-  },
-) {
-  await database.$transaction(async tx => {
+export async function writeLayout(database: PrismaClient, matchId: string, wanted: LayoutChange[]) {
+  return database.$transaction(async tx => {
     await tx.$queryRaw<Array<{ locked: string }>>`
-      SELECT pg_advisory_xact_lock(hashtextextended(${`match-set:${input.matchId}`}, 0))::text AS locked
+      SELECT pg_advisory_xact_lock(hashtextextended(${`match-set:${matchId}`}, 0))::text AS locked
     `
-    const sets = await tx.matchSet.findMany({
-      where: { matchId: input.matchId },
-      orderBy: { setNumber: 'asc' },
-    })
-    const now = new Date()
-    const highest = sets.at(-1)?.setNumber ?? 0
-    const openRow = (setNumber: number) =>
-      tx.matchSet.create({
+    if (!(await layoutIsAutomatic(tx, matchId))) return false
+    const [markers, sets] = await Promise.all([
+      tx.courtSideSwapMarker.findMany({ where: { matchId } }),
+      tx.matchSet.findMany({ where: { matchId }, orderBy: { setNumber: 'asc' } }),
+    ])
+    const ends = wanted.flatMap(change => change.ended ?? [])
+    const text = (rows: string[]) => rows.toSorted().join()
+    const markersMatch =
+      text(markers.map(row => `${row.effectiveRallyId}:${row.leftTeamId}`)) ===
+      text(wanted.map(row => `${row.rallyId}:${row.leftTeamId}`))
+    const endsMatch =
+      text(
+        sets.flatMap(set =>
+          set.winningTeamId ? [`${set.winningRallyId}:${set.winningTeamId}`] : [],
+        ),
+      ) === text(ends.map(end => `${end.winningRallyId}:${end.winningTeamId}`))
+    if (markersMatch && endsMatch) return false
+    if (!markersMatch) {
+      const owner = await tx.matchMember.findFirst({
+        where: { matchId },
+        orderBy: [{ role: 'asc' }, { userId: 'asc' }],
+        select: { userId: true },
+      })
+      if (!owner) return false
+      await tx.courtSideSwapMarker.deleteMany({ where: { matchId, automatic: true } })
+      await tx.courtSideSwapMarker.createMany({
+        data: wanted.map(change => ({
+          matchId,
+          effectiveRallyId: change.rallyId,
+          leftTeamId: change.leftTeamId,
+          rightTeamId: change.rightTeamId,
+          createdByUserId: owner.userId,
+          automatic: true,
+        })),
+      })
+    }
+    if (!endsMatch) {
+      const now = new Date()
+      await tx.matchSet.updateMany({
+        where: { matchId, winnerAutomatic: true },
         data: {
-          matchId: input.matchId,
-          setNumber,
           status: 'LIVE',
-          startedAt: now,
-          sideAssignments: {
-            create: {
-              effectiveFromRallyOrdinal: 1,
-              leftTeamId: input.leftTeamId,
-              rightTeamId: input.rightTeamId,
-            },
-          },
+          endedAt: null,
+          winnerAutomatic: false,
+          winningRallyId: null,
+          winningTeamId: null,
         },
       })
-    const free = sets.filter(set => !set.winningTeamId)
-    const row =
-      free.find(set => set.setNumber === input.setNumber) ?? free[0] ?? (await openRow(highest + 1))
-    await tx.matchSet.update({
-      where: { id: row.id },
-      data: {
-        status: 'FINISHED',
-        endedAt: now,
-        winningTeamId: input.winningTeamId,
-        winningRallyId: input.winningRallyId,
-        winnerAutomatic: true,
-      },
-    })
-    if (!free.some(set => set.setNumber > row.setNumber))
-      await openRow(Math.max(highest, row.setNumber) + 1)
+      // A scanned match has all its rallies on one row, while a row holds one winner: every set end
+      // goes to the row of its own number, and one open row stays behind them for later rallies.
+      const rows = new Map(sets.map(set => [set.setNumber, set.id]))
+      const first = wanted[0]
+      const lastNumber = ends.reduce((highest, end) => Math.max(highest, end.setNumber), 0)
+      for (let setNumber = 1; first && setNumber <= lastNumber + 1; setNumber += 1)
+        if (!rows.has(setNumber)) {
+          const row = await tx.matchSet.create({
+            data: {
+              matchId,
+              setNumber,
+              status: 'LIVE',
+              startedAt: now,
+              sideAssignments: {
+                create: {
+                  effectiveFromRallyOrdinal: 1,
+                  leftTeamId: first.leftTeamId,
+                  rightTeamId: first.rightTeamId,
+                },
+              },
+            },
+          })
+          rows.set(setNumber, row.id)
+        }
+      for (const end of ends)
+        await tx.matchSet.update({
+          where: { id: rows.get(end.setNumber)! },
+          data: {
+            status: 'FINISHED',
+            endedAt: now,
+            winnerAutomatic: true,
+            winningRallyId: end.winningRallyId,
+            winningTeamId: end.winningTeamId,
+          },
+        })
+    }
+    return true
   })
 }
 
-/** Adds the missing side change, and the end of the set before it when it was not the fifth. */
-async function applySideChange(
-  deps: MatchAutomationDependencies,
-  input: {
-    matchId: string
-    userId: string
-    rally: LoadedRally
-    previousId: string
-    projection: CanonicalMatchProjection
-  },
-) {
-  const { database } = deps
-  const before = input.projection.segmentById.get(input.previousId)
-  if (!before?.leftTeamId || !before.rightTeamId) return
-  const { leftTeamId, rightTeamId } = before
-  const leader =
-    before.officialLeftScoreAfter === before.officialRightScoreAfter
-      ? null
-      : before.officialLeftScoreAfter > before.officialRightScoreAfter
-        ? leftTeamId
-        : rightTeamId
-  // Whoever wins the last point wins the set, whatever a missed rally did to the count.
-  const winner = before.scoringTeamId ?? leader
-  if (before.setNumber < MAXIMUM_SETS && winner && !before.endsSet)
-    await endSet(database, {
-      matchId: input.matchId,
-      setNumber: before.setNumber,
-      winningRallyId: input.previousId,
-      winningTeamId: winner,
-      leftTeamId,
-      rightTeamId,
-    })
-  await database.$transaction([
-    database.courtSideSwapMarker.createMany({
-      data: {
-        matchId: input.matchId,
-        effectiveRallyId: input.rally.id,
-        leftTeamId: rightTeamId,
-        rightTeamId: leftTeamId,
-        createdByUserId: input.userId,
-        automatic: true,
-      },
-      skipDuplicates: true,
-    }),
-    // Deleting the marker by hand is final: this rally is never changed again.
-    database.rallySubmission.update({
-      where: { id: input.rally.activeSubmission!.id },
-      data: { autoSideChangeAt: new Date() },
-    }),
-  ])
-}
+/** What the model saw in analyses already read; they never change. */
+export type TeamActivityMemory = Map<string, Side | null>
 
-/** Fills every result a person left open. Returns true when something visible changed. */
+/**
+ * Fills every result a person left open. `complete` is false when something could not be read and
+ * the match should be looked at again.
+ */
 export async function automateMatch(
   deps: MatchAutomationDependencies,
   matchId: string,
-): Promise<boolean> {
+  memory: TeamActivityMemory = new Map(),
+): Promise<{ changed: boolean; complete: boolean }> {
   const { database } = deps
-  let changed = false
-  // Every pass adds at most one side change, so later results are counted for the right team.
-  for (let pass = 0; pass < 8; pass += 1) {
-    const [loaded, projection] = await Promise.all([
-      loadRallies(database, matchId),
-      loadCanonicalMatchProjection(database, matchId),
-    ])
-    const byId = new Map(loaded.map(rally => [rally.id, rally]))
-    const rallies = projection.orderedSegmentIds.flatMap(id => byId.get(id) ?? [])
-    if (!rallies.some(rally => humanSide(rally, projection) === null)) return changed
+  const [loaded, projection] = await Promise.all([
+    loadRallies(database, matchId),
+    loadCanonicalMatchProjection(database, matchId),
+  ])
+  const byId = new Map(loaded.map(rally => [rally.id, rally]))
+  const rallies = projection.orderedSegmentIds.flatMap(id => byId.get(id) ?? [])
+  const human = new Map(rallies.map(rally => [rally.id, humanSide(rally, projection)]))
+  if (rallies.every(rally => human.get(rally.id) !== null))
+    return { changed: false, complete: true }
 
-    const analyses = new Map(
-      rallies.map(rally => [rally.id, analysisOf(rally.activeSubmission!)] as const),
-    )
-    const changes = new Set<string>()
-    if (await layoutIsAutomatic(database, matchId)) {
-      const looks = await loadLooks(
-        database,
-        [...analyses.values()].flatMap(run => (run ? [run.id] : [])),
-      )
-      const teamLooks: TeamLook[] = rallies.map(rally => {
-        const look = looks.get(analyses.get(rally.id)?.id ?? '')
-        return { id: rally.id, left: look?.left ?? null, right: look?.right ?? null }
-      })
-      for (const id of detectSideChanges(teamLooks)) changes.add(id)
+  const analyses = new Map(
+    rallies.map(rally => [rally.id, analysisOf(rally.activeSubmission!)] as const),
+  )
+  const projected = (rally: LoadedRally) => projection.segmentById.get(rally.id)
+  const stored = rallies.map((rally, index) => {
+    const before = index > 0 ? projected(rallies[index - 1]!) : undefined
+    const now = projected(rally)
+    return {
+      id: rally.id,
+      setNumber: now?.setNumber ?? 1,
+      sidesChanged: Boolean(before && now && before.leftTeamId !== now.leftTeamId),
+      startsSet: Boolean(before && now && before.setNumber !== now.setNumber),
     }
-    const projectedLeft = (index: number) =>
-      projection.segmentById.get(rallies[index]!.id)?.leftTeamId ?? null
-    const pending = rallies.findIndex(
-      (rally, index) =>
-        index > 0 &&
-        changes.has(rally.id) &&
-        rally.activeSubmission!.autoSideChangeAt === null &&
-        projectedLeft(index) === projectedLeft(index - 1),
+  })
+  let layout = stored
+  let automatic = await layoutIsAutomatic(database, matchId)
+  if (automatic) {
+    const looks = await loadLooks(
+      database,
+      [...analyses.values()].flatMap(run => (run ? [run.id] : [])),
     )
+    const wanted = layoutFromChanges(
+      rallies,
+      new Set(
+        detectSideChanges(
+          rallies.map((rally): TeamLook => {
+            const look = looks.get(analyses.get(rally.id)?.id ?? '')
+            return { id: rally.id, left: look?.left ?? null, right: look?.right ?? null }
+          }),
+        ),
+      ),
+    )
+    // Moving a side change would give points a person already awarded to the other team.
+    const first = wanted.findIndex(
+      (item, index) => item.sidesChanged !== stored[index]!.sidesChanged,
+    )
+    automatic = first < 0 || rallies.slice(first).every(rally => human.get(rally.id) === null)
+    if (automatic) layout = wanted
+  }
 
-    const outcomeRallies = rallies.map((rally, index): OutcomeRally => {
-      const times = rally.activeSubmission!.boundaries.map(boundary => boundary.captureTimeUs)
-      const actor = analyses.get(rally.id)?.contactEvents[0]?.actors[0]
-      const label = record(actor?.action)?.label
-      return {
-        id: rally.id,
-        programId: rally.dvrProgramId,
-        setNumber: projection.segmentById.get(rally.id)?.setNumber ?? 1,
-        startUs: times.length ? times.reduce((a, b) => (a < b ? a : b)) : 0n,
-        endUs: times.length ? times.reduce((a, b) => (a > b ? a : b)) : 0n,
-        human: humanSide(rally, projection),
-        firstContact: actor
-          ? {
-              courtX: actor.courtX,
-              isServe:
-                label === 'serving' || rally.activeSubmission!.ballEvents[0]?.kind === 'SERVE',
-            }
-          : null,
-        sidesChanged:
-          index === pending || (index > 0 && projectedLeft(index) !== projectedLeft(index - 1)),
-        teamActivity: null,
-      }
-    })
-    const live = ['LIVE', 'STARTING', 'RECONNECTING'].includes(
-      rallies.at(-1)!.program.captureSession.status,
-    )
-    let results = inferOutcomes(outcomeRallies, !live)
-    for (const [index, rally] of outcomeRallies.entries()) {
-      if (rally.human !== null || results.has(rally.id)) continue
-      if (index === outcomeRallies.length - 1 && live) continue
-      const asset = analyses.get(rally.id)?.rawAnalysisDataAsset
-      if (!asset || Number(asset.byteLength ?? 0) > MAXIMUM_ANALYSIS_BYTES) continue
+  const outcomeRallies = rallies.map((rally, index): OutcomeRally => {
+    const times = rally.activeSubmission!.boundaries.map(boundary => boundary.captureTimeUs)
+    const actor = analyses.get(rally.id)?.contactEvents[0]?.actors[0]
+    const label = record(actor?.action)?.label
+    return {
+      id: rally.id,
+      programId: rally.dvrProgramId,
+      setNumber: layout[index]!.setNumber,
+      startUs: times.length ? times.reduce((a, b) => (a < b ? a : b)) : 0n,
+      endUs: times.length ? times.reduce((a, b) => (a > b ? a : b)) : 0n,
+      human: human.get(rally.id) ?? null,
+      firstContact: actor
+        ? {
+            courtX: actor.courtX,
+            isServe: label === 'serving' || rally.activeSubmission!.ballEvents[0]?.kind === 'SERVE',
+          }
+        : null,
+      sidesChanged: layout[index]!.sidesChanged,
+      teamActivity: null,
+    }
+  })
+  const ended = ['FINISHED', 'FAILED'].includes(rallies.at(-1)!.program.captureSession.status)
+  let results = inferOutcomes(outcomeRallies, ended)
+  const unread = new Set<string>()
+  for (const [index, rally] of outcomeRallies.entries()) {
+    if (rally.human !== null || results.has(rally.id)) continue
+    if (index === outcomeRallies.length - 1 && !ended) continue
+    const analysis = analyses.get(rally.id)
+    const asset = analysis?.rawAnalysisDataAsset
+    if (!asset || Number(asset.byteLength ?? 0) > MAXIMUM_ANALYSIS_BYTES) continue
+    const key = `${rallies[index]!.activeSubmission!.id}:${analysis.id}`
+    if (!memory.has(key))
       try {
-        rally.teamActivity = readTeamActivity(
-          await deps.readAnalysisDomain(asset),
-          Number(rally.endUs - rally.startUs) / 1_000_000,
+        memory.set(
+          key,
+          readTeamActivity(
+            await deps.readAnalysisDomain(asset),
+            Number(rally.endUs - rally.startUs) / 1_000_000,
+          ),
         )
       } catch (error) {
+        unread.add(rally.id)
         deps.onError(error, matchId)
       }
-    }
-    results = inferOutcomes(outcomeRallies, !live)
+    rally.teamActivity = memory.get(key) ?? null
+  }
+  results = inferOutcomes(outcomeRallies, ended)
 
-    for (const rally of rallies) {
-      const submission = rally.activeSubmission!
-      const result = results.get(rally.id) ?? null
-      if (
-        submission.autoScoringCourtSide === (result?.side ?? null) &&
-        submission.autoScoringBasis === (result?.basis ?? null)
-      )
-        continue
-      await database.$transaction([
-        database.rallySubmission.update({
-          where: { id: submission.id },
-          data: {
-            autoScoringCourtSide: result?.side ?? null,
-            autoScoringBasis: result?.basis ?? null,
-          },
-        }),
-        // Coach pages follow the rally row.
-        database.rally.update({ where: { id: rally.id }, data: { updatedAt: new Date() } }),
-      ])
-      changed = true
-    }
-    if (pending < 1) return changed
-
-    const owner = await database.matchMember.findFirst({
-      where: { matchId },
-      orderBy: [{ role: 'asc' }, { userId: 'asc' }],
-      select: { userId: true },
-    })
-    if (!owner) return changed
-    await applySideChange(deps, {
-      matchId,
-      userId: owner.userId,
-      rally: rallies[pending]!,
-      previousId: rallies[pending - 1]!.id,
-      projection: await loadCanonicalMatchProjection(database, matchId),
-    })
+  let changed = false
+  for (const rally of rallies) {
+    const submission = rally.activeSubmission!
+    const result = results.get(rally.id) ?? null
+    // What could not be read this time must not erase what was known.
+    if (!result && unread.has(rally.id)) continue
+    if (
+      submission.autoScoringCourtSide === (result?.side ?? null) &&
+      submission.autoScoringBasis === (result?.basis ?? null)
+    )
+      continue
+    await database.$transaction([
+      database.rallySubmission.update({
+        where: { id: submission.id },
+        data: {
+          autoScoringCourtSide: result?.side ?? null,
+          autoScoringBasis: result?.basis ?? null,
+        },
+      }),
+      // Coach pages follow the rally row.
+      database.rally.update({ where: { id: rally.id }, data: { updatedAt: new Date() } }),
+    ])
     changed = true
   }
-  return changed
+
+  const start = projected(rallies[0]!)
+  if (automatic && start?.leftTeamId && start.rightTeamId) {
+    let left = start.leftTeamId
+    let right = start.rightTeamId
+    const wanted = layout.flatMap((item, index): LayoutChange[] => {
+      if (!item.sidesChanged) return []
+      const side = item.startsSet ? setWinnerSide(outcomeRallies, results, index - 1) : null
+      const end = side
+        ? {
+            setNumber: layout[index - 1]!.setNumber,
+            winningRallyId: rallies[index - 1]!.id,
+            winningTeamId: side === 'LEFT' ? left : right,
+          }
+        : null
+      ;[left, right] = [right, left]
+      return [{ rallyId: item.id, leftTeamId: left, rightTeamId: right, ended: end }]
+    })
+    if (await writeLayout(database, matchId, wanted)) changed = true
+  }
+  return { changed, complete: unread.size === 0 }
 }
 
 export function readTeamActivity(domain: unknown, durationS: number): Side | null {
@@ -430,23 +463,46 @@ function loadAutomaticScans(database: PrismaClient) {
   })
 }
 
+/** A reason that does not go away by itself, told to the person who started the scan. */
+class AutomaticScanStopped extends Error {}
+const isPermanent = (error: unknown) =>
+  error instanceof AutomaticScanStopped ||
+  (error instanceof GraphQLError &&
+    ['NOT_FOUND', 'FORBIDDEN'].includes(String(error.extensions.code)))
+
+interface ScanMemory {
+  refused: Set<string>
+  tries: Map<string, number>
+  retryAt: Map<string, number>
+}
+export const newScanMemory = (): ScanMemory => ({
+  refused: new Set(),
+  tries: new Map(),
+  retryAt: new Map(),
+})
+
 /** Marks and submits what a fully automatic scan found, as the person who started it. */
 export async function advanceAutomaticScans(
   deps: MatchAutomationDependencies,
-  refused: Set<string> = new Set(),
+  memory: ScanMemory = newScanMemory(),
 ): Promise<boolean> {
   const { database } = deps
   const runs = await loadAutomaticScans(database)
   let worked = false
   for (const run of runs) {
+    if ((memory.retryAt.get(run.id) ?? 0) > Date.now()) continue
     try {
-      if (await advanceScan(deps, run, refused)) {
+      if (await advanceScan(deps, run, memory)) {
         worked = true
         deps.publish(run.matchId)
       }
     } catch (error) {
       deps.onError(error, run.matchId)
-      // For example a signed-out session. The proposals stay, so a person can go on by hand.
+      if (!isPermanent(error)) {
+        memory.retryAt.set(run.id, Date.now() + RETRY_MS)
+        continue
+      }
+      // The proposals stay, so a person can go on by hand.
       await database.rallyScanRun.update({
         where: { id: run.id },
         data: {
@@ -466,10 +522,44 @@ export async function advanceAutomaticScans(
 async function advanceScan(
   deps: MatchAutomationDependencies,
   run: Awaited<ReturnType<typeof loadAutomaticScans>>[number],
-  refused: Set<string>,
+  memory: ScanMemory,
 ): Promise<boolean> {
   const { database } = deps
-  let worked = false
+  const { refused } = memory
+  const pending = run.proposals
+    .filter(
+      proposal => proposal.status === RallyProposalStatus.PENDING && !refused.has(proposal.id),
+    )
+    .slice(0, ACCEPT_BATCH)
+    .map(proposal => proposal.id)
+  const drafts = async () => {
+    const accepted = await database.rallyProposal.findMany({
+      where: {
+        scanRunId: run.id,
+        status: RallyProposalStatus.ACCEPTED,
+        acceptedRallyId: { not: null },
+      },
+      orderBy: { startUs: 'asc' },
+      select: { id: true, acceptedRallyId: true },
+    })
+    const rallies = await database.rally.findMany({
+      where: {
+        id: { in: accepted.map(proposal => proposal.acceptedRallyId!) },
+        annotationStatus: READY,
+        activeSubmissionId: null,
+        voidedAt: null,
+        // Any later revision means a person is working on this rally.
+        annotationRevision: 2n,
+      },
+      select: { id: true },
+    })
+    const open = new Set(rallies.map(rally => rally.id))
+    return accepted.filter(
+      proposal => open.has(proposal.acceptedRallyId!) && !refused.has(proposal.id),
+    )
+  }
+  if (!pending.length && !(await drafts()).length) return false
+
   const identity = {
     userId: run.requestedByUserId,
     role: run.automaticRole ?? UserRole.ANNOTATOR,
@@ -479,51 +569,29 @@ async function advanceScan(
     where: { id: identity.deviceSessionId, userId: identity.userId, revokedAt: null },
     select: { id: true },
   })
-  if (!session) throw new Error('啟動它的人已登出，請重新登入後再按一次「全自動」')
-  const pending = run.proposals
-    .filter(
-      proposal => proposal.status === RallyProposalStatus.PENDING && !refused.has(proposal.id),
-    )
-    .slice(0, ACCEPT_BATCH)
-    .map(proposal => proposal.id)
-  if (pending.length) {
-    const decisions = await acceptRallyProposals(database, deps, identity, pending)
-    // Mostly rallies somebody marked by hand meanwhile. They stay listed for a person to decide.
-    for (const decision of decisions) {
-      if (decision.accepted) worked = true
-      else refused.add(decision.proposal_id)
+  if (!session) throw new AutomaticScanStopped('啟動它的人已登出，請重新登入後再按一次「全自動」')
+  let worked = false
+  if (pending.length)
+    for (const decision of await acceptRallyProposals(database, deps, identity, pending)) {
+      if (decision.accepted) {
+        worked = true
+        continue
+      }
+      const tries = (memory.tries.get(decision.proposal_id) ?? 0) + 1
+      memory.tries.set(decision.proposal_id, tries)
+      // Mostly rallies somebody marked by hand meanwhile. They stay listed for a person to decide.
+      if (!decision.retryable || tries >= ACCEPT_TRIES) refused.add(decision.proposal_id)
+      else memory.retryAt.set(run.id, Date.now() + RETRY_MS)
+      deps.onError(new Error(decision.message ?? 'rally proposal was refused'), run.matchId)
     }
-  }
-  const accepted = await database.rallyProposal.findMany({
-    where: {
-      scanRunId: run.id,
-      status: RallyProposalStatus.ACCEPTED,
-      acceptedRallyId: { not: null },
-    },
-    orderBy: { startUs: 'asc' },
-    select: { id: true, acceptedRallyId: true },
-  })
-  const drafts = await database.rally.findMany({
-    where: {
-      id: { in: accepted.map(proposal => proposal.acceptedRallyId!) },
-      annotationStatus: READY,
-      activeSubmissionId: null,
-      voidedAt: null,
-    },
-    select: { id: true, annotationRevision: true },
-  })
-  const draftById = new Map(drafts.map(draft => [draft.id, draft]))
-  for (const proposal of accepted) {
-    const draft = draftById.get(proposal.acceptedRallyId!)
-    // Any later revision means a person is working on this rally.
-    if (!draft || draft.annotationRevision !== 2n || refused.has(proposal.id)) continue
+  for (const proposal of await drafts()) {
     const response = await deps.annotation.apply(
       {
         schema_version: '2.0.0',
         command_id: proposalUuid(proposal.id, 'submit'),
         room_id: `match:${run.matchId}:capture:${run.dvrProgram.captureSessionId}`,
-        base_revision: draft.annotationRevision.toString(),
-        rally_id: draft.id,
+        base_revision: '2',
+        rally_id: proposal.acceptedRallyId!,
         kind: 'SUBMIT_RALLY',
         payload: {},
       },
@@ -538,61 +606,37 @@ async function advanceScan(
   return worked
 }
 
-/** Matches whose results may be stale: something was submitted, scored or analysed lately. */
-async function touchedMatches(database: PrismaClient, since: Date | null) {
-  const open = {
-    activeSubmissionId: { not: null },
-    voidedAt: null,
-    scoreResolutionState: { not: 'RESOLVED' as const },
-  }
-  const rows = await database.rally.findMany({
-    where: {
-      match: { deletionRequestedAt: null },
-      ...(since
-        ? {
-            OR: [
-              { updatedAt: { gte: since } },
-              {
-                submissions: {
-                  some: {
-                    analysisRuns: {
-                      some: {
-                        OR: [
-                          { activatedAt: { gte: since } },
-                          { reidEvidenceSets: { some: { readyAt: { gte: since } } } },
-                        ],
-                      },
-                    },
-                  },
-                },
-              },
-            ],
-          }
-        : open),
-    },
-    distinct: ['matchId'],
-    select: { matchId: true },
-  })
-  return rows.map(row => row.matchId)
-}
-
-/** What the results depend on, so an unchanged match costs one small query. */
-async function signature(database: PrismaClient, matchId: string) {
-  const [row] = await database.$queryRaw<Array<{ value: string | null }>>`
-    SELECT md5(string_agg(concat_ws(':', rally.id, rally."activeSubmissionId",
-      rally."scoreResolutionState", rally."scoringCourtSide", rally."scoringTeamId", run.id,
-      evidence.id, marker.id, capture.status), ',' ORDER BY rally.id, run.id, evidence.id)) AS value
-    FROM "Rally" rally
-    JOIN "DvrProgram" program ON program.id = rally."dvrProgramId"
-    JOIN "CaptureSession" capture ON capture.id = program."captureSessionId"
-    LEFT JOIN "AnalysisRun" run
-      ON run."submissionId" = rally."activeSubmissionId" AND run.status = 'COMPLETED'
-    LEFT JOIN "ReidEvidenceSet" evidence
-      ON evidence."analysisRunId" = run.id AND evidence.status = 'READY'
-    LEFT JOIN "CourtSideSwapMarker" marker ON marker."effectiveRallyId" = rally.id
-    WHERE rally."matchId" = ${matchId}::uuid AND rally."voidedAt" IS NULL
-      AND rally."activeSubmissionId" IS NOT NULL`
-  return row?.value ?? ''
+/**
+ * One line per match with undecided rallies, made of everything the results depend on. An unchanged
+ * line means there is nothing to do, whoever or whatever changed the match before.
+ */
+async function openMatches(database: PrismaClient) {
+  return database.$queryRaw<Array<{ matchId: string; signature: string }>>`
+    WITH open AS (
+      SELECT DISTINCT rally."matchId" AS id FROM "Rally" rally
+      JOIN "Match" match ON match.id = rally."matchId" AND match."deletionRequestedAt" IS NULL
+      WHERE rally."activeSubmissionId" IS NOT NULL AND rally."voidedAt" IS NULL
+        AND rally."scoreResolutionState" <> 'RESOLVED'
+    )
+    SELECT open.id::text AS "matchId", concat_ws('|',
+      (SELECT "layoutByHumanAt" FROM "Match" WHERE id = open.id),
+      (SELECT md5(string_agg(concat_ws(':', rally.id, rally."activeSubmissionId",
+          rally."scoreResolutionState", rally."scoringCourtSide", rally."scoringTeamId", run.id,
+          evidence.id, capture.status), ',' ORDER BY rally.id, run.id, evidence.id))
+        FROM "Rally" rally
+        JOIN "DvrProgram" program ON program.id = rally."dvrProgramId"
+        JOIN "CaptureSession" capture ON capture.id = program."captureSessionId"
+        LEFT JOIN "AnalysisRun" run
+          ON run."submissionId" = rally."activeSubmissionId" AND run.status = 'COMPLETED'
+        LEFT JOIN "ReidEvidenceSet" evidence
+          ON evidence."analysisRunId" = run.id AND evidence.status = 'READY'
+        WHERE rally."matchId" = open.id AND rally."voidedAt" IS NULL
+          AND rally."activeSubmissionId" IS NOT NULL),
+      (SELECT string_agg(concat_ws(':', id, "winningRallyId", "winningTeamId"), ',' ORDER BY id)
+        FROM "MatchSet" WHERE "matchId" = open.id AND "winningTeamId" IS NOT NULL),
+      (SELECT string_agg(concat_ws(':', "effectiveRallyId", "leftTeamId"), ',' ORDER BY id)
+        FROM "CourtSideSwapMarker" WHERE "matchId" = open.id)) AS signature
+    FROM open`
 }
 
 export function createMatchAutomation(
@@ -600,30 +644,32 @@ export function createMatchAutomation(
   intervalMs = MATCH_AUTOMATION_INTERVAL_MS,
 ) {
   const seen = new Map<string, string>()
-  const refused = new Set<string>()
-  let first = true
+  const retryAt = new Map<string, number>()
+  const activity: TeamActivityMemory = new Map()
+  const scans = newScanMemory()
   let stopped = true
   let timer: ReturnType<typeof setTimeout> | null = null
   let running: Promise<void> = Promise.resolve()
 
   async function tick() {
     try {
-      await advanceAutomaticScans(deps, refused)
+      await advanceAutomaticScans(deps, scans)
     } catch (error) {
       deps.onError(error, null)
     }
-    const since = first ? null : new Date(Date.now() - LOOK_BACK_MS)
-    const matches = await touchedMatches(deps.database, since)
-    first = false
-    for (const matchId of matches) {
+    for (const { matchId, signature } of await openMatches(deps.database)) {
+      if (seen.get(matchId) === signature || (retryAt.get(matchId) ?? 0) > Date.now()) continue
+      let complete = false
       try {
-        const before = await signature(deps.database, matchId)
-        if (seen.get(matchId) === before) continue
-        if (await automateMatch(deps, matchId)) deps.publish(matchId)
-        seen.set(matchId, await signature(deps.database, matchId))
+        const outcome = await automateMatch(deps, matchId, activity)
+        complete = outcome.complete
+        if (outcome.changed) deps.publish(matchId)
       } catch (error) {
         deps.onError(error, matchId)
       }
+      // The line from before the work: whatever arrived meanwhile makes the next one differ.
+      if (complete) seen.set(matchId, signature)
+      else retryAt.set(matchId, Date.now() + RETRY_MS)
     }
   }
 

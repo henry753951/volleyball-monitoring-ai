@@ -170,3 +170,40 @@ export function detectSideChanges(looks: readonly TeamLook[]): string[] {
     }
   return changes
 }
+
+/** Set number and side change of every rally when only the detected changes decide them. */
+export function layoutFromChanges(
+  rallies: readonly { id: string }[],
+  changes: ReadonlySet<string>,
+) {
+  let setNumber = 1
+  return rallies.map((rally, index) => {
+    const sidesChanged = index > 0 && changes.has(rally.id)
+    const startsSet = sidesChanged && setNumber < DECIDING_SET
+    if (startsSet) setNumber += 1
+    return { id: rally.id, setNumber, sidesChanged, startsSet }
+  })
+}
+
+/** Points per physical side of the set a rally belongs to, after that rally. */
+export function setWinnerSide(
+  rallies: readonly OutcomeRally[],
+  results: ReadonlyMap<string, { side: Side }>,
+  lastIndex: number,
+): Side | null {
+  const last = rallies[lastIndex]
+  if (!last) return null
+  const won = (rally: OutcomeRally) => rally.human ?? results.get(rally.id)?.side ?? null
+  // Whoever wins the last point wins the set, whatever a missed rally did to the count.
+  const final = won(last)
+  if (final) return final
+  let balance = 0
+  for (let index = lastIndex; index >= 0; index -= 1) {
+    const rally = rallies[index]!
+    if (rally.setNumber !== last.setNumber) break
+    const side = won(rally)
+    balance += side === 'LEFT' ? 1 : side === 'RIGHT' ? -1 : 0
+    if (rally.sidesChanged && rallies[index - 1]?.setNumber === rally.setNumber) balance = -balance
+  }
+  return balance === 0 ? null : balance > 0 ? 'LEFT' : 'RIGHT'
+}

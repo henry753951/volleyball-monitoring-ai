@@ -383,6 +383,7 @@ model Match {
   clipPostRollUs          BigInt                         @default(0)
   scheduledAt             DateTime?
   deletionRequestedAt     DateTime?
+  layoutByHumanAt         DateTime?
   identityRevision        BigInt                         @default(0)
   createdAt               DateTime                       @default(now())
   updatedAt               DateTime                       @updatedAt
@@ -1023,7 +1024,6 @@ model RallySubmission {
   analysisSourceRunId       String?                    @db.Uuid
   autoScoringCourtSide      CourtSide?
   autoScoringBasis          String?
-  autoSideChangeAt          DateTime?
   rally                     Rally                      @relation("RallySubmissions", fields: [rallyId], references: [id], onDelete: Restrict)
   activeForRally            Rally?                     @relation("ActiveSubmission")
   scoringTeam               Team?                      @relation("SubmissionScoringTeam", fields: [scoringTeamId], references: [id], onDelete: Restrict)

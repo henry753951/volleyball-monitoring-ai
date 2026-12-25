@@ -4,8 +4,10 @@ import {
   closingSide,
   detectSideChanges,
   inferOutcomes,
+  layoutFromChanges,
   MAX_GAP_US,
   servingSide,
+  setWinnerSide,
   type OutcomeRally,
 } from '../src/domain/rally-outcome.js'
 import { inferHitOutcomes, sideOfPosition } from '../src/services/coach-analytics.js'
@@ -111,6 +113,21 @@ describe('side changes', () => {
     expect(detectSideChanges(looks('---x---'))).toEqual([])
     expect(detectSideChanges(looks('---x'))).toEqual([])
     expect(detectSideChanges([])).toEqual([])
+  })
+})
+
+describe('sets', () => {
+  it('ends a set with every change of sides, except inside the fifth', () => {
+    const rallies = Array.from({ length: 6 }, (_, index) => ({ id: `r${index}` }))
+    const layout = layoutFromChanges(rallies, new Set(['r1', 'r2', 'r3', 'r4', 'r5']))
+    expect(layout.map(item => item.setNumber)).toEqual([1, 2, 3, 4, 5, 5])
+    expect(layout[5]).toMatchObject({ sidesChanged: true, startsSet: false })
+  })
+  it('gives the set to the last point, else to the leader', () => {
+    const set = [rally(0, { human: 'LEFT' }), rally(1, { human: 'LEFT' }), rally(2)]
+    expect(setWinnerSide(set, new Map([['r2', { side: 'RIGHT' as const }]]), 2)).toBe('RIGHT')
+    expect(setWinnerSide(set, new Map(), 2)).toBe('LEFT')
+    expect(setWinnerSide([rally(0)], new Map(), 0)).toBeNull()
   })
 })
 

@@ -16,7 +16,7 @@ Measured against human results, with every human result, set end and side change
 | Fixed camera, Iran vs Algeria        | 105 of 105   | 117 of 117       |
 | Fixed camera, Iran vs Taipei         | 124 of 125   | 128 of 128       |
 | Broadcast footage, three single sets | 28 of 28     | 139 of 140       |
-| Broadcast footage with missing parts | 167 of 194   | 47 of 221        |
+| Broadcast footage with missing parts | 167 of 193   | 47 of 221        |
 
 ## Decision
 
@@ -28,10 +28,14 @@ Measured against human results, with every human result, set end and side change
 - Teams are told apart by appearance (OSNet averages per court side). When two rallies in a row show
   the teams swapped, the set before them ends; in the fifth set only the sides change.
 - Automatic winners are stored beside the submission, never in its human fields. A human result
-  always wins. Set ends and side changes are automatic only while no person placed any in the match,
-  and one that a person removes is not made again.
+  always wins.
+- Set ends and side changes are worked out again from all rallies each time and replaced as a whole,
+  so the order in which analyses finish does not matter. As soon as a person places or removes one
+  (`Match.layoutByHumanAt`), automation leaves both alone for that match for good. It also moves
+  nothing before a rally whose winner a person already decided.
 - A scan can be started as fully automatic. It marks and submits every rally found in the session of
-  the person who started it, and stops with a message when that session ends.
+  the person who started it, and stops with a message when that session
+  ends. Passing failures are tried again after 30 seconds.
 
 ## Consequences
 
