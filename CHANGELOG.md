@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.5.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.4.1...v2.5.0) (2026-12-25)
+
+
+### Features
+
+* AI follows every incoming video, one design for coach pages and the director's desk ([4831cc1](https://github.com/henry753951/volleyball-monitoring-ai/commit/4831cc1fdaadd55abef9e60ba9528dbff6d678f1))
+* follow every capture with the AI while its media arrives ([d1f4ecd](https://github.com/henry753951/volleyball-monitoring-ai/commit/d1f4ecdba656c531e5eb0780eb61047107e416d9))
+
+
+### Tests
+
+* sign the editor in again before following ([9ef1a8f](https://github.com/henry753951/volleyball-monitoring-ai/commit/9ef1a8f7f6e1d6ebfc043f6154d7c007ea5f398c))
+
+
+### Documentation
+
+* accept ADR 0060 ([dacf361](https://github.com/henry753951/volleyball-monitoring-ai/commit/dacf3611a8d502ad61d1f7b0dc44535edb5dad4b))
+
 ## [2.4.1](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.4.0...v2.4.1) (2026-12-25)
 
 
