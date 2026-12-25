@@ -4,10 +4,13 @@ import {
   closingSide,
   detectSideChanges,
   inferOutcomes,
+  layoutFromChanges,
   MAX_GAP_US,
   servingSide,
+  setWinnerSide,
   type OutcomeRally,
 } from '../src/domain/rally-outcome.js'
+import { lastChosenOutcome } from '../src/services/match-automation.js'
 import { inferHitOutcomes, sideOfPosition } from '../src/services/coach-analytics.js'
 
 const SECOND = 1_000_000n
@@ -69,6 +72,13 @@ describe('who won', () => {
     expect(closingSide(1, 24, 24)).toBeNull()
     expect(closingSide(5, 14, 10)).toBe('LEFT')
   })
+  it('leaves a rally alone when a person said there is no point', () => {
+    expect(inferOutcomes([rally(0, { noPoint: true }), rally(1)], true).has('r0')).toBe(false)
+  })
+  it('follows the set winner a person named, whatever the count says', () => {
+    const results = inferOutcomes([rally(0, { setWinner: 'LEFT' }), rally(1)], true)
+    expect(results.get('r0')).toEqual({ side: 'LEFT', basis: 'set_point' })
+  })
   it('names the side before the change when teams swap inside the fifth set', () => {
     const results = inferOutcomes(
       [rally(0, { setNumber: 5 }), rally(1, { setNumber: 5, sidesChanged: true })],
@@ -111,6 +121,38 @@ describe('side changes', () => {
     expect(detectSideChanges(looks('---x---'))).toEqual([])
     expect(detectSideChanges(looks('---x'))).toEqual([])
     expect(detectSideChanges([])).toEqual([])
+  })
+})
+
+describe('sets', () => {
+  it('ends a set with every change of sides, except inside the fifth', () => {
+    const rallies = Array.from({ length: 6 }, (_, index) => ({ id: `r${index}` }))
+    const layout = layoutFromChanges(rallies, new Set(['r1', 'r2', 'r3', 'r4', 'r5']))
+    expect(layout.map(item => item.setNumber)).toEqual([1, 2, 3, 4, 5, 5])
+    expect(layout[5]).toMatchObject({ sidesChanged: true, startsSet: false })
+  })
+  it('gives the set to the last point, else to the leader', () => {
+    const set = [rally(0, { human: 'LEFT' }), rally(1, { human: 'LEFT' }), rally(2)]
+    expect(setWinnerSide(set, new Map([['r2', { side: 'RIGHT' as const }]]), 2)).toBe('RIGHT')
+    expect(setWinnerSide(set, new Map(), 2)).toBe('LEFT')
+    expect(setWinnerSide([rally(0)], new Map(), 0)).toBeNull()
+  })
+})
+
+describe('a deliberate unknown', () => {
+  const chosen = (score_resolution: string) => ({
+    operationKind: 'SET_RALLY_OUTCOME',
+    payload: { score_resolution },
+  })
+  const create = { operationKind: 'CREATE_CORRECTION_DRAFT', payload: {} }
+  const cancel = { operationKind: 'CANCEL_CORRECTION_DRAFT', payload: {} }
+  it('ignores what was chosen in a cancelled correction', () => {
+    expect(lastChosenOutcome([])).toBeNull()
+    expect(lastChosenOutcome([create, chosen('unknown'), cancel])).toBeNull()
+    expect(lastChosenOutcome([chosen('unknown'), create, chosen('resolved'), cancel])).toBe(
+      'unknown',
+    )
+    expect(lastChosenOutcome([chosen('resolved'), create, chosen('unknown')])).toBe('unknown')
   })
 })
 

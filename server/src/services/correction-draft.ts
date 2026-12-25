@@ -427,20 +427,20 @@ export async function createCorrectionDraft(
           const sideAssignmentReversed = options.reverseCourtSides
             ? !submission.sideAssignmentReversed
             : submission.sideAssignmentReversed
-          const effectiveLeftTeamId =
-            sideAssignmentReversed === submission.sideAssignmentReversed
+          // The stored team is the decision; its side can be from before a side change was marked.
+          const decidedTeamId =
+            submission.scoringTeamId ??
+            (submission.scoringCourtSide === 'LEFT'
               ? submission.leftTeamId
-              : submission.rightTeamId
-          const effectiveRightTeamId =
-            sideAssignmentReversed === submission.sideAssignmentReversed
-              ? submission.rightTeamId
-              : submission.leftTeamId
+              : submission.rightTeamId)
           const scoringTeamId =
-            submission.scoreResolutionState === 'RESOLVED'
-              ? submission.scoringCourtSide === 'LEFT'
-                ? effectiveLeftTeamId
-                : effectiveRightTeamId
-              : null
+            submission.scoreResolutionState !== 'RESOLVED'
+              ? null
+              : !options.reverseCourtSides
+                ? decidedTeamId
+                : decidedTeamId === submission.leftTeamId
+                  ? submission.rightTeamId
+                  : submission.leftTeamId
           const preservedContacts = options.preserveAnalysisContacts
             ? await preservedContactAnchors(
                 tx,

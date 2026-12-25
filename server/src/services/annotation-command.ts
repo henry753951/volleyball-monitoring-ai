@@ -554,7 +554,7 @@ async function acceptService(
     }
     const activeCourtSideMarker = (
       await tx.courtSideSwapMarker.findMany({
-        where: { matchId: room.matchId },
+        where: { matchId: room.matchId, effectiveRally: { voidedAt: null } },
         select: {
           leftTeamId: true,
           rightTeamId: true,
@@ -1547,6 +1547,7 @@ async function acceptClose(
         annotationRevision: revision,
         annotationStatus: 'READY',
         scoreResolutionState: resolution,
+        scoringTeamId: null,
         scoringCourtSide:
           command.payload.scoring_court_side === null
             ? null

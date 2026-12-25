@@ -86,6 +86,34 @@ function immutableSubmissionAnnotationRange(submission: {
   }
 }
 
+/** The teams at a rally as every page shows them: the latest side change before it decides. */
+async function markedSidesAt(
+  tx: Tx,
+  rally: { matchId: string; boundaries: Array<{ kind: string; captureTimeUs: bigint }> },
+) {
+  const start = rally.boundaries.find(boundary => boundary.kind === 'START')?.captureTimeUs
+  if (start === undefined) return null
+  const markers = await tx.courtSideSwapMarker.findMany({
+    where: { matchId: rally.matchId, effectiveRally: { voidedAt: null } },
+    select: {
+      leftTeamId: true,
+      rightTeamId: true,
+      effectiveRally: {
+        select: {
+          boundaries: { where: { kind: 'START' }, take: 1, select: { captureTimeUs: true } },
+        },
+      },
+    },
+  })
+  const latest = markers
+    .flatMap(marker => {
+      const time = marker.effectiveRally.boundaries[0]?.captureTimeUs
+      return time !== undefined && time <= start ? [{ ...marker, time }] : []
+    })
+    .toSorted((left, right) => (left.time > right.time ? -1 : 1))[0]
+  return latest ? { leftTeamId: latest.leftTeamId, rightTeamId: latest.rightTeamId } : null
+}
+
 export async function submitRally(
   tx: Tx,
   room: AnnotationRoom,
@@ -331,16 +359,27 @@ export async function submitRally(
   }
 
   const resolution = rally.scoreResolutionState
-  const side = rally.scoringCourtSide
-  const effectiveAssignment = rally.sideAssignmentReversed
-    ? { leftTeamId: assignment.rightTeamId, rightTeamId: assignment.leftTeamId }
-    : { leftTeamId: assignment.leftTeamId, rightTeamId: assignment.rightTeamId }
+  const chosenSide = rally.scoringCourtSide
+  // A rally submitted before its side change was marked still carries the old sides.
+  const markedSides = await markedSidesAt(tx, rally)
+  const effectiveAssignment = markedSides
+    ? markedSides
+    : rally.sideAssignmentReversed
+      ? { leftTeamId: assignment.rightTeamId, rightTeamId: assignment.leftTeamId }
+      : { leftTeamId: assignment.leftTeamId, rightTeamId: assignment.rightTeamId }
   const scoringTeamId =
     resolution === 'RESOLVED'
-      ? side === 'LEFT'
-        ? effectiveAssignment.leftTeamId
-        : effectiveAssignment.rightTeamId
+      ? // Correcting contacts keeps the team; choosing a side again clears it first.
+        (rally.scoringTeamId ??
+        (chosenSide === 'LEFT' ? effectiveAssignment.leftTeamId : effectiveAssignment.rightTeamId))
       : null
+  // The side always belongs to the stored team, also when only the sides were marked anew.
+  const side =
+    scoringTeamId === null
+      ? null
+      : scoringTeamId === effectiveAssignment.leftTeamId
+        ? ('LEFT' as const)
+        : ('RIGHT' as const)
 
   const set = await tx.matchSet.findUnique({
     where: { id: rally.setId },

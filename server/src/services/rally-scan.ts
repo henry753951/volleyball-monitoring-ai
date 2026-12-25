@@ -390,6 +390,17 @@ function boundaryCommand(
   return deps.annotation.apply(command, input.identity)
 }
 
+/** Commands are idempotent by id, so a short database hiccup is worth two more tries. */
+async function persistently<T>(work: () => Promise<T>, tries = 3): Promise<T> {
+  for (let attempt = 1; ; attempt += 1)
+    try {
+      return await work()
+    } catch (error) {
+      if (attempt >= tries) throw error
+      await new Promise(resolve => setTimeout(resolve, 300 * attempt))
+    }
+}
+
 /**
  * Accepting replays the operator's two Z commands. The annotation service keeps authority over
  * frame resolution, overlap, ownership and revisions; nothing is submitted.
@@ -414,6 +425,8 @@ export async function acceptRallyProposals(
     rally_id: string | null
     accepted: boolean
     message: string | null
+    /** Nothing was decided: asking again later can work. */
+    retryable?: boolean
   }> = []
   for (const proposal of proposals) {
     const rallyId = proposalUuid(proposal.id, 'rally')
@@ -432,8 +445,29 @@ export async function acceptRallyProposals(
       roomId: `match:${proposal.scanRun.matchId}:capture:${captureSessionId}`,
       identity,
     }
-    const reject = (message: string) =>
-      results.push({ proposal_id: proposal.id, rally_id: null, accepted: false, message })
+    const reject = (message: string, retryable = false) =>
+      results.push({
+        proposal_id: proposal.id,
+        rally_id: null,
+        accepted: false,
+        message,
+        retryable,
+      })
+    let openRevision: string | null = null
+    const voidOpenRally = async (revision: string) => {
+      await deps.annotation.apply(
+        {
+          schema_version: '2.0.0',
+          command_id: proposalUuid(proposal.id, 'void'),
+          room_id: shared.roomId,
+          base_revision: revision,
+          rally_id: rallyId,
+          kind: 'VOID_RALLY',
+          payload: { reason: 'AI 回合建議的結束點無法建立' },
+        },
+        identity,
+      )
+    }
     try {
       // Resolve both ends first so missing media cannot leave a half-open rally behind.
       const viewer = { id: identity.userId, role: identity.role }
@@ -454,31 +488,25 @@ export async function acceptRallyProposals(
         reject(started.message ?? started.code)
         continue
       }
-      const ended = await boundaryCommand(deps, {
-        ...shared,
-        kind: 'END_RALLY',
-        window: endWindow,
-        commandId: proposalUuid(proposal.id, 'end'),
-        baseRevision: started.result_revision,
-      })
+      openRevision = started.result_revision
+      const ended = await persistently(() =>
+        boundaryCommand(deps, {
+          ...shared,
+          kind: 'END_RALLY',
+          window: endWindow,
+          commandId: proposalUuid(proposal.id, 'end'),
+          baseRevision: started.result_revision,
+        }),
+      )
       if (ended.type !== 'command_ack') {
-        await deps.annotation.apply(
-          {
-            schema_version: '2.0.0',
-            command_id: proposalUuid(proposal.id, 'void'),
-            room_id: shared.roomId,
-            base_revision: started.result_revision,
-            rally_id: rallyId,
-            kind: 'VOID_RALLY',
-            payload: { reason: 'AI 回合建議的結束點無法建立' },
-          },
-          identity,
-        )
+        await voidOpenRally(started.result_revision)
         reject(ended.message ?? ended.code)
         continue
       }
     } catch (error) {
-      reject(error instanceof Error ? error.message : '無法建立回合草稿')
+      if (openRevision !== null)
+        await persistently(() => voidOpenRally(openRevision!)).catch(() => undefined)
+      reject(error instanceof Error ? error.message : '無法建立回合草稿', openRevision === null)
       continue
     }
     await database.rallyProposal.update({
