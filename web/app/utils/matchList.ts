@@ -10,6 +10,7 @@ type ListedMatch = Parameters<typeof listedMatchSets>[0] & {
   readonly id: string
   readonly title: string
   readonly status: string
+  readonly legacy?: boolean
   readonly scheduledAt?: string | null
   readonly captureSessions?: readonly Pick<
     CaptureSession,
@@ -30,6 +31,8 @@ export interface MatchListRow {
   id: string
   label: string
   note: string | null
+  /** Analysed by the model before. */
+  legacy: boolean
   status: CoachMatchStatusPresentation
   /** Under the state: which set is running, what is wrong, or the date. */
   line: string
@@ -73,6 +76,7 @@ function rowOf(match: ListedMatch, now: number): MatchListRow {
     id: match.id,
     label,
     note: shown.note,
+    legacy: match.legacy ?? false,
     status,
     line: status.line ?? (running ? `第 ${sets.at(-1)?.number ?? 1} 局` : date),
     sides: SIDES.map(key => {
@@ -95,6 +99,7 @@ function rowOf(match: ListedMatch, now: number): MatchListRow {
       decided ? `局數 ${won.home} 比 ${won.away}` : '',
       ...sets.map(set => `第 ${set.number} 局 ${set.home} 比 ${set.away}`),
       date,
+      match.legacy ? 'Legacy' : '',
     ]
       .filter(Boolean)
       .join('，'),

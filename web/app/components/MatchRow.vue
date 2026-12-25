@@ -17,7 +17,7 @@ defineProps<{ row: MatchListRow }>()
       <span class="match__state">
         <UiChip v-if="row.status.kind === 'live'" tone="live" :label="row.status.label" />
         <b v-else>{{ row.status.label }}</b>
-        <small>{{ row.line }}</small>
+        <small>{{ row.line }}<i v-if="row.legacy"> · Legacy</i></small>
       </span>
       <template v-for="(side, index) in row.sides" :key="side.key">
         <strong :style="{ '--side': index }" :class="{ lost: side.lost }">{{ side.name }}</strong>
@@ -36,6 +36,7 @@ defineProps<{ row: MatchListRow }>()
         >
       </template>
       <span class="match__note"
+        ><b v-if="row.legacy" title="用舊模型分析，沒有 3D 球路">Legacy</b
         ><span>{{ row.note }}</span></span
       >
     </NuxtLink>
@@ -152,6 +153,17 @@ defineProps<{ row: MatchListRow }>()
   font-size: var(--text-md);
   line-height: 1.45;
 }
+.match__note b {
+  display: block;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+}
+/* On a phone the note is not shown, so the word moves to the state. */
+.match__state i {
+  display: none;
+  font-style: normal;
+}
 .match__note span {
   display: -webkit-box;
   overflow: hidden;
@@ -205,6 +217,9 @@ defineProps<{ row: MatchListRow }>()
   }
   .match__note {
     display: none;
+  }
+  .match__state i {
+    display: inline;
   }
 }
 </style>

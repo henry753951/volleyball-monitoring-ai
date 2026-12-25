@@ -40,6 +40,7 @@ import {
   loadCanonicalMatchProjection,
   type CanonicalMatchProjection,
 } from '../services/canonical-match-projection.js'
+import { isLegacyMatch } from '../services/analysis-generation.js'
 import { projectMatchSets } from '../services/match-set-projection.js'
 
 interface Health {
@@ -300,6 +301,7 @@ MatchType.implement({
       type: [CaptureSessionType],
       resolve: match => listCaptureSessionsForMatch(match.id),
     }),
+    legacy: t.boolean({ resolve: match => isLegacyMatch(db, match.id) }),
     rosterEntries: t.field({
       type: [MatchRosterEntryType],
       resolve: match =>

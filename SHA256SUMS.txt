@@ -438,7 +438,7 @@ ac4481a8851832a12d3c2fa59ce438ea00146fae26168da489a880a4bdeed745  ./server/src/g
 95406a6d3870cb15568567a54aebf04d91a468957b38f984e981217dcc14cd4e  ./server/src/graphql/queries.ts
 17b0f9438b0fed2e537766a6f6d0d004aa38098efbd87885ee9830523e90bc87  ./server/src/graphql/rally-scan.ts
 135c4af67bc62b1579935ff5205a650b5e6ea3f07a08604ae7996cc7d1956e66  ./server/src/graphql/schema.ts
-46f115f27a109b6e28830df21e3a3214efe2ca0000b8c045a88b09be7ddda9c6  ./server/src/graphql/types.ts
+45f3e2f2f5ac46b706140afc58eb90a91bc3076c74169bab3e25743817d3cf74  ./server/src/graphql/types.ts
 ea136aaa6ba07c90b6058404e8e75532dd97cef5078c0c63ea26f7d3b207e642  ./server/src/health/readiness.ts
 e681902b49e0e2ad0220b928fa4da6853cdfe197e8a56215ee77b4a8629a4d69  ./server/src/http/etag.ts
 ce22dbf70f306185df485768ae252f381600350e45c86281d70baf2a46ecfed2  ./server/src/http/response-compression.ts
@@ -479,6 +479,7 @@ a24fb72947ebbdaed8f430f0f66c3bbf5b52c8dbd7242f3a8ebdc4b337cf484f  ./server/src/r
 d32f7c80583be722b90a2d22cad2c40a2a64593a265004a179645a570e8a9a8b  ./server/src/routes/provider-job-callback.ts
 29dc8ee62da32da243cba2f0c90575ba5e1cea4c36a2d392ab96360c6c926812  ./server/src/services/README.md
 9a262b14dbab8a1dcee1edb4d71b211ff9f1920c331af88abf58288c965abee7  ./server/src/services/ai-worker-access.ts
+51a1cd217213f177cf757308725a636bf9df50addf7929047e17460eee217f94  ./server/src/services/analysis-generation.ts
 2f394d4695e25dbbdef20290628bf6be00c09b41191bdcacc89adc56acbb61e7  ./server/src/services/analysis-review.ts
 e168f61ecdfff442dc759486eee806bea58ddca1c83f198d2649c4d866b6521f  ./server/src/services/annotation-command.ts
 46ade9235a91cf2f9cf5e748e9d9a0a0a6e35b7e53e5e8aab822f12f9041aef9  ./server/src/services/annotation-snapshot.ts
@@ -516,6 +517,7 @@ ae50456b5bb2dbeb1fe3d5b7c23cd5b2f1f941c56f3164cc040413a27b4a775e  ./server/src/s
 9fd0fd115316d99f84975413ae7ef984c3bcdd4b2e4d26e44a8c6794c620ab97  ./server/tests/ai-progress.test.ts
 6e68f75a748d995da54df87c261649ef5bc49665facca234c150b12d45e3d0f2  ./server/tests/ai-worker-access.test.ts
 8dc15db2c9c27a94bd99ba9c2a1ba28e19578153ba04ab796180f93ab74fda54  ./server/tests/analysis-dataset.test.ts
+c95e9bb8b9ab9ac7b2070a7b452fa232287afc205376fe1f52aa5c62c58fd765  ./server/tests/analysis-generation.test.ts
 9a4eac8d609bd66f147de6e6d11fed0b4b713aea8b49abbe3160e6b1050d7cd1  ./server/tests/analysis-media.test.ts
 8f2965b23c194930309b37a80fcc883007001fe13ce4cbd3ad0647fa42e4327b  ./server/tests/analysis-review.test.ts
 3df06a159d49780ba48e4dafbc9c0e1b32717f2efaa0b194c17e2915aecd6fd9  ./server/tests/annotation-command.integration.test.ts
@@ -622,7 +624,7 @@ bc918147fb8c0e58aaab12d291d007d08899c6ff9ae4ec4e612e36dd8f9bbd85  ./web/app/comp
 f2800b91f3c29d3de13cac5026d02f521ae86fcd740665e15b41edaedd8cdcb2  ./web/app/components/IdentityJerseySuggestionDialog.vue
 882d57acecdfea23544aebfc270bb79714a1506143c030da2ec07cfea743f5f2  ./web/app/components/LandscapeGuard.vue
 2dbdbc959ff0a4a5fe26a709ec95c4d30ecdbbdcd59354b3577afef524824fbf  ./web/app/components/MatchBar.vue
-be12e25c0294edaa272da9dc499fe482c7b1ec466f1936c47742e052ce73714d  ./web/app/components/MatchRow.vue
+0a4601560f5caa1d2e2941b3669c290b775c75d05f26e35b095b31d9cc803104  ./web/app/components/MatchRow.vue
 a4f1803da41c7d217566d8e5ab4f2b30c4ba2c176c46e0132fe3e8cdbf24ccde  ./web/app/components/MatchSetupForm.vue
 d1f423bdf39311f859bdbad531462c87c959f6a3d27f5496dc8a75fcde320858  ./web/app/components/MediaSourcePicker.vue
 77b9c358ded239a2fcccb5a4dd56c3ee5fbc25b75ec6cb03f689fb19504f7f12  ./web/app/components/PlayerIdentityPreview.vue
@@ -807,7 +809,7 @@ c691b80157f5ec46d4296ed4ba4c98fd7580779d0774e5700c8ca0029b73205c  ./web/app/lib/
 288fdb32407e86b38a7c4e411fbd1ef14768182b933a6972a2a025817b691fb4  ./web/app/lib/coachSocket.test.ts
 f88c9d716f884dd017c7a877151b67f2b54795a65388c3f1175c3c522d597551  ./web/app/lib/coachSocket.ts
 6f4a8c69fb7ede1e0162919ee75907cafe5fbc2408d4c9ea28ff7d553e7d2b15  ./web/app/lib/coreDomain.test.ts
-23f3359176ceb2af15b465eb4f029599000292061ad3bb7edb1c358119b82078  ./web/app/lib/coreDomain.ts
+b3976be96a39279a4a3b3e9aba1e25c644ef3b34b17bdc2f3be3617809d88e7a  ./web/app/lib/coreDomain.ts
 0b549230cbc97d18fd64c070414f1ab4bf41a93491bd19bf5065c479507e0d79  ./web/app/lib/courtCamera.test.ts
 c8d803cdbfe2e8c8bd7fa5844aebe1651507d79005f41db75d9f87248eeb0d77  ./web/app/lib/courtCamera.ts
 b1a47619705f1feb5dac05a8ec43ff2200144452af4285133a2832ad4acf1a0f  ./web/app/lib/dvrTimeline.test.ts
@@ -969,8 +971,8 @@ c3c2df428edc5cf23987a3c2c34efddab59573fd4787818050dedeb823c407de  ./web/app/util
 1fc83995049d6ddaa2f124baa32d85255258e17105be40f2e8ba5938359cae3a  ./web/app/utils/liveClock.ts
 d1a810cdf67c2719839fd3c43248e659bb93e9b37ef82f57699c5998a9651ed8  ./web/app/utils/matchBar.test.ts
 ef8f5c3f1b369f85faf25f32dc15451680c665205a69d890d11d7a2ee08dc0b2  ./web/app/utils/matchBar.ts
-cb61d41bf5f9dcf704c9486c9a50adf91189b9fc0c505089c11a8f517e080a7d  ./web/app/utils/matchList.test.ts
-ede6262e1f9027a0fe36f47f7aecded258a8324594dba24baa5dfc0ea5b47ff2  ./web/app/utils/matchList.ts
+76524f8265dfe047eb45eecc7bd73ec22d46b1e658374c0cf3290c562a291f87  ./web/app/utils/matchList.test.ts
+72b77bbb43d25a8babb26c5a0f2d5cbeb90487d03a909a299c369987909fa5f8  ./web/app/utils/matchList.ts
 929ab71599432c131a7ff018e8961f37f89a01df8f6041ef158f74b02a060694  ./web/app/utils/matchSetup.test.ts
 4a45c8d285bfd9c34706290876c6696d8cb524e0794ecf9f6bed852c39669e63  ./web/app/utils/matchSetup.ts
 34b6db8edff4e74ce05afe415f0ba252ca939bbef776a3fc3c878f58aa658ea3  ./web/app/utils/matchViewState.test.ts

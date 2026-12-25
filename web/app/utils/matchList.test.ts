@@ -85,4 +85,10 @@ describe('match list', () => {
     expect(row!.sides.map(side => side.won)).toEqual([null, null])
     expect(row!.sides[0]!.points).toEqual([])
   })
+
+  it('says which matches were analysed by the model before', () => {
+    const rows = matchListRows([match('old', { legacy: true }), match('new')], NOW)
+    expect(rows.map(row => row.legacy)).toEqual([true, false])
+    expect(rows[0]!.spoken).toContain('Legacy')
+  })
 })
