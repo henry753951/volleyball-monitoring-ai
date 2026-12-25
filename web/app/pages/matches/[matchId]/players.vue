@@ -73,6 +73,29 @@ watchEffect(onCleanup => {
   onCleanup(() => observer.disconnect())
 })
 
+/** Without a roster, or before anybody is named, the team view is the one that has something. */
+let startViewChosen = false
+watch(
+  analytics,
+  value => {
+    if (startViewChosen || !value) return
+    startViewChosen = true
+    const named = value.players.some(player => player.contact_count > 0)
+    if (!named && value.action_events?.length) viewMode.value = 'teams'
+  },
+  { immediate: true },
+)
+
+/** Who a track is: the player, else the team it plays for. */
+function trackIdentityLabel(track: { roster_entry_id: string | null; team_id?: string | null }) {
+  const player = analytics.value?.players.find(
+    item => item.roster_entry_id === track.roster_entry_id,
+  )
+  if (player) return player.name
+  const team = analytics.value?.teams.find(item => item.id === track.team_id)
+  return team ? `${team.shortName || team.name} 球員` : '未認出'
+}
+
 const orderedPlayers = computed(() =>
   (analytics.value?.teams ?? []).flatMap(team => playersForTeam(team.id)),
 )
@@ -241,7 +264,7 @@ const selectedLocalTeamId = computed(() => {
 const selectedSubjectTeamId = computed(() => {
   if (viewMode.value === 'players') return selectedPlayerTeam.value?.id ?? null
   if (viewMode.value === 'teams') return selectedTeam.value?.id ?? null
-  return selectedMappedPlayer.value?.team_id ?? null
+  return selectedMappedPlayer.value?.team_id ?? selectedLocalTrack.value?.team_id ?? null
 })
 const routeMapSubjectSide = computed<'left' | 'right' | null>(() => {
   const activeEvent = focusedActionEvent.value ?? selectedActionEvent.value
@@ -436,7 +459,7 @@ const highlightSubjectLabel = computed(() => {
   if (viewMode.value === 'tracks' && selectedLocalTrack.value) {
     const identity = selectedMappedPlayer.value
       ? `#${selectedMappedPlayer.value.jersey_number} ${selectedMappedPlayer.value.name}`
-      : '未分配球員'
+      : trackIdentityLabel(selectedLocalTrack.value)
     return `${trackLabel(selectedLocalTrack.value)} · ${identity}`
   }
   return selectedTeam.value?.name ?? '隊伍'
@@ -859,7 +882,9 @@ function teamActionCounts(teamId: string) {
                 </span>
               </button>
             </section>
-            <p v-if="!analytics.players.length" class="entity-list__empty">尚無球員資料</p>
+            <p v-if="!analytics.players.length" class="entity-list__empty">
+              這場還沒有球員名單，可以先看「隊伍」。
+            </p>
           </div>
           <div v-else-if="viewMode === 'tracks'">
             <section
@@ -878,10 +903,7 @@ function teamActionCounts(teamId: string) {
                 @click="selectTrack(trackKey(track))"
               >
                 <span>{{ trackLabel(track) }}</span
-                ><b>{{
-                  analytics.players.find(player => player.roster_entry_id === track.roster_entry_id)
-                    ?.name ?? '未分配球員'
-                }}</b
+                ><b>{{ trackIdentityLabel(track) }}</b
                 ><small>{{
                   track.court_side === 'left'
                     ? '左側'
@@ -972,8 +994,8 @@ function teamActionCounts(teamId: string) {
                           : '場側未知'
                     }}
                   </p>
-                  <h1 :title="selectedMappedPlayer?.name ?? '未分配球員'">
-                    {{ selectedMappedPlayer?.name ?? '未分配球員' }}
+                  <h1 :title="trackIdentityLabel(selectedLocalTrack)">
+                    {{ trackIdentityLabel(selectedLocalTrack) }}
                   </h1>
                 </div>
               </div>

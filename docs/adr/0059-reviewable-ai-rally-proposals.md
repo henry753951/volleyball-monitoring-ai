@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-23
 - Extends: ADR 0029, ADR 0031, ADR 0036 and ADR 0037
+- Changed by: ADR 0061 (automatic submission)
 
 ## Context
 

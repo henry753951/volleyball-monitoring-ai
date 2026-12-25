@@ -486,6 +486,7 @@ model MatchSet {
   scoreRevision   Int                   @default(0)
   winningTeamId   String?               @db.Uuid
   winningRallyId  String?               @unique @db.Uuid
+  winnerAutomatic Boolean               @default(false)
   startedAt       DateTime?
   endedAt         DateTime?
   createdAt       DateTime              @default(now())
@@ -526,6 +527,7 @@ model CourtSideSwapMarker {
   leftTeamId       String   @db.Uuid
   rightTeamId      String   @db.Uuid
   createdByUserId  String   @db.Uuid
+  automatic        Boolean  @default(false)
   createdAt        DateTime @default(now())
   match            Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
   effectiveRally   Rally    @relation("CourtSideSwapEffectiveRally", fields: [effectiveRallyId], references: [id], onDelete: Cascade)
@@ -1019,6 +1021,9 @@ model RallySubmission {
   submittedAt               DateTime                   @default(now())
   supersedesSubmissionId    String?                    @db.Uuid
   analysisSourceRunId       String?                    @db.Uuid
+  autoScoringCourtSide      CourtSide?
+  autoScoringBasis          String?
+  autoSideChangeAt          DateTime?
   rally                     Rally                      @relation("RallySubmissions", fields: [rallyId], references: [id], onDelete: Restrict)
   activeForRally            Rally?                     @relation("ActiveSubmission")
   scoringTeam               Team?                      @relation("SubmissionScoringTeam", fields: [scoringTeamId], references: [id], onDelete: Restrict)
@@ -2347,22 +2352,24 @@ model ReidIdentityPreview {
 }
 
 model RallyScanRun {
-  id                String           @id @default(uuid()) @db.Uuid
-  matchId           String           @db.Uuid
-  dvrProgramId      String           @db.Uuid
-  requestedByUserId String           @db.Uuid
-  recipeNamespace   String
-  startUs           BigInt
-  endUs             BigInt
-  status            JobStatus        @default(QUEUED)
-  errorMessage      String?
-  createdAt         DateTime         @default(now())
-  completedAt       DateTime?
-  match             Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
-  dvrProgram        DvrProgram       @relation(fields: [dvrProgramId], references: [id], onDelete: Cascade)
-  requestedBy       User             @relation("RallyScanRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
-  chunks            RallyScanChunk[]
-  proposals         RallyProposal[]
+  id                       String           @id @default(uuid()) @db.Uuid
+  matchId                  String           @db.Uuid
+  dvrProgramId             String           @db.Uuid
+  requestedByUserId        String           @db.Uuid
+  automaticDeviceSessionId String?          @db.Uuid
+  automaticRole            UserRole?
+  recipeNamespace          String
+  startUs                  BigInt
+  endUs                    BigInt
+  status                   JobStatus        @default(QUEUED)
+  errorMessage             String?
+  createdAt                DateTime         @default(now())
+  completedAt              DateTime?
+  match                    Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  dvrProgram               DvrProgram       @relation(fields: [dvrProgramId], references: [id], onDelete: Cascade)
+  requestedBy              User             @relation("RallyScanRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  chunks                   RallyScanChunk[]
+  proposals                RallyProposal[]
 
   @@index([matchId, createdAt])
   @@index([dvrProgramId, status])

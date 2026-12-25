@@ -154,6 +154,11 @@ const scoringTeam = computed(() => {
       ? replay.value?.rally.right_team
       : null
 })
+/** Says so when no person decided the point; the weaker source is called a guess. */
+function scoringBasisNote(basis: string | null | undefined) {
+  if (!basis) return ''
+  return basis === 'team_activity' ? '（推測）' : '（自動）'
+}
 const scoreConfirmed = computed(
   () => replay.value?.rally.outcome.score_resolution === 'resolved' && Boolean(scoringTeam.value),
 )
@@ -594,7 +599,7 @@ onBeforeUnmount(() => {
             <span>得分</span
             ><strong>{{
               scoreConfirmed
-                ? scoringTeam?.shortName || scoringTeam?.name
+                ? `${scoringTeam?.shortName || scoringTeam?.name}${scoringBasisNote(replay.rally.outcome.scoring_basis)}`
                 : replay.rally.outcome.score_resolution === 'unknown'
                   ? '結果未知'
                   : '待確認'

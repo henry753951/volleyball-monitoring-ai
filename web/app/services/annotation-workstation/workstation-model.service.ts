@@ -284,6 +284,7 @@ export function createAnnotationWorkstationModelService(
             scoringCourtSide: rally.submission.scoring_court_side,
             scoringTeamId: rally.submission.scoring_team_id,
             teams: options.coachData.value?.match.teams,
+            scoringBasis: rally.scoring_basis,
           }),
           outcomeSide: outcome.side,
           outcomeTeamLabel: outcome.teamLabel,

@@ -51,6 +51,8 @@ export async function projectMatchSets(
             scoringTeamId: true,
             scoringCourtSide: true,
             scoreResolutionState: true,
+            autoScoringCourtSide: true,
+            autoScoringBasis: true,
             leftTeamId: true,
             rightTeamId: true,
             sideAssignmentReversed: true,
@@ -93,6 +95,8 @@ export async function projectMatchSets(
         scoreResolutionState: submission.scoreResolutionState,
         scoringCourtSide: rally.scoringCourtSide ?? submission.scoringCourtSide,
         scoringTeamId: rally.scoringTeamId ?? submission.scoringTeamId,
+        autoScoringCourtSide: submission.autoScoringCourtSide,
+        autoScoringBasis: submission.autoScoringBasis,
         baseLeftTeamId: rally.sideAssignment?.leftTeamId ?? submission.leftTeamId,
         baseRightTeamId: rally.sideAssignment?.rightTeamId ?? submission.rightTeamId,
         sideAssignmentReversed: rally.sideAssignment
