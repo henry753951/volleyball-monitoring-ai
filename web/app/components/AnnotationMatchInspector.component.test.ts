@@ -47,6 +47,9 @@ describe('AnnotationMatchInspector outcomes', () => {
           UiButton: { template: '<button><slot /></button>' },
           UiScrollArea: { template: '<div><slot /></div>' },
           UiTooltip: { template: '<span><slot /></span>' },
+          UiPopover: { template: '<div><slot name="trigger" /><slot /></div>' },
+          UiIconButton: { template: '<button><slot /></button>' },
+          UiRow: { props: ['title'], template: '<button>{{ title }}</button>' },
         },
       },
       props: {
@@ -163,7 +166,7 @@ describe('AnnotationMatchInspector outcomes', () => {
       },
     })
 
-    expect(wrapper.find('.segment-point button[aria-pressed="true"]').text()).toBe('TPE 得分')
+    expect(wrapper.find('.segment-winner').text()).toBe('TPE')
     expect(wrapper.findAll('.outcome-badge').map(badge => badge.text())).toEqual(['左側 PUR 得分'])
     expect(wrapper.find('.outcome-badge.unknown').exists()).toBe(false)
     expect(wrapper.findAll('.score-at-rally').map(score => score.text())).toEqual([
@@ -191,16 +194,12 @@ describe('AnnotationMatchInspector outcomes', () => {
       ],
     })
     expect(wrapper.find('.set-result-marker').exists()).toBe(false)
-    expect(wrapper.findAll('.segment-side-order').map(row => row.text())).toEqual([
-      '左側 TPE · 右側 PUR',
-      '左側 PUR · 右側 TPE',
-    ])
     expect(wrapper.findAll('.side-swap-marker').map(marker => marker.text())).toEqual([
-      '第 2 回合起換場左側 PUR · 右側 TPE',
+      '第 2 球起換場左側 PUR · 右側 TPE',
     ])
     expect(wrapper.findAll('.segment-main').map(row => row.text())).toEqual([
-      expect.stringContaining('回合 1'),
-      expect.stringContaining('回合 2'),
+      expect.stringContaining('第 1 球'),
+      expect.stringContaining('第 2 球'),
     ])
     expect(wrapper.findAll('.segment-row')[0]!.classes()).not.toContain('active')
     expect(wrapper.findAll('.segment-row')[1]!.classes()).toContain('active')
@@ -210,20 +209,21 @@ describe('AnnotationMatchInspector outcomes', () => {
     await wrapper.findAll('.segment-main')[1]!.trigger('click')
     expect(timeline.selectHistorical).toHaveBeenCalledWith('draft', '2')
 
-    await wrapper.get('button[aria-label="從此回合起對調左右隊伍"]').trigger('click')
+    await wrapper.setProps({ selectedRallyId: 'rally' })
+    await wrapper.get('button[aria-label="從這球起對調左右隊伍"]').trigger('click')
     expect(execute).toHaveBeenCalledWith(
       'segment.swap-rally-sides',
       expect.objectContaining({ id: 'rally' }),
     )
-    const liveSwap = wrapper.findAll('button').find(button => button.text().includes('對調左右'))
+    const liveSwap = wrapper.findAll('button').find(button => button.text() === '對調左右')
     expect(liveSwap).toBeTruthy()
     await liveSwap!.trigger('click')
     expect(execute).toHaveBeenCalledWith('segment.swap-current-sides')
 
-    const placementButtons = wrapper.findAll('button[aria-label="編輯局與回合"]')
+    const placementButtons = wrapper.findAll('button[aria-label="改到別局"]')
     await placementButtons[1]!.trigger('click')
     expect(wrapper.find('input[type="number"]').exists()).toBe(false)
-    expect(wrapper.get('.placement-order strong').text()).toBe('第 2 回合')
+    expect(wrapper.get('.placement-order strong').text()).toBe('第 2 球')
     await wrapper.get('.placement-form').trigger('submit')
     expect(execute).toHaveBeenCalledWith('segment.update-placement', {
       ordinal: 2,
@@ -262,6 +262,9 @@ describe('AnnotationMatchInspector outcomes', () => {
             UiButton: { template: '<button><slot /></button>' },
             UiScrollArea: { template: '<div><slot /></div>' },
             UiTooltip: { template: '<span><slot /></span>' },
+            UiPopover: { template: '<div><slot name="trigger" /><slot /></div>' },
+            UiIconButton: { template: '<button><slot /></button>' },
+            UiRow: { props: ['title'], template: '<button>{{ title }}</button>' },
           },
         },
         props: {
@@ -347,12 +350,12 @@ describe('AnnotationMatchInspector outcomes', () => {
     const wrapper = mountInspector([late, orphanFirst])
 
     expect(wrapper.findAll('.segment-main').map(row => row.text())).toEqual([
-      expect.stringContaining('回合 1'),
-      expect.stringContaining('回合 2'),
+      expect.stringContaining('第 1 球'),
+      expect.stringContaining('第 2 球'),
     ])
-    expect(wrapper.findAll('.segment-main')[0]!.text()).toContain('回合 1')
+    expect(wrapper.findAll('.segment-main')[0]!.text()).toContain('第 1 球')
     expect(wrapper.findAll('.side-swap-marker').map(marker => marker.text())).toEqual([
-      '第 2 回合起換場左側 PUR · 右側 TPE',
+      '第 2 球起換場左側 PUR · 右側 TPE',
     ])
   })
 })

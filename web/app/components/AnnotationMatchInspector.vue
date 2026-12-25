@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { ArrowLeftRight, Check, CircleHelp, Pencil, Trash2, Trophy } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import {
+  ArrowLeftRight,
+  Check,
+  CircleHelp,
+  Ellipsis,
+  Pencil,
+  Trash2,
+  Trophy,
+} from 'lucide-vue-next'
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import type { CoachDraft, CoachRally, CoachTeam } from '~/lib/coachDomain'
 import { annotationOutcomeLabel } from '~/utils/annotationOutcome'
+import { pointSource, reviewReasons } from '~/utils/rallyReview'
 import { segmentStartCaptureTimeUs } from '~/utils/rallyDisplayOrder'
 import { useAnnotationWorkstationService } from '~/services/annotation-workstation/annotation-workstation.service'
 
@@ -59,6 +68,10 @@ const props = defineProps<{
   teams: CoachTeam[]
   formatRallyDuration: (rally: CoachRally) => string
   setNumbers: number[]
+  /** Who follows the side changes. */
+  sidesBy?: 'default' | 'person'
+  /** How far the score has been worked out, while the match is on. */
+  scoreNote?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -290,29 +303,6 @@ function segmentTeams(item: SegmentListItem) {
 function teamLabel(team: CoachTeam | null, fallback: string) {
   return team?.shortName || team?.name || fallback
 }
-function pointChoices(item: SegmentListItem) {
-  if (item.kind !== 'rally') return []
-  const side = item.rally.submission.scoring_court_side
-  const teams = segmentTeams(item)
-  return (['left', 'right', 'none'] as const).map(point => {
-    const team =
-      point === 'none' ? null : teamLabel(teams[point], point === 'left' ? '左隊' : '右隊')
-    return {
-      point,
-      chosen: point === (side ?? 'none'),
-      label: team ? `${team} 得分` : '沒人',
-      spoken: team ? `${team}得分` : '這球沒人得分',
-    }
-  })
-}
-const pointSource = (rally: CoachRally) =>
-  !rally.submission.scoring_court_side
-    ? ''
-    : !rally.scoring_basis
-      ? '人工'
-      : rally.scoring_basis === 'team_activity'
-        ? 'AI 推測'
-        : 'AI'
 function segmentOutcomeLabel(item: SegmentListItem) {
   if (item.id === props.displayedRallyId) return props.displayedOutcomeLabel
   const source = item.kind === 'draft' ? item.draft : item.rally.submission
@@ -327,6 +317,77 @@ function segmentOutcomeLabel(item: SegmentListItem) {
     scoringBasis: item.kind === 'rally' ? item.rally.scoring_basis : null,
   })
 }
+const reviews = computed(() => reviewReasons(props.rallies))
+const onlyReview = ref(false)
+watch(
+  () => reviews.value.size,
+  size => {
+    if (!size) onlyReview.value = false
+  },
+)
+const shownGroups = computed(() =>
+  onlyReview.value
+    ? groups.value.flatMap(group => {
+        const items = group.items.filter(
+          item => reviews.value.has(item.id) || item.id === props.selectedRallyId,
+        )
+        return items.length ? [{ ...group, items }] : []
+      })
+    : groups.value,
+)
+const winnerSide = (item: SegmentListItem) =>
+  item.kind === 'draft' ? item.draft.scoring_court_side : item.rally.submission.scoring_court_side
+function winnerLabel(item: SegmentListItem) {
+  const side = winnerSide(item)
+  if (side === 'left' || side === 'right') return teamLabel(segmentTeams(item)[side], '—')
+  return item.kind === 'rally' && item.rally.point_by_hand ? '沒人' : '未知'
+}
+const moreOpen = ref(false)
+function menu(action: 'segment.swap-current-sides'): void
+function menu(action: 'segment.start-next-set', side: 'left' | 'right'): void
+function menu(
+  action: 'segment.swap-current-sides' | 'segment.start-next-set',
+  side?: 'left' | 'right',
+) {
+  moreOpen.value = false
+  if (action === 'segment.start-next-set') void workstation.actions.execute(action, side!)
+  else void workstation.actions.execute(action)
+}
+
+/* The AI tells the kits apart, not the names: only a person knows who began on the left. */
+const SIDES_KEY = `vollyai-sides-confirmed:${props.matchId}`
+const sidesConfirmed = ref(true)
+onMounted(() => (sidesConfirmed.value = localStorage.getItem(SIDES_KEY) !== null))
+const openingRally = computed(() => {
+  const first = sortedSegmentItems.value[0]
+  return first?.kind === 'rally' ? first.rally : null
+})
+const openingTeams = computed(() =>
+  sortedSegmentItems.value[0]
+    ? segmentTeams(sortedSegmentItems.value[0])
+    : { left: props.currentLeftTeam, right: props.currentRightTeam },
+)
+const askSides = computed(
+  () => !sidesConfirmed.value && props.sidesBy === 'default' && openingRally.value !== null,
+)
+function confirmSides() {
+  sidesConfirmed.value = true
+  localStorage.setItem(SIDES_KEY, '1')
+}
+function swapOpening() {
+  if (openingRally.value)
+    void workstation.actions.execute('segment.swap-rally-sides', openingRally.value)
+}
+
+const list = useTemplateRef<HTMLElement>('list')
+watch(
+  () => props.selectedRallyId,
+  async id => {
+    if (!id) return
+    await nextTick()
+    list.value?.querySelector('.segment-row.active')?.scrollIntoView?.({ block: 'nearest' })
+  },
+)
 defineExpose({
   closePlacement: () => {
     placementOpen.value = false
@@ -342,104 +403,111 @@ defineExpose({
         :class="{ active: tab === 'match' }"
         @click="emit('update:tab', 'match')"
       >
-        場次資訊
+        每一球
       </button>
       <button
         type="button"
         :class="{ active: tab === 'mapping' }"
         :disabled="!mappingAvailable"
-        :title="mappingAvailable ? '球員指派' : '選取分析完成的片段後可使用'"
+        :title="mappingAvailable ? '這球有哪些球員' : '先點一球'"
         @click="emit('update:tab', 'mapping')"
       >
-        球員指派
+        球員
       </button>
       <button
         type="button"
         :class="{ active: tab === 'analysis' }"
         :disabled="!analysisAvailable"
-        :title="analysisAvailable ? '分析結果' : '選取分析完成的片段後可使用'"
+        :title="analysisAvailable ? '這球的每次擊球' : '先點一球'"
         @click="emit('update:tab', 'analysis')"
       >
-        分析結果
+        擊球
       </button>
     </div>
     <div v-if="tab === 'match'" class="match-inspector">
       <div class="score-summary">
-        <div class="set-scoreline">
-          <span>第 {{ displayedSetNumber }} 局 · 回合 {{ rallyOrdinal }}</span>
-        </div>
         <div class="score-board">
-          <div class="score-team left">
-            <span>{{ leftTeam?.shortName || leftTeam?.name || '左隊' }}</span
-            ><small :aria-label="`左隊勝局 ${leftSetWins}`">{{ leftSetWins }}</small>
-          </div>
-          <b>{{ displayedScore.left }}</b
-          ><i>:</i><b>{{ displayedScore.right }}</b>
-          <div class="score-team right">
-            <span>{{ rightTeam?.shortName || rightTeam?.name || '右隊' }}</span
-            ><small :aria-label="`右隊勝局 ${rightSetWins}`">{{ rightSetWins }}</small>
-          </div>
+          <span>{{ leftTeam?.shortName || leftTeam?.name || '左隊' }}</span>
+          <b>{{ displayedScore.left }}<i>:</i>{{ displayedScore.right }}</b>
+          <span>{{ rightTeam?.shortName || rightTeam?.name || '右隊' }}</span>
+          <small>第 {{ displayedSetNumber }} 局 · 局數 {{ leftSetWins }}:{{ rightSetWins }}</small>
         </div>
+        <p v-if="scoreNote" class="score-note">{{ scoreNote }}</p>
         <div class="court-side-row">
-          <span>{{ sideSwapTarget?.label ?? '換場起點' }}</span>
+          <span
+            >左邊 <b>{{ teamLabel(currentLeftTeam, '隊伍') }}</b> · 右邊
+            <b>{{ teamLabel(currentRightTeam, '隊伍') }}</b></span
+          >
+          <small>{{ sidesBy === 'person' ? '換場由人決定' : '換場 AI 會自己判斷' }}</small>
+        </div>
+        <div v-if="askSides" class="ask-sides" role="status">
+          <p>
+            開場時左邊是
+            <b>{{ teamLabel(openingTeams.left, '左隊') }}</b> 嗎？系統先照建立比賽的順序排，AI
+            不認得隊名。
+          </p>
           <div>
-            <b>左側 {{ teamLabel(currentLeftTeam, '隊伍') }}</b
-            ><ArrowLeftRight :size="13" aria-hidden="true" /><b
-              >右側 {{ teamLabel(currentRightTeam, '隊伍') }}</b
+            <UiButton size="sm" @click="confirmSides">對</UiButton
+            ><UiButton
+              variant="secondary"
+              size="sm"
+              :disabled="!swapRallySidesState.enabled"
+              @click="swapOpening"
+              >反了，對調</UiButton
             >
-          </div>
-          <UiButton
-            variant="ghost"
-            size="sm"
-            :disabled="!swapCurrentSidesState.enabled"
-            :title="swapCurrentSidesState.reason ?? undefined"
-            @click="workstation.actions.execute('segment.swap-current-sides')"
-            ><ArrowLeftRight :size="13" />{{ sideSwapPending ? '對調中' : '對調左右' }}</UiButton
-          >
-        </div>
-        <div class="next-set-actions">
-          <button
-            type="button"
-            :disabled="!nextSetState.enabled || !actionLeftTeam"
-            :title="nextSetState.reason ?? undefined"
-            @click="workstation.actions.execute('segment.start-next-set', 'left')"
-          >
-            {{ teamLabel(actionLeftTeam, '左隊') }} 勝局</button
-          ><button
-            type="button"
-            :disabled="!nextSetState.enabled || !actionRightTeam"
-            :title="nextSetState.reason ?? undefined"
-            @click="workstation.actions.execute('segment.start-next-set', 'right')"
-          >
-            {{ teamLabel(actionRightTeam, '右隊') }} 勝局
-          </button>
-        </div>
-        <div class="set-boundary-help" role="note" aria-label="局與換場規則">
-          <div class="set-boundary-help__row">
-            <b>勝局</b><span>目前回合結束本局；下一回合從 0 : 0 開始</span>
-          </div>
-          <div class="set-boundary-help__row">
-            <b>換場</b><span>從目前回合起，左右隊伍反轉</span>
           </div>
         </div>
       </div>
       <div class="segment-list-title">
-        <span>片段</span>
-        <div class="segment-title-actions">
-          <UiButton
-            v-if="resettableRallies.length"
-            variant="ghost"
-            size="sm"
-            :disabled="segments.deletePending.value"
-            :aria-label="`批次刪除 ${resettableRallies.length} 個分析`"
-            @click="segments.requestBatchAnalysisReset(resettableRallies)"
-            ><Trash2 :size="12" />批次刪除 {{ resettableRallies.length }}</UiButton
-          ><b>{{ total }}</b>
+        <div class="segment-filter" role="group" aria-label="顯示哪些球">
+          <button type="button" :aria-pressed="!onlyReview" @click="onlyReview = false">
+            全部 {{ total }}</button
+          ><button
+            type="button"
+            :aria-pressed="onlyReview"
+            :disabled="!reviews.size"
+            @click="onlyReview = true"
+          >
+            要檢查 {{ reviews.size }}
+          </button>
         </div>
+        <UiPopover v-model:open="moreOpen" side="bottom" align="end" aria-label="整場的動作">
+          <template #trigger
+            ><UiIconButton label="整場的動作"><Ellipsis :size="18" /></UiIconButton
+          ></template>
+          <div class="match-menu">
+            <small>{{ sideSwapTarget?.label ?? '從選取的球起' }}</small>
+            <UiRow
+              button
+              :title="sideSwapPending ? '對調中' : '對調左右'"
+              sub="從這球起，左右隊伍反過來"
+              :disabled="!swapCurrentSidesState.enabled"
+              @click="menu('segment.swap-current-sides')"
+            />
+            <UiRow
+              v-for="side in ['left', 'right'] as const"
+              :key="side"
+              button
+              :title="`這局到這球結束，${teamLabel(side === 'left' ? actionLeftTeam : actionRightTeam, '這隊')} 贏`"
+              sub="下一球從 0:0 開始"
+              :disabled="!nextSetState.enabled"
+              @click="menu('segment.start-next-set', side)"
+            />
+            <UiRow
+              v-if="resettableRallies.length"
+              button
+              :title="`清掉 ${resettableRallies.length} 球的分析`"
+              sub="切點和擊球會留著，要再送出一次"
+              :disabled="segments.deletePending.value"
+              :aria-label="`批次刪除 ${resettableRallies.length} 個分析`"
+              @click="((moreOpen = false), segments.requestBatchAnalysisReset(resettableRallies))"
+            />
+          </div>
+        </UiPopover>
       </div>
       <UiScrollArea class="segment-scroll"
-        ><div class="segment-list">
-          <section v-for="group in groups" :key="group.number" class="set-group">
+        ><div ref="list" class="segment-list">
+          <section v-for="group in shownGroups" :key="group.number" class="set-group">
             <header class="set-divider">
               <span>第 {{ group.number }} 局</span
               ><b>{{ group.leftScore }} : {{ group.rightScore }}</b>
@@ -449,13 +517,13 @@ defineExpose({
                 v-if="sideSwapBoundaryIds.has(item.id)"
                 class="side-swap-marker"
                 role="separator"
-                :aria-label="`第 ${item.ordinal} 回合起換場`"
+                :aria-label="`第 ${item.ordinal} 球起換場`"
               >
                 <span class="side-swap-marker__icon" aria-hidden="true"
                   ><ArrowLeftRight :size="12"
                 /></span>
                 <span class="side-swap-marker__copy">
-                  <strong>第 {{ item.ordinal }} 回合起換場</strong>
+                  <strong>第 {{ item.ordinal }} 球起換場</strong>
                   <small
                     >左側 {{ teamLabel(segmentTeams(item).left, '隊伍') }} · 右側
                     {{ teamLabel(segmentTeams(item).right, '隊伍') }}</small
@@ -467,6 +535,7 @@ defineExpose({
                   <span class="segment-heading">
                     <strong
                       ><i
+                        aria-hidden="true"
                         :class="
                           item.kind === 'draft'
                             ? 'draft'
@@ -478,17 +547,16 @@ defineExpose({
                                 mapped: item.rally.submission.analysis?.identity_mapping_completed,
                               }
                         "
-                      />回合 {{ item.ordinal }}</strong
+                      />第 {{ item.ordinal }} 球</strong
                     >
                     <span class="score-at-rally"
                       >{{ segmentScores.get(item.id)?.left ?? 0 }} :
                       {{ segmentScores.get(item.id)?.right ?? 0 }}</span
                     >
+                    <span class="segment-winner" :class="winnerSide(item) ?? 'nobody'">{{
+                      winnerLabel(item)
+                    }}</span>
                   </span>
-                  <small class="segment-side-order"
-                    >左側 {{ teamLabel(segmentTeams(item).left, '隊伍') }} · 右側
-                    {{ teamLabel(segmentTeams(item).right, '隊伍') }}</small
-                  >
                   <span class="segment-meta">
                     <small v-if="item.kind === 'draft'"
                       >{{
@@ -505,13 +573,15 @@ defineExpose({
                       }}
                       次擊球</small
                     >
+                    <small v-else-if="reviews.has(item.id)" class="needs">{{
+                      reviews.get(item.id)
+                    }}</small>
+                    <small v-else-if="rallyStateLabel(item.rally) !== '分析完成'">{{
+                      rallyStateLabel(item.rally)
+                    }}</small>
                     <small v-else
-                      >{{ rallyStateLabel(item.rally) }} · {{ formatRallyDuration(item.rally) }} ·
-                      {{
-                        item.rally.submission.analysis?.contact_count ??
-                        item.rally.submission.contact_count
-                      }}
-                      次擊球</small
+                      >{{ item.rally.submission.analysis?.contact_count ?? 0 }} 次擊球 ·
+                      {{ formatRallyDuration(item.rally) }} · {{ pointSource(item.rally) }}</small
                     >
                     <span
                       v-if="item.kind === 'draft' && segmentOutcomeLabel(item)"
@@ -525,58 +595,25 @@ defineExpose({
                   </span>
                 </button>
                 <div
-                  v-if="item.kind === 'rally'"
-                  class="segment-point"
-                  role="group"
-                  :aria-label="`第 ${item.setNumber} 局回合 ${item.ordinal} 誰得分`"
+                  v-if="selectedRallyId === item.id || item.kind === 'draft'"
+                  class="segment-actions"
                 >
-                  <button
-                    v-for="choice in pointChoices(item)"
-                    :key="choice.point"
-                    type="button"
-                    :aria-pressed="choice.chosen"
-                    :aria-label="choice.spoken"
-                    :disabled="
-                      segments.pointPending.value !== null || correctionDraftIds.has(item.id)
-                    "
-                    @click="segments.setPoint(item.id, choice.point)"
-                  >
-                    {{ choice.label }}
-                  </button>
-                  <small>{{ pointSource(item.rally) }}</small>
-                </div>
-                <div class="segment-actions">
-                  <UiTooltip
+                  <UiButton
                     v-if="item.kind === 'rally'"
-                    content="從此回合起對調左右隊伍，包含之後所有回合"
-                    ><UiButton
-                      variant="ghost"
-                      size="icon-sm"
-                      class="row-action"
-                      aria-label="從此回合起對調左右隊伍"
-                      :disabled="!swapRallySidesState.enabled"
-                      @click="workstation.actions.execute('segment.swap-rally-sides', item.rally)"
-                      ><ArrowLeftRight :size="14" /></UiButton
-                  ></UiTooltip>
-                  <UiTooltip content="編輯局與回合"
-                    ><UiButton
-                      variant="ghost"
-                      size="icon-sm"
-                      class="row-action"
-                      aria-label="編輯局與回合"
-                      @click="openPlacement(item)"
-                      ><Pencil :size="13" /></UiButton
-                  ></UiTooltip>
-                  <UiTooltip v-if="item.kind === 'rally'" content="刪除這個回合"
-                    ><UiButton
-                      variant="ghost"
-                      size="icon-sm"
-                      class="row-action row-action-danger"
-                      :aria-label="`刪除第 ${item.setNumber} 局回合 ${item.ordinal}`"
-                      :disabled="segments.deletePending.value"
-                      @click.stop="segments.requestDelete(item.id, item.rally.submission.id)"
-                      ><Trash2 :size="13" /></UiButton
-                  ></UiTooltip>
+                    variant="ghost"
+                    size="sm"
+                    aria-label="從這球起對調左右隊伍"
+                    :disabled="!swapRallySidesState.enabled"
+                    @click="workstation.actions.execute('segment.swap-rally-sides', item.rally)"
+                    ><ArrowLeftRight :size="14" />從這球起左右對調</UiButton
+                  >
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    aria-label="改到別局"
+                    @click="openPlacement(item)"
+                    ><Pencil :size="13" />改到別局</UiButton
+                  >
                   <UiTooltip
                     v-if="
                       item.kind === 'draft' &&
@@ -606,7 +643,7 @@ defineExpose({
             >
               <Trophy :size="13" aria-hidden="true" />
               <strong>第 {{ group.number }} 局 · {{ winningTeamLabel(group.number) }} 勝</strong>
-              <small>下一回合：新局 · 0 : 0</small>
+              <small>下一球起新的一局</small>
               <UiTooltip v-if="group.number === latestWinnerSetNumber" content="刪除這個勝局標記">
                 <UiButton
                   variant="ghost"
@@ -644,8 +681,8 @@ defineExpose({
     </div>
     <UiAnimatedModal
       :open="placementOpen"
-      title="調整片段所屬局"
-      description="重新選擇局數，回合編號會自動重算。"
+      title="這球是第幾局"
+      description="選好局數，第幾球會自動重算。"
       width="compact"
       @close="placementOpen = false"
     >
@@ -658,8 +695,7 @@ defineExpose({
             </option>
           </select></label
         ><output class="placement-order" aria-live="polite"
-          ><span>自動排序結果</span><strong>第 {{ placementOrdinal }} 回合</strong
-          ><small>顯示順序會隨時間軸位置自動更新。</small></output
+          ><span>會變成</span><strong>第 {{ placementOrdinal }} 球</strong></output
         >
       </form>
       <template #footer
@@ -1147,41 +1183,6 @@ defineExpose({
   border-style: dashed;
   color: #c5cbd1;
 }
-.segment-point {
-  grid-column: 1;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 10px 8px;
-}
-.segment-point button {
-  min-height: 26px;
-  padding: 0 8px;
-  border: 1px solid #353c44;
-  border-radius: 5px;
-  background: transparent;
-  color: #aab2bb;
-  font-size: 0.66rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.segment-point button:hover:not(:disabled, [aria-pressed='true']) {
-  border-color: #6b7682;
-  color: #fff;
-}
-.segment-point button[aria-pressed='true'] {
-  border-color: #dfe4ea;
-  background: #dfe4ea;
-  color: #14181c;
-}
-.segment-point button:disabled {
-  opacity: 0.55;
-}
-.segment-point small {
-  margin-left: auto;
-  color: #8f98a2;
-  font-size: 0.6rem;
-}
 .segment-actions {
   grid-row: 1 / 3;
   grid-column: 2;
@@ -1248,5 +1249,178 @@ defineExpose({
   color: #858f99;
   font-size: 0.6rem;
   line-height: 1.45;
+}
+.match-inspector {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.score-board {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 2px 14px;
+  padding: 4px 6px 8px;
+}
+.score-board span {
+  color: #f1f3f5;
+  font-size: 0.86rem;
+}
+.score-board span:last-of-type {
+  text-align: left;
+}
+.score-board span:first-child {
+  text-align: right;
+}
+.score-board b {
+  font-size: 1.7rem;
+  line-height: 1.1;
+}
+.score-board i {
+  margin: 0 7px;
+}
+.score-board small {
+  grid-column: 1 / -1;
+  color: #a3acb6;
+  font-size: 0.72rem;
+  text-align: center;
+}
+.score-note {
+  margin: 0;
+  padding: 0 6px 8px;
+  color: #e3b667;
+  font-size: 0.74rem;
+  text-align: center;
+}
+.court-side-row {
+  min-height: 0;
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 6px;
+  font-size: 0.74rem;
+}
+.court-side-row b {
+  font-size: 0.74rem;
+}
+.court-side-row small {
+  color: #a3acb6;
+  font-size: 0.72rem;
+}
+.ask-sides {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 10px;
+  border-left: 3px solid #e0a13a;
+  background: #2a2417;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+.ask-sides p {
+  margin: 0;
+}
+.ask-sides div {
+  display: flex;
+  gap: 8px;
+}
+.segment-list-title {
+  height: auto;
+  padding: 6px 10px;
+}
+.segment-filter {
+  display: flex;
+  gap: 4px;
+}
+.segment-filter button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #aab2bb;
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+.segment-filter button[aria-pressed='true'] {
+  background: #2c3239;
+  color: #fff;
+}
+.match-menu {
+  width: 270px;
+}
+.match-menu > small {
+  padding: 0 12px;
+  color: #a3acb6;
+  font-size: 0.72rem;
+}
+.set-divider {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  font-size: 0.74rem;
+}
+.segment-row {
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.segment-main {
+  min-height: 48px;
+  gap: 2px;
+  padding: 6px 10px;
+}
+.segment-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 58px;
+  gap: 10px;
+}
+.segment-heading strong {
+  font-size: 0.8rem;
+}
+.score-at-rally {
+  color: #aab2bb;
+  font-size: 0.76rem;
+}
+.segment-winner {
+  overflow: hidden;
+  color: #f1f3f5;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.segment-winner.nobody {
+  color: #929ba4;
+  font-weight: 500;
+}
+.segment-row small {
+  font-size: 0.72rem;
+}
+.segment-row small.needs {
+  color: #e8b45c;
+}
+.segment-actions {
+  grid-row: auto;
+  grid-column: 1;
+  flex-direction: row;
+  justify-content: flex-end;
+  padding: 0 8px 6px;
+  border-left: 0;
+}
+.mode-switch button {
+  min-height: 36px;
+  font-size: 0.78rem;
+}
+.side-swap-marker__copy strong,
+.set-result-marker strong {
+  font-size: 0.74rem;
+}
+.side-swap-marker__copy small,
+.set-result-marker small {
+  font-size: 0.7rem;
+}
+.ask-sides div button:first-child {
+  color: #14181c;
+}
+.segment-actions button {
+  font-size: 0.74rem;
 }
 </style>

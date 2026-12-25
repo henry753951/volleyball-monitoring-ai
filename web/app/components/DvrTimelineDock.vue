@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AnnotationRallySnapshot, BallEventValue } from '@volleyball-monitoring/contracts'
-import { Activity, Bot, CircleDotDashed, Trophy, UserRound } from 'lucide-vue-next'
+import { Trophy } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { CaptureTimeline } from '~/lib/coreDomain'
 import type { CapturePlaybackMode } from '~/lib/mediaTimeline'
@@ -53,6 +53,8 @@ const props = defineProps<{
     outcomeLabel?: string | null
     outcomeSide?: 'left' | 'right' | null
     outcomeTeamLabel?: string | null
+    /** Why a person should look at it. */
+    review?: string | null
     startCaptureTimeUs: string
     endCaptureTimeUs: string
     reservedByPeer?: boolean
@@ -1069,7 +1071,7 @@ defineExpose({ focusCursor, focusRange, resetView })
       />
     </div>
     <div class="lane-row clip-lane">
-      <span class="lane-label">片段</span>
+      <span class="lane-label">每一球</span>
       <div class="lane-content" @click="timelineSelection.clear()">
         <div
           v-if="aiOpenRail"
@@ -1095,6 +1097,7 @@ defineExpose({ focusCursor, focusRange, resetView })
             {
               'peer-reservation': segment.reservedByPeer,
               selected: selectedSegmentId === segment.id,
+              'needs-check': segment.review,
             },
           ]"
           :style="{
@@ -1159,29 +1162,6 @@ defineExpose({ focusCursor, focusRange, resetView })
             ></strong
           >
           <small>{{ currentMaskStateLabel }}</small>
-        </button>
-        <button
-          v-for="item in visibleDisplayAnalysisSegments"
-          :key="`${item.segment.id}:analysis`"
-          data-timeline-interactive
-          type="button"
-          class="analysis-rail"
-          :class="segmentDensityClass(item.range)"
-          :style="{ left: `${segmentLeft(item.range)}%`, width: `${segmentWidth(item.range)}%` }"
-          :aria-label="`${item.segment.label} · 開啟分析結果 · ${formatBytes(item.segment.analysis?.byteLength ?? '0')}`"
-          @click.stop="timelineSelection.selectAnalysis(item.segment.id)"
-        >
-          <Bot :size="11" /><span>{{ formatBytes(item.segment.analysis?.byteLength ?? '0') }}</span
-          ><UserRound
-            v-if="item.segment.analysis?.capabilities.includes('player_tracking')"
-            :size="11"
-          /><CircleDotDashed
-            v-if="item.segment.analysis?.capabilities.includes('ball_tracking')"
-            :size="11"
-          /><Activity
-            v-if="item.segment.analysis?.capabilities.includes('contact_association')"
-            :size="11"
-          />
         </button>
         <button
           v-for="point in visibleTimelinePointItems"
@@ -1921,5 +1901,9 @@ defineExpose({ focusCursor, focusRange, resetView })
      Let the mask receive the first click and zoom without moving the playhead;
      the individual points become interactive once they have physical space. */
   pointer-events: none;
+}
+.timeline-mask.needs-check {
+  border-color: #e0a13a;
+  background: #5c431a;
 }
 </style>

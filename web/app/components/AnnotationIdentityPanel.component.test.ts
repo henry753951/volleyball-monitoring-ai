@@ -220,7 +220,7 @@ describe('AnnotationIdentityPanel ReID assignments', () => {
       expect.objectContaining({ analysisRunId: 'analysis-1' }),
     )
     expect(wrapper.text()).toContain('球員外觀資料已更新')
-    expect(wrapper.text()).toContain('不會覆蓋人工指派')
+    expect(wrapper.text()).toContain('不會蓋掉人工指定的')
     expect(wrapper.text()).toContain('速度較快')
     expect(wrapper.text()).toContain('耗時較久')
     wrapper.unmount()
@@ -322,11 +322,11 @@ describe('AnnotationIdentityPanel ReID assignments', () => {
 
     const tabs = wrapper.findAll('[role="tab"]')
     expect(tabs.map(tab => tab.text())).toEqual(
-      expect.arrayContaining(['Local 分派2', '人員群組2']),
+      expect.arrayContaining(['這球的球員2', '跨回合同一人2']),
     )
-    await tabs.find(tab => tab.text().includes('人員群組'))!.trigger('click')
+    await tabs.find(tab => tab.text().includes('跨回合同一人'))!.trigger('click')
 
-    expect(wrapper.text()).toContain('群組代表跨片段的追蹤關聯')
+    expect(wrapper.text()).toContain('在不同球裡是同一個人')
     const gidCombobox = wrapper.findAllComponents(UiPlayerCombobox)[1]!
     gidCombobox.vm.$emit('update:modelValue', 'roster-2')
     await flushPromises()

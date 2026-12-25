@@ -19,6 +19,10 @@ export interface StageMoment {
   side: Side
   points: Record<Side, number>
   player: { id: string; jersey: string; name: string } | null
+  /** The figure in the picture that made the hit. */
+  trackId: number | null
+  /** The other team touched it, but could not keep it in play. */
+  touched: boolean
 }
 export interface StagePoint {
   rallyId: string
@@ -137,6 +141,10 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
     const hitter = decisive?.roster_entry_id ? players.get(decisive.roster_entry_id) : undefined
     if (decisive) {
       const at = seconds(decisive)
+      const touched = events.some(
+        event =>
+          seconds(event) > at && event.team_id !== null && event.team_id !== decisive.team_id,
+      )
       moments.push({
         ...base,
         kind: decisive.action_key === 'serve' ? 'ace' : 'spike',
@@ -146,6 +154,8 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
         player: hitter
           ? { id: hitter.roster_entry_id, jersey: hitter.jersey_number, name: hitter.name }
           : null,
+        trackId: decisive.track_id ?? null,
+        touched,
       })
     }
     if (events.length >= LONG_RALLY_CONTACTS) {
@@ -157,6 +167,8 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
         from: Math.max(0, at - LONG_LEAD_S),
         to: at + TAIL_S,
         player: null,
+        trackId: null,
+        touched: false,
       })
     }
     return moments

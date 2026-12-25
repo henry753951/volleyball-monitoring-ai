@@ -9,6 +9,7 @@ export interface RallyHit {
   label: string
   jersey: string | null
   name: string | null
+  playerId: string | null
   teamId: string | null
   kmh: number | null
   /** Where the ball was in the picture, in shares of it. */
@@ -38,6 +39,7 @@ export function rallyHits(
         ball: event.ball?.frame_pos ?? null,
         jersey: identity?.jersey_number ?? null,
         name: identity?.name ?? null,
+        playerId: identity?.roster_entry_id ?? null,
         // Without a name the side of the court still tells the team.
         teamId:
           (identity && teamOfPlayer.get(identity.roster_entry_id)) ??

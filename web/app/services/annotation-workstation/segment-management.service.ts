@@ -93,7 +93,7 @@ export function createSegmentManagementService(options: SegmentManagementService
           isDraft: options.currentDraft(),
           label: options.currentDraft()
             ? '目前片段起'
-            : `第 ${options.sideSwapEffectiveOrdinal()} 回合起`,
+            : `第 ${options.sideSwapEffectiveOrdinal()} 球起`,
           setId: set.id,
           displaySetNumber: set.set_number,
         }
@@ -137,14 +137,14 @@ export function createSegmentManagementService(options: SegmentManagementService
       const receipt = await options.coach.deleteRally(rallyId)
       clearDeletedRallySelection(rallyId)
       await Promise.all([options.refreshMatch(), options.refreshCoach()])
-      success(receipt.abortedJobCount > 0 ? '片段已刪除，處理工作已中止' : '片段與分析資料已刪除')
+      success(receipt.abortedJobCount > 0 ? '已刪除，分析也停掉了' : '已刪除')
       for (const warning of receipt.cleanupWarnings)
         options.feedback.notify({ level: 'warning', title: warning })
     } catch (cause) {
       await Promise.all([options.refreshMatch(), options.refreshCoach()])
       if (cause instanceof GraphQLRequestError && cause.code === 'NOT_FOUND') {
         clearDeletedRallySelection(rallyId)
-        success('片段已刪除，已清除本機殘留')
+        success('已刪除')
       } else {
         throw error(cause, '無法刪除片段')
       }
@@ -158,13 +158,13 @@ export function createSegmentManagementService(options: SegmentManagementService
     deletePending.value = true
     try {
       if (!preserveKeyPoints) {
-        throw new Error('目前只支援保留 Keypoint 的分析重設')
+        throw new Error('只能保留擊球來重設')
       }
       const receipt = await options.coach.deleteRallyAnalysis(rallyId)
       options.room.forgetRally(rallyId)
       await Promise.all([options.refreshMatch(), options.refreshCoach()])
       await options.timeline.selectHistorical(rallyId, '0')
-      success('分析資料已刪除；片段已回到待送出狀態，START／END 與 Keypoint 已保留')
+      success('分析已刪除，這球要再送出一次')
       for (const warning of receipt.cleanupWarnings)
         options.feedback.notify({ level: 'warning', title: warning })
     } catch (cause) {
@@ -196,7 +196,7 @@ export function createSegmentManagementService(options: SegmentManagementService
       const last = completed.at(-1)
       if (last) {
         await options.timeline.selectHistorical(last.rallyId, '0')
-        success(`已刪除 ${completed.length} 個片段的分析：START／END 與 Keypoint 已保留`)
+        success(`已刪除 ${completed.length} 個片段的分析`)
       }
       if (failed.length) {
         options.feedback.notify({
@@ -216,9 +216,9 @@ export function createSegmentManagementService(options: SegmentManagementService
     if (!targets.length || deletePending.value) return
     options.confirmation.open({
       id: 'rally-analysis-batch-reset',
-      title: `刪除 ${targets.length} 個片段的分析`,
-      message: `確認後會永久刪除這 ${targets.length} 個片段的 submission、裁切檔與分析資料，再還原成待送出草稿；START／END、Keypoint 與人工球種都會保留。`,
-      confirmLabel: `刪除 ${targets.length} 個分析`,
+      title: `清掉 ${targets.length} 球的分析`,
+      message: `這 ${targets.length} 球的影片片段和分析會永久刪除，之後每一球都要再送出一次。開頭、結尾和人工標的擊球會留著。`,
+      confirmLabel: `清掉 ${targets.length} 球`,
       danger: true,
       onConfirm: () => resetAnalysisBatch(targets),
     })
@@ -227,10 +227,9 @@ export function createSegmentManagementService(options: SegmentManagementService
   function requestAnalysisDelete(rallyId: string, submissionId: string) {
     options.confirmation.open({
       id: 'rally-analysis-delete',
-      title: '刪除分析並保留標記',
-      message:
-        '會永久刪除 submission、裁切檔與分析資料，片段則回到待送出狀態；START／END、Keypoint 與人工球種都會保留。',
-      confirmLabel: '刪除分析，保留 Keypoint',
+      title: '只刪這球的分析',
+      message: '影片片段和分析會永久刪除，這球要再送出一次。開頭、結尾和人工標的擊球都會留著。',
+      confirmLabel: '只刪分析',
       danger: true,
       onConfirm: () => removeAnalysis(rallyId, submissionId, true),
     })
@@ -278,14 +277,14 @@ export function createSegmentManagementService(options: SegmentManagementService
       targetSubmissionId === undefined ? options.selectedSubmissionId() : targetSubmissionId
     options.confirmation.open({
       id: 'rally-delete',
-      title: '刪除片段內容',
+      title: '刪除這球',
       message: submissionId
-        ? '選擇要刪除的範圍。刪除整個片段會永久移除所有標記；只刪除分析則會保留 START／END 與 Keypoint，並回到待送出狀態。'
-        : '此片段與相關資料會永久刪除；若仍在處理，工作會先中止。此動作無法復原。',
-      confirmLabel: '刪除整個片段',
+        ? '整球刪掉後就不能復原，比分會跟著重算。只刪分析會留下開頭、結尾和人工標的擊球，要再送出一次。'
+        : '這球會永久刪除，不能復原。',
+      confirmLabel: '整球刪掉',
       ...(submissionId
         ? {
-            secondaryLabel: '刪除分析，保留 Keypoint',
+            secondaryLabel: '只刪分析',
             onSecondary: () => requestAnalysisDelete(rallyId, submissionId),
           }
         : {}),
@@ -317,7 +316,7 @@ export function createSegmentManagementService(options: SegmentManagementService
     options.confirmation.open({
       id: `next-set-${side}`,
       title: '開啟新一局',
-      message: `目前選取的${target?.label ?? '回合'}會標記為本局最後一回合，由${team.name}勝局。下一個回合起比分從 0 : 0 重新計算；這不會改動影片 PTS 或原始標註。若標錯，可直接刪除該局勝局結果。`,
+      message: `這球是這一局的最後一球，${team.name} 贏。下一球從 0:0 開始。標錯可以刪掉這個結果。`,
       confirmLabel: '確認並開始',
       onConfirm: () => startNextSet(team.id, target),
     })
@@ -381,7 +380,7 @@ export function createSegmentManagementService(options: SegmentManagementService
       id: 'swap-segment-sides',
       title: `從${target.label}對調左右`,
       message:
-        '這會建立新的場地左右邊界：選取回合與之後的所有回合都套用反轉後的左右隊伍。之後仍可在另一個回合再次對調，且不會改動 PTS、球點或追蹤座標。',
+        '從這球開始，之後每一球的左右隊伍都反過來，得分也跟著換隊。之後還可以從另一球再對調。',
       confirmLabel: '對調左右',
       onClose: () => {
         sideSwapConfirmationPending.value = false
@@ -400,14 +399,14 @@ export function createSegmentManagementService(options: SegmentManagementService
       expectedLeftTeamId: rally.submission.left_team_id,
       expectedRightTeamId: rally.submission.right_team_id,
       isDraft: false,
-      label: `第 ${options.displayOrdinalFor?.(rally.id) ?? rally.display_ordinal} 回合起`,
+      label: `第 ${options.displayOrdinalFor?.(rally.id) ?? rally.display_ordinal} 球起`,
       setId: rally.set_id,
     }
     options.confirmation.open({
       id: 'swap-rally-sides',
       title: `從第 ${options.displayOrdinalFor?.(rally.id) ?? rally.display_ordinal} 回合起對調左右`,
       message:
-        '選取回合與之後的所有回合都會套用新的左右隊伍。這不會改動原始 PTS、球點或追蹤座標；之後仍可從其他回合再次切換。',
+        '從這球開始，之後每一球的左右隊伍都反過來，得分也跟著換隊。之後還可以從另一球再對調。',
       confirmLabel: '對調左右',
       onClose: () => {
         sideSwapConfirmationPending.value = false
@@ -425,7 +424,7 @@ export function createSegmentManagementService(options: SegmentManagementService
       const placement = await options.coach.updateRallyPlacement(input)
       await options.refreshCoach()
       options.closePlacement()
-      success(`已調整為第 ${placement.displaySetNumber} 局 · 回合 ${placement.displayOrdinal}`)
+      success(`已調整為第 ${placement.displaySetNumber} 局 第 ${placement.displayOrdinal} 球`)
     } catch (cause) {
       options.feedback.notify({
         level: 'error',

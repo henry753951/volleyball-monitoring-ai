@@ -154,6 +154,8 @@ type Mutation {
   requestReidJerseySuggestions(analysisRunId: ID!, runId: ID!): JSON!
   retryProcessing(input: RetryProcessingInput!): ProcessingState!
   setAutoScan(captureSessionId: ID!, enabled: Boolean!, matchId: ID!): Boolean!
+  setRallyCut(captureTimeUs: String!, edge: String!, rallyId: ID!): Rally!
+  setRallyPoint(point: String!, rallyId: ID!): Rally!
   startCapture(input: StartCaptureInput!): CaptureSession!
   startNextSet(input: StartNextSetInput!): MatchSet!
   startRallyScan(automatic: Boolean, captureSessionId: ID!, matchId: ID!): ID!

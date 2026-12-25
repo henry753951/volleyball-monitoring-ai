@@ -71,7 +71,11 @@ export function replayTouches(replay: CoachRallyReplay | null): ReplayTouch[] {
       frame: Number(event.resolved_frame_index ?? event.anchor_frame_index),
       seconds: Number(event.anchor_time_us) / 1_000_000,
       group: landing ? 'other' : hitGroup(type.key),
-      label: landing ? '落點' : type.label,
+      label: landing
+        ? '落點'
+        : index === 0 && type.key === 'serve_receive'
+          ? '接發（沒抓到發球）'
+          : type.label,
       result: landing || !result ? null : result === 'success' ? '成功' : '失敗',
       landing,
       person: identity

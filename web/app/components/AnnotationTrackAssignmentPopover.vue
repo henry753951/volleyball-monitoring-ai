@@ -177,7 +177,7 @@ function requestTrackAssignment(rosterEntryId: string | null) {
           >
             <b>與 {{ candidate.gidLabel }} 交換球員</b
             ><small
-              >最近出現在第 {{ candidate.setNumber }} 局 · 回合 {{ candidate.rallyOrdinal }}</small
+              >最近出現在第 {{ candidate.setNumber }} 局 第 {{ candidate.rallyOrdinal }} 球</small
             >
           </button>
         </template>

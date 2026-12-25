@@ -9,7 +9,7 @@ import {
 } from '../media/clip-timing-coverage.js'
 import type { MediaObjectReader } from '../media/playback-domain.js'
 import { resolveEffectiveContactFrame } from './effective-contact-frame.js'
-import { projectCanonicalMatch } from './canonical-match-projection.js'
+import { POINT_BY_HAND, projectCanonicalMatch } from './canonical-match-projection.js'
 
 interface CoachDashboardDependencies {
   timingManifestReader?: MediaObjectReader
@@ -579,6 +579,7 @@ export async function getCoachMatchState(
                   scoring_court_side: projection?.scoringCourtSide ?? null,
                   scoring_team_id: projection?.scoringTeamId ?? null,
                   scoring_basis: projection?.scoringBasis ?? null,
+                  point_by_hand: rally.activeSubmission.autoScoringBasis === POINT_BY_HAND,
                   set_id: rally.set.id,
                   set_number: projection?.setNumber ?? 1,
                   left_score_after: projection?.officialLeftScoreAfter ?? 0,

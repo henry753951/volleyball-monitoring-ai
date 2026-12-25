@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { StageClipState, StageLayers, TeamColors } from '~/lib/stageLink'
+import type { StageClipState, StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 
 /** One stretch of a rally clip. It slows down around the hit that matters. */
@@ -26,6 +26,7 @@ const props = withDefaults(
       layers: StageLayers
       colors: TeamColors
       level: number
+      only?: StageFocus | null
     } | null
   }>(),
   { hit: undefined, decidedAt: undefined, active: true, overlay: null },

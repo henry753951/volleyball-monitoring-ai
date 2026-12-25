@@ -44,6 +44,8 @@ import {
 } from '~/lib/dvrTimeline'
 import { useAnnotationWorkstationViewState } from '~/composables/useAnnotationWorkstationViewState'
 import { capturePlaybackMode, clampLiveEdgeTarget } from '~/lib/mediaTimeline'
+import { liveCaptureId } from '~/utils/stagePresentation'
+import { scoreProgressText } from '~/utils/scoreProgress'
 import { decidePlaybackContinuation, nextPlayableRangeAfter } from '~/lib/playbackContinuation'
 import {
   bufferedSecondsAhead,
@@ -885,7 +887,7 @@ const selectedSideSwapTarget = computed<SideSwapTarget | null>(() => {
       expectedRightTeamId: selectedDraft.right_team_id,
       displaySetNumber: selectedDraft.display_set_number,
       isDraft: true,
-      label: `第 ${displayOrdinalFor(selectedDraft.id)} 回合起`,
+      label: `第 ${displayOrdinalFor(selectedDraft.id)} 球起`,
       setId: selectedDraft.set_id,
     }
   }
@@ -901,7 +903,7 @@ const selectedSideSwapTarget = computed<SideSwapTarget | null>(() => {
       expectedRightTeamId: selectedRally.submission.right_team_id,
       displaySetNumber: selectedRally.display_set_number,
       isDraft: false,
-      label: `第 ${displayOrdinalFor(selectedRally.id)} 回合起`,
+      label: `第 ${displayOrdinalFor(selectedRally.id)} 球起`,
       setId: selectedRally.set_id,
     }
   }
@@ -914,7 +916,7 @@ const selectedSideSwapTarget = computed<SideSwapTarget | null>(() => {
       expectedRightTeamId: currentDraft.right_team_id,
       displaySetNumber: currentDraft.display_set_number,
       isDraft: true,
-      label: `第 ${displayOrdinalFor(currentDraft.id)} 回合起`,
+      label: `第 ${displayOrdinalFor(currentDraft.id)} 球起`,
       setId: currentDraft.set_id,
     }
   }
@@ -926,7 +928,7 @@ const selectedSideSwapTarget = computed<SideSwapTarget | null>(() => {
       expectedRightTeamId: rightTeamId.value,
       displaySetNumber: currentSet.value.set_number,
       isDraft: false,
-      label: `第 ${sideSwapEffectiveOrdinal.value} 回合起`,
+      label: `第 ${sideSwapEffectiveOrdinal.value} 球起`,
       setId: currentSet.value.id,
     }
   }
@@ -1495,6 +1497,16 @@ const liveTarget = computed(() =>
     ? clampLiveEdgeTarget(timelineEndTarget.value, timeline.value?.availableRanges ?? [])
     : null,
 )
+/** Marking by hand is for a rally the AI missed; its tools only show while they are used. */
+const manualMode = ref(false)
+const marksByHand = computed(
+  () => manualMode.value || editableDraftState.value || hasActiveLocalSegment.value,
+)
+async function editHits() {
+  inspectorTab.value = 'analysis'
+  await nextTick()
+  if (!analysisRevisionMode.value) void workstationActions.execute('analysis.enter-revision')
+}
 function moveCut(edge: 'start' | 'end') {
   const rally = selectedSubmittedRally.value
   if (rally && visualPlayhead.value)
@@ -1634,14 +1646,14 @@ const syncNeedsAttention = computed(
 )
 const syncLabel = computed(() =>
   annotationResyncing.value
-    ? 'WS 重新同步中'
+    ? '重新同步中'
     : annotation.outboxNeedsConfirmation.value
-      ? 'WS 需重新同步'
+      ? '需要重新同步'
       : ['connecting', 'reconnecting'].includes(annotation.connection.value)
-        ? 'WS 連線中'
+        ? '連線中'
         : annotation.connection.value === 'ready'
-          ? 'WS 正常'
-          : 'WS 離線',
+          ? '連線正常'
+          : '沒有連線',
 )
 const displayTimecode = computed(() =>
   formatTimelinePosition(visualPlayhead.value, timeline.value?.captureStartTimeUs),
@@ -3093,7 +3105,7 @@ watch(
       if (!shouldNotify) continue
       const rally = coach.data.value?.match.rallies.find(item => item.id === update.rally_id)
       const title = rally
-        ? `第 ${rally.display_set_number} 局 · 回合 ${displayOrdinalFor(rally.id)} 處理失敗`
+        ? `第 ${rally.display_set_number} 局 第 ${displayOrdinalFor(rally.id)} 球 處理失敗`
         : '片段處理失敗'
       const description =
         typeof update.error?.message === 'string'
@@ -3413,8 +3425,12 @@ onBeforeUnmount(() => {
                 selectedAnalysisHit ? `第 ${selectedAnalysisHit.sequence_index + 1} 球` : null
               "
             />
-            <div class="viewer-frame-index" aria-label="目前畫格索引">
-              <span>FRAME IDX</span>
+            <div
+              v-if="displayFrameIndex !== '—'"
+              class="viewer-frame-index"
+              aria-label="目前第幾格"
+            >
+              <span>第幾格</span>
               <code>{{ displayFrameIndex }}</code>
             </div>
             <button
@@ -3422,7 +3438,7 @@ onBeforeUnmount(() => {
               class="viewer-overlay-toggle"
               :class="{ active: annotationOverlayEnabled }"
               :aria-pressed="annotationOverlayEnabled"
-              :title="annotationOverlayEnabled ? '關閉分析 Overlay' : '開啟分析 Overlay'"
+              :title="annotationOverlayEnabled ? '關掉 AI 圖層' : '打開 AI 圖層'"
               @click="
                 workstationActions.execute(
                   'visualization.toggle-overlay',
@@ -3432,7 +3448,7 @@ onBeforeUnmount(() => {
             >
               <Eye v-if="annotationOverlayEnabled" :size="14" />
               <EyeOff v-else :size="14" />
-              <span>Overlay</span>
+              <span>AI 圖層</span>
             </button>
             <div v-if="!descriptor && !omeLiveSource" class="stage-empty">
               <strong>{{ mediaEmptyLabel }}</strong
@@ -3487,6 +3503,12 @@ onBeforeUnmount(() => {
           :analysis-run-id="editorSelectedAnalysisRunId"
           :set-numbers="coach.data.value?.match.sets.map(set => set.set_number) ?? [1]"
           :teams="coach.data.value?.match.teams ?? []"
+          :sides-by="coach.data.value?.match.sides_by"
+          :score-note="
+            coach.data.value && liveCaptureId(coach.data.value.match)
+              ? scoreProgressText(coach.data.value.match)
+              : null
+          "
           :format-rally-duration="rally => formatDuration(rallyDisplayDuration(rally))"
           @select-track="handleIdentityTrackSelect"
         >
@@ -3532,7 +3554,6 @@ onBeforeUnmount(() => {
         "
         :processing="selectedSubmissionPending || correctionSubmitting ? null : activeProcessing"
         :correction-active="selectedCorrectionDraft"
-        :correction-block-reason="correctionBlockReason"
         :submission-pending="selectedSubmissionPending || correctionSubmitting"
         :submitted-selected="Boolean(selectedSubmittedRally) && !selectedCorrectionDraft"
         :clip-selected="clipSelected"
@@ -3552,7 +3573,6 @@ onBeforeUnmount(() => {
           nextSegment: formatBindingForDisplay(shiftedHotkeyBinding(bindings.key_point_next)),
         }"
         @focus-cursor="focusTimelineCursor"
-        @set-cut="moveCut"
       />
       <DvrTimelineDock
         ref="timelineDock"
@@ -3601,11 +3621,26 @@ onBeforeUnmount(() => {
           />
         </template>
       </DvrTimelineDock>
+      <AnnotationReviewStrip
+        v-if="!marksByHand"
+        :rally="selectedCorrectionDraft ? null : (selectedSubmittedRally ?? null)"
+        :rallies="visibleSubmittedRallies"
+        :teams="coach.data.value?.match.teams ?? []"
+        :duration="formatDuration(activeContextDuration)"
+        :cursor-available="Boolean(visualPlayhead)"
+        :hits-available="editorMappingAvailable"
+        @set-cut="moveCut"
+        @hits="editHits"
+        @manual="manualMode = true"
+      />
       <AnnotationCommandStrip
+        v-else
         :bindings="bindings"
         :left-team-label="commandLeftTeamLabel"
         :right-team-label="commandRightTeamLabel"
         :service-mode="hasActiveLocalSegment ? 'end' : 'start'"
+        :leavable="manualMode && !editableDraftState"
+        @leave="manualMode = false"
       />
     </footer>
     <ClipDownloadDialog
@@ -4779,7 +4814,7 @@ onBeforeUnmount(() => {
   grid-template-columns: auto minmax(280px, 1fr) auto;
 }
 .editor-shell {
-  grid-template-rows: 44px minmax(0, 1fr) 320px;
+  grid-template-rows: 44px minmax(0, 1fr) 262px;
 }
 .editor-body {
   display: flex !important;
@@ -4979,7 +5014,7 @@ onBeforeUnmount(() => {
 }
 @media (max-height: 760px) {
   .editor-shell {
-    grid-template-rows: 42px minmax(0, 1fr) 280px;
+    grid-template-rows: 42px minmax(0, 1fr) 256px;
   }
 }
 </style>

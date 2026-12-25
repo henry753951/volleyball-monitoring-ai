@@ -159,7 +159,7 @@ function handleTrackRowKeydown(
             :class="{ active: displayMode === 'local' }"
             @click="displayMode = 'local'"
           >
-            <ListTree :size="13" />Local 分派<b>{{ assignment.view.model.tracks.length }}</b>
+            <ListTree :size="13" />這球的球員<b>{{ assignment.view.model.tracks.length }}</b>
           </button>
           <button
             type="button"
@@ -168,19 +168,19 @@ function handleTrackRowKeydown(
             :class="{ active: displayMode === 'group' }"
             @click="displayMode = 'group'"
           >
-            <UsersRound :size="13" />人員群組<b>{{ assignment.view.model.gidGroups.length }}</b>
+            <UsersRound :size="13" />跨回合同一人<b>{{ assignment.view.model.gidGroups.length }}</b>
           </button>
         </div>
         <div class="identity-progress" aria-label="球員指派進度">
           <span
-            ><b>{{ assignmentCount }}</b> / {{ assignment.view.model.tracks.length }} 已指派</span
+            ><b>{{ assignmentCount }}</b> / {{ assignment.view.model.tracks.length }} 知道是誰</span
           >
           <small>
-            {{ manualCount }} 筆人工指派
+            {{ manualCount }} 位是人工指定
             <template v-if="pendingEvidenceCount">
-              · {{ pendingEvidenceCount }} 筆等待 ReID</template
+              · {{ pendingEvidenceCount }} 筆還在比對</template
             >
-            · 未標記不影響後續操作
+            · 沒指定也不影響其他功能
           </small>
         </div>
         <button
@@ -198,57 +198,61 @@ function handleTrackRowKeydown(
             :size="15"
           />
           <ScanText v-else :size="15" />
-          <span><b>背號感知</b><small>產生差異建議，不會自動覆寫</small></span>
+          <span><b>再讀一次背號</b><small>只給建議，你按了才會改</small></span>
           <Sparkles :size="13" />
         </button>
-        <div class="identity-job-heading">
-          <b>配對結果不準確？</b>
-          <small>重新辨識只會更新系統建議，不會覆蓋人工指派</small>
-        </div>
-        <div class="identity-job-actions" aria-label="重新辨識球員">
-          <button
-            type="button"
-            class="identity-auto"
-            :disabled="!workstation.actions.state('identity.association-rerun').value.enabled"
-            :title="
-              workstation.actions.state('identity.association-rerun').value.reason ?? undefined
-            "
-            @click="workstation.actions.execute('identity.association-rerun')"
-          >
-            <LoaderCircle
-              v-if="assignment.state.reidJobAction === 'association'"
-              class="spin"
-              :size="13"
-            /><RefreshCw v-else :size="13" />
-            <span>
-              <b>用現有資料再配對</b>
-              <small>沿用目前球員外觀資料，速度較快</small>
-            </span>
-          </button>
-          <button
-            type="button"
-            class="identity-auto"
-            :disabled="!workstation.actions.state('identity.feature-rebuild').value.enabled"
-            :title="workstation.actions.state('identity.feature-rebuild').value.reason ?? undefined"
-            @click="workstation.actions.execute('identity.feature-rebuild')"
-          >
-            <LoaderCircle
-              v-if="assignment.state.reidJobAction === 'feature'"
-              class="spin"
-              :size="13"
-            /><Database v-else :size="13" />
-            <span>
-              <b>重新分析外觀再配對</b>
-              <small>重新分析此片段的球員外觀，耗時較久</small>
-            </span>
-          </button>
-        </div>
+        <details class="identity-again">
+          <summary>認錯很多？重新比對</summary>
+          <div class="identity-job-heading">
+            <small>不會蓋掉人工指定的</small>
+          </div>
+          <div class="identity-job-actions" aria-label="重新辨識球員">
+            <button
+              type="button"
+              class="identity-auto"
+              :disabled="!workstation.actions.state('identity.association-rerun').value.enabled"
+              :title="
+                workstation.actions.state('identity.association-rerun').value.reason ?? undefined
+              "
+              @click="workstation.actions.execute('identity.association-rerun')"
+            >
+              <LoaderCircle
+                v-if="assignment.state.reidJobAction === 'association'"
+                class="spin"
+                :size="13"
+              /><RefreshCw v-else :size="13" />
+              <span>
+                <b>用現有資料再配對</b>
+                <small>沿用目前球員外觀資料，速度較快</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="identity-auto"
+              :disabled="!workstation.actions.state('identity.feature-rebuild').value.enabled"
+              :title="
+                workstation.actions.state('identity.feature-rebuild').value.reason ?? undefined
+              "
+              @click="workstation.actions.execute('identity.feature-rebuild')"
+            >
+              <LoaderCircle
+                v-if="assignment.state.reidJobAction === 'feature'"
+                class="spin"
+                :size="13"
+              /><Database v-else :size="13" />
+              <span>
+                <b>重新分析外觀再配對</b>
+                <small>重新分析此片段的球員外觀，耗時較久</small>
+              </span>
+            </button>
+          </div>
+        </details>
       </div>
       <p class="mapping-hint">
         {{
           displayMode === 'local'
-            ? '逐一確認每個 Local ID 的球員；點擊項目可回到它出現的回合。'
-            : '群組代表跨片段的追蹤關聯；球員指派會套用到群組中的 Local ID。'
+            ? 'AI 看背號認出的球員會先填好，認錯再改。點一列會跳到這位球員出現的地方。'
+            : 'AI 認為在不同球裡是同一個人的，會放在一組；改一次整組都改。'
         }}
       </p>
       <template v-if="displayMode === 'local'">
@@ -402,7 +406,7 @@ function handleTrackRowKeydown(
       </template>
       <template v-else>
         <p v-if="!gidGroups.length" class="identity-empty">
-          此片段尚無可用的人員群組，請改用 Local 分派。
+          此片段尚無可用的人員群組，請改看「這球的球員」。
         </p>
         <section v-for="group in gidGroups" :key="group.teamId ?? 'unknown'" class="gid-section">
           <header>
@@ -413,7 +417,7 @@ function handleTrackRowKeydown(
             <div class="gid-identity">
               <div class="gid-heading">
                 <strong>{{ row.gidCode }}</strong>
-                <span>{{ row.trackIds.length }} 個 Local ID</span>
+                <span>出現 {{ row.trackIds.length }} 次</span>
               </div>
               <span v-if="row.rosterEntryId" class="gid-player">
                 球員 · {{ assignment.view.model.players.byRosterEntry(row.rosterEntryId)?.name }}
@@ -467,8 +471,8 @@ function handleTrackRowKeydown(
           </div>
         </section>
         <p v-if="assignment.view.model.ungroupedTrackCount" class="identity-required">
-          <CircleHelp :size="13" />另有 {{ assignment.view.model.ungroupedTrackCount }} 個 Local ID
-          尚無人員群組，請在 Local 分派中處理。
+          <CircleHelp :size="13" />另有 {{ assignment.view.model.ungroupedTrackCount }} 位
+          還沒有分組，請在「這球的球員」處理。
         </p>
       </template>
       <p
@@ -959,5 +963,11 @@ function handleTrackRowKeydown(
     animation: none;
     transition: none;
   }
+}
+.identity-again summary {
+  padding: 6px 2px;
+  color: #a3acb6;
+  cursor: pointer;
+  font-size: 0.74rem;
 }
 </style>

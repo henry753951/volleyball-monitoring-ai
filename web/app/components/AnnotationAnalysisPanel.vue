@@ -93,7 +93,7 @@ const playerStateLabel = computed(() =>
 )
 
 function hitTimeLabel(hit: AnalysisHitListItem) {
-  if (!hit.captureTimeUs) return `Frame ${hit.frameIndex}`
+  if (!hit.captureTimeUs) return `第 ${hit.frameIndex} 格`
   const matchTime = formatTimelinePosition(hit.captureTimeUs, props.timelineOriginCaptureTimeUs)
   const clipTime = formatTimelinePosition(hit.captureTimeUs, props.clipStartCaptureTimeUs)
   return `場次 ${matchTime} · 片段 +${clipTime} · F${hit.frameIndex}`
@@ -119,7 +119,7 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
       <header class="review-status">
         <span
           ><Cloud v-if="connection === 'ready'" :size="14" /><CloudOff v-else :size="14" />{{
-            connection === 'ready' ? '分析修正已連線' : '重新連線中'
+            connection === 'ready' ? '可以修改' : '重新連線中'
           }}</span
         >
         <span class="save-state"
@@ -130,7 +130,7 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
             saving
               ? '處理中'
               : !revisionMode
-                ? '唯讀'
+                ? '只能看'
                 : dirtyCount
                   ? `${dirtyCount} 項尚未套用`
                   : reviewStatus === 'approved'
@@ -150,9 +150,9 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
           :title="workstation.actions.state('analysis.enter-revision').value.reason ?? undefined"
           @click="execute('analysis.enter-revision')"
         >
-          <PencilLine :size="14" />進入修訂模式
+          <PencilLine :size="14" />開始修改
         </button>
-        <small>只有這個片段進入修訂後，才能修改擊球、球員、球點與動作。</small>
+        <small>按下去才能改這球的擊球、球員、球的位置和動作。</small>
       </div>
       <div v-else class="review-workflow" aria-label="分析審核流程">
         <button
@@ -178,7 +178,7 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
           :title="workstation.actions.state('analysis.recalculate').value.reason ?? undefined"
           @click="execute('analysis.recalculate')"
         >
-          {{ dependenciesPending ? '等待擊球關聯更新…' : '重建結果（不跑 AI）' }}
+          {{ dependenciesPending ? '等待擊球關聯更新…' : '更新結果' }}
         </button>
         <button
           type="button"
@@ -187,7 +187,7 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
           :title="workstation.actions.state('analysis.exit-revision').value.reason ?? undefined"
           @click="execute('analysis.exit-revision')"
         >
-          <LockKeyhole :size="13" />結束修訂
+          <LockKeyhole :size="13" />改完了
         </button>
         <button
           type="button"
@@ -196,7 +196,7 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
           :title="workstation.actions.state('analysis.approve').value.reason ?? undefined"
           @click="execute('analysis.approve')"
         >
-          <Send :size="13" />審核發布
+          <Send :size="13" />確認這版
         </button>
       </div>
 
@@ -206,16 +206,16 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
             <nav v-if="page === 'root'" class="analysis-menu" aria-label="分析結果修改功能">
               <button type="button" class="analysis-menu__item" @click="changePage('hits')">
                 <span class="analysis-menu__icon"><Crosshair :size="17" /></span>
-                <span><strong>擊球時間線</strong><small>檢查每一球與擊球球員</small></span>
+                <span><strong>每次擊球</strong><small>誰打的、什麼動作</small></span>
                 <b>{{ hits.length }}</b
                 ><ChevronRight :size="16" />
               </button>
               <button type="button" class="analysis-menu__item" @click="changePage('ball')">
                 <span class="analysis-menu__icon"><CircleDotDashed :size="17" /></span>
                 <span
-                  ><strong>球點</strong
+                  ><strong>球的位置</strong
                   ><small
-                    >{{ ballStateLabel }} · Frame {{ frameIndex >= 0 ? frameIndex : '—' }}</small
+                    >{{ ballStateLabel }} · 第 {{ frameIndex >= 0 ? frameIndex : '—' }} 格</small
                   ></span
                 >
                 <ChevronRight :size="16" />
@@ -223,8 +223,7 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
               <button type="button" class="analysis-menu__item" @click="changePage('players')">
                 <span class="analysis-menu__icon"><UserRoundCheck :size="17" /></span>
                 <span
-                  ><strong>球員結果</strong
-                  ><small>{{ playerStateLabel }} · 動作與球員外框</small></span
+                  ><strong>球員動作</strong><small>{{ playerStateLabel }} · 動作和框</small></span
                 >
                 <ChevronRight :size="16" />
               </button>
@@ -242,7 +241,7 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
                 </button>
                 <span>
                   <strong>{{
-                    page === 'hits' ? '擊球時間線' : page === 'ball' ? '球點' : '球員結果'
+                    page === 'hits' ? '每次擊球' : page === 'ball' ? '球的位置' : '球員動作'
                   }}</strong>
                   <small>{{
                     page === 'hits'
@@ -267,7 +266,7 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
                   "
                   @click="execute('analysis.add-contact')"
                 >
-                  <Plus :size="14" />在目前畫格新增擊球點
+                  <Plus :size="14" />在這一格新增擊球點
                 </button>
                 <p v-if="!hits.length" class="empty-row">此分析沒有擊球事件。</p>
                 <ol v-else class="hit-list">
@@ -375,7 +374,7 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
                     @click="execute('analysis.restore-contact', hit.keyPointId)"
                   >
                     <RotateCcw :size="12" /><span>{{ hit.label }}</span
-                    ><small>Frame {{ hit.frameIndex }}</small>
+                    ><small>第 {{ hit.frameIndex }} 格</small>
                   </button>
                 </section>
                 <p v-if="selectedHit" class="dependency-note">
@@ -387,7 +386,7 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
                   {{
                     revisionMode
                       ? '播放器上的人工擊球者指派永遠優先。'
-                      : '目前為唯讀；進入修訂模式才會開啟修改工具。'
+                      : '現在只能看；按「開始修改」才能改。'
                   }}
                 </p>
               </section>
@@ -399,7 +398,7 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
                     <dd>F{{ frameIndex >= 0 ? frameIndex : '—' }}</dd>
                   </div>
                   <div>
-                    <dt>球點來源</dt>
+                    <dt>位置來源</dt>
                     <dd>{{ ballStateLabel }}</dd>
                   </div>
                   <div v-if="ballPosition">
@@ -411,7 +410,7 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
                   {{
                     revisionMode
                       ? '修改工具已顯示在播放器上。點一下影片放置球心，也可標記此幀無球或恢復 AI。'
-                      : '目前為唯讀；進入修訂模式才會開啟播放器修改工具。'
+                      : '現在只能看；按「開始修改」才能改。'
                   }}
                 </p>
               </section>
@@ -433,15 +432,15 @@ function execute(actionId: WorkstationActionId, payload?: unknown) {
                     </dd>
                   </div>
                   <div>
-                    <dt>球員外框</dt>
-                    <dd>{{ hasBboxOverride ? '人工外框' : 'AI 自動' }}</dd>
+                    <dt>球員的框</dt>
+                    <dd>{{ hasBboxOverride ? '人工畫的框' : 'AI 自動' }}</dd>
                   </div>
                 </dl>
                 <p>
                   {{
                     revisionMode
-                      ? '選取球員後，使用播放器上的工具修改逐幀動作或重畫外框。'
-                      : '目前為唯讀；進入修訂模式後才能修改動作或外框。'
+                      ? '選取球員後，使用播放器上的工具改每一格的動作或重畫框。'
+                      : '現在只能看；按「開始修改」才能改。'
                   }}
                 </p>
               </section>

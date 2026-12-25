@@ -78,12 +78,13 @@ function mountBar(
 }
 
 describe('AnnotationTransportBar', () => {
-  it('reveals clip actions only after a clip is selected', async () => {
-    const { wrapper, execute } = mountBar()
+  it('shows clip tools only for a clip that is being marked by hand', async () => {
+    const { wrapper } = mountBar({ props: { draftSelected: false } })
     expect(wrapper.find('[aria-label="片段工具"]').exists()).toBe(false)
-    await wrapper.setProps({ clipSelected: true })
-    await wrapper.find('[aria-label="刪除片段內容"]').trigger('click')
-    expect(execute).toHaveBeenCalledWith('segment.delete-processing')
+    await wrapper.setProps({ clipSelected: true, submittedSelected: true })
+    expect(wrapper.find('[aria-label="片段工具"]').exists()).toBe(false)
+    await wrapper.setProps({ draftSelected: true, submittedSelected: false })
+    expect(wrapper.find('[aria-label="片段工具"]').exists()).toBe(true)
   })
 
   it('keeps key-point deletion separate from clip deletion', async () => {
@@ -96,12 +97,12 @@ describe('AnnotationTransportBar', () => {
   it('puts physical previous and next segment buttons in the context status bar', async () => {
     const { wrapper, execute } = mountBar()
 
-    await wrapper.get('[aria-label="上一個片段"]').trigger('click')
-    await wrapper.get('[aria-label="下一個片段"]').trigger('click')
+    await wrapper.get('[aria-label="上一球"]').trigger('click')
+    await wrapper.get('[aria-label="下一球"]').trigger('click')
 
     expect(execute).toHaveBeenNthCalledWith(1, 'media.segment-previous')
     expect(execute).toHaveBeenNthCalledWith(2, 'media.segment-next')
-    expect(wrapper.get('[aria-label="片段導覽"]').element.parentElement?.className).toContain(
+    expect(wrapper.get('[aria-label="前後球"]').element.parentElement?.className).toContain(
       'transport-context',
     )
   })
@@ -155,17 +156,9 @@ describe('AnnotationTransportBar', () => {
     expect(execute).toHaveBeenCalledWith('media.set-rate', 0.5)
   })
 
-  it('renders the action-manager reason for disabled downloads', async () => {
-    const { wrapper } = mountBar({
-      props: { clipSelected: true },
-      disabled: { 'clip.download': '片段尚未完成剪切' },
-    })
-    expect(wrapper.get('[aria-label="下載片段"]').attributes('disabled')).toBeDefined()
-  })
-
   it('emits a cursor-focus request when the PTS indicator is clicked', async () => {
     const { wrapper } = mountBar()
-    await wrapper.get('[aria-label="回到目前 PTS 游標並置中時間軸"]').trigger('click')
+    await wrapper.get('[aria-label="把時間軸移到播放位置"]').trigger('click')
     expect(wrapper.emitted('focus-cursor')).toHaveLength(1)
   })
 })

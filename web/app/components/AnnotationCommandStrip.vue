@@ -15,11 +15,14 @@ const props = withDefaults(
     serviceMode?: 'start' | 'end'
     leftTeamLabel?: string | null
     rightTeamLabel?: string | null
+    /** Nothing has been marked yet, so it can be closed again. */
+    leavable?: boolean
   }>(),
   {
     serviceMode: 'start',
   },
 )
+const emit = defineEmits<{ leave: [] }>()
 const workstation = useAnnotationWorkstationService()
 const segmentCommand = ANNOTATION_COMMANDS.find(command => command.action === 'service')!
 const pointCommands = ANNOTATION_COMMANDS.filter(command =>
@@ -35,7 +38,7 @@ function execute(action: AnnotationAction) {
 }
 
 function label(action: AnnotationAction, fallback: string) {
-  if (action === 'service') return props.serviceMode === 'end' ? '結束片段' : '開始片段'
+  if (action === 'service') return props.serviceMode === 'end' ? '這球結束' : '這球開始'
   if (action === 'close_left' && props.leftTeamLabel) return `左側 ${props.leftTeamLabel} 得分`
   if (action === 'close_right' && props.rightTeamLabel) return `右側 ${props.rightTeamLabel} 得分`
   return fallback
@@ -92,7 +95,14 @@ function label(action: AnnotationAction, fallback: string) {
       </div>
     </div>
     <i class="command-divider" aria-hidden="true" />
+    <small v-if="leavable && reason(segmentCommand.action)" class="why">{{
+      reason(segmentCommand.action)
+    }}</small>
+    <UiButton v-if="leavable" variant="secondary" class="settings-command" @click="emit('leave')"
+      >不手動標了</UiButton
+    >
     <UiButton
+      v-else
       variant="secondary"
       class="settings-command"
       @click="workstation.actions.execute('visualization.open-settings', 'hotkeys')"
@@ -209,5 +219,10 @@ function label(action: AnnotationAction, fallback: string) {
 .command-strip :deep(.command-outcome) {
   border-color: #3f3f46;
   background: #141416;
+}
+.why {
+  max-width: 190px;
+  color: #e3b667;
+  font-size: 0.74rem;
 }
 </style>

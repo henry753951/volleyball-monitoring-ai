@@ -326,8 +326,6 @@ describe('DvrTimelineDock mounted interactions', () => {
     })
     expect(w.find('.timeline-mask.historical').classes()).toContain('density-micro')
     expect(w.find('.timeline-mask.historical small').text()).toBe('分析完成')
-    expect(w.find('.analysis-rail').classes()).toContain('density-micro')
-    expect(w.find('.analysis-rail').element.tagName).toBe('BUTTON')
     expect(w.findAll('.keypoint-dot')).toHaveLength(3)
     expect(
       w.findAll('.keypoint-dot').every(point => point.classes().includes('density-micro')),
@@ -467,44 +465,28 @@ describe('DvrTimelineDock mounted interactions', () => {
     expect(w.get('.timeline-mask.historical').classes()).toContain('selected')
     expect(w.get('.timeline-mask.historical').attributes('aria-pressed')).toBe('true')
   })
-  it('opens the analysis tab through the parent segment without a second selection state', async () => {
-    const analyzedSegment = {
-      id: 'analyzed',
-      label: '第 1 局 · 回合 4',
-      startCaptureTimeUs: '1200',
-      endCaptureTimeUs: '1800',
+  it('marks a rally that a person should look at', () => {
+    const segment = (id: string, review: string | null, start: string, end: string) => ({
+      id,
+      label: id,
+      startCaptureTimeUs: start,
+      endCaptureTimeUs: end,
       status: 'analyzed' as const,
-      analysis: {
-        startCaptureTimeUs: '1250',
-        endCaptureTimeUs: '1750',
-        byteLength: '2400000',
-        trackCount: 12,
-        ballPathCount: 1,
-        contactCount: 3,
-        capabilities: ['player_tracking', 'ball_tracking'],
-      },
-    }
+      review,
+    })
     const w = mount(DvrTimelineDock, {
       props: {
         timeline,
         playhead: null,
-        segments: [analyzedSegment],
-        selectedSegmentId: 'analyzed',
+        segments: [segment('a', null, '1100', '1300'), segment('b', '推測', '1500', '1700')],
       },
     })
-    const result = w.get('button.analysis-rail')
-    expect(result.attributes('aria-pressed')).toBeUndefined()
-    expect(result.attributes('aria-label')).toContain('第 1 局 · 回合 4 · 開啟分析結果')
-    expect(result.classes()).not.toContain('selected')
-
-    await result.trigger('click')
-    expect(timelineSelection.selectAnalysis).toHaveBeenCalledWith('analyzed')
-    expect(timelineSelection.selectHistorical).not.toHaveBeenCalled()
-
-    await w.get('.lane-content').trigger('click')
-    expect(timelineSelection.clear).toHaveBeenCalledTimes(1)
+    expect(w.findAll('.timeline-mask').map(item => item.classes('needs-check'))).toEqual([
+      false,
+      true,
+    ])
   })
-  it('keeps the current immutable Rally AI result rail when its duplicate segment mask is suppressed', async () => {
+  it('shows the selected rally once', async () => {
     const current = {
       ...annotation,
       snapshot: { ...annotation.snapshot, annotation_status: 'submitted' as const },
@@ -544,11 +526,6 @@ describe('DvrTimelineDock mounted interactions', () => {
     expect(w.findAll('.keypoint-dot')).toHaveLength(1)
     expect(w.get('.keypoint-dot').attributes('aria-label')).toContain('目前片段 · 發球')
     expect(w.get('.keypoint-dot').attributes('aria-label')).not.toContain('ai-contact')
-    expect(w.findAll('.analysis-rail')).toHaveLength(1)
-    expect(w.find('.analysis-rail').attributes('aria-label')).toContain('開啟分析結果')
-
-    await w.find('.analysis-rail').trigger('click')
-    expect(timelineSelection.selectAnalysis).toHaveBeenCalledWith('rally')
   })
   it('moves the visible playhead to the requested target immediately while cursor sync catches up', async () => {
     const w = mount(DvrTimelineDock, { props: { timeline, playhead: '1750' } })

@@ -11,6 +11,7 @@ export interface OverlayPlayer {
   side: 'home' | 'away'
   jersey: string | null
   name: string | null
+  id: string | null
 }
 export interface StageBox {
   trackId: number
@@ -74,6 +75,7 @@ export function overlayPlayers(
       side: teamId === homeTeamId ? 'home' : 'away',
       jersey: identity?.jersey_number ?? null,
       name: identity?.name ?? null,
+      id: identity?.roster_entry_id ?? null,
     })
   }
   return players

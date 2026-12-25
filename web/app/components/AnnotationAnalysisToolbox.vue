@@ -78,7 +78,7 @@ function handleAction(event: Event) {
       >
         <template v-if="mode === 'ball'">
           <span class="toolbox-title"
-            ><CircleDotDashed :size="15" /><b>球點</b><code>F{{ frameIndex }}</code></span
+            ><CircleDotDashed :size="15" /><b>球的位置</b><code>F{{ frameIndex }}</code></span
           >
           <span class="toolbox-instruction">點一下影片放置球心</span>
           <button
@@ -106,7 +106,7 @@ function handleAction(event: Event) {
           <span class="toolbox-title"
             ><ScanLine :size="15" /><b>球員框</b><code>T{{ selectedTrackId }}</code></span
           >
-          <span class="toolbox-instruction">在影片上拖曳新的外框</span>
+          <span class="toolbox-instruction">在影片上拖曳新的框</span>
           <button
             type="button"
             :disabled="!workstation.actions.state('analysis.clear-bbox-override').value.enabled"
@@ -153,7 +153,7 @@ function handleAction(event: Event) {
         <template v-else>
           <span class="toolbox-title"
             ><MousePointer2 :size="15" /><b>{{
-              selectedTrackId === null ? '球員結果' : `Track ${selectedTrackId}`
+              selectedTrackId === null ? '球員動作' : `球員 ${selectedTrackId}`
             }}</b
             ><code v-if="selectedTrackId !== null">F{{ frameIndex }}</code></span
           >
@@ -177,7 +177,7 @@ function handleAction(event: Event) {
             "
             @click="workstation.actions.execute('analysis.toggle-bbox-relabel')"
           >
-            <ScanLine :size="14" />調整外框
+            <ScanLine :size="14" />調整框
           </button>
         </template>
         <LoaderCircle v-if="saving" class="spin" :size="14" aria-label="儲存中" />

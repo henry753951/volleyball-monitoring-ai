@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
         }}
       </div>
       <span v-if="current" class="identity-preview__caption"
-        >第 {{ current.setNumber }} 局 · 回合 {{ current.rallyOrdinal }}</span
+        >第 {{ current.setNumber }} 局 第 {{ current.rallyOrdinal }} 球</span
       >
     </div>
     <div v-if="frames.length > 1" class="identity-preview__steps" aria-hidden="true">

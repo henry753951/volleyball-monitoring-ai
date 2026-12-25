@@ -180,7 +180,17 @@ onBeforeUnmount(() => clearTimeout(waiting))
         :stored="early || item.at !== onScreen"
         :wait="wait"
         :overlay="
-          still ? null : { rallyId: item.moment.rallyId, match, analytics, layers, colors, level }
+          still
+            ? null
+            : {
+                rallyId: item.moment.rallyId,
+                match,
+                analytics,
+                layers,
+                colors,
+                level,
+                only: item.moment.kind === 'long' ? null : item.moment,
+              }
         "
         @state="onState(item.at, $event)"
         @progress="item.at === onScreen && emit('progress', $event)"
@@ -203,7 +213,10 @@ onBeforeUnmount(() => clearTimeout(waiting))
         <b v-if="current.player">{{ current.player.jersey }}</b>
         <div>
           <strong v-if="current.kind === 'long'">{{ current.contacts }} 次觸球</strong>
-          <strong v-else>{{ MOMENT_LABELS[current.kind] }}</strong>
+          <strong v-else
+            >{{ MOMENT_LABELS[current.kind]
+            }}<small v-if="current.touched">對方碰到但沒接起來</small></strong
+          >
           <StageFit
             v-if="current.player"
             :text="current.player.name"
@@ -290,6 +303,12 @@ onBeforeUnmount(() => clearTimeout(waiting))
   font-size: 27px;
   font-weight: 550;
   line-height: 1;
+}
+.reel__lower small {
+  margin-left: 18px;
+  color: #aeb7c2;
+  font-size: 23px;
+  font-weight: 500;
 }
 .reel__lower div > span {
   font-size: 42px;

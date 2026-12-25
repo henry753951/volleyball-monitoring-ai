@@ -33,8 +33,8 @@ const resyncState = workstation.actions.state('sync.resync')
       <strong>{{ title }}</strong>
     </div>
     <nav class="window-menu" aria-label="場次工具">
-      <button type="button" @click="$emit('media')"><RadioTower :size="13" />媒體資訊</button>
-      <button type="button" @click="$emit('roster')"><UsersRound :size="13" />球員編輯</button>
+      <button type="button" @click="$emit('media')"><RadioTower :size="13" />影片來源</button>
+      <button type="button" @click="$emit('roster')"><UsersRound :size="13" />球員名單</button>
       <button type="button" @click="$emit('rallyScan')">
         <ScanSearch :size="13" /><span class="ai-status" :class="{ active: aiActive }">{{
           aiStatus ?? 'AI 回合'
@@ -50,7 +50,6 @@ const resyncState = workstation.actions.state('sync.resync')
       >
         <span class="status-dot" :class="{ busy, error }" aria-hidden="true" />
         <span class="status-label">{{ syncLabel }}</span>
-        <span class="latency">{{ latencyMs ?? '—' }} ms</span>
       </button>
       <button
         v-if="resyncVisible"

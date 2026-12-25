@@ -167,7 +167,7 @@ describe('AnnotationAnalysisPanel', () => {
   it('keeps analyzed clips read-only until revision mode is entered', async () => {
     const { wrapper, execute } = mountPanel({ page: 'hits', revisionMode: false })
 
-    expect(wrapper.text()).toContain('唯讀')
+    expect(wrapper.text()).toContain('只能看')
     expect(wrapper.find('.add-hit').exists()).toBe(false)
     expect(wrapper.find('.hit-time-editor').exists()).toBe(false)
     expect(wrapper.find('.delete-hit').exists()).toBe(false)

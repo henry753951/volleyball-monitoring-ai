@@ -148,6 +148,9 @@ describe('a deliberate unknown', () => {
   const cancel = { operationKind: 'CANCEL_CORRECTION_DRAFT', payload: {} }
   it('ignores what was chosen in a cancelled correction', () => {
     expect(lastChosenOutcome([])).toBeNull()
+    const moved = { operationKind: 'MOVE_RALLY_CUT', payload: { edge: 'start' } }
+    expect(lastChosenOutcome([create, moved, chosen('unknown')])).toBeNull()
+    expect(lastChosenOutcome([chosen('unknown'), create, moved, chosen('unknown')])).toBe('unknown')
     expect(lastChosenOutcome([create, chosen('unknown'), cancel])).toBeNull()
     expect(lastChosenOutcome([chosen('unknown'), create, chosen('resolved'), cancel])).toBe(
       'unknown',

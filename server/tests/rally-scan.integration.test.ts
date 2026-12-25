@@ -516,6 +516,36 @@ describe('rally scan lifecycle', () => {
     expect(await writeLayout(db, id.match, wanted)).toBe(false)
   })
 
+  it('turns the start round without taking the side changes from the automation', async () => {
+    await db.courtSideSwapMarker.deleteMany({ where: { matchId: id.match } })
+    await db.match.update({ where: { id: id.match }, data: { layoutByHumanAt: null } })
+    const sides = async () => {
+      const projection = await loadCanonicalMatchProjection(db, id.match)
+      return projection.orderedSegmentIds.map(
+        rally => projection.segmentById.get(rally)!.leftTeamId === id.left,
+      )
+    }
+    const ids = (await loadCanonicalMatchProjection(db, id.match)).orderedSegmentIds
+    const wanted = [{ rallyId: ids[2]!, leftTeamId: id.right, rightTeamId: id.left, ended: null }]
+    expect(await writeLayout(db, id.match, wanted)).toBe(true)
+    const before = await sides()
+    expect(before.slice(0, 3)).toEqual([true, true, false])
+    const swap = (left: string, right: string) =>
+      swapCourtSides(operator, {
+        setId: id.set,
+        effectiveFromRallyId: ids[0]!,
+        effectiveFromRallyOrdinal: 1,
+        expectedLeftTeamId: left,
+        expectedRightTeamId: right,
+      })
+    await swap(id.left, id.right)
+    expect(await sides()).toEqual(before.map(left => !left))
+    const match = await db.match.findUniqueOrThrow({ where: { id: id.match } })
+    expect(match.layoutByHumanAt).toBeNull()
+    await swap(id.right, id.left)
+    expect(await sides()).toEqual(before)
+  })
+
   it('keeps a known result when the analysis cannot be read, and tries again', async () => {
     const problems: unknown[] = []
     let broken = true

@@ -1,3 +1,4 @@
+import { reviewReasons } from '~/utils/rallyReview'
 import type { AnnotationKeyPoint, AnnotationRallySnapshot } from '@volleyball-monitoring/contracts'
 import type { ComputedRef, Ref, ShallowRef } from 'vue'
 import { computed } from 'vue'
@@ -230,6 +231,7 @@ export function createAnnotationWorkstationModelService(
   }
 
   const timelineSegments = computed(() => {
+    const reviews = reviewReasons(submittedRallies.value)
     const currentRallyId = options.displayAnnotation.value?.rally_id
     const activeSubmissionId = options.displayAnnotation.value?.snapshot.active_submission_id
     const submitted = submittedRallies.value.flatMap(rally => {
@@ -271,13 +273,11 @@ export function createAnnotationWorkstationModelService(
       return [
         {
           id: rally.id,
-          label: `第 ${effectiveSetNumberFor(rally.display_set_number)} 局 · 回合 ${displayOrdinalFor(rally.id)}`,
+          label: `第 ${effectiveSetNumberFor(rally.display_set_number)} 局 第 ${displayOrdinalFor(rally.id)} 球`,
           stateLabel: failed
             ? '處理失敗'
             : processingCompleted && analysis?.status === 'completed'
-              ? analysis.identity_mapping_completed
-                ? '球員已確認'
-                : '待指派球員'
+              ? (reviews.get(rally.id) ?? '分析完成')
               : processingStateLabel(rally.processing_status),
           outcomeLabel: annotationOutcomeLabel({
             scoreResolution: rally.submission.score_resolution,
@@ -302,6 +302,7 @@ export function createAnnotationWorkstationModelService(
                 captureTimeUs: point.capture_time_us,
                 ballEvent: point.ball_event ?? null,
               })),
+          review: reviews.get(rally.id) ?? null,
           reservedByPeer: false,
           status: failed
             ? ('failed' as const)
@@ -348,7 +349,7 @@ export function createAnnotationWorkstationModelService(
       return [
         {
           id: draft.id,
-          label: `第 ${effectiveSetNumberFor(draft.display_set_number)} 局 · 回合 ${displayOrdinalFor(draft.id)}`,
+          label: `第 ${effectiveSetNumberFor(draft.display_set_number)} 局 第 ${displayOrdinalFor(draft.id)} 球`,
           stateLabel: draft.active_submission_id
             ? '修正版草稿'
             : draft.annotation_status === 'ready'
@@ -528,9 +529,9 @@ export function createAnnotationWorkstationModelService(
   )
   const currentMaskLabel = computed(() =>
     currentAnnotationDraft.value
-      ? `第 ${effectiveSetNumberFor(currentAnnotationDraft.value.display_set_number)} 局 · 回合 ${displayOrdinalFor(currentAnnotationDraft.value.id)}`
+      ? `第 ${effectiveSetNumberFor(currentAnnotationDraft.value.display_set_number)} 局 第 ${displayOrdinalFor(currentAnnotationDraft.value.id)} 球`
       : currentAnnotationRally.value
-        ? `第 ${effectiveSetNumberFor(currentAnnotationRally.value.display_set_number)} 局 · 回合 ${displayOrdinalFor(currentAnnotationRally.value.id)}`
+        ? `第 ${effectiveSetNumberFor(currentAnnotationRally.value.display_set_number)} 局 第 ${displayOrdinalFor(currentAnnotationRally.value.id)} 球`
         : null,
   )
   const currentOutcomeSource = computed(
@@ -643,9 +644,9 @@ export function createAnnotationWorkstationModelService(
   )
   const activeContextTitle = computed(() =>
     activeContextDraft.value
-      ? `第 ${effectiveSetNumberFor(activeContextDraft.value.display_set_number)} 局 · 回合 ${displayOrdinalFor(activeContextDraft.value.id)}`
+      ? `第 ${effectiveSetNumberFor(activeContextDraft.value.display_set_number)} 局 第 ${displayOrdinalFor(activeContextDraft.value.id)} 球`
       : activeContextRally.value
-        ? `第 ${effectiveSetNumberFor(activeContextRally.value.display_set_number)} 局 · 回合 ${displayOrdinalFor(activeContextRally.value.id)}`
+        ? `第 ${effectiveSetNumberFor(activeContextRally.value.display_set_number)} 局 第 ${displayOrdinalFor(activeContextRally.value.id)} 球`
         : '游標未落在片段內',
   )
   const activeContextHits = computed(

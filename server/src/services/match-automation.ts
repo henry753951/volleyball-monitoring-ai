@@ -55,6 +55,7 @@ const record = (value: unknown): Record<string, unknown> | null =>
     : null
 
 const OUTCOME_OPERATIONS = [
+  'MOVE_RALLY_CUT',
   'SET_RALLY_OUTCOME',
   'CLOSE_RALLY',
   'CREATE_CORRECTION_DRAFT',
@@ -67,10 +68,17 @@ export function lastChosenOutcome(
 ) {
   let chosen: unknown = null
   let beforeCorrection: unknown = null
+  let cutMoved = false
   for (const operation of operations) {
-    if (operation.operationKind === 'CREATE_CORRECTION_DRAFT') beforeCorrection = chosen
+    if (operation.operationKind === 'MOVE_RALLY_CUT') cutMoved = true
+    else if (operation.operationKind === 'CREATE_CORRECTION_DRAFT') beforeCorrection = chosen
     else if (operation.operationKind === 'CANCEL_CORRECTION_DRAFT') chosen = beforeCorrection
-    else chosen = record(operation.payload)?.score_resolution ?? null
+    else {
+      const resolution = record(operation.payload)?.score_resolution ?? null
+      // Moving a cut submits the rally again; nobody said anything about its point then.
+      chosen = cutMoved && resolution === 'unknown' ? beforeCorrection : resolution
+      cutMoved = false
+    }
   }
   return chosen
 }

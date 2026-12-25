@@ -2,11 +2,8 @@
 import type { AnnotationRallyProcessingUpdate } from '@volleyball-monitoring/contracts'
 import { usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
 import {
-  ArrowLeftToLine,
-  ArrowRightToLine,
   ChevronLeft,
   ChevronRight,
-  Download,
   Gauge,
   Pause,
   Play,
@@ -40,7 +37,6 @@ withDefaults(
     contextState: string
     processing?: AnnotationRallyProcessingUpdate | null
     correctionActive: boolean
-    correctionBlockReason?: string | null
     submissionPending?: boolean
     submittedSelected: boolean
     clipSelected: boolean
@@ -60,7 +56,6 @@ withDefaults(
     }
   }>(),
   {
-    correctionBlockReason: null,
     submissionPending: false,
     playbackRate: 1,
   },
@@ -68,7 +63,6 @@ withDefaults(
 
 const emit = defineEmits<{
   'focus-cursor': []
-  'set-cut': [edge: 'start' | 'end']
 }>()
 
 const workstation = useAnnotationWorkstationService()
@@ -135,21 +129,21 @@ const clipTransition = computed(() =>
           fill="currentColor"
         /></button
     ></UiTooltip>
-    <UiTooltip :content="`上一幀；Ctrl 一次 5 幀 · ${shortcuts.previousFrame}`"
+    <UiTooltip :content="`上一格；Ctrl 一次 5 格 · ${shortcuts.previousFrame}`"
       ><button
         type="button"
         class="transport-button"
-        aria-label="前一幀"
+        aria-label="前一格"
         :disabled="!action('media.frame-previous').enabled"
         @click="workstation.actions.execute('media.frame-previous')"
       >
         <ChevronLeft :size="18" stroke-width="2.2" /></button
     ></UiTooltip>
-    <UiTooltip :content="`下一幀；Ctrl 一次 5 幀 · ${shortcuts.nextFrame}`"
+    <UiTooltip :content="`下一格；Ctrl 一次 5 格 · ${shortcuts.nextFrame}`"
       ><button
         type="button"
         class="transport-button"
-        aria-label="後一幀"
+        aria-label="後一格"
         :disabled="!action('media.frame-next').enabled"
         @click="workstation.actions.execute('media.frame-next')"
       >
@@ -160,8 +154,8 @@ const clipTransition = computed(() =>
         type="button"
         class="timecode timecode-button"
         :disabled="!cursorAvailable"
-        aria-label="回到目前 PTS 游標並置中時間軸"
-        title="回到目前 PTS 游標並置中時間軸"
+        aria-label="把時間軸移到播放位置"
+        title="把時間軸移到播放位置"
         @click="emit('focus-cursor')"
       >
         {{ timecode }}
@@ -207,24 +201,24 @@ const clipTransition = computed(() =>
         <strong>{{ contextTitle }}</strong
         ><small>{{ contextHits }} 次擊球 · {{ contextDuration }}</small>
       </div>
-      <div class="segment-navigation" role="group" aria-label="片段導覽">
-        <UiTooltip :content="`上一個片段 · ${shortcuts.previousSegment}`"
+      <div class="segment-navigation" role="group" aria-label="前後球">
+        <UiTooltip :content="`上一球 · ${shortcuts.previousSegment}`"
           ><button
             type="button"
             class="segment-navigation__button"
             :aria-keyshortcuts="shortcuts.previousSegment"
-            aria-label="上一個片段"
+            aria-label="上一球"
             :disabled="!action('media.segment-previous').enabled"
             @click="workstation.actions.execute('media.segment-previous')"
           >
             <ChevronLeft :size="15" stroke-width="2.4" /></button
         ></UiTooltip>
-        <UiTooltip :content="`下一個片段 · ${shortcuts.nextSegment}`"
+        <UiTooltip :content="`下一球 · ${shortcuts.nextSegment}`"
           ><button
             type="button"
             class="segment-navigation__button"
             :aria-keyshortcuts="shortcuts.nextSegment"
-            aria-label="下一個片段"
+            aria-label="下一球"
             :disabled="!action('media.segment-next').enabled"
             @click="workstation.actions.execute('media.segment-next')"
           >
@@ -240,7 +234,14 @@ const clipTransition = computed(() =>
     </div>
     <AnimatePresence :initial="false">
       <Motion
-        v-if="clipSelected"
+        v-if="
+          clipSelected &&
+          (draftSelected ||
+            submissionPending ||
+            correctionActive ||
+            action('correction.create').pending ||
+            processing?.processing_status === 'failed')
+        "
         key="clip-actions"
         class="clip-actions-shell"
         :initial="clipInitial"
@@ -328,74 +329,17 @@ const clipTransition = computed(() =>
               }}
             </button></UiTooltip
           >
-          <UiTooltip
-            v-else-if="!submissionPending && submittedSelected"
-            :content="correctionBlockReason || '複製目前已送出的片段，建立可編輯的修正版草稿'"
-            ><button
-              type="button"
-              class="tool-button"
-              aria-label="建立修正版草稿"
-              @click="workstation.actions.execute('correction.create')"
-            >
-              <RotateCcw :size="14" />建立修正版草稿
-            </button></UiTooltip
-          >
-          <template v-if="!submissionPending && submittedSelected">
-            <UiTooltip content="把這球的開頭改到播放位置"
-              ><button
-                type="button"
-                class="tool-button"
-                :disabled="!cursorAvailable || workstation.segments?.cutPending.value"
-                aria-label="開頭改到這裡"
-                @click="emit('set-cut', 'start')"
-              >
-                <ArrowRightToLine :size="14" />開頭改到這裡
-              </button></UiTooltip
-            >
-            <UiTooltip content="把這球的結尾改到播放位置"
-              ><button
-                type="button"
-                class="tool-button"
-                :disabled="!cursorAvailable || workstation.segments?.cutPending.value"
-                aria-label="結尾改到這裡"
-                @click="emit('set-cut', 'end')"
-              >
-                <ArrowLeftToLine :size="14" />結尾改到這裡
-              </button></UiTooltip
-            >
-          </template>
-          <UiTooltip
-            :content="
-              action('clip.download').enabled
-                ? '下載影片或包含分析資料的 ZIP'
-                : action('clip.download').reason || '片段尚未產出可下載影片'
-            "
-            ><button
-              type="button"
-              class="tool-button"
-              :disabled="!action('clip.download').enabled"
-              aria-label="下載片段"
-              @click="workstation.actions.execute('clip.download')"
-            >
-              <Download :size="14" />下載片段
-            </button></UiTooltip
-          >
-          <UiTooltip content="刪除片段內容"
-            ><button
-              type="button"
-              class="tool-button danger"
-              aria-label="刪除片段內容"
-              @click="workstation.actions.execute('segment.delete-processing')"
-            >
-              <Trash2 :size="14" />刪除片段內容
-            </button></UiTooltip
-          >
         </div>
       </Motion>
     </AnimatePresence>
-    <div class="keypoint-actions" role="group" aria-label="擊球點工具">
+    <div
+      v-if="draftSelected || action('mark.delete').enabled"
+      class="keypoint-actions"
+      role="group"
+      aria-label="擊球點工具"
+    >
       <i class="transport-separator context-separator" />
-      <UiTooltip :content="`上一個擊球點，可跨片段 · ${shortcuts.previousPoint}`"
+      <UiTooltip :content="`上一個擊球點 · ${shortcuts.previousPoint}`"
         ><button
           type="button"
           class="tool-button icon-only"
@@ -405,7 +349,7 @@ const clipTransition = computed(() =>
         >
           <SkipBack :size="14" /></button
       ></UiTooltip>
-      <UiTooltip :content="`下一個擊球點，可跨片段 · ${shortcuts.nextPoint}`"
+      <UiTooltip :content="`下一個擊球點 · ${shortcuts.nextPoint}`"
         ><button
           type="button"
           class="tool-button icon-only"

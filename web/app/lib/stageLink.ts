@@ -75,6 +75,14 @@ export interface StageLayers {
 }
 export const DEFAULT_LAYERS: StageLayers = { on: true, ball: true, boxes: false, names: true }
 
+/** A picture that is about one hit: only its player is marked. */
+export interface StageFocus {
+  player: { id: string; jersey: string; name: string } | null
+  trackId: number | null
+  /** The hit, in seconds of the clip. */
+  at: number
+}
+
 /** What is really on the big screen. It differs from the cue once a replay has ended. */
 export interface StageAir {
   /** The cue it belongs to. */

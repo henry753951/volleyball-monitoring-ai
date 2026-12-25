@@ -86,6 +86,8 @@ export interface CoachRally {
   winner_side: 'left' | 'right' | null
   /** How the system knew the winner; null when a person decided it. */
   scoring_basis?: string | null
+  /** A person chose the team, or that nobody got it. */
+  point_by_hand?: boolean
   submission: {
     id: string
     supersedes_submission_id: string | null

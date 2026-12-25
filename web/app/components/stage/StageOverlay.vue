@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import type { StageLayers, TeamColors } from '~/lib/stageLink'
+import type { StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
 import { prefersStill, STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stageMotion'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import {
@@ -37,6 +37,8 @@ const props = defineProps<{
   titled?: boolean
   /** The point is over. */
   over?: boolean
+  /** The picture is about one hit: nobody but its player is marked, and no other hit. */
+  only?: StageFocus | null
 }>()
 
 /** How long a label stays at the place of the hit. */
@@ -44,7 +46,10 @@ const LABEL_S = 1.1
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const saver = useDataSaver()
 const showBoxes = computed(
-  () => props.layers.on && props.layers.boxes && props.level < STAGE_LEVEL.noBoxes,
+  () =>
+    props.layers.on &&
+    (props.only ? props.only.trackId !== null || props.only.player !== null : props.layers.boxes) &&
+    props.level < STAGE_LEVEL.noBoxes,
 )
 const showTrail = computed(
   () => props.layers.on && props.layers.ball && props.level < STAGE_LEVEL.noTrail,
@@ -64,13 +69,25 @@ watch(data.currentChunk, chunk => {
   if (chunk && !chunks.includes(chunk)) chunks = [...chunks.slice(-1), chunk]
   draw()
 })
-const players = computed(() =>
-  overlayPlayers(
+const players = computed(() => {
+  const all = overlayPlayers(
     replay.value,
     props.match.teams[0]?.id ?? '',
     new Map((props.analytics?.players ?? []).map(item => [item.roster_entry_id, item.team_id])),
-  ),
-)
+  )
+  const { only } = props
+  if (!only) return all
+  // A name may belong only to the hit; then the figure that made the hit gets it.
+  return new Map(
+    [...all].flatMap(([trackId, player]) =>
+      trackId === only.trackId
+        ? [[trackId, only.player ? { ...player, ...only.player } : player] as const]
+        : only.player && player.id === only.player.id
+          ? [[trackId, player] as const]
+          : [],
+    ),
+  )
+})
 const corner = inject(STAGE_CORNER, ref('left'))
 const teams = computed(() => stageTeams(props.match))
 const leftIsAway = computed(
@@ -80,12 +97,19 @@ const courtNames = computed(() => ({
   left: replay.value?.rally.left_team.name ?? '',
   right: replay.value?.rally.right_team.name ?? '',
 }))
-const hits = computed(() =>
-  rallyHits(
+const hits = computed(() => {
+  const all = rallyHits(
     replay.value,
     new Map((props.analytics?.players ?? []).map(item => [item.roster_entry_id, item.team_id])),
-  ),
-)
+  )
+  const { only } = props
+  return only
+    ? all.filter(
+        hit =>
+          Math.abs(hit.at - only.at) < 0.1 || (hit.playerId && hit.playerId === only.player?.id),
+      )
+    : all
+})
 /** The number of touches so far. */
 const count = ref(0)
 const current = computed(() => hits.value[count.value - 1] ?? null)
