@@ -19,7 +19,7 @@ const props = defineProps<{
     level: number
   } | null
 }>()
-const emit = defineEmits<{ ready: []; failed: []; over: [] }>()
+const emit = defineEmits<{ ready: []; failed: []; decided: []; over: [] }>()
 
 const video = useTemplateRef<HTMLVideoElement>('video')
 const clip = useStageVideo(
@@ -42,27 +42,60 @@ watch(
 watch([() => props.rate, video, clip.state], () => setRate(video.value, props.rate), {
   flush: 'post',
 })
+/** Stopped by the director. */
+const paused = ref(false)
 let done = false
-function over() {
+const gate = useStageGate()
+let round = 0
+async function over() {
   if (done) return
   done = true
-  emit('over')
+  emit('decided')
+  const mine = round
+  if (!props.playing || (await gate.settled(() => mine === round))) emit('over')
 }
+function calm() {
+  round += 1
+}
+onBeforeUnmount(calm)
 function broken() {
   if (clip.state.value === 'loading') clip.onError()
   else over()
 }
 useStalledVideo(() => video.value, {
-  playing: () => props.playing && clip.state.value === 'ready' && !done,
+  playing: () => props.playing && clip.state.value === 'ready' && !done && !paused.value,
   patienceMs: 10_000,
   onStalled: over,
 })
+const held = useTemplateRef<{ hold: (video: HTMLVideoElement | null) => void }>('held')
 defineExpose({
+  toggle: () => {
+    paused.value = !paused.value
+    if (paused.value) video.value?.pause()
+    else void video.value?.play().catch(() => undefined)
+  },
+  seek: (at: number) => {
+    if (!video.value) return
+    calm()
+    done = false
+    held.value?.hold(video.value)
+    video.value.currentTime = Math.max(0, Math.min(video.value.duration || at, at))
+    if (!paused.value) void video.value.play().catch(() => undefined)
+  },
+  times: () => ({
+    at: video.value?.currentTime ?? 0,
+    duration: video.value?.duration || 0,
+    paused: paused.value,
+    ended: done,
+  }),
   /** Says once more that it is over, when it has already ended. */
   goOn: () => done && emit('over'),
   /** The only clip of a match starts again. */
   restart: () => {
+    calm()
     done = false
+    paused.value = false
+    held.value?.hold(video.value)
     if (video.value) video.value.currentTime = 0
     void video.value?.play().catch(() => undefined)
   },
@@ -81,6 +114,7 @@ defineExpose({
       @ended="over"
       @error="broken"
     />
+    <StageHeld ref="held" />
     <StageOverlay
       v-if="overlay"
       v-bind="overlay"

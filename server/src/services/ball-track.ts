@@ -3,7 +3,8 @@ import type { PrismaClient } from '@volleyball-monitoring/db'
 /** Seconds from the start of the clip, then metres along, across and above the court. */
 export type BallTrackPoint = [number, number, number, number]
 const STEP_S = 1 / 32
-const KEPT = 200
+/** A whole match, and some rallies of another one. */
+const KEPT = 400
 
 /** The measured way of the ball, thinned out for drawing. */
 export function parseBallTrack(domain: unknown, fps: number): BallTrackPoint[] | null {
@@ -34,8 +35,17 @@ export function createBallTrackReader(
   read: (asset: { bucket: string; objectKey: string }) => Promise<unknown>,
 ) {
   const known = new Map<string, BallTrackPoint[] | null>()
+  const reading = new Map<string, Promise<BallTrackPoint[] | null>>()
   return async (analysisRunId: string): Promise<BallTrackPoint[] | null> => {
     if (known.has(analysisRunId)) return known.get(analysisRunId)!
+    // Several pages that ask at once share one reading.
+    const running = reading.get(analysisRunId)
+    if (running) return running
+    const started = readTrack(analysisRunId).finally(() => reading.delete(analysisRunId))
+    reading.set(analysisRunId, started)
+    return started
+  }
+  async function readTrack(analysisRunId: string): Promise<BallTrackPoint[] | null> {
     const run = await database.analysisRun.findUnique({
       where: { id: analysisRunId },
       select: {

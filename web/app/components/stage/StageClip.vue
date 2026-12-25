@@ -27,6 +27,7 @@ const props = withDefaults(
       colors: TeamColors
       level: number
       only?: StageFocus | null
+      quiet?: boolean
     } | null
   }>(),
   { hit: undefined, decidedAt: undefined, active: true, overlay: null },
@@ -54,23 +55,39 @@ const clip = useStageVideo(
   },
 )
 let frame = 0
+/** Stopped by the director. */
+const paused = ref(false)
 let done = false
 let decided = false
+const gate = useStageGate()
+let round = 0
+let settling = false
 
 watch(clip.state, value => emit('state', value), { immediate: true })
 watch(clip.progress, value => emit('progress', value))
 
 function play() {
+  if (paused.value) return
   void video.value?.play().catch(() => undefined)
 }
+const held = useTemplateRef<{ hold: (video: HTMLVideoElement | null) => void }>('held')
 function start() {
+  held.value?.hold(video.value)
   if (video.value) video.value.currentTime = props.from
 }
 function end() {
   if (props.loop) {
     start()
     play()
-  } else if (!done) {
+  } else if (!done && !settling) void finish()
+}
+/** The film goes on meanwhile; where it is over, its last picture stays. */
+async function finish() {
+  settling = true
+  const mine = round
+  const wanted = () => mine === round
+  if (!decided || (await gate.settled(wanted, () => paused.value))) {
+    if (!wanted()) return
     done = true
     emit('done')
   }
@@ -93,12 +110,35 @@ function tick() {
   }
   frame = requestAnimationFrame(tick)
 }
+defineExpose({
+  toggle() {
+    paused.value = !paused.value
+    if (paused.value) video.value?.pause()
+    else play()
+  },
+  seek(at: number) {
+    if (!video.value) return
+    done = settling = false
+    round += 1
+    held.value?.hold(video.value)
+    video.value.currentTime = Math.max(props.from, Math.min(props.to - 0.05, at))
+    play()
+  },
+  times: () => ({
+    at: Math.min(
+      props.to - props.from,
+      Math.max(0, (video.value?.currentTime ?? props.from) - props.from),
+    ),
+    duration: props.to - props.from,
+    paused: paused.value,
+  }),
+})
 function failed() {
   if (clip.state.value === 'loading') clip.onError()
   else end()
 }
 useStalledVideo(() => video.value, {
-  playing: () => props.active && !props.loop && !done,
+  playing: () => props.active && !props.loop && !done && !paused.value,
   patienceMs: 7_000,
   onStalled: end,
 })
@@ -116,7 +156,10 @@ watch(
 onMounted(() => {
   if (props.active) frame = requestAnimationFrame(tick)
 })
-onBeforeUnmount(() => cancelAnimationFrame(frame))
+onBeforeUnmount(() => {
+  cancelAnimationFrame(frame)
+  round += 1
+})
 </script>
 
 <template>
@@ -133,10 +176,10 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
       @ended="end"
       @error="failed"
     />
+    <StageHeld ref="held" />
     <StageOverlay
       v-if="overlay"
       v-bind="overlay"
-      titled
       :video="video"
       :wanted="clip.state.value === 'ready'"
     />

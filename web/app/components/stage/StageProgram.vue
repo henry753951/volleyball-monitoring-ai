@@ -4,14 +4,19 @@ import '@fontsource-variable/noto-sans-tc/wght.css'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import {
   STAGE_CORNER,
+  STAGE_COVER,
   DEFAULT_LAYERS,
   isPictureScene,
+  NO_TRANSPORT,
   sameScene,
   type StageClipState,
+  type StageControl,
   type StageCue,
   type StageLayers,
   type StagePictureMessage,
+  type StagePlayer,
   type StageScene,
+  type StageTransport,
 } from '~/lib/stageLink'
 import { STAGE_HEIGHT, STAGE_TIMES, STAGE_WIDTH } from '~/lib/stageMotion'
 import { REEL_LABELS, stageLeaders, stageSheets, type StageMoment } from '~/utils/stageHighlights'
@@ -21,15 +26,15 @@ import {
   liveCaptureId,
   playableRallies,
   rallyClipUrl,
+  sidesOf,
   stagePlayer,
   stageScore,
-  type StagePlayerCard,
   type StageScore,
 } from '~/utils/stagePresentation'
-import type StageBackdrop from './StageBackdrop.vue'
 import type StageCurtain from './StageCurtain.vue'
+import type StageStinger from './StageStinger.vue'
+import type { StingerFace } from './StageStinger.vue'
 import type StagePicture from './StagePicture.vue'
-import type { TeamsPose } from './StageTeams.vue'
 
 /**
  * The big screen. Its rule: nothing goes on air before it can be played, and until then the scene
@@ -74,6 +79,8 @@ const scale = computed(
   () => Math.min(width.value / STAGE_WIDTH, height.value / STAGE_HEIGHT) || 0.0001,
 )
 const layers = computed(() => props.layers ?? DEFAULT_LAYERS)
+const stageLayout = provideStageLayout()
+const gate = provideStageGate()
 provide(
   STAGE_CORNER,
   computed(() => (props.cue.scorebug ? props.cue.corner : 'left')),
@@ -99,8 +106,37 @@ const repeats = (overlay: Overlay) =>
 const overlays = shallowRef<Overlay[]>([])
 const curtains = new Map<number, Curtain>()
 const liveCurtain = useTemplateRef<Curtain>('liveCurtain')
-const backdrop = useTemplateRef<InstanceType<typeof StageBackdrop>>('backdrop')
 const copy = useTemplateRef<InstanceType<typeof StagePicture>>('copy')
+const players = new Map<number, StagePlayer>()
+const matchPlayer = useTemplateRef<StagePlayer>('matchPlayer')
+function keepPlayer(id: number, node: StagePlayer | null) {
+  if (node) players.set(id, node)
+  else players.delete(id)
+}
+const onAirPlayer = () =>
+  shownId.value !== null
+    ? players.get(shownId.value)
+    : onAir.value.kind === 'live'
+      ? matchPlayer.value
+      : null
+function control(value: StageControl) {
+  held.value = null
+  if (value.action !== 'again') return onAirPlayer()?.control(value)
+  // The same picture once more: it comes on like the first time.
+  const start = () => onAirPlayer()?.control({ action: 'restart' })
+  if (!stinger.value) return start()
+  const scene = onAir.value
+  const rally =
+    scene.kind === 'rally'
+      ? (props.match.rallies.find(item => item.id === scene.rallyId) ?? null)
+      : scene.kind === 'live'
+        ? matchRally.value
+        : null
+  void stinger.value.cover(faceOf(scene, rally), start, canPlay)
+}
+function transport(): StageTransport {
+  return onAirPlayer()?.transport() ?? NO_TRANSPORT
+}
 const loads = reactive(new Map<number, { state: StageClipState; progress: number }>())
 const played = reactive(new Set<number>())
 const FIRST_Z = 2
@@ -186,6 +222,12 @@ function forgetWanted() {
   wanted.value = null
   if (id !== preparedId.value) dropOverlays(overlay => overlay.id === id)
 }
+/** By itself nothing comes before what is on screen has been told to its end. */
+async function showInTurn(next: StageScene) {
+  const now = onAir.value
+  await gate.settled()
+  if (onAir.value === now && !wanted.value) show(next, true)
+}
 function show(next: StageScene, auto = false) {
   if (sameScene(next, wanted.value?.scene ?? onAir.value)) return
   lastFailed.value = false
@@ -235,81 +277,97 @@ function onLoad(id: number, change: { state?: StageClipState; progress?: number 
   if (wanted.value?.id === id) settleWanted()
 }
 
-/** For `mirror`: the picture that goes, under the line that takes it away. */
-const leaving = useTemplateRef<Curtain>('leaving')
-const leavingPicture = useTemplateRef<HTMLCanvasElement>('leavingPicture')
-/** Until the first copy of the new picture has come from the big screen. */
-const COPY_LAG_MS = 220
-/** Where the line is past the score in the corner. */
-const cornerX = computed(() => (props.cue.corner === 'right' ? 1_872 : 460))
-const playedCurtains = () =>
-  overlays.value.flatMap(overlay => {
-    const curtain = played.has(overlay.id) ? curtains.get(overlay.id) : undefined
-    return curtain ? [curtain] : []
+const stinger = useTemplateRef<InstanceType<typeof StageStinger>>('stinger')
+/** What stands on the doors between two pictures: who plays, the score, and what comes. */
+function faceOf(next: StageScene, rally: CoachRally | null): StingerFace {
+  const [home, away] = props.match.teams
+  const value =
+    isPictureScene(next) && next.kind !== 'reel' ? stageScore(props.match, rally, false) : null
+  const ends = sidesOf(props.match, rally ?? props.match.rallies.at(-1)) ?? {
+    left: { side: 'home', name: home?.name ?? '' },
+    right: { side: 'away', name: away?.name ?? '' },
+  }
+  const end = (item: { side: 'home' | 'away'; name: string }) => ({
+    ...item,
+    points: value ? value[item.side].points : null,
   })
+  return { label: labelOf(next, rally), left: end(ends.left), right: end(ends.right) }
+}
+const BOARD_NAMES = {
+  live: '比賽',
+  rally: '回放',
+  card: '對戰',
+  sets: '局數比分',
+  teams: '兩隊比較',
+  flow: '本局走勢',
+  leaders: '得分排行',
+  zones: '落點',
+  routes: '全部球路',
+  speeds: '最快球速',
+} as const
+function labelOf(next: StageScene, rally: CoachRally | null) {
+  if (next.kind === 'reel') {
+    const own =
+      props.analytics && next.rosterEntryId && stagePlayer(props.analytics, next.rosterEntryId)
+    return own ? `${own.jersey} ${own.name} 精華` : REEL_LABELS[next.reel]
+  }
+  if (next.kind === 'live' && liveCaptureId(props.match)) return '直播'
+  if (rally) return `第 ${rally.display_set_number} 局 第 ${rally.display_ordinal} 球`
+  return next.kind === 'player' ? '球員介紹' : BOARD_NAMES[next.kind as keyof typeof BOARD_NAMES]
+}
+/** The match that is played back asks for the same doors between its rallies. */
+provide(STAGE_COVER, (rally: CoachRally, swap: () => void, label?: string): Promise<void> => {
+  const { kind } = onAir.value
+  if ((kind !== 'live' && kind !== 'reel') || !stinger.value) {
+    swap()
+    return Promise.resolve()
+  }
+  const face = faceOf({ kind: 'live' }, rally)
+  return stinger.value.cover(label ? { ...face, label } : face, swap, canPlay)
+})
+/** The doors open on a picture, not on a player that still loads. */
+const canPlay = () => (videoOnScreen()?.readyState ?? 4) >= 2
+/** The point of the rally that the match shows has been seen. */
+const matchDecided = ref(false)
+/** Both at once: with the old rally undecided again, its point would be told a second time. */
+function onMatchRally(rally: CoachRally | null) {
+  if (rally?.id !== matchRally.value?.id) matchDecided.value = false
+  matchRally.value = rally
+}
 
 /**
- * Moves to a scene. It can be called in the middle of another move: every curtain goes on from
- * where it is, and only the newest call cleans up.
+ * Moves to a scene. Between two boards only the figures change; every picture comes and goes behind
+ * the doors. It can be called in the middle of another move: only the newest scene is put in place.
  */
 async function go(next: StageScene, overlay: Overlay | null) {
   const mine = ++turn
-  const turnOver = () => {
-    if (mine === turn) front.value = { scene: next, id: overlay?.id ?? null }
-  }
-  const pastCorner = (x: number) => {
-    if (x >= cornerX.value && front.value.scene !== next) turnOver()
-  }
-  const old = playedCurtains()
-  const live = liveCurtain.value
-  const fromPicture = [...old, ...(live ? [live] : [])].some(curtain => curtain.share() > 0.5)
+  const boards = !isPictureScene(next) && !isPictureScene(front.value.scene)
   onAir.value = next
   shownId.value = overlay?.id ?? null
   moving.value = true
-  const seen = props.mirror && fromPicture && isPictureScene(next) ? copy.value?.canvas : null
-  if (seen && leaving.value && leavingPicture.value) {
-    // The desk has only one picture, so the old one is kept as a still and the line takes it away.
-    leavingPicture.value.getContext('2d')?.drawImage(seen, 0, 0, 480, 270)
-    leaving.value.set(1)
-    await new Promise(resolve => setTimeout(resolve, COPY_LAG_MS))
-    if (mine === turn) await leaving.value?.wipeOut(pastCorner)
-    if (mine === turn) leaving.value?.set(0)
-    turnOver()
-  } else if (overlay) {
-    played.add(overlay.id)
-    lastZ += 1
-    overlays.value = overlays.value.map(item =>
-      item.id === overlay.id ? { ...item, z: lastZ } : item,
-    )
-    await nextTick()
-    const curtain = curtains.get(overlay.id)
-    // A thin line draws one picture over another; in front of a board it comes up.
-    if (fromPicture) await curtain?.wipeIn(pastCorner)
-    else {
-      turnOver()
-      await curtain?.fade(1)
+  const swap = () => {
+    if (mine !== turn) return
+    front.value = { scene: next, id: overlay?.id ?? null }
+    if (overlay) {
+      played.add(overlay.id)
+      lastZ += 1
+      overlays.value = overlays.value.map(item =>
+        item.id === overlay.id ? { ...item, z: lastZ } : item,
+      )
+      curtains.get(overlay.id)?.set(1)
     }
-    turnOver()
-  } else if (isPictureScene(next) && livePicture.value) {
-    if (fromPicture && old.length) {
-      if (old.some(curtain => curtain.covers())) live?.set(1)
-      else void live?.fade(1)
-      await Promise.all(old.map(curtain => curtain.wipeOut(pastCorner)))
-      turnOver()
-    } else {
-      turnOver()
-      await nextTick()
-      await Promise.all([liveCurtain.value?.fade(1), ...old.map(curtain => curtain.fade(0))])
-    }
-  } else {
-    backdrop.value?.refresh()
-    turnOver()
-    if (old.some(curtain => curtain.covers())) live?.set(0)
-    await Promise.all([live?.fade(0), ...old.map(curtain => curtain.fade(0))])
+    liveCurtain.value?.set(isPictureScene(next) && !overlay && livePicture.value ? 1 : 0)
+    dropOverlays(item => played.has(item.id) && item.id !== overlay?.id)
   }
-  if (mine !== turn) return
-  moving.value = false
-  dropOverlays(item => played.has(item.id) && item.id !== overlay?.id)
+  const rally =
+    next.kind === 'rally'
+      ? (props.match.rallies.find(item => item.id === next.rallyId) ?? null)
+      : next.kind === 'live'
+        ? matchRally.value
+        : null
+  if (boards || !stinger.value) swap()
+  else await stinger.value.cover(faceOf(next, rally), swap, canPlay)
+  if (mine === turn) moving.value = false
 }
 watch(
   () => props.cue,
@@ -377,6 +435,10 @@ const isDecided = computed(() =>
     ? Boolean(props.picture?.decided)
     : front.value.id !== null && decided.has(front.value.id),
 )
+/** The match that is played back tells the point of a rally before it goes on to the next. */
+const isMatchDecided = computed(() =>
+  props.mirror ? Boolean(props.picture?.decided) : matchDecided.value,
+)
 const isLive = computed(() => (small.value ? Boolean(props.picture?.live) : live.value))
 const shownRally = computed(() => {
   const current = scene.value
@@ -401,7 +463,9 @@ const score = computed<StageScore | null>(() => {
   const value = stageScore(
     props.match,
     shownRally.value,
-    (scene.value.kind === 'reel' || scene.value.kind === 'rally') && isDecided.value,
+    scene.value.kind === 'live'
+      ? isMatchDecided.value
+      : (scene.value.kind === 'reel' || scene.value.kind === 'rally') && isDecided.value,
   )
   const end = flowSheet.value?.points.at(-1)
   return value && end
@@ -412,6 +476,14 @@ const score = computed<StageScore | null>(() => {
       }
     : value
 })
+/** Loaded as soon as such a picture is chosen, so that it is there when it goes on air. */
+const flies = (value: StageScene | null | undefined) =>
+  value?.kind === 'routes' || value?.kind === 'speeds'
+const { flights } = useBallFlights(
+  () => props.match.id,
+  () => props.analytics,
+  () => flies(props.cue.scene) || flies(props.prepare),
+)
 const player = computed(() =>
   scene.value.kind === 'player' && props.analytics
     ? stagePlayer(props.analytics, scene.value.rosterEntryId)
@@ -422,40 +494,61 @@ const playerPoints = computed(() => {
   const { home, away } = stageLeaders(props.match, props.analytics)
   return [...home, ...away].find(item => item.id === player.value?.id)?.points ?? 0
 })
-const playerOnCourt = ref(false)
-const pose = computed<TeamsPose>(() => {
-  switch (look.value.kind) {
-    // The card has the names on its own picture.
-    case 'card':
-      return 'hidden'
-    case 'player':
-      return player.value?.teamId === props.match.teams[1]?.id ? 'away' : 'home'
-    case 'sets':
-    case 'teams':
-    case 'flow':
-    case 'leaders':
-    case 'split':
-      return 'board'
-    default:
-      return props.cue.scorebug ? 'corner' : 'hidden'
+const playerSide = computed(() =>
+  player.value?.teamId === props.match.teams[1]?.id ? 'away' : 'home',
+)
+/** A live score has no rally of its own; it goes on by itself. */
+const scoreAbout = computed(() =>
+  scene.value.kind === 'live' && isLive.value ? 'live' : (shownRally.value?.id ?? null),
+)
+const showsScore = computed(() => isPictureScene(look.value) && props.cue.scorebug)
+const caption = computed(() => {
+  if (!score.value) return null
+  const onLive = scene.value.kind === 'live' && isLive.value
+  const rally = onLive ? null : shownRally.value
+  const seconds = onLive ? (small.value ? props.delayS : delay.value) : null
+  return {
+    place: `第 ${score.value.setNumber} 局${rally ? ` 第 ${rally.display_ordinal} 球` : ''}`,
+    kind: onLive ? '直播' : '回放',
+    live: onLive,
+    more: onLive
+      ? [seconds ? `延遲 ${seconds.toFixed(1)} 秒` : null, scoreProgressText(props.match)]
+          .filter(Boolean)
+          .join(' · ')
+      : null,
   }
 })
-const NO_ROUTES: StagePlayerCard['routes'] = []
-const routes = computed(() =>
-  player.value && playerOnCourt.value ? player.value.routes : NO_ROUTES,
-)
-const caption = computed(() => {
-  if (pose.value !== 'corner' || !score.value) return null
-  const onLive = scene.value.kind === 'live' && isLive.value
-  return {
-    set: `第 ${score.value.setNumber} 局`,
-    note: onLive ? '直播' : shownRally.value ? '回放' : '',
-    live: onLive,
-    delay: onLive ? (small.value ? (props.delayS ?? null) : delay.value) : null,
-    score: onLive ? scoreProgressText(props.match) : null,
-  }
+/** Which team is on which side of the picture. A live one goes by the last rally of its set. */
+const sides = computed(() => {
+  if (!isPictureScene(look.value)) return null
+  const onLive = isLive.value && scene.value.kind === 'live'
+  return sidesOf(props.match, onLive ? props.match.rallies.at(-1) : shownRally.value)
 })
 
+/** The names of the teams at the foot stand where they stand; everything else keeps clear. */
+const namesBar = useTemplateRef<{ $el: HTMLElement }>('namesBar')
+watch(
+  () => [sides.value?.left.name, sides.value?.right.name, namesBar.value],
+  async () => {
+    await nextTick()
+    const plates = [...(namesBar.value?.$el?.children ?? [])] as HTMLElement[]
+    for (const [index, id] of ['name-left', 'name-right'].entries()) {
+      const plate = plates[index]
+      stageLayout.block(
+        id,
+        plate
+          ? {
+              x: index ? STAGE_WIDTH - plate.offsetWidth : 0,
+              y: STAGE_HEIGHT - plate.offsetHeight,
+              width: plate.offsetWidth,
+              height: plate.offsetHeight,
+            }
+          : null,
+      )
+    }
+  },
+  { flush: 'post', immediate: true },
+)
 /** The big screen plays every newly analysed rally once; only it decides that. */
 const known = new Set<string>()
 watch(
@@ -476,7 +569,7 @@ watch(
     if (url) prefetchClips([url], 'soon')
     const latest = fresh.at(-1)
     if (latest && !wanted.value && onAir.value.kind === 'live')
-      show({ kind: 'rally', rallyId: latest.id }, true)
+      void showInTurn({ kind: 'rally', rallyId: latest.id })
   },
   { immediate: true },
 )
@@ -514,11 +607,13 @@ const label = computed(() => {
     default:
       return {
         card: '對戰卡',
-        split: '分割畫面',
         sets: '局數比分',
         teams: '兩隊比較',
         flow: '本局走勢',
         leaders: '得分排行',
+        zones: '落點',
+        routes: '全部球路',
+        speeds: '最快球速',
       }[current.kind]
   }
 })
@@ -527,8 +622,10 @@ watch(onAir, value => emit('scene', value), { immediate: true })
 
 /** The video the audience sees now, or the one behind the board. */
 function videoOnScreen() {
-  const footage = frame.value?.querySelector<HTMLVideoElement>('.matchup-scene video')
-  if (look.value.kind === 'card' && footage?.readyState) return footage
+  if (!isPictureScene(look.value)) {
+    const own = look.value.kind === 'player' ? '.player-scene video' : '.footage video'
+    return frame.value?.querySelector<HTMLVideoElement>(own) ?? null
+  }
   const curtain = shownId.value === null ? liveCurtain.value : curtains.get(shownId.value)
   return (
     [...(curtain?.root?.querySelectorAll('video') ?? [])].findLast(
@@ -536,19 +633,10 @@ function videoOnScreen() {
     ) ?? null
   )
 }
-/** The arena is the picture that was there before the board. */
-function arena() {
-  if (small.value) return copy.value?.canvas ?? null
-  const leaving = overlays.value.findLast(overlay => played.has(overlay.id))
-  const curtain = leaving ? curtains.get(leaving.id) : liveCurtain.value
-  const videos = [...(curtain?.root?.querySelectorAll('video') ?? [])]
-  return videos.findLast(video => video.readyState >= 2 && !video.closest('.waiting')) ?? null
-}
-const split = useTemplateRef<{ root: HTMLElement | null }>('split')
 defineExpose({
+  control,
+  transport,
   videoOnScreen,
-  /** Holds everything that moves, when that is more than one video. */
-  copyHost: () => (onAir.value.kind === 'split' ? (split.value?.root ?? null) : null),
   size: () => ({ width: Math.round(width.value), height: Math.round(height.value) }),
   /** Loading of the scene that was taken, or else of the one that is prepared. */
   clip: () => {
@@ -563,7 +651,7 @@ defineExpose({
   /** What a copy of the picture needs to show the right score. */
   facts: () => ({
     rallyId: shownRally.value?.id ?? null,
-    decided: isDecided.value,
+    decided: isDecided.value || (onAir.value.kind === 'live' && matchDecided.value),
     live: isLive.value,
   }),
 })
@@ -577,74 +665,51 @@ defineExpose({
       :style="{
         ...STAGE_TIMES,
         transform: `translate(-50%, -50%) scale(${scale})`,
-        '--home': cue.colors.home,
-        '--away': cue.colors.away,
+        ...kitStyle(cue.colors),
       }"
     >
-      <StageBackdrop
-        ref="backdrop"
-        :picture="arena"
-        :visible="moving || !isPictureScene(look)"
-        :frozen="small || level >= STAGE_LEVEL.calm"
-      />
-      <StageCourt
-        :color="cue.colors[pose === 'away' ? 'away' : 'home']"
-        :routes="routes"
-        :covered="scene.kind !== 'player' || !playerOnCourt"
+      <StageFootage
+        v-if="!isPictureScene(look) || !small"
+        :match="match"
+        :active="!isPictureScene(look) && look.kind !== 'player'"
+        :analytics="analytics"
+        :board="look.kind !== 'card'"
         :still="still"
-        :calm="mirror || level >= STAGE_LEVEL.calm"
-        :scale="scale"
+        :mirror="mirror"
+        :picture="picture"
+        :calm="level >= STAGE_LEVEL.calm"
       />
       <Transition name="board">
         <StagePlayer
-          v-if="scene.kind === 'player' && player"
+          v-if="scene.kind === 'player' && player && analytics"
           :key="player.id"
+          class="player-scene"
           :match="match"
+          :analytics="analytics"
           :player="player"
+          :side="playerSide"
           :points="playerPoints"
-          :still="small"
-          :style="{ '--kit': cue.colors[pose === 'away' ? 'away' : 'home'] }"
-          @court="playerOnCourt = $event"
-        />
-        <StageMatchup
-          v-else-if="look.kind === 'card'"
-          key="card"
-          ref="matchup"
-          class="matchup-scene"
-          :match="match"
-          :analytics="analytics"
-          :still="still"
-          :mirror="mirror"
-          :picture="picture"
-          :calm="level >= STAGE_LEVEL.calm"
-        />
-        <StageSplit
-          v-else-if="look.kind === 'split'"
-          ref="split"
-          :key="JSON.stringify(look)"
-          :match="match"
-          :analytics="analytics"
-          :scene="look"
-          :layers="layers"
-          :colors="cue.colors"
-          :level="level"
-          :playback="cue.playback"
           :still="still"
           :mirror="mirror"
           :picture="picture"
         />
+        <StageMatchup v-else-if="look.kind === 'card'" key="card" :match="match" />
         <StageBoards
           v-else-if="!isPictureScene(look)"
           :key="JSON.stringify(look)"
           :match="match"
           :analytics="analytics"
           :scene="look"
+          :colors="cue.colors"
+          :flights="flights"
+          :still="still"
         />
       </Transition>
       <StageCurtain v-if="liveMounted" ref="liveCurtain" hidden :still="still" class="live-curtain">
         <StagePicture v-if="small" ref="copy" :picture="picture ?? null" />
         <StageLive
           v-else
+          ref="matchPlayer"
           v-model:position="reelPosition"
           :match="match"
           :paused="!holdLive && onAir.kind !== 'live' && !moving"
@@ -654,7 +719,8 @@ defineExpose({
           :overlay="{ match, analytics, layers, colors: cue.colors, level }"
           @live="live = $event"
           @delay="delay = $event"
-          @rally="matchRally = $event"
+          @rally="onMatchRally"
+          @decided="matchDecided = true"
           @picture="livePicture = $event"
         />
       </StageCurtain>
@@ -664,12 +730,13 @@ defineExpose({
         :ref="
           node => (node ? curtains.set(overlay.id, node as Curtain) : curtains.delete(overlay.id))
         "
-        hidden
+        :hidden="!played.has(overlay.id)"
         :still="still"
         :style="{ zIndex: overlay.z }"
       >
         <StageRally
           v-if="overlay.scene.kind === 'rally'"
+          :ref="node => keepPlayer(overlay.id, node as StagePlayer | null)"
           :match="match"
           :analytics="analytics"
           :rally-id="overlay.scene.rallyId"
@@ -690,6 +757,7 @@ defineExpose({
         />
         <StageReel
           v-else-if="analytics"
+          :ref="node => keepPlayer(overlay.id, node as StagePlayer | null)"
           :match="match"
           :analytics="analytics"
           :scene="overlay.scene"
@@ -697,7 +765,6 @@ defineExpose({
           :playing="played.has(overlay.id) && !still"
           :early="overlay.stored"
           :wait="wait"
-          :titled-low="pose === 'corner' && cue.corner === 'right'"
           :layers="layers"
           :colors="cue.colors"
           :level="level"
@@ -709,25 +776,24 @@ defineExpose({
           @ended="ended(overlay.id)"
         />
       </StageCurtain>
-      <StageCurtain v-if="mirror" ref="leaving" hidden :style="{ zIndex: FIRST_Z }">
-        <canvas ref="leavingPicture" class="leaving" width="480" height="270" />
-      </StageCurtain>
+      <SideNames
+        v-if="sides"
+        ref="namesBar"
+        class="above names"
+        :left="sides.left"
+        :right="sides.right"
+      />
       <StageTeams
         v-if="score"
         class="above"
         :score="score"
-        :pose="pose"
+        :shown="showsScore"
+        :about="scoreAbout"
+        :plain="scene.kind === 'reel'"
         :corner="cue.corner"
-        :figure="scene.kind === 'flow' ? 'points' : 'sets'"
+        :note="caption"
       />
-      <Transition name="caption">
-        <div v-if="caption" class="caption above" :class="cue.corner">
-          {{ caption.set
-          }}<b v-if="caption.note" :class="{ live: caption.live }">{{ caption.note }}</b
-          ><span v-if="caption.delay !== null">延遲 {{ caption.delay.toFixed(1) }} 秒</span>
-          <small v-if="caption.score">{{ caption.score }}</small>
-        </div>
-      </Transition>
+      <StageStinger ref="stinger" :still="still" />
     </div>
   </div>
 </template>
@@ -738,10 +804,6 @@ defineExpose({
     'Archivo Variable', 'Noto Sans TC Variable', 'PingFang TC', 'Microsoft JhengHei', system-ui,
     sans-serif;
   font-variant-numeric: tabular-nums;
-}
-.leaving {
-  width: 100%;
-  height: 100%;
 }
 </style>
 
@@ -769,60 +831,8 @@ defineExpose({
   background: var(--ink);
   color: var(--chalk);
 }
-.caption {
-  position: absolute;
-  top: 156px;
-  left: 48px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: #15181d;
-  color: #d5dbe2;
-  font-size: 21px;
-  font-weight: 550;
-  line-height: 36px;
-}
-.caption {
-  padding-left: 16px;
-}
-.caption.right {
-  right: 48px;
-  left: auto;
-}
-.caption b {
-  display: inline-block;
-  margin-left: 14px;
-  padding: 0 14px;
-  background: #ffffff1f;
-  font-weight: 600;
-}
-.caption span {
-  padding: 0 14px;
-}
-.caption small {
-  display: block;
-  padding-right: 16px;
-  color: #aeb7c2;
-  font-size: 18px;
-  line-height: 30px;
-}
-.caption b.live {
-  background: var(--onair);
-  color: #fff;
-}
-.caption-enter-active {
-  transition: clip-path var(--board-in) var(--board-delay);
-}
-.caption-leave-active {
-  transition: opacity var(--layer);
-}
-.caption-enter-from {
-  clip-path: inset(0 100% 0 0);
-}
-.caption-enter-to {
-  clip-path: inset(0);
-}
-.caption-leave-to {
-  opacity: 0;
+.names {
+  --sides: 32px;
 }
 .board-leave-active {
   transition: opacity var(--board-out);

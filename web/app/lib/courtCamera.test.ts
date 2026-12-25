@@ -1,16 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import {
-  courtSpot,
-  HALF_LENGTH,
-  HALF_WIDTH,
-  mixCameras,
-  PLAYER_CAMERA,
-  PLAYER_CAMERA_FROM,
-  projector,
-} from './courtCamera'
+import { courtSpot, HALF_LENGTH, HALF_WIDTH, projector } from './courtCamera'
 
 describe('court camera', () => {
-  const [from, player] = [PLAYER_CAMERA_FROM, PLAYER_CAMERA]
+  const player = { turn: -24, height: 27, distance: 27.5, screenX: 960, screenY: 640, light: 1 }
 
   it('puts the middle of the court where the camera says', () => {
     expect(projector(player)({ x: 0, y: 0 })).toMatchObject({
@@ -40,7 +32,7 @@ describe('court camera', () => {
     expect(projector(player)({ x: 0, y: -60 })).toBeNull()
   })
 
-  it('shows the whole court behind the figures of a player', () => {
+  it('shows the whole court', () => {
     const project = projector(player)
     for (const x of [-HALF_LENGTH, HALF_LENGTH])
       for (const y of [-HALF_WIDTH, HALF_WIDTH]) {
@@ -51,9 +43,7 @@ describe('court camera', () => {
       }
   })
 
-  it('moves between two views and reads analysis positions', () => {
-    expect(mixCameras(from, player, 0)).toEqual(from)
-    expect(mixCameras(from, player, 1).distance).toBeCloseTo(player.distance)
+  it('reads analysis positions', () => {
     expect(courtSpot({ x: 0, y: 0 })).toEqual({ x: -HALF_LENGTH, y: HALF_WIDTH })
   })
 })

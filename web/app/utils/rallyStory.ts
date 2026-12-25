@@ -151,3 +151,41 @@ export function pointRuns(stories: readonly RallyStory[]) {
   })
   return runs
 }
+
+export interface SetLead {
+  /** After each point: above nothing the first team leads, below it the second. */
+  steps: { rallyId: string; lead: number }[]
+  /** The largest lead of a side, at the point where it was reached first. */
+  most: { home: { at: number; by: number } | null; away: { at: number; by: number } | null }
+  /** The longest run of points, if there was one worth a word. */
+  run: { side: 'home' | 'away'; from: number; to: number; points: number } | null
+  /** The height of the drawing: a close set must not look like a rout. */
+  scale: number
+}
+const LOWEST_SCALE = 5
+const WORTH_A_WORD = 4
+/** How a set went, as the lead of one team over the other. */
+export function setLead(stories: readonly RallyStory[]): SetLead {
+  const steps = stories.map(story => ({ rallyId: story.rallyId, lead: story.home - story.away }))
+  const best = (sign: 1 | -1) =>
+    steps.reduce<{ at: number; by: number } | null>(
+      (found, step, at) =>
+        step.lead * sign > (found?.by ?? 0) ? { at, by: step.lead * sign } : found,
+      null,
+    )
+  let run: SetLead['run'] = null
+  let from = 0
+  stories.forEach((story, to) => {
+    if (!story.side || stories[to - 1]?.side !== story.side) from = to
+    const points = to - from + 1
+    if (story.side && points >= WORTH_A_WORD && points > (run?.points ?? 0))
+      run = { side: story.side, from, to, points }
+  })
+  const most = { home: best(1), away: best(-1) }
+  return {
+    steps,
+    most,
+    run,
+    scale: Math.max(LOWEST_SCALE, most.home?.by ?? 0, most.away?.by ?? 0),
+  }
+}

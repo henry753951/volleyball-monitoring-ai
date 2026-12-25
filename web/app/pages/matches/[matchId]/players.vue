@@ -2,6 +2,7 @@
 import type { CoachRouteMapSideLabel } from '~/components/CoachBallRouteMap.vue'
 import { ROSTER_POSITION_OPTIONS } from '~/lib/rosterPositions'
 import { useLocalStorage } from '@vueuse/core'
+import { sceneSpots, type ZoneSpot } from '~/utils/courtZones'
 import { ChevronLeft, ChevronRight, SkipBack, SkipForward, UserRoundPen } from 'lucide-vue-next'
 import { provideIdentityAssignmentService } from '~/composables/useIdentityAssignmentService'
 import { formatActionTime, type CoachPlayerActionEvent } from '~/utils/coachPlayerActions'
@@ -320,7 +321,12 @@ const turned = (point: { x: number; y: number } | null) =>
 const courtEvents = computed(() =>
   shownEvents.value.map(event =>
     event.courtSide === 'right'
-      ? { ...event, routeStart: turned(event.routeStart), routeEnd: turned(event.routeEnd) }
+      ? {
+          ...event,
+          courtSide: 'left' as const,
+          routeStart: turned(event.routeStart),
+          routeEnd: turned(event.routeEnd),
+        }
       : event,
   ),
 )
@@ -340,11 +346,37 @@ const sideLabels = computed<{ left: CoachRouteMapSideLabel; right: CoachRouteMap
   }
 })
 
+/** Where the open team loses its points. */
+const weak = computed<ZoneSpot[] | null>(() => {
+  const [home, away] = teams.value
+  const own = subject.value?.teamId
+  if (view.value !== 'teams' || !home || !away || !analytics.value || !own) return null
+  return sceneSpots(
+    { ...analytics.value, action_events: setHits.value },
+    { home, away },
+    { side: own === home.id ? 'home' : 'away', rosterEntryId: null, show: 'weak' },
+  )
+})
+/** A ball of the other team is not in the list of this one, so it plays by its rally. */
+const foreign = ref<string | null>(null)
+function playForeign(id: string) {
+  const hit = hits.value.find(item => item.id === id)
+  if (!hit) return
+  foreign.value = id
+  playedId.value = id
+  asked.value += 1
+}
+
 /* A hit plays next to the court. */
 const playedId = ref<string | null>(null)
-const played = computed(
-  () => events.value.find(event => event.id === playedId.value) ?? shownEvents.value[0] ?? null,
-)
+const played = computed(() => {
+  const other = foreign.value === playedId.value && hits.value.find(hit => hit.id === foreign.value)
+  return (
+    (other ? toEvent(other) : events.value.find(event => event.id === playedId.value)) ??
+    shownEvents.value[0] ??
+    null
+  )
+})
 const asked = ref(0)
 function play(event: CoachPlayerActionEvent) {
   playedId.value = event.id
@@ -633,7 +665,9 @@ function openPlayer(id: string) {
               :side-labels="sideLabels"
               :start-with="view === 'teams' ? 'landings' : 'routes'"
               :selected-event-id="focusedId ?? played?.id"
+              :weak="weak"
               @select="play"
+              @select-id="playForeign"
               @focus="focusedId = $event?.id ?? null"
             />
             <WatchRallyPlayer
@@ -781,7 +815,7 @@ function openPlayer(id: string) {
   font-size: var(--text-sm);
   font-weight: var(--weight);
 }
-.players__scroll h2 .is-active {
+.players__scroll h2:has(.is-active) {
   background: var(--surface-2);
 }
 .players__scroll .players__rally {
@@ -847,6 +881,7 @@ function openPlayer(id: string) {
 }
 
 .players__detail {
+  container-type: inline-size;
   padding: 0 var(--s5) var(--s6);
 }
 .subject {
@@ -968,9 +1003,11 @@ function openPlayer(id: string) {
   gap: var(--s4);
   margin: var(--s4) 0 var(--s5);
 }
+/* As high as its picture, with the line and the buttons below it. */
 .players__video {
-  height: 100%;
-  min-height: 300px;
+  --wide: calc(50cqw - var(--s4) / 2);
+  height: calc(var(--wide) * 0.5625 + 116px);
+  align-self: start;
 }
 .wait__subject {
   padding: var(--s4) 0;
@@ -986,6 +1023,21 @@ function openPlayer(id: string) {
 @media (max-width: 860px) {
   .players__board {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .players__video {
+    --wide: 100cqw;
+  }
+}
+/* A low window: the court and the video come up into sight. */
+@media (max-height: 640px) {
+  .subject {
+    padding: var(--s2) 0;
+  }
+  .figures button {
+    padding-block: 6px;
+  }
+  .players__board {
+    margin-top: var(--s3);
   }
 }
 </style>

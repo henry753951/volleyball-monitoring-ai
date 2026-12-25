@@ -1,15 +1,10 @@
 import type { InjectionKey, Ref } from 'vue'
+import type { CoachRally } from './coachDomain'
+
 /** What the big screen shows, and how the director's window tells it. */
 
 export type StageReelKind = 'best' | 'spikes' | 'aces' | 'long'
 
-/** One half of a split screen. */
-export type StagePane =
-  | { kind: 'live' }
-  | { kind: 'rally'; rallyId: string }
-  | { kind: 'sets' }
-  | { kind: 'teams' }
-  | { kind: 'leaders' }
 /** How replays run. It changes at once, also for what is on air. */
 export interface StagePlayback {
   /** After the last rally of a match that is played back. */
@@ -21,13 +16,30 @@ export interface StagePlayback {
 export const DEFAULT_PLAYBACK: StagePlayback = { matchEnd: 'loop', after: 'match', rate: 1 }
 
 export type StageScene =
-  | { kind: 'split'; left: StagePane; right: StagePane }
   | { kind: 'live' }
   | { kind: 'card' }
   | { kind: 'sets' }
   | { kind: 'teams' }
   | { kind: 'flow'; setNumber: number | null }
   | { kind: 'leaders' }
+  /** Where balls come down: attacks or serves, or where a team loses its points. */
+  | {
+      kind: 'zones'
+      side: 'home' | 'away'
+      rosterEntryId: string | null
+      show: 'attack' | 'serve' | 'weak'
+      /** Thirty-six parts instead of nine. */
+      fine?: boolean
+    }
+  /** Every ball in the air at once. */
+  | {
+      kind: 'routes'
+      side: 'home' | 'away' | null
+      rosterEntryId: string | null
+      show: 'all' | 'serve' | 'spike' | 'won'
+    }
+  /** Without a choice: serves and attacks. */
+  | { kind: 'speeds'; show?: 'serve' | 'spike' }
   | { kind: 'player'; rosterEntryId: string }
   | { kind: 'rally'; rallyId: string }
   | {
@@ -42,6 +54,11 @@ export interface TeamColors {
   away: string
 }
 export const DEFAULT_COLORS: TeamColors = { home: '#3d8bff', away: '#ff6242' }
+
+/** Between two rallies of a match that is played back: closes the doors, swaps, opens them. */
+export const STAGE_COVER: InjectionKey<
+  (rally: CoachRally, swap: () => void, label?: string) => Promise<void>
+> = Symbol('stage-cover')
 
 /** Which corner the score has; graphics keep out of its way. */
 export const STAGE_CORNER: InjectionKey<Ref<string>> = Symbol('stage-corner')
@@ -72,8 +89,37 @@ export interface StageLayers {
   ball: boolean
   boxes: boolean
   names: boolean
+  /** The model of the court in the corner. */
+  court: boolean
+  courtSize: 'small' | 'medium' | 'large'
+  /** Across from the score, or at the foot on that side. */
+  courtPlace: 'top' | 'bottom'
+  /** How fast serves and attacks were. */
+  speed: boolean
+  /** The same on both sides: above the names of the teams, or halfway up. */
+  speedPlace: 'bottom' | 'middle'
+  /** The court as it was found in the picture. */
+  lines: boolean
+  /** Which hits are named in a reel: the one that decided the point, every one, or none. */
+  reelHits: 'deciding' | 'all' | 'none'
 }
-export const DEFAULT_LAYERS: StageLayers = { on: true, ball: true, boxes: false, names: true }
+/** The layers that are only on or off. */
+export type StageSwitch = {
+  [Key in keyof StageLayers]: StageLayers[Key] extends boolean ? Key : never
+}[keyof StageLayers]
+export const DEFAULT_LAYERS: StageLayers = {
+  on: true,
+  ball: true,
+  boxes: false,
+  names: true,
+  court: true,
+  courtSize: 'medium',
+  courtPlace: 'top',
+  speed: true,
+  speedPlace: 'bottom',
+  lines: true,
+  reelHits: 'deciding',
+}
 
 /** A picture that is about one hit: only its player is marked. */
 export interface StageFocus {
@@ -124,6 +170,40 @@ export interface StageHealth {
   at: number
 }
 
+/** What plays on the big screen and how far it is, so the desk can stop it and move in it. */
+export interface StageTransport {
+  /** `live` runs by itself and `still` has nothing that plays. */
+  kind: 'rally' | 'reel' | 'match' | 'live' | 'still'
+  rallyId: string | null
+  /** Seconds of the clip on screen. */
+  at: number
+  duration: number
+  paused: boolean
+  /** It stands on its last picture. */
+  ended: boolean
+  /** Of a reel or a whole match: which clip this is, from 0, and of how many. */
+  part: number
+  parts: number
+}
+export const NO_TRANSPORT: StageTransport = {
+  kind: 'still',
+  rallyId: null,
+  at: 0,
+  duration: 0,
+  paused: false,
+  ended: false,
+  part: 0,
+  parts: 1,
+}
+export type StageControl =
+  /** `again` starts it over like a new scene, with its entrance. */
+  { action: 'toggle' | 'restart' | 'again' | 'previous' | 'next' } | { action: 'seek'; at: number }
+/** What every scene that plays something offers. */
+export interface StagePlayer {
+  control: (control: StageControl) => void
+  transport: () => StageTransport
+}
+
 /** A small copy of the picture on air for the director's monitor. */
 export interface StagePictureMessage {
   type: 'picture'
@@ -147,6 +227,8 @@ export type StageMessage =
   | { type: 'health'; health: StageHealth }
   | { type: 'failed'; scene: StageScene }
   | { type: 'watch' }
+  | { type: 'control'; control: StageControl }
+  | { type: 'transport'; transport: StageTransport }
   | StagePictureMessage
 
 export const DEFAULT_CUE: StageCue = {
@@ -164,13 +246,15 @@ export const DEFAULT_CUE: StageCue = {
 }
 
 const SCENE_KINDS = new Set([
-  'split',
   'live',
   'card',
   'sets',
   'teams',
   'flow',
   'leaders',
+  'zones',
+  'routes',
+  'speeds',
   'player',
   'rally',
   'reel',
@@ -189,22 +273,27 @@ function parseColor(value: unknown, fallback: string) {
 
 export function parseStageLayers(value: unknown): StageLayers {
   const layers = (value && typeof value === 'object' ? value : {}) as Partial<StageLayers>
-  const pick = (key: keyof StageLayers) =>
+  const pick = (key: StageSwitch) =>
     typeof layers[key] === 'boolean' ? layers[key] : DEFAULT_LAYERS[key]
-  return { on: pick('on'), ball: pick('ball'), boxes: pick('boxes'), names: pick('names') }
+  const one = <Key extends 'courtSize' | 'courtPlace' | 'speedPlace' | 'reelHits'>(
+    key: Key,
+    known: readonly StageLayers[Key][],
+  ) => (known.includes(layers[key]!) ? layers[key]! : DEFAULT_LAYERS[key])
+  return {
+    on: pick('on'),
+    ball: pick('ball'),
+    boxes: pick('boxes'),
+    names: pick('names'),
+    court: pick('court'),
+    courtSize: one('courtSize', ['small', 'medium', 'large']),
+    courtPlace: one('courtPlace', ['top', 'bottom']),
+    speed: pick('speed'),
+    speedPlace: one('speedPlace', ['bottom', 'middle']),
+    lines: pick('lines'),
+    reelHits: one('reelHits', ['deciding', 'all', 'none']),
+  }
 }
 
-function parsePane(value: unknown): StagePane | null {
-  const pane = value as Partial<{ kind: string; rallyId: string }> | null
-  if (pane?.kind === 'rally')
-    return typeof pane.rallyId === 'string' ? { kind: 'rally', rallyId: pane.rallyId } : null
-  return pane?.kind === 'live' ||
-    pane?.kind === 'sets' ||
-    pane?.kind === 'teams' ||
-    pane?.kind === 'leaders'
-    ? { kind: pane.kind }
-    : null
-}
 function parsePlayback(value: unknown): StagePlayback {
   const playback = (value ?? {}) as Partial<StagePlayback>
   return {
@@ -217,7 +306,20 @@ function parsePlayback(value: unknown): StagePlayback {
 export function parseStageScene(value: unknown): StageScene | null {
   const scene = value as Record<string, unknown> | null | undefined
   if (!scene || typeof scene !== 'object' || !SCENE_KINDS.has(String(scene.kind))) return null
-  if (scene.kind === 'split' && !(parsePane(scene.left) && parsePane(scene.right))) return null
+  if (
+    scene.kind === 'zones' &&
+    ((scene.side !== 'home' && scene.side !== 'away') ||
+      !['attack', 'serve', 'weak'].includes(String(scene.show)) ||
+      (scene.rosterEntryId !== null && typeof scene.rosterEntryId !== 'string'))
+  )
+    return null
+  if (
+    scene.kind === 'routes' &&
+    ((scene.side !== null && scene.side !== 'home' && scene.side !== 'away') ||
+      !['all', 'serve', 'spike', 'won'].includes(String(scene.show)) ||
+      (scene.rosterEntryId !== null && typeof scene.rosterEntryId !== 'string'))
+  )
+    return null
   if (scene.kind === 'player' && typeof scene.rosterEntryId !== 'string') return null
   if (scene.kind === 'rally' && typeof scene.rallyId !== 'string') return null
   if (scene.kind === 'flow' && !isNumberOrNull(scene.setNumber)) return null

@@ -1,5 +1,6 @@
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageScene } from '~/lib/stageLink'
+import { sceneSpots, ZONE_TITLES } from './courtZones'
 import { REEL_LABELS, type StageLeader, type StageSheet } from './stageHighlights'
 import {
   audienceRows,
@@ -11,6 +12,8 @@ import {
 } from './stagePresentation'
 
 type Match = CoachMatchState['match']
+
+const HOME_ATTACKS = { side: 'home', rosterEntryId: null, show: 'attack' } as const
 
 export interface DirectorBoard {
   scene: StageScene
@@ -48,11 +51,6 @@ export function directorBoards(
       detail: liveCaptureId(match) ? '直播' : '整場一球接一球回放',
     },
     {
-      scene: { kind: 'split', left: { kind: 'live' }, right: { kind: 'teams' } },
-      label: '左右分割',
-      detail: '兩個畫面各一半',
-    },
-    {
       scene: { kind: 'card' },
       label: '對戰卡',
       detail: `${teams.home.name} 對 ${teams.away.name}`,
@@ -76,6 +74,24 @@ export function directorBoards(
       empty: !compared.length,
     },
     {
+      scene: { kind: 'zones', side: 'home', rosterEntryId: null, show: 'attack' },
+      label: '落點',
+      detail: '球都打到哪裡，或在哪裡丟分',
+      empty: !analytics || !sceneSpots(analytics, teams, HOME_ATTACKS).length,
+    },
+    {
+      scene: { kind: 'routes', side: null, rosterEntryId: null, show: 'all' },
+      label: '全部球路',
+      detail: '整場的發球和殺球，立體的',
+      empty: !analytics?.action_events?.length,
+    },
+    {
+      scene: { kind: 'speeds' },
+      label: '最快球速',
+      detail: '發球和殺球前五名',
+      empty: !analytics?.action_events?.length,
+    },
+    {
       scene: { kind: 'leaders' },
       label: '得分排行',
       detail: !best
@@ -90,12 +106,14 @@ export function directorBoards(
 
 const BOARD_LABELS = {
   live: '比賽畫面',
-  split: '左右分割',
   card: '對戰卡',
   sets: '局數比分',
   flow: '本局走勢',
   teams: '兩隊比較',
   leaders: '得分排行',
+  zones: '落點',
+  routes: '全部球路',
+  speeds: '最快球速',
 } as const
 
 /** What the operator calls a scene. */
@@ -109,6 +127,16 @@ export function sceneLabel(
     return rally
       ? `第 ${rally.display_set_number} 局 第 ${rally.display_ordinal} 球`
       : '找不到這個回合'
+  }
+  if (scene.kind === 'zones') {
+    const team = match.teams[scene.side === 'home' ? 0 : 1]?.name ?? ''
+    const player = scene.rosterEntryId && analytics && stagePlayer(analytics, scene.rosterEntryId)
+    return `${player ? player.name : team} ${ZONE_TITLES[scene.show]}`
+  }
+  if (scene.kind === 'routes') {
+    const team = scene.side && match.teams[scene.side === 'home' ? 0 : 1]?.name
+    const player = scene.rosterEntryId && analytics && stagePlayer(analytics, scene.rosterEntryId)
+    return `${player ? player.name : (team ?? '兩隊')} 全部球路`
   }
   if (scene.kind === 'player' || (scene.kind === 'reel' && scene.rosterEntryId)) {
     const player = analytics && stagePlayer(analytics, scene.rosterEntryId!)

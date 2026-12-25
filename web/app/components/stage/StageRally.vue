@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import type { StageClipState, StageLayers, TeamColors } from '~/lib/stageLink'
+import type {
+  StageClipState,
+  StageControl,
+  StageLayers,
+  StageTransport,
+  TeamColors,
+} from '~/lib/stageLink'
 import { setRate } from '~/utils/stageClipReady'
-import { rallyClipUrl, stageTeams } from '~/utils/stagePresentation'
+import { rallyClipUrl } from '~/utils/stagePresentation'
 
 const props = defineProps<{
   match: CoachMatchState['match']
@@ -40,8 +46,11 @@ const clip = useStageVideo(
   { part: () => ({ from: 0, to: null }), stored: props.stored, wait: () => props.wait },
 )
 const finished = ref(false)
-const HOLD_MS = 3_400
-let holdTimer: ReturnType<typeof setTimeout> | undefined
+/** Stopped by the director. */
+const paused = ref(false)
+const gate = useStageGate()
+/** Counts up when somebody goes elsewhere, so an old end cannot end it again. */
+let round = 0
 
 watch(clip.state, value => emit('state', value), { immediate: true })
 watch([() => props.rate, video, clip.state], () => setRate(video.value, props.rate), {
@@ -52,44 +61,44 @@ watch(
   [() => props.playing, video],
   ([playing, element]) => {
     if (!element) return
-    if (playing && !finished.value) {
+    if (playing && !finished.value && !paused.value) {
       void element.play().catch(() => undefined)
     } else element.pause()
   },
   { flush: 'post' },
 )
 onBeforeUnmount(() => {
-  clearTimeout(holdTimer)
+  calm()
 })
-
-const teams = computed(() => stageTeams(props.match))
-const sideOf = (teamId: string | null | undefined) =>
-  !teamId || !teams.value ? null : teamId === teams.value.home.id ? 'home' : 'away'
-const winner = computed(() => sideOf(rally.value?.scoring_team_id))
 
 function failed() {
   if (clip.state.value === 'loading') clip.onError()
   else finish()
 }
-function finish() {
+async function finish() {
   if (finished.value || !props.playing || props.still) return
   finished.value = true
   emit('decided')
-  holdTimer = setTimeout(() => {
-    if (props.again) return restart()
-    stands = true
-    emit('ended')
-  }, HOLD_MS)
+  const mine = round
+  if (!(await gate.settled(() => mine === round))) return
+  if (props.again) return restart()
+  stands = true
+  emit('ended')
 }
 /** It has ended and stays on its last picture. */
 let stands = false
-const round = ref(0)
+function calm() {
+  round += 1
+}
+const held = useTemplateRef<{ hold: (video: HTMLVideoElement | null) => void }>('held')
 function restart() {
+  calm()
+  paused.value = false
   stands = false
   finished.value = false
-  round.value += 1
   emit('restarted')
   if (!video.value) return
+  held.value?.hold(video.value)
   video.value.currentTime = 0
   void video.value.play().catch(() => undefined)
 }
@@ -97,8 +106,36 @@ watch(
   () => props.again,
   again => again && stands && props.playing && restart(),
 )
+function control(value: StageControl) {
+  const element = video.value
+  if (!element) return
+  if (value.action === 'restart' || (value.action === 'toggle' && finished.value)) restart()
+  else if (value.action === 'toggle') {
+    paused.value = !paused.value
+    if (paused.value) element.pause()
+    else void element.play().catch(() => undefined)
+  } else if (value.action === 'seek') {
+    calm()
+    if (finished.value) emit('restarted')
+    finished.value = stands = false
+    held.value?.hold(element)
+    element.currentTime = Math.max(0, Math.min(element.duration || value.at, value.at))
+    if (!paused.value) void element.play().catch(() => undefined)
+  }
+}
+const transport = (): StageTransport => ({
+  kind: 'rally',
+  rallyId: props.rallyId,
+  at: video.value?.currentTime ?? 0,
+  duration: video.value?.duration || 0,
+  paused: paused.value,
+  ended: finished.value,
+  part: 0,
+  parts: 1,
+})
+defineExpose({ control, transport })
 useStalledVideo(() => video.value, {
-  playing: () => props.playing && !finished.value,
+  playing: () => props.playing && !finished.value && !paused.value,
   patienceMs: 7_000,
   onStalled: finish,
 })
@@ -116,6 +153,7 @@ useStalledVideo(() => video.value, {
       @ended="finish"
       @error="failed"
     />
+    <StageHeld ref="held" />
     <StageOverlay
       v-if="!still"
       :rally-id="rallyId"
@@ -128,13 +166,6 @@ useStalledVideo(() => video.value, {
       :wanted="clip.state.value === 'ready'"
       :over="finished"
     />
-    <StageRallyTitle :rally="rally" :playing="playing && !still" :round="round" />
-    <Transition name="point">
-      <div v-if="finished && winner && teams" class="rally__point" :class="winner">
-        <StageFit :text="teams[winner].name" :size="52" :width="620" :weight="720" :widest="104" />
-        <span>得分</span>
-      </div>
-    </Transition>
   </div>
 </template>
 
@@ -148,41 +179,5 @@ useStalledVideo(() => video.value, {
 }
 .rally video {
   object-fit: cover;
-}
-.home {
-  --kit: var(--home);
-}
-.away {
-  --kit: var(--away);
-}
-.rally__point {
-  position: absolute;
-  bottom: 48px;
-  left: 48px;
-  width: fit-content;
-  max-width: 1100px;
-  height: 104px;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  padding: 0 36px 0 32px;
-  border-left: 5px solid var(--kit);
-  border-radius: 3px;
-  background: #14171cf2;
-}
-.rally__point > span:not(.fit) {
-  font-size: 34px;
-  font-weight: 500;
-}
-.point-enter-active {
-  /* Together with the point in the corner. */
-  transition: clip-path var(--plate);
-}
-.point-enter-from {
-  clip-path: inset(0 100% 0 0);
-}
-.point-enter-to {
-  clip-path: inset(0);
 }
 </style>

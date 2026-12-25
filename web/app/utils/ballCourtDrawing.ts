@@ -1,3 +1,4 @@
+import { inkOn } from '~/lib/shirtColors'
 import {
   HALF_LENGTH,
   HALF_WIDTH,
@@ -36,35 +37,10 @@ export function stretches(spots: readonly FlownSpot[]) {
   return result
 }
 
-/** Draws the court and the ball at one moment of the clip. The canvas has to be empty. */
-export function drawBallCourt(
-  context: CanvasRenderingContext2D,
-  {
-    route: path,
-    at,
-    camera,
-    left,
-    right,
-    players = [],
-    size = 1,
-    names,
-  }: {
-    route: BallRoute
-    at: number
-    camera: CourtCamera
-    /** Colours of the teams on the two halves. */
-    left: string
-    right: string
-    players?: readonly CourtFigure[]
-    /** Of lines and marks. */
-    size?: number
-    /** Written behind each half, so they stay with their side when the court is turned. */
-    names?: { left: string; right: string }
-  },
-) {
-  const space = path.kind === 'space'
-  const project = projector(camera)
-  const line = (spots: Spot[], close = false) => {
+type Project = ReturnType<typeof projector>
+/** Traces places of the court on the screen. */
+function liner(context: CanvasRenderingContext2D, project: Project): Line {
+  return (spots: Spot[], close = false) => {
     context.beginPath()
     for (const spot of spots) {
       const point = project(spot)
@@ -72,6 +48,37 @@ export function drawBallCourt(
     }
     if (close) context.closePath()
   }
+}
+
+/** The floor with the two halves in the colours of the teams, the lines and the net. */
+export function drawCourt(
+  context: CanvasRenderingContext2D,
+  project: Project,
+  {
+    left,
+    right,
+    size = 1,
+    names,
+    glass = false,
+    net = true,
+    strong = false,
+    onFloor,
+  }: {
+    left: string
+    right: string
+    size?: number
+    /** Written behind each half, so they stay with their side when the court is turned. */
+    names?: { left: string; right: string }
+    /** Lies over a picture that has to be seen through it. */
+    glass?: boolean
+    net?: boolean
+    /** The halves say whose they are from afar. */
+    strong?: boolean
+    /** Drawn on the floor, below the lines and the net. */
+    onFloor?: () => void
+  },
+) {
+  const line = liner(context, project)
   const box = (x1: number, y1: number, x2: number, y2: number) =>
     line(
       [
@@ -83,19 +90,22 @@ export function drawBallCourt(
       true,
     )
   // The floor is solid, so the ball and its shadow stand out from whatever lies behind.
-  box(-HALF_LENGTH - 2, -HALF_WIDTH - 1.6, HALF_LENGTH + 2, HALF_WIDTH + 1.6)
-  context.fillStyle = '#14181e'
-  context.fill()
+  if (!glass) {
+    box(-HALF_LENGTH - 2, -HALF_WIDTH - 1.6, HALF_LENGTH + 2, HALF_WIDTH + 1.6)
+    context.fillStyle = '#14181e'
+    context.fill()
+  }
   for (const [from, to, color] of [
     [-HALF_LENGTH, 0, left],
     [0, HALF_LENGTH, right],
   ] as const) {
     box(from, -HALF_WIDTH, to, HALF_WIDTH)
-    context.fillStyle = '#1e242c'
+    context.fillStyle = glass ? '#0b0d1080' : '#1e242c'
     context.fill()
-    context.fillStyle = `${color}2e`
+    context.fillStyle = `${color}${glass ? '66' : strong ? '5c' : '2e'}`
     context.fill()
   }
+  onFloor?.()
   context.strokeStyle = '#e9eef4'
   context.lineWidth = 2 * size
   box(-HALF_LENGTH, -HALF_WIDTH, HALF_LENGTH, HALF_WIDTH)
@@ -109,8 +119,27 @@ export function drawBallCourt(
     ])
     context.stroke()
   }
-  if (space) drawNet(context, line, size)
-  if (names) {
+  if (net) drawNet(context, line, size)
+  if (names && strong) {
+    // A band behind each end line: whose half it is can be read from afar.
+    for (const [name, end, color] of [
+      [names.left, -1, left],
+      [names.right, 1, right],
+    ] as const) {
+      const [near, far] = [end * (HALF_LENGTH + 0.35), end * (HALF_LENGTH + 2.1)]
+      box(near, -HALF_WIDTH, far, HALF_WIDTH)
+      context.fillStyle = color
+      context.fill()
+      const place = project({ x: (near + far) / 2, y: 0 })
+      if (!place) continue
+      context.font = `760 ${Math.max(20, place.scale * 0.86)}px 'Archivo Variable', 'Noto Sans TC Variable', system-ui, sans-serif`
+      context.textAlign = 'center'
+      context.textBaseline = 'middle'
+      context.fillStyle = inkOn(color)
+      context.fillText(name, place.x, place.y)
+      context.textBaseline = 'alphabetic'
+    }
+  } else if (names) {
     context.font = `600 ${13 * size}px 'Archivo Variable', 'Noto Sans TC Variable', system-ui, sans-serif`
     context.textAlign = 'center'
     context.textBaseline = 'middle'
@@ -124,6 +153,41 @@ export function drawBallCourt(
     }
     context.textBaseline = 'alphabetic'
   }
+}
+
+/** Draws the court and the ball at one moment of the clip. The canvas has to be empty. */
+export function drawBallCourt(
+  context: CanvasRenderingContext2D,
+  {
+    route: path,
+    at,
+    camera,
+    left,
+    right,
+    players = [],
+    size = 1,
+    names,
+    glass = false,
+  }: {
+    route: BallRoute
+    at: number
+    camera: CourtCamera
+    /** Colours of the teams on the two halves. */
+    left: string
+    right: string
+    players?: readonly CourtFigure[]
+    /** Of lines and marks. */
+    size?: number
+    /** Written behind each half, so they stay with their side when the court is turned. */
+    names?: { left: string; right: string }
+    /** Lies over a picture that has to be seen through it. */
+    glass?: boolean
+  },
+) {
+  const space = path.kind === 'space'
+  const project = projector(camera)
+  const line = liner(context, project)
+  drawCourt(context, project, { left, right, size, names, glass, net: space })
   for (const player of players) {
     const place = project(player)
     if (!place) continue

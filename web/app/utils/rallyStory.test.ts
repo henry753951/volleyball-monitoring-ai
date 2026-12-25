@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import { fitsFilter, pointRuns, rallyStories, type RallyStory } from './rallyStory'
+import { fitsFilter, pointRuns, rallyStories, setLead, type RallyStory } from './rallyStory'
 
 const rally = (ordinal: number, winner: string | null, score: [number, number]) => ({
   id: `r${ordinal}`,
@@ -82,4 +82,19 @@ describe('the story of a rally', () => {
     ])
     expect(run('hh-hh').size).toBe(0)
   })
+})
+
+it('tells how a set went as the lead of one team', () => {
+  const sides = ['home', 'home', 'away', 'away', 'away', 'away', 'home'] as const
+  let [home, away] = [0, 0]
+  const stories = sides.map((side, index) => {
+    if (side === 'home') home += 1
+    else away += 1
+    return { rallyId: String(index), side, home, away } as RallyStory
+  })
+  const flow = setLead(stories)
+  expect(flow.steps.map(step => step.lead)).toEqual([1, 2, 1, 0, -1, -2, -1])
+  expect(flow.most).toEqual({ home: { at: 1, by: 2 }, away: { at: 5, by: 2 } })
+  expect(flow.run).toEqual({ side: 'away', from: 2, to: 5, points: 4 })
+  expect(flow.scale).toBe(5)
 })

@@ -17,7 +17,6 @@ const props = defineProps<{
   colors: TeamColors
   /** The home team is on the right side in this rally. */
   turned: boolean
-  names: { left: string; right: string }
 }>()
 
 const WIDTH = 560
@@ -37,6 +36,15 @@ const route = computed(() => {
 })
 let frame = 0
 let drawnAt = -1
+/** The ball is still in the air. A court of a picture that nobody sees does not count. */
+useStageGate().busy(() => {
+  const end = route.value?.landing?.at ?? route.value?.track?.at(-1)?.at
+  return (
+    end !== undefined &&
+    props.clock.at < end - 0.05 &&
+    Boolean(canvas.value && !canvas.value.closest('.hidden, .waiting'))
+  )
+})
 
 function draw() {
   const context = canvas.value?.getContext('2d')
@@ -53,6 +61,8 @@ function draw() {
     route: path,
     at,
     camera: followCamera(path, at, SIDE),
+    glass: true,
+    size: 1.25,
     left,
     right,
   })
@@ -67,55 +77,26 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
 </script>
 
 <template>
-  <figure v-if="route" class="mini" data-copy="box">
+  <figure v-if="route" class="mini">
     <canvas ref="canvas" :width="WIDTH" :height="HEIGHT" aria-hidden="true" />
-    <p>
-      <span data-copy>{{ names.left }}</span
-      ><span data-copy>{{ names.right }}</span>
-    </p>
   </figure>
 </template>
 
 <style scoped>
 .mini {
-  position: absolute;
-  z-index: 2;
-  top: 4.4%;
-  right: 2.9%;
-  width: 29.2%;
+  width: 440px;
   margin: 0;
-  overflow: hidden;
-  container-type: inline-size;
-  border-radius: 3px;
-  background: #0f1217e6;
-  color: var(--chalk);
+  /* Its lines have to stand out from a bright hall without a box behind them. */
+  filter: drop-shadow(0 2px 5px #000a);
 }
-.mini.below {
-  top: 15%;
+.mini.small {
+  width: 330px;
 }
-.mini.left {
-  top: 4.4%;
-  right: auto;
-  left: 2.9%;
-}
-.mini p {
-  color: #c3cad3;
-  font-size: 4.4cqw;
+.mini.large {
+  width: 600px;
 }
 .mini canvas {
   width: 100%;
   display: block;
-}
-.mini p {
-  display: flex;
-  justify-content: space-between;
-  gap: 3.6cqw;
-  margin: 0;
-  padding: 0 3.6cqw 2.5cqw;
-}
-.mini p span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 </style>

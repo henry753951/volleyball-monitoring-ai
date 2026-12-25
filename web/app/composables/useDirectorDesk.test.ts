@@ -79,6 +79,8 @@ describe('useDirectorKeys', () => {
       set: vi.fn(),
       rally: vi.fn(() => true),
       latest: vi.fn(),
+      toggle: vi.fn(),
+      restart: vi.fn(),
       help: vi.fn(),
       close: vi.fn(() => false),
     } satisfies DirectorKeys
@@ -123,6 +125,35 @@ describe('useDirectorKeys', () => {
     page.press('a', { metaKey: true })
     expect(page.keys.take).not.toHaveBeenCalled()
     expect(page.keys.layer).not.toHaveBeenCalled()
+  })
+  it('stops and restarts what is on air', () => {
+    const { keys, press } = openKeys('<p></p>')
+    press(' ')
+    press('r')
+    expect(keys.toggle).toHaveBeenCalledOnce()
+    expect(keys.restart).toHaveBeenCalledOnce()
+    expect(keys.take).not.toHaveBeenCalled()
+  })
+  it('gives the space bar back to the desk after a press with the mouse', () => {
+    const { keys, press } = openKeys('<button>從頭播</button>')
+    press(' ')
+    expect(keys.toggle).not.toHaveBeenCalled()
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    press(' ')
+    expect(keys.toggle).toHaveBeenCalledOnce()
+    press('Tab')
+    press(' ')
+    expect(keys.toggle).toHaveBeenCalledOnce()
+  })
+  it('stops the clip while its line has the focus', () => {
+    const { keys, press } = openKeys('<input type="range">')
+    press(' ')
+    expect(keys.toggle).toHaveBeenCalledOnce()
+  })
+  it('does not go back to the match with the Escape that closes a menu', () => {
+    const { keys } = openKeys('<div role="dialog"></div>')
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(keys.live).not.toHaveBeenCalled()
   })
   it('switches the layers', () => {
     const { keys, press } = openKeys('<p></p>')

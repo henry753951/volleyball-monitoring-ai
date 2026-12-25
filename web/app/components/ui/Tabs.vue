@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 
 export interface TabsOption {
   value: string
@@ -29,49 +29,22 @@ const props = withDefaults(
 const model = defineModel<string>({ required: true })
 
 const root = ref<HTMLElement | null>(null)
-const line = ref<{ left: number; width: number } | null>(null)
-/** The line is in place before it may glide, so it does not fly in from the left. */
-const settled = ref(false)
-let observer: ResizeObserver | null = null
-
-function place(scroll: boolean) {
-  const on = root.value?.querySelector<HTMLElement>('.ui-tabs__trigger[data-state="active"]')
-  line.value = on && on.offsetWidth ? { left: on.offsetLeft, width: on.offsetWidth } : null
+/** In a row that is wider than its place, the chosen one is brought into view. */
+function reveal() {
   const box = root.value
-  if (!scroll || !on || !box || box.scrollWidth <= box.clientWidth) return
+  const on = box?.querySelector<HTMLElement>('.ui-tabs__trigger[data-state="active"]')
+  if (!on || !box || box.scrollWidth <= box.clientWidth) return
   // Not scrollIntoView: that would also move the page.
   if (on.offsetLeft < box.scrollLeft) box.scrollLeft = on.offsetLeft - 24
   else if (on.offsetLeft + on.offsetWidth > box.scrollLeft + box.clientWidth)
     box.scrollLeft = on.offsetLeft + on.offsetWidth - box.clientWidth + 24
 }
-
-const lineStyle = computed(() =>
-  line.value
-    ? { transform: `translateX(${line.value.left}px) scaleX(${line.value.width})` }
-    : { opacity: 0 },
-)
-
-watch([model, () => props.options, () => props.variant], () => void nextTick(() => place(true)), {
-  deep: true,
-})
-onMounted(() => {
-  place(true)
-  requestAnimationFrame(() => (settled.value = true))
-  if (typeof ResizeObserver === 'undefined' || !root.value) return
-  // Fonts and counts arrive later and change the widths.
-  observer = new ResizeObserver(() => place(false))
-  observer.observe(root.value)
-  if (root.value.firstElementChild) observer.observe(root.value.firstElementChild)
-})
-onBeforeUnmount(() => observer?.disconnect())
+watch([model, () => props.options], () => void nextTick(reveal), { deep: true })
+onMounted(reveal)
 </script>
 
 <template>
-  <div
-    ref="root"
-    class="ui-tabs"
-    :class="[`ui-tabs--${variant}`, { 'ui-tabs--fill': fill, 'is-settled': settled }]"
-  >
+  <div ref="root" class="ui-tabs" :class="[`ui-tabs--${variant}`, { 'ui-tabs--fill': fill }]">
     <TabsRoot v-if="as === 'tabs'" v-model="model" class="ui-tabs__root">
       <TabsList class="ui-tabs__list" :aria-label="ariaLabel">
         <TabsTrigger
@@ -85,7 +58,6 @@ onBeforeUnmount(() => observer?.disconnect())
           <span>{{ option.label }}</span>
           <small v-if="option.count !== undefined">{{ option.count }}</small>
         </TabsTrigger>
-        <span v-if="variant === 'line'" class="ui-tabs__line" :style="lineStyle" />
       </TabsList>
     </TabsRoot>
     <div v-else class="ui-tabs__list" role="group" :aria-label="ariaLabel">
@@ -103,7 +75,6 @@ onBeforeUnmount(() => observer?.disconnect())
         <span>{{ option.label }}</span>
         <small v-if="option.count !== undefined">{{ option.count }}</small>
       </button>
-      <span v-if="variant === 'line'" class="ui-tabs__line" :style="lineStyle" />
     </div>
   </div>
 </template>
@@ -199,18 +170,23 @@ onBeforeUnmount(() => observer?.disconnect())
 .ui-tabs--line .ui-tabs__trigger[data-state='active'] {
   background: transparent;
 }
-.ui-tabs__line {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 1px;
-  height: 3px;
-  background: var(--fill);
-  pointer-events: none;
-  transform-origin: 0 50%;
+/* The line belongs to the word above it, so it always has its place and its width. */
+.ui-tabs--line .ui-tabs__trigger {
+  position: relative;
 }
-.is-settled .ui-tabs__line {
-  transition: transform var(--t-base) var(--ease-move);
+.ui-tabs--line .ui-tabs__trigger::after {
+  position: absolute;
+  right: 14px;
+  bottom: 0;
+  left: 14px;
+  height: 2px;
+  background: var(--fill);
+  content: '';
+  transform: scaleX(0);
+  transition: transform var(--t-base) var(--ease-out);
+}
+.ui-tabs--line .ui-tabs__trigger[data-state='active']::after {
+  transform: none;
 }
 .ui-tabs--fill .ui-tabs__list {
   width: 100%;

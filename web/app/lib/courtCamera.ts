@@ -34,35 +34,6 @@ export const HALF_WIDTH = 4.5
 export const NET_TOP = 2.43
 export const NET_BOTTOM = 1.43
 
-/** Behind the figures of a player; the camera comes round the court to get there. */
-export const PLAYER_CAMERA: CourtCamera = {
-  turn: -24,
-  height: 27,
-  distance: 27.5,
-  screenX: 1255,
-  screenY: 640,
-  light: 1,
-}
-export const PLAYER_CAMERA_FROM: CourtCamera = {
-  ...PLAYER_CAMERA,
-  turn: -68,
-  height: 14,
-  distance: 38,
-  light: 0,
-}
-
-export function mixCameras(from: CourtCamera, to: CourtCamera, at: number): CourtCamera {
-  const mix = (key: Exclude<keyof CourtCamera, 'look'>) => from[key] + (to[key] - from[key]) * at
-  return {
-    turn: mix('turn'),
-    height: mix('height'),
-    distance: mix('distance'),
-    screenX: mix('screenX'),
-    screenY: mix('screenY'),
-    light: mix('light'),
-  }
-}
-
 /** Null for a place behind the camera. */
 export function projector(camera: CourtCamera) {
   const turn = (camera.turn * Math.PI) / 180

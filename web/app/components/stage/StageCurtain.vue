@@ -12,6 +12,7 @@ import { curve, FOCUS, prefersStill, secondsFor, STAGE_WIDTH, WIPE } from '~/lib
  */
 const props = defineProps<{ hidden?: boolean; still?: boolean }>()
 
+provideStageScope()
 const root = useTemplateRef<HTMLElement>('root')
 const box = useTemplateRef<HTMLElement>('box')
 const content = useTemplateRef<HTMLElement>('content')

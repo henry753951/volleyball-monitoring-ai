@@ -156,6 +156,9 @@ export function freeSpot(wanted: Area, taken: readonly Area[]): Area {
 const unitOf = (width: number) => Math.max(0.5, Math.min(1, width / 1500))
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
 
+const withSpeed = (touch: ReplayTouch) =>
+  touch.kmh ? `${touch.label} 約 ${touch.kmh} km/h` : touch.label
+
 function drawRing(context: CanvasRenderingContext2D, scene: ReplayOverlayScene, now: ReplayTouch) {
   const since = (scene.frame - now.frame) / scene.fps
   if (!now.ball || since < 0 || since > RING_S) return
@@ -229,8 +232,9 @@ export function createReplayOverlay() {
     context.scale(unit, unit)
     // Farther players first, so nearer ones lie over them.
     const order = [...boxes.values()].toSorted((a, b) => a.y + a.height - b.y - b.height)
-    if (layers.boxes)
-      for (const box of order) drawBox(context, box, scene.colors[scene.sides.get(box.trackId)!])
+    for (const box of order)
+      if (layers.boxes || now?.trackId === box.trackId)
+        drawBox(context, box, scene.colors[scene.sides.get(box.trackId)!])
     if (layers.ball) drawTrail(context, trailAt(scene.chunks, frame, rect), frame)
     context.restore()
 
@@ -240,10 +244,12 @@ export function createReplayOverlay() {
     const taken: Area[] = []
     for (const box of order.toReversed()) {
       const played = now?.trackId === box.trackId ? now : null
+      // Only who plays the ball; everybody at once comes with the boxes.
+      if (!played && !layers.boxes) continue
       const person = scene.named.get(box.trackId) ?? played?.person ?? null
       const action =
         played && layers.actions && !played.landing
-          ? { text: played.label, color: hitColor(played.group) }
+          ? { text: withSpeed(played), color: hitColor(played.group) }
           : null
       if (!(layers.names && person) && !action) continue
       drawPlate(
@@ -283,7 +289,7 @@ export function createReplayOverlay() {
         drawPlate(
           context,
           {
-            action: { text: now.label, color: hitColor(now.group) },
+            action: { text: withSpeed(now), color: hitColor(now.group) },
             edge: now.side ? scene.colors[now.side] : '#98a2ae',
           },
           (plateWidth, plateHeight) =>

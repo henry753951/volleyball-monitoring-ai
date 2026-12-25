@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { useFullscreen, useIdle, useWakeLock } from '@vueuse/core'
+import { useFullscreen, useIdle, useIntervalFn, useWakeLock } from '@vueuse/core'
 import { Maximize } from 'lucide-vue-next'
-import type { StageScene } from '~/lib/stageLink'
+import type { StageCue, StageScene } from '~/lib/stageLink'
 import type StageProgram from '~/components/stage/StageProgram.vue'
 import { createCatchUp } from '~/utils/stageCatchUp'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
@@ -37,7 +37,6 @@ const { level } = useStageHealth(
 useStageCopy(
   {
     video: () => program.value?.videoOnScreen() ?? null,
-    host: () => program.value?.copyHost() ?? null,
     facts: () => program.value?.facts() ?? { rallyId: null, decided: false, live: false },
     busy: () => level.value >= STAGE_LEVEL.calm,
     watched: link.watched,
@@ -45,6 +44,18 @@ useStageCopy(
   link.sendPicture,
 )
 
+link.onControl(value => program.value?.control(value))
+/** Often enough for a line that moves; nobody asks for it without a desk. */
+const TRANSPORT_MS = 200
+useIntervalFn(() => {
+  if (program.value && link.watched()) link.reportTransport(program.value.transport())
+}, TRANSPORT_MS)
+
+useShirtColors(match)
+const cue = computed(() => {
+  const value = link.cue.value as StageCue
+  return { ...value, colors: kitsOf(matchId, value.colors) }
+})
 const root = useTemplateRef<HTMLElement>('root')
 const { isFullscreen, toggle } = useFullscreen(root)
 const { idle } = useIdle(2_500)
@@ -65,7 +76,7 @@ onMounted(() => void wakeLock.request('screen').catch(() => undefined))
       ref="program"
       :match="match"
       :analytics="analytics.data.value"
-      :cue="link.cue.value"
+      :cue="cue"
       :prepare="link.prepared.value as StageScene | null"
       :layers="link.layers.value"
       :level="level"

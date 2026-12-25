@@ -107,8 +107,8 @@ describe('CoachBallRouteMap', () => {
     await wrapper.findAll('header button')[1]!.trigger('click')
 
     expect(wrapper.find('.route-map__court').attributes('data-mode')).toBe('landings')
-    expect(wrapper.findAll('.landing')).toHaveLength(2)
-    expect(Number(wrapper.find('.landing').attributes('cx'))).toBeCloseTo(1872)
-    expect(wrapper.findAll('.zone-count').map(zone => zone.text())).toEqual(['1'])
+    expect(wrapper.findAll('.zones__dot')).toHaveLength(2)
+    expect(wrapper.findAll('.zones__dot.out')).toHaveLength(1)
+    expect(wrapper.findAll('.zones__cell b').map(zone => zone.text())).toEqual(['1'])
   })
 })

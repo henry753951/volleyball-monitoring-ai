@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
-import type { StageLayers, TeamColors } from '~/lib/stageLink'
+import { STAGE_COVER } from '~/lib/stageLink'
+import type { StageControl, StageLayers, StageTransport, TeamColors } from '~/lib/stageLink'
 import { liveCaptureId, playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
 
 const props = defineProps<{
@@ -25,6 +26,8 @@ const props = defineProps<{
 const position = defineModel<number>('position', { default: 0 })
 const emit = defineEmits<{
   rally: [value: CoachRally | null]
+  /** The rally on screen is over; its point may be told. */
+  decided: []
   live: [value: boolean]
   /** Seconds between the server receiving the picture and it being seen here. */
   delay: [value: number | null]
@@ -82,17 +85,37 @@ watch(
   { immediate: true },
 )
 
-const clips = new Map<string, { restart: () => void; goOn: () => void }>()
+interface LiveClip {
+  restart: () => void
+  goOn: () => void
+  toggle: () => void
+  seek: (at: number) => void
+  times: () => Pick<StageTransport, 'at' | 'duration' | 'paused' | 'ended'>
+}
+const clips = new Map<string, LiveClip>()
 const ready = new Set<string>()
 /** Asked for again under a new key. */
 const attempts = reactive(new Map<string, number>())
 let again: ReturnType<typeof setTimeout> | undefined
 let failures = 0
+const cover = inject(STAGE_COVER, null)
+let coming: string | null = null
 function bring() {
   const next = wanted.value
   if (!next || !ready.has(next.url)) return
   failures = 0
-  shown.value = next
+  if (!shown.value || !cover) {
+    shown.value = next
+    return
+  }
+  if (coming === next.url) return
+  coming = next.url
+  void cover(next.rally, () => {
+    coming = null
+    // Somebody may have gone on meanwhile.
+    const now = wanted.value
+    if (now && ready.has(now.url)) shown.value = now
+  })
 }
 watch(captureId, () => {
   shown.value = null
@@ -171,6 +194,41 @@ function lineIsBack() {
   failures = 0
   ask(url)
 }
+function step(by: 1 | -1) {
+  const count = reel.value.length
+  const url = shown.value?.url
+  if (count < 2) {
+    if (url) clips.get(url)?.restart()
+    return
+  }
+  // A clip that is left has to load again before it may be shown once more.
+  if (url) ready.delete(url)
+  position.value = (at.value + by + count) % count
+}
+function control(value: StageControl) {
+  const clip = shown.value && clips.get(shown.value.url)
+  if (captureId.value || !clip) return
+  if (value.action === 'restart') clip.restart()
+  else if (value.action === 'toggle') {
+    if (clip.times().ended) clip.restart()
+    else clip.toggle()
+  } else if (value.action === 'seek') clip.seek(value.at)
+  else step(value.action === 'next' ? 1 : -1)
+}
+function transport(): StageTransport {
+  const times = shown.value && clips.get(shown.value.url)?.times()
+  return {
+    kind: captureId.value ? 'live' : 'match',
+    rallyId: shown.value?.rally.id ?? null,
+    at: times?.at ?? 0,
+    duration: times?.duration ?? 0,
+    paused: times?.paused ?? false,
+    ended: times?.ended ?? false,
+    part: at.value,
+    parts: Math.max(1, reel.value.length),
+  }
+}
+defineExpose({ control, transport })
 onMounted(() => window.addEventListener('online', lineIsBack))
 onBeforeUnmount(() => {
   clearTimeout(again)
@@ -206,9 +264,9 @@ onBeforeUnmount(() => {
         :overlay="
           overlay && item.url === shown?.url ? { ...overlay, rallyId: item.rally.id } : null
         "
+        @decided="item.url === shown?.url && emit('decided')"
         @over="over(item.url)"
       />
-      <StageRallyTitle :rally="shown?.rally ?? null" :playing="!paused" />
       <p v-if="!shown">載入比賽畫面</p>
     </template>
     <p v-else>等待比賽畫面</p>

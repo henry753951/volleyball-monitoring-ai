@@ -1,24 +1,24 @@
 <script setup lang="ts">
-import type { CoachMatchState } from '~/lib/coachDomain'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { RosterPosition } from '~/lib/coreDomain'
+import type { StagePictureMessage } from '~/lib/stageLink'
 import { rosterPositionLabel } from '~/lib/rosterPositions'
-import { rallyClipUrl, type StagePlayerCard } from '~/utils/stagePresentation'
-import { BOARD } from '~/lib/stageMotion'
-import type StageCurtain from './StageCurtain.vue'
+import { busiestZone, ENOUGH_BALLS, isIn, sceneSpots, zoneName } from '~/utils/courtZones'
+import type { Side } from '~/utils/stageHighlights'
+import { rallyClipUrl, stageTeams, type StagePlayerCard } from '~/utils/stagePresentation'
 
+/** One player over their best hit, with only what was counted, and where their attacks go. */
 const props = defineProps<{
   match: CoachMatchState['match']
+  analytics: CoachMatchAnalytics
   player: StagePlayerCard
+  side: Side
   points: number
-  /** The director's monitors show the court only: that is what comes first. */
   still?: boolean
+  mirror?: boolean
+  picture?: StagePictureMessage | null
 }>()
-
-const PICTURE_MS = 7_500
-const COURT_MS = 11_000
-/** Long enough to see where the balls went before the clip covers them. */
-const FIRST_COURT_MS = 5_500
-
+const teams = computed(() => stageTeams(props.match))
 const position = computed(() =>
   props.player.position === 'UNSPECIFIED'
     ? ''
@@ -26,21 +26,25 @@ const position = computed(() =>
 )
 /** Western names take a line each; a Chinese name stays in one piece. */
 const nameLines = computed(() => props.player.name.trim().split(/\s+/).slice(0, 3))
-const stats = computed(() => {
-  const { player } = props
-  const percent = player.spikeRate === null ? null : Math.round(player.spikeRate * 100)
-  return [
-    { label: '得分', value: props.points, unit: '' },
-    { label: '殺球', value: player.spikes, unit: '' },
-    { label: '殺球成功', value: player.spikes ? percent : null, unit: '%' },
-    { label: '最快發球', value: player.topServeKmh, unit: 'km/h' },
-    { label: '接球', value: player.receives, unit: '' },
-    { label: '發球', value: player.serves, unit: '' },
-  ]
-    .filter(stat => stat.value)
-    .slice(0, 3)
-})
-
+const stats = computed(() =>
+  [
+    { label: '得分', value: props.points },
+    { label: '殺球', value: props.player.spikes },
+    { label: '發球', value: props.player.serves },
+    { label: '接球', value: props.player.receives },
+  ].filter(stat => stat.value),
+)
+const spots = computed(() =>
+  teams.value
+    ? sceneSpots(props.analytics, teams.value, {
+        side: props.side,
+        rosterEntryId: props.player.id,
+        show: 'attack',
+      })
+    : [],
+)
+const enough = computed(() => spots.value.filter(isIn).length >= ENOUGH_BALLS)
+const top = computed(() => busiestZone(spots.value))
 const clip = computed(() => {
   const highlight = props.player.highlight
   const rally = props.match.rallies.find(item => item.id === highlight?.rallyId)
@@ -51,231 +55,171 @@ const clip = computed(() => {
         hit: highlight.atSeconds,
         from: Math.max(0, highlight.atSeconds - 1.8),
         to: highlight.atSeconds + 1.8,
-        aim: `${15 + 70 * Math.min(1, Math.max(0, highlight.along))}% 50%`,
       }
     : null
 })
-const curtain = useTemplateRef<InstanceType<typeof StageCurtain>>('curtain')
-const caption = computed(() => (props.player.spikes ? '殺球路線' : '發球路線'))
-/** The court is there from the start, so a clip that does not load leaves no empty screen. */
-const showsCourt = ref(true)
-const emit = defineEmits<{ court: [shown: boolean] }>()
-watch(showsCourt, shown => emit('court', shown), { immediate: true })
-/** The clip plays only while it can be seen. */
-const plays = ref(false)
-
-let timer: ReturnType<typeof setTimeout> | undefined
-const openedAt = Date.now()
-/** Court and legend go when the clip starts to open: nothing of them may lie on top of it. */
-async function openPicture() {
-  plays.value = true
-  showsCourt.value = false
-  if (props.player.routes.length) timer = setTimeout(() => void openCourt(), PICTURE_MS)
-  await curtain.value?.fade(1)
-}
-async function openCourt() {
-  showsCourt.value = true
-  timer = setTimeout(() => void openPicture(), COURT_MS)
-  await curtain.value?.fade(0)
-  if (showsCourt.value) plays.value = false
-}
-function onState(state: string) {
-  if (state !== 'ready' || timer) return
-  const wait = props.player.routes.length ? FIRST_COURT_MS - (Date.now() - openedAt) : 0
-  timer = setTimeout(() => void openPicture(), Math.max(0, wait))
-}
-onBeforeUnmount(() => clearTimeout(timer))
+const ready = ref(false)
 </script>
 
 <template>
-  <div class="player">
-    <StageCurtain v-if="!still" ref="curtain" hidden>
-      <div v-if="clip" class="player__picture">
-        <StageClip
-          :key="clip.url"
-          :src="clip.url"
-          :from="clip.from"
-          :to="clip.to"
-          :hit="clip.hit"
-          :active="plays"
-          :style="{ '--aim': clip.aim }"
-          loop
-          stored
-          @state="onState"
-        />
-      </div>
-    </StageCurtain>
-    <div class="player__light" />
-    <StageFit
-      class="player__number"
-      :text="player.jersey"
-      :size="250"
-      :width="470"
-      :weight="780"
-      :widest="104"
-    />
-    <h1>
-      <StageFit
-        v-for="(line, index) in nameLines"
-        :key="line"
-        :text="line"
-        :size="nameLines.length > 1 ? 66 : 100"
-        :width="560"
-        :weight="700"
-        :widest="102"
-        :style="{ animationDelay: `${BOARD.inDelay + index * BOARD.step}s` }"
+  <div class="player" :class="side">
+    <div class="player__picture" :class="{ ready: ready || (mirror && picture) }">
+      <StagePicture v-if="mirror && picture" :picture="picture" />
+      <StageClip
+        v-else-if="clip"
+        :key="clip.url"
+        :src="clip.url"
+        :from="clip.from"
+        :to="clip.to"
+        :hit="clip.hit"
+        :active="!still"
+        loop
+        stored
+        @state="ready ||= $event === 'ready'"
       />
-    </h1>
-    <p v-if="position">{{ position }}</p>
+    </div>
+    <i class="player__shade" />
+    <div v-if="enough" class="player__court">
+      <CourtZones :spots="spots" color="var(--kit)" :marked="top" :dots="false" />
+      <p>
+        殺球落點<template v-if="top">，最常打到{{ zoneName(top) }}</template>
+      </p>
+    </div>
+    <div class="player__who">
+      <b>{{ player.jersey }}</b>
+      <div>
+        <h1>
+          <StageFit
+            v-for="line in nameLines"
+            :key="line"
+            :text="line"
+            :size="nameLines.length > 1 ? 74 : 108"
+            :width="720"
+            :weight="720"
+            :widest="104"
+          />
+        </h1>
+        <p>{{ [teams?.[side].name, position].filter(Boolean).join(' · ') }}</p>
+      </div>
+    </div>
     <dl v-if="stats.length">
-      <div v-for="(stat, index) in stats" :key="stat.label" :style="{ '--i': index }">
+      <div v-for="stat in stats" :key="stat.label">
         <dt>{{ stat.label }}</dt>
-        <dd>
-          <BitsCountUp :to="stat.value ?? 0" :delay="BOARD.inDelay" :duration="BOARD.count" /><small
-            v-if="stat.unit"
-            >{{ stat.unit }}</small
-          >
-        </dd>
+        <dd>{{ stat.value }}</dd>
       </div>
     </dl>
-    <p v-else class="player__none">這場還沒有紀錄</p>
-    <Transition name="key">
-      <div v-if="showsCourt && player.routes.length" class="player__key">
-        <strong>{{ caption }}</strong
-        ><span><i />得分</span><span class="lost"><i />其他</span>
-      </div>
-    </Transition>
   </div>
 </template>
 
 <style scoped>
 .player {
+  --kit: var(--home);
+  --kit-ink: var(--home-ink, #fff);
+  position: absolute;
+  inset: 0;
+  color: var(--chalk);
+}
+.player.away {
+  --kit: var(--away);
+  --kit-ink: var(--away-ink, #fff);
+}
+.player__picture,
+.player__shade {
   position: absolute;
   inset: 0;
 }
 .player__picture {
-  position: absolute;
-  inset: 0 0 0 560px;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 26%);
-  mask-image: linear-gradient(90deg, transparent, #000 26%);
+  opacity: 0;
+  transition: opacity var(--focus);
 }
-.player__light {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, #0b0d10d9, transparent 46%);
+.player__picture.ready {
+  opacity: 1;
 }
-.player__number {
+.player__shade {
+  background:
+    linear-gradient(90deg, #0b0d10cc, transparent 62%),
+    linear-gradient(transparent 34%, #0b0d10f2 82%);
+}
+.player__who {
   position: absolute;
-  top: 178px;
-  left: 98px;
-  color: var(--chalk);
-  animation: up var(--board-in) var(--board-delay) both;
+  bottom: 260px;
+  left: 110px;
+  display: flex;
+  align-items: stretch;
+  gap: 40px;
+  animation: rise var(--board-in) var(--board-delay) both;
+}
+.player__who b {
+  min-width: 190px;
+  min-height: 190px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 0 24px;
+  background: var(--kit);
+  color: var(--kit-ink);
+  font-size: 150px;
+  font-stretch: 90%;
+  font-weight: 800;
+  line-height: 1;
+}
+.player__who > div {
+  display: grid;
+  align-content: center;
+  gap: 14px;
 }
 .player h1 {
-  position: absolute;
-  top: 456px;
-  left: 110px;
   display: grid;
-  gap: 8px;
+  gap: 6px;
   margin: 0;
-}
-.player h1 span {
-  animation: up var(--board-in) both;
 }
 .player p {
-  position: absolute;
-  top: 636px;
-  left: 110px;
   margin: 0;
-  color: var(--mist);
-  font-size: 30px;
-  font-weight: 500;
-  line-height: 1;
-  animation: up var(--board-in) var(--board-delay) both;
-}
-.player .player__none {
-  top: 880px;
+  color: #d5dbe2;
+  font-size: 32px;
+  font-weight: 550;
 }
 .player dl {
   position: absolute;
-  bottom: 92px;
+  bottom: 70px;
   left: 110px;
   display: flex;
+  gap: 76px;
   margin: 0;
-}
-.player dl div {
-  min-width: 128px;
-  padding: 0 34px;
-  border-left: 1px solid #ffffff33;
-  animation: up var(--board-in) calc(var(--board-delay) + var(--i) * var(--board-step)) both;
-}
-.player dl div:first-child {
-  padding-left: 0;
-  border: 0;
+  animation: rise var(--board-in) 0.18s both;
 }
 .player dt {
-  color: var(--mist);
-  font-size: 26px;
-  font-weight: 500;
+  color: #c3cad3;
+  font-size: 28px;
+  font-weight: 550;
 }
 .player dd {
-  margin: 8px 0 0;
-  font-size: 88px;
+  margin: 4px 0 0;
+  font-size: 104px;
   font-stretch: 92%;
-  font-weight: 720;
+  font-weight: 760;
   line-height: 1;
-  white-space: nowrap;
 }
-.player small {
-  margin-left: 5px;
-  color: var(--mist);
-  font-size: 30px;
-  font-weight: 500;
-}
-.player__key {
+.player__court {
   position: absolute;
-  top: 92px;
-  right: 110px;
-  height: 52px;
-  display: flex;
-  align-items: center;
-  gap: 34px;
-  font-size: 28px;
-  font-weight: 500;
-  animation: up var(--board-in) var(--board-delay) both;
+  right: 130px;
+  bottom: 84px;
+  width: 560px;
+  perspective: 1500px;
+  animation: rise var(--board-in) 0.26s both;
 }
-.player__key strong {
-  font-size: 32px;
-  font-weight: 650;
+.player__court > .zones {
+  transform: rotateX(30deg);
+  transform-origin: 50% 100%;
 }
-.player__key span {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.player__court p {
+  margin-top: 26px;
+  text-align: center;
 }
-.player__key i {
-  width: 34px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--kit);
-}
-.player__key .lost {
-  color: var(--mist);
-}
-.player__key .lost i {
-  height: 3px;
-  background: #ffffff73;
-}
-.key-leave-active {
-  transition: opacity var(--plate-out);
-}
-.key-leave-to {
-  opacity: 0;
-}
-@keyframes up {
+@keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(18px);
+    transform: translateY(28px);
   }
 }
 </style>

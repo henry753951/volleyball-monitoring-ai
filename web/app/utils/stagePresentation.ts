@@ -345,3 +345,14 @@ export function stageTeamRows(match: Match, analytics: CoachMatchAnalytics): Sta
     row('最快發球（約）', id => topSpeed(of(id, 'serve')), 'km/h'),
   ].filter(item => item.home > 0 || item.away > 0)
 }
+
+/** Which team stands on which side of the picture in this rally. */
+export function sidesOf(match: Match, rally: CoachRally | null | undefined) {
+  const [home, away] = match.teams
+  if (!rally || !home || !away) return null
+  const one = { side: 'home', name: home.name } as const
+  const two = { side: 'away', name: away.name } as const
+  return rally.submission.left_team_id === away.id
+    ? { left: two, right: one }
+    : { left: one, right: two }
+}

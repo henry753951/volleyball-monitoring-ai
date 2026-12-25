@@ -1,3 +1,4 @@
+import { hitSpeeds } from './hitSpeed'
 import type { CoachRallyReplay, ReplayContactEvent } from '~/lib/coachDomain'
 import { coachBallType } from './coachPlayerActions'
 import { hitGroup, type HitGroup } from './hitColors'
@@ -24,6 +25,8 @@ export interface ReplayTouch {
   side: CourtSide | null
   /** Where the ball is in the picture, in shares of it. */
   ball: { x: number; y: number } | null
+  /** Of a serve or an attack, when it can be told. */
+  kmh: number | null
 }
 
 const FLOOR_M = 0.5
@@ -48,6 +51,7 @@ export function replayTouches(replay: CoachRallyReplay | null): ReplayTouch[] {
   const events = analysis.contact_events
   const tracks = new Map(analysis.tracks.map(track => [track.track_id, track]))
   const last = events.at(-1)
+  const speeds = hitSpeeds(replay)
   return events.map((event, index) => {
     const actor = event.ball_event?.actor ?? null
     // Somebody may have named the player without choosing the figure in the picture. The route then
@@ -84,6 +88,7 @@ export function replayTouches(replay: CoachRallyReplay | null): ReplayTouch[] {
       trackId,
       side: courtSide(track?.court_side),
       ball: event.ball.frame_pos,
+      kmh: speeds.get(event.key_point_id) ?? null,
     }
   })
 }

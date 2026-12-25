@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import CourtFloor from './CourtFloor.vue'
+import CourtLandings from './CourtLandings.vue'
 import UiState from './ui/State.vue'
 import UiTabs from './ui/Tabs.vue'
 import type { CoachPlayerActionEvent } from '~/utils/coachPlayerActions'
-import { courtFloorPoint, courtFloorViewBox } from '~/utils/courtFloor'
 import { hitVar } from '~/utils/hitColors'
-import { isNearCourt, landingZones, ZONE_COLUMNS, ZONE_ROWS } from '~/utils/playerBoard'
+import { landingSpot, type ZoneSpot } from '~/utils/courtZones'
+import { isNearCourt } from '~/utils/playerBoard'
 
 export interface CoachRouteMapSideLabel {
   teamShortName: string
@@ -22,16 +23,21 @@ const props = defineProps<{
   selectedEventId?: string | null
   /** What is shown until the reader chooses. Hundreds of routes of a team are only a tangle. */
   startWith?: 'routes' | 'landings'
+  /** The balls that the other team won with; only for a whole team. */
+  weak?: ZoneSpot[] | null
 }>()
 const emit = defineEmits<{
   select: [event: CoachPlayerActionEvent]
   focus: [event: CoachPlayerActionEvent | null]
+  /** A ball of the other team, from the view of the lost points. */
+  selectId: [id: string]
 }>()
 
-const MODES = [
+const MODES = computed(() => [
   { value: 'routes', label: '球路' },
   { value: 'landings', label: '落點' },
-] as const
+  ...(props.weak ? [{ value: 'weak', label: '失分' }] : []),
+])
 const mode = ref<string>(props.startWith ?? 'routes')
 watch(
   () => props.startWith,
@@ -48,7 +54,17 @@ const routes = computed(() =>
   props.events.filter(event => isNearCourt(event.routeStart) && isNearCourt(event.routeEnd)),
 )
 const landings = computed(() => props.events.filter(event => isNearCourt(event.routeEnd)))
-const zones = computed(() => landingZones(landings.value.map(event => event.routeEnd!)))
+const spots = computed<ZoneSpot[]>(() =>
+  props.events.flatMap(event => {
+    const spot = landingSpot(event.routeEnd, event.courtSide)
+    return spot ? [{ ...spot, id: event.id, won: event.outcome === 'won' }] : []
+  }),
+)
+function pickSpot(id: string) {
+  const event = props.events.find(item => item.id === id)
+  if (event) emit('select', event)
+  else emit('selectId', id)
+}
 const shown = computed(() => (mode.value === 'routes' ? routes.value : landings.value))
 const crowded = computed(() => shown.value.length > CROWDED)
 const tangled = computed(
@@ -60,11 +76,18 @@ const activeId = computed(() => hoveredId.value ?? props.selectedEventId ?? null
 /** Something is only faded when the active hit is on this court. */
 const activeEvent = computed(() => shown.value.find(event => event.id === activeId.value) ?? null)
 const activeText = computed(() => {
+  // The lost points are balls of the other team; a hit of this one says nothing here.
+  if (mode.value === 'weak') return null
   const event = activeEvent.value
   return event
     ? `第 ${event.rallyOrdinal} 球 · ${event.actionLabel} · ${outcomeLabel(event)}`
     : null
 })
+const summary = computed(() =>
+  mode.value === 'weak'
+    ? `對方得分的 ${props.weak?.length ?? 0} 球`
+    : `${routes.value.length} 條球路 · ${landings.value.length} 個落點`,
+)
 const state = (event: CoachPlayerActionEvent) => ({
   'is-active': activeEvent.value?.id === event.id,
   'is-faded': activeEvent.value !== null && activeEvent.value.id !== event.id,
@@ -75,6 +98,12 @@ const right = computed(() => props.sideLabels?.right ?? { teamShortName: '右側
 const teamName = (side: CoachRouteMapSideLabel) => side.teamName || side.teamShortName
 const kit = (side: CoachRouteMapSideLabel, fallback: string) =>
   side.tone ? `var(--${side.tone === 'red' ? 'away' : 'home'})` : fallback
+
+const own = computed(() => ({ name: teamName(left.value), color: kit(left.value, 'var(--home)') }))
+const other = computed(() => ({
+  name: teamName(right.value),
+  color: kit(right.value, 'var(--away)'),
+}))
 
 function hover(event: CoachPlayerActionEvent | null) {
   if (hoveredId.value === (event?.id ?? null)) return
@@ -102,26 +131,13 @@ function cross({ x, y }: Point, r: number) {
 function outcomeLabel(event: CoachPlayerActionEvent) {
   return event.outcome === 'won' ? '成功' : event.outcome === 'lost' ? '失敗' : '未判定'
 }
-
-/** The numbers of the zones are HTML, so they use the figures font and stay sharp. */
-function zonePlace(zone: { column: number; row: number }) {
-  const view = courtFloorViewBox('horizontal')
-  const at = courtFloorPoint(
-    { x: zone.column / ZONE_COLUMNS, y: zone.row / ZONE_ROWS },
-    'horizontal',
-  )
-  return {
-    left: `${((at.x - view.x) / view.width) * 100}%`,
-    top: `${((at.y - view.y) / view.height) * 100}%`,
-  }
-}
 </script>
 
 <template>
   <article class="route-map surface-dark">
     <header class="route-map__header">
       <p :class="{ 'is-read': activeText }">
-        {{ activeText ?? `${routes.length} 條球路 · ${landings.length} 個落點` }}
+        {{ activeText ?? summary }}
       </p>
       <UiTabs v-model="mode" :options="MODES" as="filter" aria-label="球場顯示" />
     </header>
@@ -131,7 +147,20 @@ function zonePlace(zone: { column: number; row: number }) {
       :class="{ 'is-crowded': crowded && !activeEvent, 'is-tangled': tangled && !activeEvent }"
       :data-mode="mode"
     >
+      <CourtLandings
+        v-if="mode !== 'routes'"
+        :spots="mode === 'weak' ? (weak ?? []) : spots"
+        :color="mode === 'weak' ? kit(right, 'var(--away)') : kit(left, 'var(--home)')"
+        :facing="mode === 'weak' ? 'defender' : 'hitter'"
+        :all-won="mode === 'weak'"
+        :hitter="mode === 'weak' ? other : own"
+        :defender="mode === 'weak' ? own : other"
+        :active="activeId"
+        @pick="pickSpot"
+        @focus="hoveredId = $event"
+      />
       <CourtFloor
+        v-else
         :left-team="teamName(left)"
         :right-team="teamName(right)"
         :left-color="kit(left, 'var(--home)')"
@@ -140,7 +169,7 @@ function zonePlace(zone: { column: number; row: number }) {
         draw
       >
         <template #default="{ point, px, width, height }">
-          <g v-if="mode === 'routes'">
+          <g>
             <g
               v-for="(event, index) in routes"
               :key="event.id"
@@ -182,50 +211,10 @@ function zonePlace(zone: { column: number; row: number }) {
               <path class="route__target" :d="curve(event, index, point)" />
             </g>
           </g>
-          <g v-else>
-            <rect
-              v-for="zone in zones"
-              :key="`${zone.column}:${zone.row}`"
-              class="zone"
-              :x="(zone.column * width) / ZONE_COLUMNS"
-              :y="(zone.row * height) / ZONE_ROWS"
-              :width="width / ZONE_COLUMNS"
-              :height="height / ZONE_ROWS"
-              :style="{ opacity: 0.04 + zone.weight * 0.26 }"
-            />
-            <circle
-              v-for="event in landings"
-              :key="event.id"
-              class="landing"
-              :class="state(event)"
-              role="button"
-              tabindex="-1"
-              :aria-label="`第 ${event.rallyOrdinal} 球${event.actionLabel}落點，${outcomeLabel(event)}，看影片`"
-              :style="{ '--hit': hitVar(event.actionKey) }"
-              :cx="point(event.routeEnd!).x"
-              :cy="point(event.routeEnd!).y"
-              :r="px(crowded ? 3 : 4.5)"
-              @pointerenter="hover(event)"
-              @pointerleave="hover(null)"
-              @pointerdown="hover(event)"
-              @pointerup="hover(null)"
-              @pointercancel="hover(null)"
-              @click="emit('select', event)"
-            />
-          </g>
         </template>
         <template #over>
-          <template v-if="mode === 'landings'">
-            <b
-              v-for="zone in zones"
-              :key="`${zone.column}:${zone.row}`"
-              class="zone-count"
-              :style="zonePlace(zone)"
-              >{{ zone.count }}</b
-            >
-          </template>
           <div v-if="!shown.length" class="route-map__empty">
-            <UiState compact :title="mode === 'routes' ? '沒有球路' : '沒有落點'" />
+            <UiState compact title="沒有球路" />
           </div>
         </template>
       </CourtFloor>
@@ -235,6 +224,7 @@ function zonePlace(zone: { column: number; row: number }) {
 
 <style scoped>
 .route-map {
+  container-type: inline-size;
   min-width: 0;
   overflow: hidden;
   border-radius: var(--r2);

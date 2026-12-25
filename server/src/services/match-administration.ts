@@ -1,3 +1,4 @@
+import { purgeAnalysisRunReidDependencies } from './rally-administration.js'
 import { rm } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import type { PrismaClient } from '@volleyball-monitoring/db'
@@ -276,8 +277,15 @@ export async function finalizeMatchDeletion(
     ]
     await tx.outboxEvent.deleteMany({ where: { aggregateId: { in: aggregateIds } } })
 
-    if (analysisRunIds.length)
+    if (analysisRunIds.length) {
+      // The jobs of a provider outlive the match; they only lose their link to the analysis.
+      await tx.providerJob.updateMany({
+        data: { analysisRunId: null },
+        where: { analysisRunId: { in: analysisRunIds } },
+      })
+      await purgeAnalysisRunReidDependencies(tx, analysisRunIds)
       await tx.analysisRun.deleteMany({ where: { id: { in: analysisRunIds } } })
+    }
     if (aiJobIds.length) await tx.aiJob.deleteMany({ where: { id: { in: aiJobIds } } })
     if (clipJobIds.length) await tx.clipJob.deleteMany({ where: { id: { in: clipJobIds } } })
     if (submissionIds.length) {
@@ -310,6 +318,10 @@ export async function finalizeMatchDeletion(
     if (captureIds.length) {
       await tx.playbackWindow.deleteMany({ where: { captureSessionId: { in: captureIds } } })
       await tx.dvrProgram.deleteMany({ where: { captureSessionId: { in: captureIds } } })
+      // Without its epoch such an anchor would no longer be valid.
+      await tx.livePresentationAnchor.deleteMany({
+        where: { captureSessionId: { in: captureIds } },
+      })
       await tx.captureEpoch.deleteMany({ where: { captureSessionId: { in: captureIds } } })
       await tx.captureSession.deleteMany({ where: { id: { in: captureIds } } })
     }

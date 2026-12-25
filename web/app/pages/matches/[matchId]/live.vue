@@ -13,6 +13,7 @@ import { scoreProgressText } from '~/utils/scoreProgress'
 import {
   liveCaptureId,
   rallyClipUrl,
+  sidesOf,
   stageScore,
   stageSets,
   stageTeams,
@@ -41,6 +42,8 @@ const stories = computed(() => (match.value ? rallyStories(match.value, analytic
 const reasons = computed(() =>
   match.value ? pointReasons(match.value, analytics.data.value) : new Map(),
 )
+
+useShirtColors(match)
 
 /* What was picked is in the address, so a link and the way back show the same rally. */
 const picked = useMatchChoice('rally')
@@ -95,12 +98,21 @@ function play(rallyId: string) {
 const line = computed(() =>
   stories.value.filter(story => story.playable && fitsFilter(story, filter.value)),
 )
-function neighbour(by: -1 | 1) {
-  const at = line.value.findIndex(story => story.rallyId === shown.value?.rallyId)
-  return at < 0 ? null : (line.value[at + by] ?? null)
-}
-const before = computed(() => neighbour(-1))
-const after = computed(() => neighbour(1))
+/** The one that plays need not fit the filter: it still has a place among those that do. */
+const place = computed(
+  () => new Map(stories.value.map((story, index) => [story.rallyId, index] as const)),
+)
+const here = computed(() => place.value.get(shown.value?.rallyId ?? '') ?? null)
+const before = computed(() =>
+  here.value === null
+    ? null
+    : (line.value.findLast(story => place.value.get(story.rallyId)! < here.value!) ?? null),
+)
+const after = computed(() =>
+  here.value === null
+    ? null
+    : (line.value.find(story => place.value.get(story.rallyId)! > here.value!) ?? null),
+)
 const goesOn = useLocalStorage('vollyai-plays-on', true, { initOnMounted: true })
 function ended() {
   if (goesOn.value && after.value) play(after.value.rallyId)
@@ -189,6 +201,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
           :capture-id="captureId"
           :started-at="startedAt"
           :stories="stories"
+          :sides="sidesOf(match, match.rallies.at(-1))"
           @live="running = $event"
           @delay="delay = $event"
         >
@@ -409,7 +422,19 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
     display: none;
   }
 }
-@media (max-width: 1000px) {
+@media (max-width: 1240px) {
+  /* All five filters in the narrow column, without sliding the row. */
+  .watch__filter :deep(.ui-tabs__trigger) {
+    gap: 4px;
+    padding: 0 6px;
+    font-size: var(--text-md);
+  }
+  .watch__filter :deep(.ui-tabs__trigger)::after {
+    right: 6px;
+    left: 6px;
+  }
+}
+@media (max-width: 900px) {
   .watch__on span {
     display: none;
   }

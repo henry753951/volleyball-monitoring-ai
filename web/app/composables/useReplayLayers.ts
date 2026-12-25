@@ -1,6 +1,11 @@
 import { useLocalStorage } from '@vueuse/core'
 import { computed } from 'vue'
-import { DEFAULT_LAYERS, parseStageLayers, type StageLayers } from '~/lib/stageLink'
+import {
+  DEFAULT_LAYERS,
+  parseStageLayers,
+  type StageLayers,
+  type StageSwitch,
+} from '~/lib/stageLink'
 
 export const REPLAY_LAYERS_KEY = 'vollyai-replay-layers'
 
@@ -31,7 +36,7 @@ export function useReplayLayers() {
     { initOnMounted: true, mergeDefaults: true },
   )
   const layers = computed(() => parseReplayLayers(stored.value))
-  const set = (key: keyof ReplayLayers, value: boolean) => {
+  const set = (key: StageSwitch | 'actions' | 'map', value: boolean) => {
     stored.value = { ...layers.value, [key]: value }
   }
   return { layers, set }

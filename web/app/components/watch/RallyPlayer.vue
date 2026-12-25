@@ -5,7 +5,7 @@ import { requestMediaPause, requestMediaPlay } from '~/utils/mediaPlaybackIntent
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import { createReplayClock } from '~/utils/replayClock'
 import { namedTracks, replayTouches, trackSides, type ReplayTouch } from '~/utils/replayTouches'
-import { rallyClipUrl } from '~/utils/stagePresentation'
+import { rallyClipUrl, sidesOf } from '~/utils/stagePresentation'
 import { resolveVideoContentRect } from '~/utils/volleyballOverlayRenderer'
 
 /** Plays one rally where it was picked, with its touches on the line below the picture. */
@@ -79,6 +79,7 @@ const colors = computed(() => {
     ? { left: kits.value.away, right: kits.value.home }
     : { left: kits.value.home, right: kits.value.away }
 })
+const sideNames = computed(() => sidesOf(props.match, listed.value))
 const fps = computed(() => {
   const value = replay.value?.clip?.fps
   return value?.num ? value.num / value.den : 60
@@ -276,6 +277,9 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
           :fps="fps"
         />
       </div>
+      <div v-if="sideNames && shown" class="player__sides" :style="place">
+        <SideNames :left="sideNames.left" :right="sideNames.right" />
+      </div>
       <div v-if="$slots.corner" class="player__corner"><slot name="corner" /></div>
       <p v-if="failed && !shown" class="player__word" role="status">影片暫時讀不到，會自動再試</p>
       <p v-else-if="waiting || !shown" class="player__word late" role="status">影片載入中</p>
@@ -367,6 +371,10 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
   position: absolute;
   pointer-events: none;
 }
+.player__sides {
+  position: absolute;
+  pointer-events: none;
+}
 .player__corner {
   position: absolute;
   top: var(--s3);
@@ -439,9 +447,33 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
   font-variant-numeric: tabular-nums;
 }
 @container (max-width: 760px) {
-  .player__deep span,
+  .player__deep span {
+    display: none;
+  }
+}
+@container (max-width: 500px) {
   .player__ai span {
     display: none;
+  }
+}
+/* Beside a court on a small screen every button still has to fit in one row. */
+@container (max-width: 410px) {
+  .player__bar {
+    gap: 0;
+    padding-inline: var(--s1);
+  }
+  .player__bar :deep(.ui-button--icon:not(.ui-button--primary)) {
+    width: 40px;
+  }
+  .player__ai {
+    padding: 0;
+  }
+  .player__rate {
+    min-width: 40px;
+    padding-inline: 4px;
+  }
+  .player__deep {
+    padding-inline: 10px;
   }
 }
 </style>

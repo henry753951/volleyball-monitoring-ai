@@ -1,11 +1,32 @@
 import { db } from '@volleyball-monitoring/db'
 import { createAnalysisDomainReader } from '../media/analysis-domain-reader.js'
 import { createBallTrackReader } from '../services/ball-track.js'
+import { matchFlights } from '../services/ball-flights.js'
+import { getCoachMatchAnalytics } from '../services/coach-analytics.js'
 import { getCoachRallyReplay } from '../services/coach-replay.js'
 import { builder } from './builder.js'
 import { requireIdentity } from './errors.js'
 
 const ballTrack = createBallTrackReader(db, createAnalysisDomainReader())
+
+/** Every serve and attack of the match through the air, for a picture of all of them. */
+builder.queryField('coachBallFlights', t =>
+  t.field({
+    args: { matchId: t.arg.id({ required: true }) },
+    nullable: true,
+    type: 'JSON',
+    resolve: async (_root, args, context) => {
+      const identity = requireIdentity(context)
+      const analytics = await getCoachMatchAnalytics(db, {
+        matchId: args.matchId,
+        userId: identity.id,
+        role: identity.role,
+        profile: 'summary',
+      })
+      return analytics && matchFlights(analytics.action_events, ballTrack)
+    },
+  }),
+)
 
 builder.queryField('coachRallyReplay', t =>
   t.field({

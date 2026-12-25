@@ -52,7 +52,7 @@ type RallyPlacementRow = {
   }
 }
 
-async function purgeAnalysisRunReidDependencies(
+export async function purgeAnalysisRunReidDependencies(
   tx: Prisma.TransactionClient,
   analysisRunIds: readonly string[],
 ) {

@@ -539,6 +539,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: grid;
   grid-template-rows: 56px auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
   background: var(--court-out);
   color: var(--text);
@@ -633,6 +634,12 @@ onBeforeUnmount(() => {
   font-size: var(--text-xs);
   pointer-events: none;
   text-align: center;
+}
+/* A low court reaches down to where the hint would be. */
+@media (max-height: 640px) {
+  .court-view__hint {
+    display: none;
+  }
 }
 .court-view__empty {
   position: absolute;

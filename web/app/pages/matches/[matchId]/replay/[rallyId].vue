@@ -429,6 +429,7 @@ const touchDetail = (touch: ReplayTouch) =>
   [
     touch.side && teamName(touch.side),
     touch.landing ? null : (personLabel(touch.person) ?? '球員未辨識'),
+    touch.kmh ? `約 ${touch.kmh} km/h` : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -681,7 +682,7 @@ const touchDetail = (touch: ReplayTouch) =>
   min-height: 0;
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) clamp(220px, 22%, 330px);
+  grid-template-columns: minmax(0, 1fr) clamp(248px, 22%, 330px);
 }
 .replay__top.is-court {
   grid-template-columns: repeat(2, minmax(0, 1fr));

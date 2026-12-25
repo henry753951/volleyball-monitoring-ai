@@ -8,8 +8,8 @@ import {
   boxesAt,
   coverRect,
   drawBox,
+  drawFoundCourt,
   drawHitLabel,
-  drawSpeed,
   drawTag,
   drawTrail,
   overlayPlayers,
@@ -18,9 +18,13 @@ import {
   type StageBox,
 } from '~/utils/stageOverlay'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
+import type { Anchor } from '~/utils/stageLayout'
+import { quietPlace } from '~/utils/quietPlace'
 import { rallyHits } from '~/utils/stageRally'
 import { stageTeams } from '~/utils/stagePresentation'
 import { STAGE_CORNER } from '~/lib/stageLink'
+import type StageCall from './StageCall.vue'
+import type StageSpeed from './StageSpeed.vue'
 
 /** The way of the ball and the players, drawn on the frame of the video that is on screen. */
 const props = defineProps<{
@@ -33,32 +37,39 @@ const props = defineProps<{
   level: number
   /** The clip itself has loaded: only then may this data use the line. */
   wanted: boolean
-  /** Another title stands in the corner. */
-  titled?: boolean
   /** The point is over. */
   over?: boolean
   /** The picture is about one hit: nobody but its player is marked, and no other hit. */
   only?: StageFocus | null
+  /** Nothing is said about the hits. */
+  quiet?: boolean
 }>()
 
+const BIG = new Set(['發球', '殺球', '攔網'])
 /** How long a label stays at the place of the hit. */
 const LABEL_S = 1.1
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const saver = useDataSaver()
-const showBoxes = computed(
-  () =>
-    props.layers.on &&
-    (props.only ? props.only.trackId !== null || props.only.player !== null : props.layers.boxes) &&
-    props.level < STAGE_LEVEL.noBoxes,
-)
+/**
+ * By itself only the one who plays the ball is marked, from just before the hit until it has left
+ * their hands. Everybody at once is a choice of the director.
+ */
+const showSpotlight = computed(() => props.layers.on && props.level < STAGE_LEVEL.noBoxes)
+const showBoxes = computed(() => showSpotlight.value && props.layers.boxes && !props.only)
 const showTrail = computed(
   () => props.layers.on && props.layers.ball && props.level < STAGE_LEVEL.noTrail,
 )
+const showLines = computed(
+  () => props.layers.on && props.layers.lines && props.level < STAGE_LEVEL.noTrail,
+)
 /** On a line that has to be spared, the trail alone is not worth a megabyte. */
 const needsData = computed(
-  () => props.wanted && (showBoxes.value || (showTrail.value && !saver.active.value)),
+  () =>
+    props.wanted &&
+    (showBoxes.value || ((showSpotlight.value || showLines.value) && !saver.active.value)),
 )
-const showCourt = computed(() => props.layers.on && props.layers.ball)
+/** The model of the court is there for the whole rally, or not at all: that is a switch. */
+const showCourt = computed(() => props.layers.on && props.layers.court)
 const replay = useStageReplay(() => (props.wanted && props.layers.on ? props.rallyId : null))
 /** Only the start of a block, so nothing is worked out again on every frame. */
 const block = ref(0)
@@ -93,11 +104,8 @@ const teams = computed(() => stageTeams(props.match))
 const leftIsAway = computed(
   () => replay.value !== null && replay.value.rally.left_team.id === teams.value?.away.id,
 )
-const courtNames = computed(() => ({
-  left: replay.value?.rally.left_team.name ?? '',
-  right: replay.value?.rally.right_team.name ?? '',
-}))
 const hits = computed(() => {
+  if (props.quiet) return []
   const all = rallyHits(
     replay.value,
     new Map((props.analytics?.players ?? []).map(item => [item.roster_entry_id, item.team_id])),
@@ -136,6 +144,93 @@ function frameAt(seconds: number) {
   const video = data.manifest.value?.video
   return video ? resolveFrameFromRate(us, video.fps, video.total_frames) : -1
 }
+/* The hits that decide a rally are called out loud; the others only get a small label. */
+const CALL_WITHIN_S = 0.35
+const BEFORE_S = 0.4
+const AFTER_S = 0.75
+const FADE_S = 0.2
+/** How clearly somebody is marked, by the time since they hit the ball. */
+function spotlight(since: number) {
+  if (since < -BEFORE_S || since > AFTER_S) return 0
+  return Math.min(1, (since + BEFORE_S) / FADE_S, (AFTER_S - since) / FADE_S)
+}
+const CALL_MS = 950
+const CALL_WITH_SPEED_MS = 2_200
+const SPEED_ROOM = 210
+const CALL_SIZE = { base: 150, height: 74 }
+/** About what a name takes beside the word; Chinese letters are twice as wide. */
+const textRoom = (text: string) =>
+  14 + [...text].reduce((sum, letter) => sum + (letter > '\u2e80' ? 28 : 16), 0)
+const AHEAD_FRAMES = 40
+/** Free of the score, the names at the foot and the edges. */
+const ROOM = { x: 48, y: 200, width: STAGE_WIDTH - 96, height: STAGE_HEIGHT - 340 }
+function picture() {
+  const { video } = props
+  return coverRect(video?.videoWidth ?? 0, video?.videoHeight ?? 0)
+}
+const SPEED_MS = 3_200
+type Call = InstanceType<typeof StageCall>['$props'] & { id: number }
+type Speed = InstanceType<typeof StageSpeed>['$props'] & { id: number }
+const call = shallowRef<Call | null>(null)
+const speed = shallowRef<Speed | null>(null)
+useStageGate().busy(() => (call.value !== null || speed.value !== null) && !props.over)
+let called = 0
+let callTimer: ReturnType<typeof setTimeout> | undefined
+let speedTimer: ReturnType<typeof setTimeout> | undefined
+const stage = useStageLayout()
+function announce(
+  hit: (typeof hits.value)[number],
+  at: { x: number; y: number },
+  side: 'home' | 'away' | null,
+  who: string | null,
+) {
+  if (!BIG.has(hit.label)) return
+  clearTimeout(callTimer)
+  clearTimeout(speedTimer)
+  speed.value = null
+  const serve = hit.label === '發球'
+  const kmh = props.layers.speed ? hit.kmh : null
+  const width = CALL_SIZE.base + (who ? textRoom(who) : 0) + (kmh && !serve ? SPEED_ROOM : 0)
+  // The way the ball is about to take is known: nothing may stand in it.
+  const path = trailAt(chunks, lastFrame + AHEAD_FRAMES, picture()).flat()
+  // A serve with a speed is told by its large figure; then only the hit itself is marked.
+  const place =
+    kmh && serve
+      ? null
+      : quietPlace(
+          { width, height: CALL_SIZE.height },
+          at,
+          [...boxes.values()],
+          path,
+          ROOM,
+          stage.taken(),
+        )
+  call.value = {
+    id: count.value,
+    what: hit.label,
+    who,
+    side,
+    at,
+    place,
+    hard: !serve,
+    kmh: serve ? null : kmh,
+  }
+  callTimer = setTimeout(() => (call.value = null), kmh && !serve ? CALL_WITH_SPEED_MS : CALL_MS)
+  if (!kmh || !serve) return
+  speed.value = {
+    what: hit.label,
+    id: count.value,
+    kmh,
+    who,
+    side,
+    right: at.x > STAGE_WIDTH / 2,
+  }
+  speedTimer = setTimeout(() => (speed.value = null), SPEED_MS)
+}
+onBeforeUnmount(() => {
+  clearTimeout(callTimer)
+  clearTimeout(speedTimer)
+})
 function clear(context: CanvasRenderingContext2D) {
   if (!drawn) return
   drawn = false
@@ -144,6 +239,11 @@ function clear(context: CanvasRenderingContext2D) {
 }
 function draw() {
   const touches = hits.value.filter(hit => hit.at <= clock.at + 0.04).length
+  if (touches < count.value) {
+    // Moved back: the hits are called again.
+    called = 0
+    call.value = speed.value = null
+  }
   if (touches !== count.value) count.value = touches
   const context = canvas.value?.getContext('2d')
   const { video } = props
@@ -151,7 +251,7 @@ function draw() {
   const size = data.manifest.value?.chunk_frame_count
   const frame = size && video ? frameAt(clock.at) : -1
   // Switched off, the last drawing fades out.
-  if (!showBoxes.value && !showTrail.value && !props.layers.on) return
+  if (!props.layers.on) return
   if (frame < 0 || !size || !video) return clear(context)
   block.value = Math.floor(frame / size) * size
   clear(context)
@@ -159,7 +259,18 @@ function draw() {
   const { width, height } = pixels.value
   context.setTransform(width / STAGE_WIDTH, 0, 0, height / STAGE_HEIGHT, 0, 0)
   const rect = coverRect(video.videoWidth, video.videoHeight)
-  if (showBoxes.value) {
+  const taken: Parameters<typeof drawTag>[4] = []
+  if (showLines.value)
+    drawFoundCourt(
+      context,
+      chunks,
+      frame,
+      rect,
+      leftIsAway.value
+        ? { left: props.colors.away, right: props.colors.home }
+        : { left: props.colors.home, right: props.colors.away },
+    )
+  if (showSpotlight.value) {
     const chunk = chunks.find(
       item =>
         frame >= Number(item.startFrameIndex) &&
@@ -171,16 +282,34 @@ function draw() {
     )
     if (frame !== lastFrame) boxes = steadyBoxes(jumped ? new Map() : boxes, measured)
     // Farther players first, so nearer ones lie over them.
-    const order = [...boxes.values()].toSorted((a, b) => a.y + a.height - b.y - b.height)
-    for (const box of order)
-      drawBox(context, box, props.colors[players.value.get(box.trackId)!.side])
-    const tags: Parameters<typeof drawTag>[4] = []
-    // The nearest first: their tags keep the best place.
-    if (props.layers.names)
-      for (const box of order.toReversed()) {
-        const player = players.value.get(box.trackId)!
-        drawTag(context, box, player, props.colors[player.side], tags)
+    if (showBoxes.value)
+      for (const box of [...boxes.values()].toSorted((a, b) => a.y + a.height - b.y - b.height)) {
+        context.globalAlpha = 0.7
+        drawBox(context, box, props.colors[players.value.get(box.trackId)!.side])
       }
+    // A hit that comes is known already, so the light is there when the hand meets the ball.
+    if (!props.over)
+      for (const hit of hits.value) {
+        const strength = spotlight(clock.at - hit.at)
+        const box = strength > 0 && hit.trackId !== null ? boxes.get(hit.trackId) : undefined
+        const player = box && players.value.get(box.trackId)
+        if (!box || !player) continue
+        context.globalAlpha = strength
+        drawBox(context, box, props.colors[player.side])
+        const shown = props.layers.names
+          ? { ...player, jersey: player.jersey ?? hit.jersey, name: player.name ?? hit.name }
+          : { ...player, jersey: null, name: null }
+        drawTag(
+          context,
+          box,
+          shown,
+          props.colors[player.side],
+          taken,
+          // The big ones are called beside the ball.
+          BIG.has(hit.label) ? undefined : hit.label,
+        )
+      }
+    context.globalAlpha = 1
   }
   const trail = trailAt(chunks, frame, rect)
   if (showTrail.value) drawTrail(context, trail, frame)
@@ -188,21 +317,23 @@ function draw() {
   if (hit) {
     const ball = trail.at(-1)?.at(-1)
     const age = clock.at - hit.at
-    if (hit.kmh && ball && frame - ball.frame < 4) drawSpeed(context, ball, hit.kmh)
     const spot = hit.ball
       ? {
           x: rect.x + hit.ball.x * rect.width,
           y: rect.y + hit.ball.y * rect.height,
         }
       : ball
-    if (spot && age < LABEL_S) {
-      const side = currentSide.value
-      const who =
-        props.layers.names && hit.name
-          ? [hit.jersey, hit.name].filter(Boolean).join(' ')
-          : side && teams.value
-            ? teams.value[side].name
-            : null
+    const side = currentSide.value
+    const name =
+      props.layers.names && hit.name ? [hit.jersey, hit.name].filter(Boolean).join(' ') : null
+    const who = name ?? (side && teams.value ? teams.value[side].name : null)
+    if (spot && called !== count.value && age < CALL_WITHIN_S) {
+      called = count.value
+      announce(hit, spot, side, who)
+    }
+    // Nobody was recognized as the hitter: then the word stands beside the ball itself.
+    const marked = hit.trackId !== null && boxes.has(hit.trackId) && showSpotlight.value
+    if (spot && age < LABEL_S && !BIG.has(hit.label) && !marked) {
       const strength = Math.min(1, (LABEL_S - age) / 0.25)
       drawHitLabel(context, spot, hit.label, who, side ? props.colors[side] : '#98a2ae', strength)
     }
@@ -244,11 +375,31 @@ function follow(video: HTMLVideoElement | null) {
 watch(() => props.video, follow, { immediate: true, flush: 'post' })
 // A switch has to work at once, also on a picture that stands still.
 watch(
-  [showBoxes, showTrail, () => props.layers.names, () => props.colors, players, pixels, hits],
+  [
+    showBoxes,
+    showTrail,
+    showLines,
+    () => props.layers.names,
+    () => props.colors,
+    players,
+    pixels,
+    hits,
+  ],
   () => draw(),
   { flush: 'post' },
 )
 onBeforeUnmount(() => stop?.())
+/* The corner across from the score; where that is full, the layout finds the next one. */
+const away = computed(() => (corner.value === 'right' ? 'left' : 'right'))
+const courtPlaces = computed<Anchor[]>(() => {
+  const { courtPlace } = props.layers
+  return [`${courtPlace}-${away.value}`, `${courtPlace === 'top' ? 'bottom' : 'top'}-${away.value}`]
+})
+const speedPlaces = computed<Anchor[]>(() => {
+  const side = speed.value?.right ? 'right' : 'left'
+  const { speedPlace } = props.layers
+  return [`${speedPlace}-${side}`, `${speedPlace === 'bottom' ? 'middle' : 'bottom'}-${side}`]
+})
 const animated = computed(() => !import.meta.client || !prefersStill())
 </script>
 
@@ -261,15 +412,27 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :height="pixels.height"
     aria-hidden="true"
   />
-  <StageMiniCourt
-    v-if="showCourt && replay"
-    :replay="replay"
-    :clock="clock"
-    :colors="colors"
-    :turned="leftIsAway"
-    :names="courtNames"
-    :class="{ left: corner === 'right', below: titled }"
-  />
+  <Transition name="call"
+    ><StageCall v-if="call && layers.on && !over" v-bind="call" :key="call.id"
+  /></Transition>
+  <Transition name="call"
+    ><StagePlace
+      v-if="speed && layers.on && !over"
+      :key="speed.id"
+      :places="speedPlaces"
+      :order="4"
+      :smallest="0.52"
+      ><StageSpeed v-bind="speed" /></StagePlace
+  ></Transition>
+  <Transition name="model"
+    ><StagePlace v-if="showCourt && replay" :places="courtPlaces" :order="3" :smallest="0.52"
+      ><StageMiniCourt
+        :replay="replay"
+        :clock="clock"
+        :colors="colors"
+        :turned="leftIsAway"
+        :class="layers.courtSize" /></StagePlace
+  ></Transition>
 </template>
 
 <style scoped>
@@ -281,6 +444,24 @@ const animated = computed(() => !import.meta.client || !prefersStill())
 }
 .overlay.animated {
   transition: opacity var(--layer);
+}
+.model-enter-active,
+.model-leave-active {
+  transition:
+    opacity 0.3s ease-out,
+    transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.model-enter-from,
+.model-leave-to {
+  opacity: 0;
+}
+.call-leave-active {
+  transition:
+    opacity 0.18s linear,
+    transform 0.22s ease-in;
+}
+.call-leave-to {
+  opacity: 0;
 }
 .overlay.off {
   opacity: 0;

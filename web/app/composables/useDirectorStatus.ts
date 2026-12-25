@@ -48,10 +48,14 @@ export function useDirectorStatus(
     })
   })
   /** Pressed, but it still has to load; it goes on air by itself. */
-  const waiting = computed(
-    () =>
-      Boolean(health.value?.clipWaiting) &&
-      sameScene(link.cue.value.scene as StageScene, desk.next.value),
+  const waiting = computed(() =>
+    link.connected.value
+      ? Boolean(health.value?.clipWaiting) &&
+        sameScene(link.cue.value.scene as StageScene, desk.next.value)
+      : // The rehearsal waits in the same way; the time a clip needs must not look like a dead button.
+        clip.value.state === 'loading' &&
+        desk.taken.value !== null &&
+        sameScene(desk.taken.value, desk.next.value),
   )
   const jobs = computed(() => {
     const current = toValue(match)

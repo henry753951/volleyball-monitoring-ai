@@ -76,6 +76,7 @@ const touch = (index: number, frame: number, extra: Partial<ReplayTouch> = {}): 
   trackId: null,
   side: null,
   ball: null,
+  kmh: null,
   ...extra,
 })
 const touches = [

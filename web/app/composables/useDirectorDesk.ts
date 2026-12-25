@@ -1,10 +1,13 @@
 import { useEventListener } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import {
+  type StageSwitch,
   parseStageScene,
   sameScene,
+  type StageControl,
   type StagePlayback,
   type StageScene,
+  type StageTransport,
   type TeamColors,
 } from '~/lib/stageLink'
 import { useStageLink } from './useStageLink'
@@ -24,10 +27,24 @@ export function useDirectorDesk(matchId: string) {
 
   /** What the rehearsal on the desk shows, while there is no big screen. */
   const rehearsed = shallowRef<StageScene | null>(null)
+  /** The rehearsal on the desk, which is controlled like the big screen. */
+  const rehearsal = shallowRef<{ control: (value: StageControl) => void } | null>(null)
+  const rehearsedTransport = shallowRef<StageTransport | null>(null)
+  const transport = computed(() =>
+    link.connected.value ? link.transport.value : rehearsedTransport.value,
+  )
+  function control(value: StageControl) {
+    if (link.connected.value) link.control(value)
+    else rehearsal.value?.control(value)
+  }
   /** What the audience sees, or would see. */
   const air = computed(() =>
     link.connected.value ? (link.air.value.scene as StageScene) : rehearsed.value,
   )
+
+  /** Pressed, but not on air yet. */
+  const taken = shallowRef<StageScene | null>(null)
+  watch(air, () => (taken.value = null))
 
   function prepare() {
     clearTimeout(prepareTimer)
@@ -43,6 +60,12 @@ export function useDirectorDesk(matchId: string) {
     prepare()
   }
   function take(scene: StageScene = next.value) {
+    // On air already: the same thing once more, from its start.
+    if (air.value && sameScene(scene, air.value) && transport.value?.kind !== 'still') {
+      control({ action: 'again' })
+      return
+    }
+    taken.value = scene
     link.send({ ...link.cue.value, scene, sceneId: crypto.randomUUID() })
   }
   /** The first press prepares, the second puts it on air. */
@@ -114,7 +137,12 @@ export function useDirectorDesk(matchId: string) {
     next,
     pickedAt,
     air,
+    taken,
     rehearsed,
+    rehearsal,
+    rehearsedTransport,
+    transport,
+    control,
     setNumber,
     reelSet,
     choose,
@@ -134,29 +162,63 @@ export interface DirectorKeys {
   take: () => void
   live: () => void
   board: (index: number) => void
-  layer: (key: 'on' | 'ball' | 'boxes' | 'names') => void
+  layer: (key: StageSwitch) => void
   /** The set before or after. */
   set: (step: -1 | 1) => void
   /** The rally before or after; false when there are no rallies on screen. */
   rally: (step: -1 | 1) => boolean
   latest: () => void
+  /** Stops what is on air, or lets it go on. */
+  toggle: () => void
+  restart: () => void
   help: () => void
   /** Closes what lies over the desk; false when there was nothing. */
   close: () => boolean
 }
 
-const LAYER_KEYS = { a: 'on', b: 'ball', p: 'boxes', n: 'names' } as const
+const LAYER_KEYS = {
+  a: 'on',
+  b: 'ball',
+  p: 'boxes',
+  n: 'names',
+  c: 'court',
+  v: 'speed',
+  f: 'lines',
+} as const
 
 /** Keys work wherever the focus is, except where the key means something of its own. */
 export function useDirectorKeys(keys: DirectorKeys) {
+  /*
+   * A button keeps the space bar only for someone who went there with the keyboard. After the mouse
+   * the keys belong to the desk, also when a list or a menu closes and gives its button the focus.
+   */
+  let byMouse = false
+  /** Something lies over the desk; it may be gone again when the key arrives here. */
+  let covered = false
+  useEventListener('pointerdown', () => (byMouse = true), { capture: true })
+  useEventListener(
+    'keydown',
+    (event: KeyboardEvent) => {
+      if (event.key === 'Tab') byMouse = false
+      covered = document.querySelector('[role="dialog"], [role="listbox"]') !== null
+    },
+    { capture: true },
+  )
+  useEventListener('focusin', (event: FocusEvent) => {
+    const { target } = event
+    if (byMouse && target instanceof HTMLButtonElement && target.closest('main')) target.blur()
+  })
   useEventListener('keydown', (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat || event.isComposing) return
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
-    // Menus and dialogs lie outside the desk and keep all their keys.
-    if (target?.closest('[role="dialog"], [role="menu"]')) return
+    // The line of the clip is an input too, but nobody types there.
+    if (target?.closest('input:not([type="range"]), textarea, select, [contenteditable="true"]'))
+      return
     const key = event.key.toLowerCase()
+    // Menus and dialogs lie outside the desk and keep their keys; a pause must work at any time.
+    const pauses = byMouse && (key === ' ' || key === 'r') && target?.closest('.ui-popover')
+    if (target?.closest('[role="dialog"], [role="menu"]') && !pauses) return
     const done = () => event.preventDefault()
 
     if (key === 'enter') {
@@ -165,13 +227,17 @@ export function useDirectorKeys(keys: DirectorKeys) {
       done()
       keys.take()
     } else if (key === ' ') {
-      if (target?.closest('a, button, [role="switch"]')) return
+      if (!byMouse && target?.closest('a, button, [role="switch"]')) return
       done()
-      keys.take()
+      keys.toggle()
+    } else if (key === 'r') {
+      done()
+      keys.restart()
     } else if (key === 'escape') {
+      if (covered) return
       done()
       if (!keys.close()) keys.live()
-    } else if (key >= '1' && key <= '7') {
+    } else if (key >= '1' && key <= '9') {
       done()
       keys.board(Number(key) - 1)
     } else if (key in LAYER_KEYS) {

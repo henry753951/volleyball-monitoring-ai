@@ -43,37 +43,39 @@ Sizes are `--text-xs` to `--text-score` (12 13 14 16 18 22 28 40 56 px) and weig
 
 ## Big screen
 
-The stage is always 1920x1080 and scaled to its window. There are three layers: the arena out of focus (`StageBackdrop`), one court in three dimensions (`StageCourt`) and the picture (`StageCurtain`).
+The stage is always 1920x1080 and scaled to its window. Its language is solid: blocks in the colour of a team with the text on them, ink for the rest. No dark box with a coloured edge, no blurred wall. Colours come from the shirts (`useShirtColors`) until the director chooses others, and `--home-ink` / `--away-ink` are what can be read on them.
 
-- Nothing goes on air before it can play through. Until then the scene on screen stays, and the desk shows how far the clip is loaded.
-- From a picture to a board the picture fades over the arena, which is always out of focus, and back again.
-- From one picture to another a thin line draws the new picture over the old one.
-- The match card stands on the footage of the match itself. There is no drawn court behind the boards.
-- The team plates have a few fixed places. One set fades out and the next one comes; they never travel.
+- The match comes first. Nothing large stands on it while the ball is played: a call looks for a free place (`quietPlace`), away from every player and from the way the ball is about to take.
+- Only who plays the ball is marked, from just before the hit until it has left their hands. Everybody at once is a switch of the director.
+- Which team stands on which side is written at both sides of the picture, always.
+- A picture comes and goes behind the doors (`StageStinger`): the colours of both teams close, each with its own name and score, the next picture is put in place, and they open when it can play. A slow line makes that moment longer, never jerky or black.
+- A point is told before anything else comes: the number of the team that scored travels to its own line in the corner and turns over there. The other number does not move.
+- While a video jumps, its last picture is held (`StageHeld`).
+- Boards stand on the footage of the match (`StageFootage`), which waits on a frame behind the live picture. From board to board only the figures change.
+- Landing zones show both halves, the balls that fly over the net, and only then the figure: whose balls they are has to be clear without a word.
 - The big screen decides when a replay starts and ends. The desk only asks and follows.
-- The AI layers (`useAiLayers`) are drawn from the analysis on top of the clip, so they can be switched without starting it again.
-- On a busy computer it leaves out parts step by step (`app/utils/stageLevel.ts`). Names, score and the point plate always stay.
-- All of it uses the timing in `app/lib/stageMotion.ts`.
+- On a busy computer it leaves out parts step by step (`app/utils/stageLevel.ts`). Names and score always stay.
+- Boards and pictures share the timing in `app/lib/stageMotion.ts`.
 
 ## Director's desk
 
-Next is on the left in green, on air on the right in red, and the take button stands between them. With a big screen the desk plays no video: the picture on air is a small copy that it sends, and the desk makes the same move with it. Without one the right monitor is a rehearsal that plays everything as the audience would see it. The line at the bottom names what can go wrong (big screen, live delay, network, next clip, analysis) and opens the figures behind it.
+Read from left to right: find it in one list, look at it (green, next), put it on air (red), control it. One press prepares, a second press on the same thing puts it on air. What acts on the picture on air stands under that picture: from the start, stop, the line of the clip, speed, what comes after. Without a big screen the right monitor is a rehearsal that behaves the same; when the window of the big screen is covered, the desk plays the scene by itself.
 
 ## A match for the coach
 
 - One page for the match (`live.vue`): the picture, how the set went, and every rally. A pick plays where the picture is; nobody is sent to another page to watch a rally. The live picture can be pulled back on its own line, and 回直播 returns to it.
 - A rally is always one line (`WatchRallyList`): the score, how the point was made and by whom, and below it what the point is based on (`pointReasons`). Never 「推測」 or 「AI 判斷」 without the reason. The desk uses the same line.
-- `WatchSetFlow` shows a set at a glance: up and down are the teams, long bars were won, short ones given away.
+- `WatchSetFlow` shows a set at a glance: up and down are the teams, a run of points carries its number.
 - `WatchScoreboard` is the only score of a coach page. A column opens its set.
 - Rates are shown only from three decided hits on.
 
 ## The court in 3D
 
-`drawBallCourt` is the only drawing of a ball in the air. The coach turns it by hand (`turnOrbit`, `zoomOrbit`), from 後方, 側面 or 俯視. On the big screen `followCamera` leans towards the ball and closes in where it lands; it depends only on the time of the picture. Without a measured ball the big screen shows no court.
+`drawBallCourt` is the only drawing of a ball in the air. The coach turns it by hand (`turnOrbit`, `zoomOrbit`), from 後方, 側面 or 俯視. On the big screen `followCamera` leans towards the ball and closes in where it lands; it depends only on the time of the picture. Without a measured ball the big screen shows no court. `FlightsCourt` draws every serve and attack of a match at once.
 
 ## What an audience may read
 
-Only figures from the score or from the hit that ended a rally (`audienceRows`). Rates and speeds stay with the coach. The ranking of scorers cannot be chosen until four of five winning hits have a name.
+Only figures from the score or from the hit that ended a rally (`audienceRows`). Rates stay with the coach. Speeds are shown with the word that they are estimated from the 3D way of the ball. The ranking of scorers cannot be chosen until four of five winning hits have a name.
 
 ## Components
 

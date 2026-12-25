@@ -9,12 +9,14 @@ import {
   parseStageScene,
   stageChannelName,
   type StageAir,
+  type StageControl,
   type StageCue,
   type StageHealth,
   type StageLayers,
   type StageMessage,
   type StagePictureMessage,
   type StageScene,
+  type StageTransport,
 } from '~/lib/stageLink'
 import { useAiLayers } from './useAiLayers'
 
@@ -47,6 +49,9 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
   /** The last scene that could not go on air because its clip cannot be read. */
   const failed = shallowRef<StageScene | null>(null)
   const picture = shallowRef<StagePictureMessage | null>(null)
+  /** Null for a big screen that is still open on a version that cannot be controlled. */
+  const transport = shallowRef<StageTransport | null>(null)
+  let onControl: (control: StageControl) => void = () => undefined
   const own = role === 'director' ? useAiLayers().layers : null
   let channel: BroadcastChannel | null = null
   let timer: ReturnType<typeof setInterval> | undefined
@@ -129,6 +134,13 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
   function reportFailed(scene: StageScene) {
     post({ type: 'failed', scene: plain(scene) })
   }
+  function reportTransport(value: StageTransport) {
+    post({ type: 'transport', transport: value })
+  }
+  /** Stops, restarts or moves what is on air. */
+  function control(value: StageControl) {
+    post({ type: 'control', control: value })
+  }
   function sendPicture(value: Omit<StagePictureMessage, 'type'>) {
     post({ type: 'picture', ...value })
   }
@@ -157,6 +169,9 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
         return
       case 'watch':
         watchedAt = Date.now()
+        return
+      case 'control':
+        onControl(message.control)
     }
   }
   function receiveOnDesk(message: StageMessage) {
@@ -196,6 +211,9 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
         answers = true
         health.value = message.health
         return
+      case 'transport':
+        transport.value = message.transport
+        return
       case 'failed':
         failed.value = parseStageScene(message.scene)
         return
@@ -211,6 +229,7 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
     answers = false
     health.value = null
     picture.value = null
+    transport.value = null
     unanswered.value = false
   }
   function receive(event: MessageEvent<StageMessage>) {
@@ -279,6 +298,7 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
     answerMs: readonly(answerMs),
     failed: readonly(failed),
     picture,
+    transport: readonly(transport),
     showing,
     send,
     prepare,
@@ -286,6 +306,9 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
     reportHealth,
     reportFailed,
     sendPicture,
+    reportTransport,
+    control,
+    onControl: (handler: typeof onControl) => (onControl = handler),
     watched,
   }
 }

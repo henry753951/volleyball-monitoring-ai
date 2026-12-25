@@ -1,9 +1,11 @@
+import { COURT_LINE_PATHS } from './volleyballOverlayRenderer'
 import {
   ANALYSIS_BALL_FLAG,
   ANALYSIS_PLAYER_FLAG,
   type AnalysisFrameChunk,
 } from '@volleyball-monitoring/contracts'
 import type { CoachRallyReplay } from '~/lib/coachDomain'
+import { inkOn } from '~/lib/shirtColors'
 import { STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stageMotion'
 
 /** The AI layers of the big screen: large, in the colours of the kits, without any figures. */
@@ -41,6 +43,9 @@ export function coverRect(videoWidth: number, videoHeight: number) {
   return { x: (STAGE_WIDTH - width) / 2, y: (STAGE_HEIGHT - height) / 2, width, height }
 }
 type Rect = ReturnType<typeof coverRect>
+
+/** The first points of the found court are the ends of its lines; the others lie between them. */
+const COURT_ANCHORS = 10
 
 function localFrame(chunk: AnalysisFrameChunk, frame: number) {
   const local = frame - Number(chunk.startFrameIndex)
@@ -260,18 +265,24 @@ function widthOf(context: CanvasRenderingContext2D, font: string, text: string) 
   return width
 }
 
-/** Number and name above a player, on the graphite of the score with an edge in the kit colour. */
+/** Number and name above a player: the number on the colour of the team. */
 export function drawTag(
   context: CanvasRenderingContext2D,
   box: StageBox,
   player: OverlayPlayer,
   color: string,
   taken: Area[],
+  /** What the player does; it stands where the number is when that is not known. */
+  action?: string,
 ) {
-  if (!player.jersey) return
-  const number = widthOf(context, NUMBER_FONT, player.jersey)
-  const name = player.name ? widthOf(context, NAME_FONT, player.name) : 0
-  const width = 14 + number + (name ? 10 + name : 0) + 12
+  const first = player.jersey ?? action
+  if (!first) return
+  const second = [player.jersey ? player.name : null, player.jersey ? action : null]
+    .filter(Boolean)
+    .join(' · ')
+  const number = widthOf(context, NUMBER_FONT, first)
+  const name = second ? widthOf(context, NAME_FONT, second) : 0
+  const width = number + 24 + (name ? name + 22 : 0)
   const place = freePlace(
     {
       x: Math.min(STAGE_WIDTH - width - 8, Math.max(8, box.x + (box.width - width) / 2)),
@@ -282,18 +293,18 @@ export function drawTag(
   )
   taken.push(place)
   const { x, y } = place
-  context.fillStyle = '#14171ce6'
-  context.fillRect(x, y, width, TAG_HEIGHT)
   context.fillStyle = color
-  context.fillRect(x, y, 4, TAG_HEIGHT)
+  context.fillRect(x, y, number + 24, TAG_HEIGHT)
   context.textBaseline = 'middle'
-  context.fillStyle = '#ffffff'
+  context.fillStyle = inkOn(color)
   context.font = NUMBER_FONT
-  context.fillText(player.jersey, x + 14, y + TAG_HEIGHT / 2 + 1)
-  if (!player.name) return
-  context.fillStyle = '#dfe4ea'
+  context.fillText(first, x + 12, y + TAG_HEIGHT / 2 + 1)
+  if (!second) return
+  context.fillStyle = '#0b0d10e6'
+  context.fillRect(x + number + 24, y, width - number - 24, TAG_HEIGHT)
+  context.fillStyle = '#ffffff'
   context.font = NAME_FONT
-  context.fillText(player.name, x + 24 + number, y + TAG_HEIGHT / 2 + 1)
+  context.fillText(second, x + number + 34, y + TAG_HEIGHT / 2 + 1)
 }
 
 const HIT_FONT = "700 30px 'Archivo Variable', 'Noto Sans TC Variable', sans-serif"
@@ -311,7 +322,7 @@ export function drawHitLabel(
 ) {
   const first = widthOf(context, HIT_FONT, label)
   const second = who ? widthOf(context, WHO_FONT, who) : 0
-  const width = 18 + first + (second ? 12 + second : 0) + 16
+  const width = first + 36 + (second ? second + 32 : 0)
   const x = Math.min(STAGE_WIDTH - width - 12, Math.max(12, at.x + 34))
   const y = Math.max(12, at.y - LABEL_HEIGHT - 22)
   context.globalAlpha = strength
@@ -321,38 +332,84 @@ export function drawHitLabel(
   context.moveTo(at.x + 14, at.y - 10)
   context.lineTo(x, y + LABEL_HEIGHT)
   context.stroke()
-  context.fillStyle = '#14171cf0'
-  context.fillRect(x, y, width, LABEL_HEIGHT)
   context.fillStyle = color
-  context.fillRect(x, y, 5, LABEL_HEIGHT)
+  context.fillRect(x, y, first + 36, LABEL_HEIGHT)
   context.textAlign = 'left'
   context.textBaseline = 'middle'
-  context.fillStyle = '#ffffff'
+  context.fillStyle = inkOn(color)
   context.font = HIT_FONT
   context.fillText(label, x + 18, y + LABEL_HEIGHT / 2 + 1)
   if (who) {
-    context.fillStyle = '#dfe4ea'
+    context.fillStyle = '#0b0d10e6'
+    context.fillRect(x + first + 36, y, second + 32, LABEL_HEIGHT)
+    context.fillStyle = '#ffffff'
     context.font = WHO_FONT
-    context.fillText(who, x + 30 + first, y + LABEL_HEIGHT / 2 + 1)
+    context.fillText(who, x + first + 52, y + LABEL_HEIGHT / 2 + 1)
   }
   context.globalAlpha = 1
 }
 
-/** The speed flies along beside the ball. */
-export function drawSpeed(
+const SURE = 64
+/**
+ * The court as it was found in this frame: its lines and the places that were measured. The marks
+ * of a half have the colour of the team that stands there.
+ */
+export function drawFoundCourt(
   context: CanvasRenderingContext2D,
-  at: { x: number; y: number },
-  kmh: number,
+  chunks: readonly AnalysisFrameChunk[],
+  frame: number,
+  rect: Rect,
+  colors: { left: string; right: string },
 ) {
-  const text = `約 ${kmh} km/h`
-  const width = widthOf(context, WHO_FONT, text) + 20
-  const x = Math.min(STAGE_WIDTH - width - 12, Math.max(12, at.x + 26))
-  const y = Math.min(STAGE_HEIGHT - 48, at.y + 18)
-  context.fillStyle = '#14171cd9'
-  context.fillRect(x, y, width, 36)
-  context.textAlign = 'left'
-  context.textBaseline = 'middle'
-  context.fillStyle = BALL
-  context.font = WHO_FONT
-  context.fillText(text, x + 10, y + 19)
+  const chunk = chunks.find(item => localFrame(item, frame) !== null)
+  if (!chunk) return
+  const local = localFrame(chunk, frame)!
+  const start = chunk.courtKeypointFrameOffsets[local] ?? 0
+  const end = chunk.courtKeypointFrameOffsets[local + 1] ?? start
+  const points = new Map<number, { x: number; y: number }>()
+  for (let index = start; index < end; index += 1) {
+    const position = chunk.courtKeypointPositions[index]
+    const id = chunk.courtKeypointIds[index]
+    if (!position || id === undefined || (chunk.courtKeypointConfidences[index] ?? 0) < SURE)
+      continue
+    points.set(id, {
+      x: rect.x + (position.x / MOST) * rect.width,
+      y: rect.y + (position.y / MOST) * rect.height,
+    })
+  }
+  if (!points.size) return
+  context.save()
+  context.lineCap = 'round'
+  context.lineJoin = 'round'
+  context.strokeStyle = '#ffffff'
+  context.lineWidth = 3
+  context.globalAlpha = 0.7
+  context.beginPath()
+  for (const path of COURT_LINE_PATHS) {
+    let open = false
+    for (const id of path) {
+      const point = points.get(id)
+      if (!point) open = false
+      else if (open) context.lineTo(point.x, point.y)
+      else {
+        context.moveTo(point.x, point.y)
+        open = true
+      }
+    }
+  }
+  context.stroke()
+  const marks = [...points].filter(([id]) => id < COURT_ANCHORS)
+  const middle = marks.reduce((sum, [, point]) => sum + point.x, 0) / Math.max(1, marks.length)
+  context.globalAlpha = 1
+  for (const [, point] of marks) {
+    const off = point.x - middle
+    context.fillStyle = off < 0 ? colors.left : colors.right
+    context.strokeStyle = '#0b0d10'
+    context.lineWidth = 3
+    context.beginPath()
+    context.arc(point.x, point.y, 8, 0, Math.PI * 2)
+    context.fill()
+    context.stroke()
+  }
+  context.restore()
 }

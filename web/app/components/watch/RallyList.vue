@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { AudioLines } from 'lucide-vue-next'
+import { cueWord } from '~/utils/cueWord'
 import type { PointReason } from '~/utils/pointReason'
 import { storyTitle, type RallyStory } from '~/utils/rallyStory'
 
@@ -46,6 +47,7 @@ onMounted(follow)
         type="button"
         :class="[story.side ?? 'open', state?.(story.rallyId)]"
         :disabled="!story.playable"
+        :title="why(story)"
         :aria-current="current === story.rallyId || undefined"
         :aria-label="`第 ${story.ordinal} 球，${story.home} 比 ${story.away}，${what(story)}，${why(story)}`"
         @click="emit('pick', story.rallyId)"
@@ -66,7 +68,8 @@ onMounted(follow)
           aria-hidden="true"
         />
         <span v-else class="rallies__more"
-          ><em v-if="story.long">{{ story.contacts }} 次觸球</em
+          ><em v-if="story.long && !state">{{ story.contacts }} 次觸球</em
+          ><i v-if="state" class="rallies__word">{{ cueWord(state(story.rallyId)) }}</i
           ><template v-if="story.playable">{{ Math.round(story.seconds ?? 0) }} 秒</template
           ><template v-else>剪輯中</template></span
         >
@@ -176,31 +179,50 @@ onMounted(follow)
 .rallies__now.still {
   color: var(--text-2);
 }
-.rallies button[aria-current] {
+.rallies button[aria-current]:not(.next, .air) {
   background: var(--surface-2);
+}
+.rallies__word {
+  display: none;
+  padding: 1px 8px;
+  background: var(--text);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-style: normal;
+  font-weight: var(--weight-strong);
+}
+.rallies .next .rallies__word {
+  display: block;
+  background: var(--next);
+}
+.rallies .air .rallies__word {
+  display: block;
+  background: var(--onair);
+  color: #fff;
 }
 .rallies button:disabled {
   cursor: default;
 }
-.rallies.desk {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  column-gap: var(--s2);
-}
 .rallies.desk button {
-  min-height: 48px;
-  padding: 0 var(--s3);
+  min-height: 42px;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
+  padding: 0 var(--s4);
+}
+/* Looking for a ball, the director reads the score and what happened; the reason is a tooltip. */
+.rallies.desk small {
+  display: none;
 }
 .rallies button.next {
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 2px var(--next);
+  background: color-mix(in srgb, var(--next) 24%, transparent);
 }
 .rallies button.air {
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 2px var(--onair);
+  background: color-mix(in srgb, var(--onair) 34%, transparent);
 }
 @media (hover: hover) {
-  .rallies button:hover:not(:disabled, [aria-current]) {
+  .rallies.desk button:hover:not(:disabled) .rallies__word {
+    display: block;
+  }
+  .rallies button:hover:not(:disabled, [aria-current], .next, .air) {
     background: #ffffff0d;
   }
 }

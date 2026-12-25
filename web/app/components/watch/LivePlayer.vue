@@ -8,6 +8,10 @@ const props = defineProps<{
   /** When capture time zero was, to place the rallies. */
   startedAt: string | null
   stories: readonly RallyStory[]
+  sides?: {
+    left: { side: 'home' | 'away'; name: string }
+    right: { side: 'home' | 'away'; name: string }
+  } | null
 }>()
 const emit = defineEmits<{ live: [value: boolean]; delay: [value: number | null] }>()
 const src = useLiveManifest(() => props.captureId)
@@ -105,6 +109,7 @@ defineExpose({
         @playing="onPlaying"
         @delay="emit('delay', away ? null : ($event?.totalS ?? null))"
       />
+      <SideNames v-if="sides && played" :left="sides.left" :right="sides.right" />
       <p v-if="!played" class="live__word">正在連接直播</p>
       <p v-else-if="!running && !away" class="live__word" role="status">
         直播訊號中斷，正在重新連接

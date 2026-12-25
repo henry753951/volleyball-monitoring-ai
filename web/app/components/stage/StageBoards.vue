@@ -1,94 +1,169 @@
 <script setup lang="ts">
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import type { StageScene } from '~/lib/stageLink'
+import type { StageScene, TeamColors } from '~/lib/stageLink'
 import { BOARD } from '~/lib/stageMotion'
+import type { Flight } from '~/utils/flights'
+import { rallyStories } from '~/utils/rallyStory'
 import { stageLeaders, type Side } from '~/utils/stageHighlights'
-import { audienceRows, leadingSide, rowShare, stageSets } from '~/utils/stagePresentation'
+import { audienceRows, stageScore, stageSets, stageTeams } from '~/utils/stagePresentation'
 
-/** Figures painted on the floor. Everything grows out of the net, home to the left. */
+/** Figures on the footage. One grid for all of them: a title, then full lines from edge to edge. */
 const props = defineProps<{
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
   scene: StageScene
+  colors: TeamColors
+  flights: readonly Flight[]
+  still?: boolean
 }>()
 const SIDES: readonly Side[] = ['home', 'away']
-
+const LEADERS = 5
+const teams = computed(() => stageTeams(props.match))
+const won = computed(() => stageScore(props.match, null))
 const sets = computed(() => stageSets(props.match).filter(set => set.home + set.away > 0))
-
+const stories = computed(() => rallyStories(props.match, props.analytics))
+const inSet = (number: number) => stories.value.filter(story => story.setNumber === number)
 const rows = computed(() => (props.analytics ? audienceRows(props.match, props.analytics) : []))
-
-const LEADERS = 4
-const heading = computed(() => {
-  switch (props.scene.kind) {
-    case 'sets':
-      return '局數'
-    case 'teams':
-      return '兩隊比較'
-    case 'leaders':
-      return '得分'
-    default:
-      return ''
-  }
-})
 const leaders = computed(() => {
   if (!props.analytics) return null
   const all = stageLeaders(props.match, props.analytics)
   return { home: all.home.slice(0, LEADERS), away: all.away.slice(0, LEADERS) }
 })
+const other = (side: Side): Side => (side === 'home' ? 'away' : 'home')
 </script>
 
 <template>
   <div class="boards">
-    <p v-if="heading" class="boards__heading">{{ heading }}</p>
-
-    <ol v-if="scene.kind === 'sets'" class="sets">
-      <li v-for="(set, index) in sets" :key="set.number" :style="{ '--i': index }">
-        <em>第 {{ set.number }} 局</em>
-        <div v-for="side in SIDES" :key="side" :class="[side, { won: set.winner === side }]">
-          <b>{{ set[side] }}</b>
-        </div>
-      </li>
-    </ol>
-
-    <ul v-else-if="scene.kind === 'teams'" class="rows">
-      <li v-for="(row, index) in rows" :key="row.label" :style="{ '--i': index }">
-        <em>{{ row.label }}</em>
-        <div
-          v-for="side in SIDES"
-          :key="side"
-          :class="[side, { ahead: (leadingSide(row) ?? side) === side }]"
-        >
+    <template v-if="scene.kind === 'sets' && teams && won">
+      <div class="sets" :style="{ '--sets': sets.length }">
+        <span />
+        <em>局數</em>
+        <em v-for="set in sets" :key="set.number">第 {{ set.number }} 局</em>
+        <template v-for="(side, index) in SIDES" :key="side">
+          <div class="sets__team" :class="side" :style="{ '--i': index }">
+            <i /><StageFit
+              :text="teams[side].name"
+              :size="92"
+              :width="620"
+              :weight="720"
+              :widest="104"
+            />
+          </div>
+          <b class="sets__won" :style="{ '--i': index }">{{ won[side].sets }}</b>
           <b
+            v-for="set in sets"
+            :key="set.number"
+            :class="{ lost: set[side] < set[other(side)] }"
+            :style="{ '--i': index }"
+            >{{ set[side] }}</b
+          >
+        </template>
+        <span /><span />
+        <div v-for="set in sets" :key="set.number" class="sets__way" aria-hidden="true">
+          <i
+            v-for="story in inSet(set.number)"
+            :key="story.rallyId"
+            :class="story.side ?? 'open'"
+          />
+        </div>
+      </div>
+    </template>
+
+    <template v-else-if="scene.kind === 'teams' && teams">
+      <header class="versus">
+        <div v-for="side in SIDES" :key="side" :class="side">
+          <StageFit :text="teams[side].name" :size="64" :width="700" :weight="720" :widest="104" />
+        </div>
+      </header>
+      <ul class="rows">
+        <li v-for="(row, index) in rows" :key="row.label" :style="{ '--i': index }">
+          <b
+            v-for="side in SIDES"
+            :key="side"
+            :class="[side, { less: row[side] < row[other(side)] }]"
             ><BitsCountUp
               :to="row[side]"
               :delay="BOARD.inDelay + index * BOARD.step"
               :duration="BOARD.count"
-            /><small v-if="row.unit">{{ row.unit }}</small></b
-          >
-          <span><i :style="{ width: `${rowShare(row, side) * 100}%` }" /></span>
-        </div>
-      </li>
-    </ul>
-
-    <div v-else-if="scene.kind === 'leaders'" class="leaders">
-      <ol v-for="side in SIDES" :key="side" :class="side">
-        <li
-          v-for="(player, index) in leaders?.[side] ?? []"
-          :key="player.id"
-          :style="{ '--i': index }"
-        >
-          <strong>{{ player.jersey }}</strong>
-          <div>
-            <StageFit :text="player.name" :size="42" :width="430" :weight="650" :widest="104" />
-            <small>殺球 {{ player.spikes }}<i />發球 {{ player.aces }}</small>
-          </div>
-          <b>{{ player.points }}</b>
+          /></b>
+          <em>{{ row.label }}</em>
+          <span
+            ><i class="home" :style="{ flexGrow: row.home }" /><i
+              class="away"
+              :style="{ flexGrow: row.away }"
+          /></span>
         </li>
-      </ol>
+      </ul>
+    </template>
+
+    <div v-else-if="scene.kind === 'leaders' && teams" class="leaders">
+      <section v-for="side in SIDES" :key="side" :class="side">
+        <h2>
+          <StageFit
+            :text="teams[side].name"
+            :size="46"
+            :width="560"
+            :weight="720"
+            :widest="104"
+          /><small>得分</small>
+        </h2>
+        <ol>
+          <li
+            v-for="(player, index) in leaders?.[side] ?? []"
+            :key="player.id"
+            :style="{ '--i': index }"
+          >
+            <strong>{{ player.jersey }}</strong>
+            <div>
+              <StageFit
+                :text="player.name"
+                :size="index ? 40 : 62"
+                :width="500"
+                :weight="index ? 620 : 720"
+                :widest="104"
+              />
+              <small
+                >殺球 {{ player.spikes
+                }}<template v-if="player.aces"> · 發球 {{ player.aces }}</template></small
+              >
+            </div>
+            <b>{{ player.points }}</b>
+          </li>
+        </ol>
+      </section>
       <p v-if="leaders && !leaders.home.length && !leaders.away.length">還沒有得分紀錄</p>
     </div>
 
-    <StageFlow v-else-if="scene.kind === 'flow'" :match="match" :set-number="scene.setNumber" />
+    <StageFlow
+      v-else-if="scene.kind === 'flow'"
+      :match="match"
+      :analytics="analytics"
+      :set-number="scene.setNumber"
+    />
+    <StageZones
+      v-else-if="scene.kind === 'zones'"
+      :match="match"
+      :analytics="analytics"
+      :scene="scene"
+      :colors="colors"
+      :still="still"
+    />
+    <StageRoutes
+      v-else-if="scene.kind === 'routes'"
+      :match="match"
+      :analytics="analytics"
+      :scene="scene"
+      :colors="colors"
+      :flights="flights"
+      :still="still"
+    />
+    <StageSpeeds
+      v-else-if="scene.kind === 'speeds'"
+      :match="match"
+      :analytics="analytics"
+      :show="scene.show"
+      :flights="flights"
+    />
   </div>
 </template>
 
@@ -96,237 +171,247 @@ const leaders = computed(() => {
 .boards {
   position: absolute;
   inset: 0;
+  color: var(--chalk);
 }
 .boards ol,
 .boards ul,
-.boards p {
+.boards p,
+.boards h2 {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .boards em {
-  color: var(--mist);
-  font-size: 28px;
+  color: #c3cad3;
+  font-size: 30px;
   font-style: normal;
-  font-weight: 500;
+  font-weight: 550;
 }
 .home {
   --kit: var(--home);
+  --kit-ink: var(--home-ink, #fff);
 }
 .away {
   --kit: var(--away);
-}
-.boards__heading {
-  position: absolute;
-  top: 74px;
-  right: 0;
-  left: 0;
-  color: var(--mist);
-  font-size: 30px;
-  font-weight: 500;
-  line-height: 104px;
-  text-align: center;
-  animation: rise var(--board-in) var(--board-delay) both;
-}
-.sets,
-.rows,
-.leaders {
-  position: absolute;
-  top: 218px;
-  right: 140px;
-  bottom: 70px;
-  left: 140px;
-}
-.boards li {
-  position: relative;
-  animation: rise var(--board-in) calc(var(--board-delay) + var(--i) * var(--board-step)) both;
+  --kit-ink: var(--away-ink, #fff);
 }
 
 .sets {
-  display: grid;
-  align-content: center;
-  gap: 12px;
-}
-.sets li {
-  height: 132px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 260px;
-  background: #171b20e6;
-}
-.sets em {
   position: absolute;
-  inset: 0;
-  line-height: 132px;
-  text-align: center;
+  top: 210px;
+  right: 110px;
+  left: 110px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px repeat(var(--sets), minmax(150px, 220px));
+  align-items: center;
+  justify-items: end;
+  row-gap: 26px;
 }
-.sets li > div {
+.sets__team {
+  justify-self: start;
   display: flex;
   align-items: center;
-  color: #ffffff80;
+  gap: 28px;
 }
-.sets li > .home {
-  justify-content: flex-end;
-}
-.sets li > .won {
-  color: var(--chalk);
+.sets__team i {
+  width: 22px;
+  height: 110px;
+  background: var(--kit);
 }
 .sets b {
-  font-size: 120px;
-  font-stretch: 94%;
-  font-weight: 640;
-  line-height: 1;
+  font-size: 128px;
+  font-stretch: 92%;
+  font-weight: 700;
+  line-height: 1.1;
 }
-.sets .won b {
-  font-weight: 760;
+.sets .sets__won {
+  font-weight: 800;
+}
+.sets .lost {
+  color: #ffffff73;
+}
+.sets__team,
+.sets b {
+  animation: rise var(--board-in) calc(var(--board-delay) + var(--i) * 0.08s) both;
+}
+/* How the points came: up is the team above, down the one below. */
+.sets__way {
+  width: calc(100% - 36px);
+  height: 120px;
+  display: flex;
+  gap: 2px;
+  margin-top: 30px;
+  animation: rise var(--board-in) 0.3s both;
+}
+.sets__way i {
+  height: 50px;
+  flex: 1;
+  background: var(--kit, transparent);
+}
+.sets__way .home {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+.sets__way .away {
+  align-self: flex-end;
+  margin-bottom: 8px;
 }
 
-.rows {
-  display: grid;
-  align-content: center;
-}
-.rows li {
-  height: 118px;
+.versus {
+  position: absolute;
+  top: 84px;
+  right: 110px;
+  left: 110px;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 280px;
-  border-top: 1px solid #ffffff1f;
+  gap: 10px;
 }
-.rows li:first-child {
-  border: 0;
-}
-.rows em {
-  position: absolute;
-  inset: 0;
-  line-height: 118px;
-  text-align: center;
-}
-.rows li > div {
+.versus div {
+  height: 104px;
   display: flex;
   align-items: center;
-  gap: 36px;
-  color: #ffffff99;
+  padding: 0 34px;
+  background: var(--kit);
+  color: var(--kit-ink);
+  animation: open var(--plate) both;
 }
-.rows li > .home {
-  flex-direction: row-reverse;
-}
-.rows li > .ahead {
-  color: var(--chalk);
-}
-.rows b {
-  width: 190px;
-  flex: none;
-  font-size: 74px;
-  font-stretch: 94%;
-  font-weight: 700;
-  line-height: 1;
-  white-space: nowrap;
-}
-.rows .home b {
-  text-align: right;
-}
-.rows small {
-  margin-left: 6px;
-  font-size: 26px;
-  font-weight: 500;
-}
-.rows span:has(> i) {
-  height: 8px;
-  flex: 1;
-  display: flex;
-  border-radius: 4px;
-  background: #ffffff14;
-}
-.rows .home span:has(> i) {
+.versus .away {
   justify-content: flex-end;
 }
+.rows {
+  position: absolute;
+  top: 224px;
+  right: 110px;
+  bottom: 70px;
+  left: 110px;
+  display: grid;
+  align-content: space-between;
+}
+.rows li {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  animation: rise var(--board-in) calc(var(--board-delay) + var(--i) * var(--board-step)) both;
+}
+.rows b {
+  grid-row: 1;
+  font-size: 104px;
+  font-stretch: 92%;
+  font-weight: 740;
+  line-height: 1;
+}
+.rows b.home {
+  grid-column: 1;
+}
+.rows b.away {
+  grid-column: 3;
+  text-align: right;
+}
+.rows .less {
+  color: #ffffff80;
+}
+.rows em {
+  grid-row: 1;
+  grid-column: 2;
+  padding-bottom: 12px;
+  font-size: 34px;
+}
+.rows span:has(> i) {
+  height: 12px;
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 8px;
+  margin-top: 8px;
+}
 .rows span > i {
-  height: 100%;
-  border-radius: 4px;
+  min-width: 6px;
+  flex-basis: 0;
   background: var(--kit);
-  opacity: 0.6;
-  animation: grow var(--plate) calc(var(--board-delay) + var(--i) * var(--board-step)) both;
-}
-.rows .home span > i {
-  transform-origin: 100% 50%;
-}
-.rows .away span > i {
-  transform-origin: 0 50%;
-}
-.rows .ahead span > i {
-  opacity: 1;
 }
 
 .leaders {
+  position: absolute;
+  inset: 84px 110px 70px;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 90px;
+  gap: 70px;
 }
-.leaders ol {
-  display: grid;
-  align-content: center;
-  gap: 10px;
+.leaders h2 {
+  height: 84px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 30px;
+  background: var(--kit);
+  color: var(--kit-ink);
+  animation: open var(--plate) both;
+}
+.leaders h2 small {
+  font-size: 28px;
+  font-weight: 600;
 }
 .leaders li {
-  height: 156px;
+  height: 128px;
   display: flex;
   align-items: center;
   gap: 30px;
-  padding: 0 34px;
-  background: #171b20e6;
-  box-shadow: inset 5px 0 var(--kit);
+  padding: 0 30px 0 0;
+  border-bottom: 1px solid #ffffff2e;
+  animation: rise var(--board-in) calc(var(--board-delay) + var(--i) * var(--board-step)) both;
 }
-.leaders li:not(:first-child) b {
-  color: #ffffffb8;
+.leaders li:first-child {
+  height: 200px;
 }
 .leaders strong {
-  width: 76px;
-  font-size: 46px;
+  width: 104px;
+  font-size: 54px;
   font-stretch: 90%;
   font-weight: 600;
-  text-align: center;
+  text-align: right;
+}
+.leaders li:first-child strong {
+  font-size: 92px;
+  font-weight: 760;
 }
 .leaders li > div {
   min-width: 0;
   flex: 1;
 }
-.leaders small {
-  display: flex;
-  align-items: center;
-  gap: 14px;
+.leaders li small {
+  display: block;
   margin-top: 12px;
   color: #c3cad3;
-  font-size: 25px;
+  font-size: 26px;
   font-weight: 500;
 }
-.leaders small i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: currentColor;
-}
 .leaders b {
-  font-size: 92px;
+  font-size: 80px;
   font-stretch: 92%;
   font-weight: 740;
   line-height: 1;
+}
+.leaders li:first-child b {
+  font-size: 150px;
 }
 .leaders p {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  font-size: 40px;
+  font-size: 44px;
 }
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(18px);
+    transform: translateY(28px);
   }
 }
-@keyframes grow {
+@keyframes open {
   from {
-    transform: scaleX(0);
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
   }
 }
 </style>

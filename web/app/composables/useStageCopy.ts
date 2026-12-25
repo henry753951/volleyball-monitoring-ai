@@ -11,8 +11,6 @@ const QUALITY = 0.62
 
 export interface StageCopySource {
   video: () => HTMLVideoElement | null
-  /** For a split screen: the element around all its pictures. */
-  host: () => HTMLElement | null
   facts: () => Pick<StagePictureMessage, 'rallyId' | 'decided' | 'live'>
   busy: () => boolean
   /** A director's window is looking. */
@@ -34,7 +32,7 @@ export function useStageCopy(
   async function copy() {
     const began = performance.now()
     const wanted = source.watched() && !document.hidden
-    const host = wanted ? (source.host() ?? source.video()?.parentElement ?? null) : null
+    const host = wanted ? (source.video()?.parentElement ?? null) : null
     if (host) {
       canvas ??= Object.assign(document.createElement('canvas'), { width: WIDTH, height: HEIGHT })
       const context = canvas.getContext('2d')
