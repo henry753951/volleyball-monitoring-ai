@@ -483,7 +483,7 @@ c8e6d10a80ee89a24b760613edb734a900aea91ba79f0a771d04fd3ccec62edc  ./server/src/s
 2909ff7a740e13b5e9372976e21c41e0f90b957293b882a10e145057f72b2a33  ./server/src/services/coach-dashboard.ts
 f8ac5a65939f9fdb044655a7cd53f864e43276b32fda533f9436d6e8b1487339  ./server/src/services/coach-replay.ts
 ceb89cad090ca3fec6397e3f3dae1101b3d0ed7ef0fcd4e9231a335f59680ccc  ./server/src/services/core-domain.ts
-19dbd5574fe5840c39eff1e57723e967319464b23909c0876b73b7a9ab759a93  ./server/src/services/correction-draft.ts
+c4a31b153adf64e37256067b29cd65fcbe98fd958c9c5fef05a87747cedee470  ./server/src/services/correction-draft.ts
 13d54b2d5fb999b10bd02e18a3bb43217392ba7f763031a6de42106a1bd53c33  ./server/src/services/effective-contact-actor.ts
 71765f8b7c5cfa77ba9f694ddd9923cae4b6ab7b2a50bb84e80693a40f17480e  ./server/src/services/effective-contact-frame.ts
 7709f26dd0c310f5f645ad875b3261f31ea2da19a17f0e10ed101723ca144800  ./server/src/services/match-administration.ts

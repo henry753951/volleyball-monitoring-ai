@@ -427,14 +427,6 @@ export async function createCorrectionDraft(
           const sideAssignmentReversed = options.reverseCourtSides
             ? !submission.sideAssignmentReversed
             : submission.sideAssignmentReversed
-          const effectiveLeftTeamId =
-            sideAssignmentReversed === submission.sideAssignmentReversed
-              ? submission.leftTeamId
-              : submission.rightTeamId
-          const effectiveRightTeamId =
-            sideAssignmentReversed === submission.sideAssignmentReversed
-              ? submission.rightTeamId
-              : submission.leftTeamId
           // The stored team is the decision; its side can be from before a side change was marked.
           const decidedTeamId =
             submission.scoringTeamId ??
