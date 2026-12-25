@@ -4,7 +4,11 @@ import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import type { ReplayPath } from '~/lib/coachDomain'
 import type { ReplayClock } from '~/utils/replayClock'
+import { useLocalStorage } from '@vueuse/core'
+import { courtSpot, type CourtCamera } from '~/lib/courtCamera'
+import { drawBallCourt } from '~/utils/ballCourtDrawing'
 import { courtFloorPoint, courtFloorViewBox } from '~/utils/courtFloor'
+import type { BallRoute } from '~/utils/stageBallRoute'
 import { hitVar } from '~/utils/hitColors'
 import { courtPlayersAt, drawPlate, touchNow } from '~/utils/replayOverlay'
 import {
@@ -40,6 +44,8 @@ const props = withDefaults(
     showNames?: boolean
     fps?: number
     loading?: boolean
+    /** The measured way of the ball, for the view in 3D. */
+    route?: BallRoute | null
   }>(),
   {
     chunk: null,
@@ -52,6 +58,7 @@ const props = withDefaults(
     showNames: true,
     fps: 60,
     loading: false,
+    route: null,
   },
 )
 const emit = defineEmits<{ pick: [touch: ReplayTouch] }>()
@@ -80,6 +87,34 @@ const shown = computed(() =>
     .filter(({ index }) => index >= focus.value - 3 && index <= focus.value + 1),
 )
 
+/* From above or in 3D; the choice stays for the next rally. */
+const VIEWS = [
+  { value: 'floor', label: '俯視' },
+  { value: 'space', label: '3D' },
+]
+const chosen = useLocalStorage('vollyai-court-view', 'floor', { initOnMounted: true })
+const measured = computed(() => props.route?.kind === 'space')
+const inSpace = computed(() => chosen.value === 'space' && measured.value)
+const source = computed(() => {
+  if (chosen.value === 'space' && !measured.value && !props.loading)
+    return '這球沒有 3D 資料，先看俯視'
+  return inSpace.value
+    ? '球的高度和位置由 AI 從影片估算'
+    : '連接每次擊球的球員腳下位置，不是球的實際軌跡'
+})
+const SPACE_WIDTH = 420
+/** Seen from behind the left team, which is at the bottom like on the map. */
+function spaceCamera(height: number): CourtCamera {
+  return {
+    turn: -83,
+    height: 36,
+    distance: 54,
+    screenX: SPACE_WIDTH / 2,
+    screenY: height * 0.56,
+    light: 1,
+  }
+}
+
 function step(by: -1 | 1) {
   const next = props.touches[touchIndex.value + by]
   if (next) emit('pick', next)
@@ -98,6 +133,35 @@ function draw() {
   const ratio = Math.min(2, window.devicePixelRatio || 1)
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, width, height)
+  if (inSpace.value && props.route) {
+    const share = Math.min(width / SPACE_WIDTH, height / 460)
+    const high = height / share
+    context.setTransform(
+      ratio * share,
+      0,
+      0,
+      ratio * share,
+      (width - SPACE_WIDTH * share) * ratio * 0.5,
+      0,
+    )
+    const hitter = touchNow(props.touches, props.clock.frame.value, props.fps)?.trackId
+    drawBallCourt(context, {
+      route: props.route,
+      at: props.clock.seconds.value,
+      camera: spaceCamera(high),
+      left: props.colors.left,
+      right: props.colors.right,
+      players: courtPlayersAt(props.chunk, props.clock.frame.value, props.sides)
+        .filter(player => props.showOthers || player.trackId === hitter)
+        .map(player => ({
+          ...courtSpot(player),
+          color: props.colors[player.side],
+          active: player.trackId === hitter,
+        })),
+      size: 1.1,
+    })
+    return
+  }
   const scale = Math.min(width / view.width, height / view.height)
   const left = (width - view.width * scale) / 2
   const top = (height - view.height * scale) / 2
@@ -207,6 +271,8 @@ watch(
     props.colors,
     props.showOthers,
     props.showNames,
+    inSpace.value,
+    props.route,
   ],
   draw,
   { flush: 'post' },
@@ -241,8 +307,13 @@ onBeforeUnmount(() => observer?.disconnect())
         ><ChevronRight :size="20"
       /></UiIconButton>
     </header>
+    <div class="court-view__view">
+      <UiTabs v-model="chosen" as="filter" :options="VIEWS" aria-label="球路的看法" />
+      <p>{{ source }}</p>
+    </div>
     <CourtFloor
       class="court-view__floor"
+      :class="{ space: inSpace }"
       orientation="upright"
       draw
       :left-team="leftTeam"
@@ -299,7 +370,7 @@ onBeforeUnmount(() => observer?.disconnect())
   min-width: 0;
   min-height: 0;
   display: grid;
-  grid-template-rows: 56px minmax(0, 1fr);
+  grid-template-rows: 56px auto minmax(0, 1fr);
   overflow: hidden;
   background: var(--court-out);
   color: var(--text);
@@ -345,6 +416,23 @@ onBeforeUnmount(() => observer?.disconnect())
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.court-view__view {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: var(--s2) var(--s3) 0;
+}
+.court-view__view p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  text-align: center;
+}
+/* The names stay; the flat floor makes room for the one in 3D. */
+.court-view__floor.space :deep(svg) {
+  visibility: hidden;
 }
 .court-view__canvas {
   position: absolute;

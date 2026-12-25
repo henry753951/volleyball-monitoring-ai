@@ -65,6 +65,25 @@ async function probeCanonicalClip(
   return { payload: JSON.parse(output) as OutputProbePayload, fallback }
 }
 
+async function sourceTransfer(filePath: string, signal: AbortSignal) {
+  const output = await runCommand(
+    'ffprobe',
+    [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'stream=color_transfer',
+      '-of',
+      'default=nk=1:nw=1',
+      filePath,
+    ],
+    signal,
+  )
+  return output.trim().split('\n')[0] ?? null
+}
+
 async function claimClipJob(database: PrismaClient) {
   return database.$transaction(async tx => {
     const rows = await tx.$queryRaw<Array<{ id: string }>>`
@@ -246,7 +265,13 @@ export function createClipWorker(
       const outputPath = join(directory, 'canonical.mp4')
       await runCommand(
         'ffmpeg',
-        buildCanonicalClipFfmpegArgs(sourceListPath, outputPath, selection, 'concat'),
+        buildCanonicalClipFfmpegArgs(
+          sourceListPath,
+          outputPath,
+          selection,
+          'concat',
+          await sourceTransfer(sourceSegmentPaths[0]!, jobSignal),
+        ),
         jobSignal,
       )
       const probe = await probeCanonicalClip(

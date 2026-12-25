@@ -246,6 +246,8 @@ export function buildCanonicalClipFfmpegArgs(
     'sourceStartFrame' | 'sourceEndFrameExclusive' | 'sourceStartOffsetUs' | 'durationUs'
   >,
   sourceKind: 'file' | 'concat' = 'file',
+  /** The transfer label of the source. */
+  transfer: string | null = null,
 ): string[] {
   const seconds = (value: bigint) => {
     if (value < 0n || value > 3_600_000_000n)
@@ -264,7 +266,10 @@ export function buildCanonicalClipFfmpegArgs(
     '-map',
     '0:a?',
     '-vf',
-    `trim=start_frame=${selection.sourceStartFrame}:end_frame=${selection.sourceEndFrameExclusive},setpts=PTS-STARTPTS`,
+    `trim=start_frame=${selection.sourceStartFrame}:end_frame=${selection.sourceEndFrameExclusive},setpts=PTS-STARTPTS${
+      // Cameras of Sony label the same curve as xvYCC, and Safari then shows a black picture.
+      transfer === 'iec61966-2-4' ? ',setparams=color_trc=bt709' : ''
+    }`,
     '-af',
     `atrim=start=${seconds(selection.sourceStartOffsetUs)}:duration=${seconds(selection.durationUs)},asetpts=PTS-STARTPTS`,
     '-c:v',

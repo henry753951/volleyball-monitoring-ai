@@ -25,6 +25,7 @@ import {
   trackSides,
   type ReplayTouch,
 } from '~/utils/replayTouches'
+import { ballRoute } from '~/utils/stageBallRoute'
 import { rallyClipUrl } from '~/utils/stagePresentation'
 import { MOMENT_LABELS, stageMoments, type StageMoment } from '~/utils/stageHighlights'
 import { resolveVideoContentRect } from '~/utils/volleyballOverlayRenderer'
@@ -107,6 +108,7 @@ const overlayNote = computed(() => {
 
 const touches = computed(() => replayTouches(replay.value))
 const sides = computed(() => trackSides(replay.value))
+const route3d = computed(() => ballRoute(replay.value))
 const named = computed(() => namedTracks(replay.value))
 const kits = matchKits
 /** A team keeps its colour when the sides change, like on the score and the desk. */
@@ -520,6 +522,7 @@ const touchDetail = (touch: ReplayTouch) =>
           class="replay__court"
           :clock="clock"
           :paths="replay?.analysis?.paths ?? []"
+          :route="route3d"
           :touches="touches"
           :chunk="overlay.currentChunk.value"
           :sides="sides"

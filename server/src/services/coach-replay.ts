@@ -748,7 +748,7 @@ export async function getCoachRallyReplay(
       clip && clip.actualStartCaptureUs !== null && clip.actualEndCaptureUs !== null
         ? {
             id: clip.id,
-            url: `/api/v1/analysis/rallies/${rally.id}/clip?clipJobId=${clip.id}`,
+            url: `/api/v1/analysis/rallies/${rally.id}/clip?clipJobId=${clip.id}&r=2`,
             duration_us: (clip.actualEndCaptureUs - clip.actualStartCaptureUs).toString(),
             fps: { num: rally.program.fpsNum, den: rally.program.fpsDen },
           }

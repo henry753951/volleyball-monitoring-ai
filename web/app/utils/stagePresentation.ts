@@ -157,10 +157,11 @@ export function playableRallies(match: Match): CoachRally[] {
     )
 }
 
+/** `r` rises when stored clips are written again, because browsers keep a clip for good. */
 export function rallyClipUrl(rally: CoachRally): string | null {
   const clip = rally.submission.clip
   return clip
-    ? `/api/v1/analysis/rallies/${rally.id}/clip?clipJobId=${encodeURIComponent(clip.id)}`
+    ? `/api/v1/analysis/rallies/${rally.id}/clip?clipJobId=${encodeURIComponent(clip.id)}&r=2`
     : null
 }
 
