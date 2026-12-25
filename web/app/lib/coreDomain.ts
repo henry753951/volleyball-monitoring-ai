@@ -1,3 +1,5 @@
+import { ConnectionError, joinPieces, requestBytes } from './netRequest'
+
 export interface Viewer {
   id: string
   role: string
@@ -187,8 +189,29 @@ export class GraphQLRequestError extends Error {
   }
 }
 
+export interface GraphQLRequestOptions {
+  /** The last answer: when the new text is the same, its object is returned, not a copy. */
+  known?: { text: string; data: unknown } | undefined
+  onText?: (text: string) => void
+}
+
 export interface GraphQLTransport {
-  request<T>(query: string, variables?: Record<string, unknown>): Promise<T>
+  request<T>(
+    query: string,
+    variables?: Record<string, unknown>,
+    options?: GraphQLRequestOptions,
+  ): Promise<T>
+}
+
+/** Text a coach can act on; the server's own English words stay in `cause`. */
+export function readableReadError(cause: unknown): Error {
+  if (cause instanceof ConnectionError) return cause
+  const code = cause instanceof GraphQLRequestError ? cause.code : undefined
+  if (code === 'UNAUTHENTICATED') return new Error('登入已過期，請重新登入。', { cause })
+  if (code === 'FORBIDDEN' || code === 'NOT_FOUND')
+    return new Error('找不到這場比賽，或沒有權限。', { cause })
+  if (cause instanceof Error && /\p{Script=Han}/u.test(cause.message)) return cause
+  return new Error('暫時讀不到資料，請稍後再試。', { cause })
 }
 
 export interface CoreDomainClient {
@@ -232,23 +255,37 @@ export function createGraphQLTransport(
   fetchImpl: typeof fetch = fetch,
 ): GraphQLTransport {
   return {
-    async request<T>(query: string, variables?: Record<string, unknown>) {
-      const response = await fetchImpl(endpoint, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ query, variables }),
-      })
-      const payload = (await response.json().catch(() => ({
-        errors: [{ message: '伺服器暫時沒有回應，請稍後再試。' }],
-      }))) as { data?: T; errors?: GraphQLErrorLike[] }
-      if (!response.ok || payload.errors?.length) {
-        throw new GraphQLRequestError(
-          payload.errors?.length
-            ? payload.errors
-            : [{ message: `GraphQL HTTP ${response.status}` }],
-        )
+    async request<T>(
+      query: string,
+      variables?: Record<string, unknown>,
+      options?: GraphQLRequestOptions,
+    ) {
+      // A change may take as long as the server needs, and giving up would not undo it.
+      const changes = /^\s*mutation\b/.test(query)
+      const { response, pieces } = await requestBytes(
+        endpoint,
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ query, variables }),
+        },
+        changes
+          ? { fetchImpl, answerMs: 0, stallMs: 0 }
+          : { fetchImpl, answerMs: 20_000, stallMs: 12_000, totalMs: 60_000 },
+      )
+      const text = new TextDecoder().decode(joinPieces(pieces))
+      if (response.ok && options?.known && options.known.text === text)
+        return options.known.data as T
+      let payload: { data?: T; errors?: GraphQLErrorLike[] }
+      try {
+        payload = JSON.parse(text) as typeof payload
+      } catch (cause) {
+        throw new ConnectionError('SERVER', { cause })
       }
+      if (payload.errors?.length) throw new GraphQLRequestError(payload.errors)
+      if (!response.ok) throw new ConnectionError('SERVER')
+      options?.onText?.(text)
       return payload.data as T
     },
   }

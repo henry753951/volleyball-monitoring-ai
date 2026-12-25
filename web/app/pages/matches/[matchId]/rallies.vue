@@ -5,28 +5,36 @@ import { stageSets, stageTeams } from '~/utils/stagePresentation'
 const route = useRoute()
 const matchId = computed(() => String(route.params.matchId))
 const coach = useCoachMatchState(matchId)
-const analytics = useCoachAnalytics(matchId)
+const analytics = useCoachAnalytics(matchId, { profile: 'summary' })
 const match = computed(() => coach.data.value?.match ?? null)
 const teams = computed(() => (match.value ? stageTeams(match.value) : null))
 
-type Filter = 'all' | StageMoment['kind']
-const filter = ref<Filter>('all')
+const KINDS = ['spike', 'ace', 'long'] as const satisfies readonly StageMoment['kind'][]
+/** Kept in the address, so the way back from a replay shows the same rallies. */
+const show = useMatchChoice('show', value => (KINDS as readonly string[]).includes(value))
+const filter = computed({
+  get: () => show.value ?? 'all',
+  set: value => (show.value = value === 'all' ? null : value),
+})
 const moments = computed(() =>
-  match.value && analytics.data.value ? stageMoments(match.value, analytics.data.value) : [],
+  match.value && analytics.data.value ? stageMoments(match.value, analytics.data.value) : null,
 )
 const filters = computed(() => [
-  { id: 'all' as const, label: '全部', count: match.value?.rallies.length ?? 0 },
-  ...(['spike', 'ace', 'long'] as const).map(id => ({
-    id,
+  { value: 'all', label: '全部', count: match.value?.rallies.length },
+  ...KINDS.map(id => ({
+    value: id,
     label: MOMENT_LABELS[id],
-    count: moments.value.filter(moment => moment.kind === id).length,
+    // Unknown is not zero.
+    count: moments.value?.filter(moment => moment.kind === id).length,
   })),
 ])
-const matching = computed(
-  () =>
-    new Set(
-      moments.value.filter(moment => moment.kind === filter.value).map(moment => moment.rallyId),
-    ),
+/** Null shows every rally, also while the figures are still on their way. */
+const matching = computed(() =>
+  show.value && moments.value
+    ? new Set(
+        moments.value.filter(moment => moment.kind === show.value).map(moment => moment.rallyId),
+      )
+    : null,
 )
 const finished = computed(
   () =>
@@ -44,52 +52,66 @@ const sets = computed(() => {
     result: results.get(sheet.setNumber),
   }))
 })
-const open = (rallyId: string) => navigateTo(`/matches/${matchId.value}/replay/${rallyId}`)
+const open = (rallyId: string) =>
+  navigateTo({
+    path: `/matches/${matchId.value}/replay/${rallyId}`,
+    query: { from: 'rallies', ...(show.value ? { show: show.value } : {}) },
+  })
+const sheets = useTemplateRef<HTMLElement>('sheets')
+useKeptScroll(`rallies:${matchId.value}`, sheets)
 </script>
 
 <template>
   <section class="rally-page">
+    <h1 class="page-heading" tabindex="-1">回合</h1>
     <header>
-      <div role="group" aria-label="篩選回合">
-        <button
-          v-for="item in filters"
-          :key="item.id"
-          type="button"
-          :aria-pressed="filter === item.id"
-          @click="filter = item.id"
-        >
-          {{ item.label }} <b>{{ item.count }}</b>
-        </button>
-      </div>
+      <UiTabs
+        v-model="filter"
+        as="filter"
+        variant="line"
+        :options="filters"
+        aria-label="篩選回合"
+      />
       <p v-if="teams">
-        <i class="home" />{{ teams.home.name }}<i class="away" />{{ teams.away.name
-        }}<i class="ball" />長回合
+        <span><i class="home" />{{ teams.home.name }}</span
+        ><span><i class="away" />{{ teams.away.name }}</span
+        ><span><i class="ball" />{{ MOMENT_LABELS.long }}</span>
       </p>
     </header>
-    <div class="rally-page__sets">
-      <div v-if="coach.pending.value" class="wait" aria-busy="true" />
-      <p v-else-if="!sets.length" class="empty">
-        {{
-          coach.error.value
-            ? '回合載入失敗，會自動再試。'
-            : '還沒有回合。標好第一個回合後，會出現在這裡。'
-        }}
-      </p>
-      <section v-for="set in sets" v-else :key="set.setNumber">
+    <div v-if="sets.length" ref="sheets" class="rally-page__sets">
+      <section v-for="set in sets" :key="set.setNumber">
         <h2>
           第 {{ set.setNumber }} 局<span v-if="set.result"
-            >{{ set.result.home }}：{{ set.result.away }}</span
+            ><b :class="{ lost: set.result.winner === 'away' }">{{ set.result.home }}</b
+            >:<b :class="{ lost: set.result.winner === 'home' }">{{ set.result.away }}</b></span
           >
         </h2>
         <Scoresheet
           :points="set.points"
           :enabled="finished"
-          :state="id => ({ faded: filter !== 'all' && !matching.has(id) })"
+          :state="id => ({ faded: matching !== null && !matching.has(id) })"
           @pick="open"
         />
       </section>
       <p v-if="waiting > 0" class="hint">{{ waiting }} 個回合還在分析，完成後就能點開。</p>
     </div>
+    <UiState
+      v-else-if="!match && coach.error.value"
+      kind="error"
+      title="回合讀不到"
+      :line="coach.error.value.message"
+      :error="coach.error.value"
+      :retrying="coach.refreshing.value"
+      @retry="coach.refresh"
+    />
+    <div v-else-if="coach.pending.value" class="rally-page__sets rally-page__wait">
+      <UiSkeleton shape="sheet" :count="44" />
+      <UiSkeleton shape="sheet" :count="44" />
+    </div>
+    <UiState v-else-if="match" title="還沒有回合" line="標好第一個回合後，會出現在這裡。" />
+    <UiState v-else title="找不到場次" line="它可能已經刪除。">
+      <UiButton to="/">回場次列表</UiButton>
+    </UiState>
   </section>
 </template>
 
@@ -103,95 +125,83 @@ const open = (rallyId: string) => navigateTo(`/matches/${matchId.value}/replay/$
 .rally-page header {
   flex: none;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0 20px;
-  padding: 6px 22px 6px 12px;
-  border-bottom: 1px solid var(--rule);
-}
-.rally-page header button {
-  min-height: 48px;
-  padding: 0 12px;
-  border: 0;
-  background: transparent;
-  color: var(--slate);
-  font: inherit;
-  font-size: 1rem;
-  font-weight: 700;
-}
-.rally-page header button b {
-  font-family: var(--figures);
-  font-weight: 700;
-}
-.rally-page header button[aria-pressed='true'] {
-  color: var(--ink);
-  box-shadow: inset 0 -2px var(--ink);
-}
-.rally-page header button:focus-visible {
-  outline: 3px solid var(--ink) !important;
-  outline-offset: -4px;
+  gap: 0 var(--s5);
+  padding: 0 var(--gutter) 0 var(--s2);
+  border-bottom: 1px solid var(--line);
 }
 .rally-page header p {
+  min-width: 0;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  gap: var(--s4);
   margin: 0;
-  color: var(--slate);
-  font-size: 0.9rem;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-md);
+  white-space: nowrap;
+}
+.rally-page header p span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
 }
 .rally-page header i {
   width: 16px;
   height: 3px;
-  margin-left: 12px;
+  flex: none;
   background: var(--home);
 }
 .rally-page header i.away {
   background: var(--away);
 }
 .rally-page header i.ball {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: #d9a800;
+  background: var(--ball);
+  box-shadow: 0 0 0 1px #0b0d1040;
 }
 .rally-page__sets {
   --sheet-box: 54px;
-  --sheet-cell: #fff;
-  --sheet-hover: var(--shade);
-  --sheet-note: var(--slate);
   min-height: 0;
   flex: 1;
   overflow: hidden auto;
-  padding: 0 22px 28px;
+  padding: 0 var(--gutter) var(--s5);
+}
+.rally-page__wait {
+  display: grid;
+  align-content: start;
+  gap: var(--s6);
+  padding-top: 56px;
 }
 .rally-page h2 {
   display: flex;
   align-items: baseline;
-  gap: 16px;
-  margin: 24px 0 12px;
-  font-size: 1.15rem;
-  font-weight: 750;
+  gap: var(--s4);
+  margin: var(--s5) 0 var(--s3);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+  line-height: 1.4;
 }
 .rally-page h2 span {
   font-family: var(--figures);
-  font-size: 1.3rem;
+  font-size: var(--text-xl);
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
 }
-.rally-page :deep(.faded) {
-  opacity: 0.16;
+.rally-page h2 b {
+  font-weight: var(--weight-figure);
 }
-.empty {
-  padding: 60px 0;
-  text-align: center;
+.rally-page h2 b.lost {
+  color: var(--text-2);
 }
 .hint {
-  color: var(--slate);
+  color: var(--text-2);
+  font-size: var(--text-md);
 }
-.wait {
-  height: 300px;
-  margin-top: 24px;
-  background: var(--shade);
+@media (max-width: 860px) {
+  .rally-page header p {
+    display: none;
+  }
 }
 </style>

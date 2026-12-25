@@ -3,54 +3,73 @@ import { Toaster } from 'vue-sonner'
 import 'vue-sonner/style.css'
 
 const route = useRoute()
-const layoutName = computed(() => {
+function layoutOf(path: string) {
   // The big screen and the director's desk fill the window themselves.
-  if (/^\/(?:stage|director)\//.test(route.path)) return false
-  if (route.path === '/login') return 'auth'
-  if (route.path.startsWith('/annotate/')) return 'annotation'
-  if (route.path === '/control' || route.path.startsWith('/control/')) return 'control'
+  if (/^\/(?:stage|director)\//.test(path)) return false
+  if (path === '/login') return 'auth'
+  if (path.startsWith('/annotate/')) return 'annotation'
+  if (path === '/control' || path.startsWith('/control/')) return 'control'
   return 'coach'
+}
+const layoutName = computed(() => layoutOf(route.path))
+// The two desktop tools keep their dense controls; also reaches what is portalled under <body>.
+useHead({
+  htmlAttrs: {
+    class: () =>
+      layoutName.value === 'annotation' || layoutName.value === 'control' ? 'ui-tool' : '',
+  },
 })
-const pageTransition = computed(() =>
-  layoutName.value === 'coach' ? { name: 'coach-page', mode: 'out-in' as const } : false,
+/**
+ * A page that still fades out while its layout goes away would put the next page into a layout that
+ * is no longer there. Between two layouts the page changes at once.
+ */
+const crossing = ref(false)
+useRouter().beforeEach((to, from) => {
+  crossing.value = layoutOf(to.path) !== layoutOf(from.path)
+})
+const pageTransition = computed(() => {
+  if (layoutName.value !== 'coach') return false
+  return crossing.value ? { css: false } : { name: 'coach-page', mode: 'out-in' as const }
+})
+/** Below the bar of the coach pages and the desk: its buttons are what a message asks to press. */
+const toastOffset = computed(() =>
+  layoutName.value === 'coach' || layoutName.value === false
+    ? { top: 'calc(var(--bar) + env(safe-area-inset-top) + 12px)', right: '16px' }
+    : undefined,
 )
 </script>
 
 <template>
   <NuxtLayout :name="layoutName"><NuxtPage :transition="pageTransition" /></NuxtLayout>
-  <Toaster position="top-right" theme="dark" rich-colors close-button />
+  <Toaster
+    position="top-right"
+    theme="dark"
+    rich-colors
+    close-button
+    :offset="toastOffset"
+    :mobile-offset="toastOffset"
+  />
 </template>
 
 <style>
 .coach-page-enter-active {
   transition:
-    opacity 260ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 260ms cubic-bezier(0.16, 1, 0.3, 1),
-    filter 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    opacity var(--t-base) var(--ease-out),
+    transform var(--t-base) var(--ease-out);
 }
 .coach-page-leave-active {
-  transition:
-    opacity 140ms ease-in,
-    transform 140ms ease-in;
+  transition: opacity var(--t-press) var(--ease-in);
 }
 .coach-page-enter-from {
   opacity: 0;
-  transform: translateY(8px);
-  filter: blur(3px);
+  transform: translateY(6px);
 }
 .coach-page-leave-to {
   opacity: 0;
-  transform: translateY(-4px);
 }
 @media (prefers-reduced-motion: reduce) {
-  .coach-page-enter-active,
-  .coach-page-leave-active {
-    transition: opacity 120ms linear;
-  }
-  .coach-page-enter-from,
-  .coach-page-leave-to {
+  .coach-page-enter-from {
     transform: none;
-    filter: none;
   }
 }
 </style>

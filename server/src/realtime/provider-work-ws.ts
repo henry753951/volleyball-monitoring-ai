@@ -25,6 +25,7 @@ import {
   newProviderCallbackCredential,
   providerRequestSha256,
 } from '../services/provider-jobs.js'
+import { providerArtifactPath } from '../services/provider-artifact-link.js'
 
 const leaseMs = 60_000
 const tickMs = 1_000
@@ -81,6 +82,18 @@ function databaseWorkKind(value: ContractProviderWorkKind) {
 
 export function providerDatabaseWorkKinds(capabilities: ProviderWorkCapabilities) {
   return [...new Set(capabilities.work_capabilities.map(item => databaseWorkKind(item.work_kind)))]
+}
+
+/**
+ * A worker outside the cluster names the address it reaches this server at. Its media and results
+ * then travel through that address, so neither storage nor internal names have to be public.
+ */
+export function providerPublicBase(requestUrl: string) {
+  const value = new URL(requestUrl, 'http://provider.local').searchParams.get('public_base')
+  if (value === null) return null
+  const url = new URL(value)
+  if (!['http:', 'https:'].includes(url.protocol)) throw new TypeError('public_base must be HTTP')
+  return url.origin
 }
 
 export function providerMatchScope(requestUrl: string) {
@@ -212,10 +225,12 @@ export const providerWorkWebSocketRoutes =
 
     app.get('/api/v2/ai/providers/ws', { websocket: true }, (socket, request) => {
       let scopedMatchId: string | null
+      let publicBase: string | null
       try {
         scopedMatchId = providerMatchScope(request.url)
+        publicBase = providerPublicBase(request.url)
       } catch {
-        socket.close(1008, 'invalid match_id scope')
+        socket.close(1008, 'invalid match_id scope or public_base')
         return
       }
       const presentedToken = bearer(request.headers.authorization) ?? undefined
@@ -379,8 +394,21 @@ export const providerWorkWebSocketRoutes =
               )
             )
           }
-          // A whole-match scan queues many long jobs. It must never delay an operator's rally.
+          // Following incoming media is short and everything else waits for it. A whole-match scan
+          // queues many long jobs and must never delay an operator's rally.
+          const following = queuedCandidates({ equals: ProviderWorkKind.RALLY_SCAN })
           const job =
+            (supportedWorkKinds.includes(ProviderWorkKind.RALLY_SCAN)
+              ? (
+                  await database.providerJob.findMany({
+                    ...following,
+                    where: {
+                      ...following.where,
+                      rallyScanChunk: { is: { scanRun: { is: { live: true } } } },
+                    },
+                  })
+                ).find(isOfferable)
+              : undefined) ??
             (
               await database.providerJob.findMany(
                 queuedCandidates({
@@ -436,11 +464,13 @@ export const providerWorkWebSocketRoutes =
                 artifact_id: artifact.id,
                 kind: artifact.artifactKind,
                 schema_version: artifact.schemaVersion,
-                download_url: await presign(
-                  artifact.mediaAsset.bucket,
-                  artifact.mediaAsset.objectKey,
-                  artifactUrlLifetimeSeconds,
-                ),
+                download_url: publicBase
+                  ? `${publicBase}${providerArtifactPath(job.id, artifact.id, urlExpiresAt)}`
+                  : await presign(
+                      artifact.mediaAsset.bucket,
+                      artifact.mediaAsset.objectKey,
+                      artifactUrlLifetimeSeconds,
+                    ),
                 download_url_expires_at: urlExpiresAt.toISOString(),
                 sha256: artifact.sha256,
                 byte_length: artifact.byteLength.toString(),
@@ -458,7 +488,7 @@ export const providerWorkWebSocketRoutes =
             input_artifacts: inputArtifacts,
             request: job.requestPayload,
             callback: {
-              url: `${callbackBase}/api/v1/provider-jobs/${job.id}/callback`,
+              url: `${publicBase ?? callbackBase}/api/v1/provider-jobs/${job.id}/callback`,
               token: callback.token,
               expires_at: callback.expiresAt.toISOString(),
               accepted_result_kinds: acceptedProviderResultKinds(workKind),

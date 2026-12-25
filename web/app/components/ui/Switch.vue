@@ -21,43 +21,42 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 <style scoped>
 .ui-switch {
-  width: 42px;
-  height: 25px;
+  position: relative;
+  width: var(--switch-w);
+  height: var(--switch-h);
   display: flex;
+  flex: none;
   align-items: center;
   padding: 2px;
   border: 0;
-  border-radius: 999px;
-  background: #c7ced6;
+  border-radius: var(--r-round);
+  background: var(--switch-off);
   cursor: pointer;
-  transition: background-color 180ms ease-out;
+  transition: background-color var(--t-fast) ease-out;
+}
+/* The drawing is small, the finger is not. */
+.ui-switch::after {
+  position: absolute;
+  inset: -9px 0;
+  content: '';
 }
 .ui-switch[data-state='checked'] {
-  background: #1672d4;
+  background: var(--switch-on);
 }
 .ui-switch:disabled {
   cursor: not-allowed;
   opacity: 0.42;
 }
-.ui-switch:focus-visible {
-  box-shadow: 0 0 0 3px #1672d43d;
-}
 .ui-switch__thumb {
-  width: 21px;
-  height: 21px;
+  width: calc(var(--switch-h) - 4px);
+  height: calc(var(--switch-h) - 4px);
   display: block;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 2px 5px #11182736;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--t-base) var(--ease-out);
 }
 .ui-switch__thumb[data-state='checked'] {
-  transform: translateX(17px);
-}
-@media (prefers-reduced-motion: reduce) {
-  .ui-switch,
-  .ui-switch__thumb {
-    transition: none;
-  }
+  background: var(--switch-thumb);
+  transform: translateX(calc(var(--switch-w) - var(--switch-h)));
 }
 </style>

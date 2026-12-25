@@ -19,7 +19,7 @@ withDefaults(
     <TooltipRoot>
       <TooltipTrigger as-child><slot /></TooltipTrigger>
       <TooltipPortal
-        ><TooltipContent class="ui-tooltip" :side="side" :side-offset="7"
+        ><TooltipContent class="surface-dark ui-tooltip" :side="side" :side-offset="7"
           ><slot name="content">{{ content }}</slot
           ><TooltipArrow class="ui-tooltip__arrow" /></TooltipContent
       ></TooltipPortal>
@@ -29,22 +29,22 @@ withDefaults(
 
 <style>
 .ui-tooltip {
-  z-index: 1200;
+  z-index: var(--z-tooltip);
   max-width: 260px;
   padding: 0.45rem 0.62rem;
-  border: 1px solid #3f3f46;
-  border-radius: 0.5rem;
-  background: #18181b;
-  color: #fafafa;
-  box-shadow: 0 12px 36px #0009;
-  font-size: 0.68rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--float-radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--lift-2);
+  font-size: var(--float-text);
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: 0.01em;
-  animation: tooltip-in 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: tooltip-in var(--t-fast) var(--ease-out);
 }
 .ui-tooltip__arrow {
-  fill: #18181b;
+  fill: var(--surface);
 }
 @keyframes tooltip-in {
   from {

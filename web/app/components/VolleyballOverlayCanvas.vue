@@ -120,11 +120,20 @@ function viewport(element: HTMLCanvasElement) {
   return { rect, viewport: { x: 0, y: 0, width: rect.width, height: rect.height } }
 }
 
+/** Measuring on every picture makes the browser lay out the page each time. */
+let shown = { width: 0, height: 0 }
+function measure() {
+  if (canvas.value) shown = canvas.value.getBoundingClientRect()
+  scheduleDraw()
+}
+
 function draw() {
   scheduledFrame = null
   const element = canvas.value
   if (!element || props.mode === 'off') return
-  const { rect, viewport: bounds } = viewport(element)
+  if (!shown.width) shown = element.getBoundingClientRect()
+  const rect = shown
+  const bounds = { x: 0, y: 0, width: rect.width, height: rect.height }
   const ratio = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
   const width = Math.max(1, Math.round(rect.width * ratio))
   const height = Math.max(1, Math.round(rect.height * ratio))
@@ -332,7 +341,7 @@ watch(
 )
 
 onMounted(() => {
-  observer = new ResizeObserver(scheduleDraw)
+  observer = new ResizeObserver(measure)
   if (canvas.value) observer.observe(canvas.value)
   scheduleDraw()
 })

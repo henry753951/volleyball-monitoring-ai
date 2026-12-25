@@ -1,74 +1,33 @@
-type CoachSocketState = 'connecting' | 'online' | 'offline'
+import { createCoachSocket, type CoachSocketState } from '~/lib/coachSocket'
 
+const state = ref<CoachSocketState>('connecting')
+const latencyMs = ref<number | null>(null)
+let connection: ReturnType<typeof createCoachSocket> | null = null
+
+/** The server's push channel. All callers share one connection; the last one closes it. */
 export function useCoachSocket() {
-  const state = useState<CoachSocketState>('coach-socket-state', () => 'connecting')
-  const latencyMs = useState<number | null>('coach-socket-latency', () => null)
-  const subscribers = useState('coach-socket-subscribers', () => 0)
-  let socket: WebSocket | null = null
-  let pingTimer: ReturnType<typeof setInterval> | null = null
-  let retryTimer: ReturnType<typeof setTimeout> | null = null
+  const { coachWsUrl } = usePublicEndpoints()
+  let leave: (() => void) | null = null
 
-  function stopTimers() {
-    if (pingTimer) clearInterval(pingTimer)
-    if (retryTimer) clearTimeout(retryTimer)
-    pingTimer = null
-    retryTimer = null
-  }
-
-  function sendPing() {
-    if (socket?.readyState !== WebSocket.OPEN) return
-    socket.send(JSON.stringify({ type: 'ping', client_time_ms: performance.now() }))
-  }
-
-  function connect() {
-    if (import.meta.server || socket || subscribers.value < 1) return
-    state.value = 'connecting'
-    const { coachWsUrl } = usePublicEndpoints()
-    socket = new WebSocket(coachWsUrl.value)
-    socket.addEventListener('open', () => {
-      state.value = 'online'
-      sendPing()
-      pingTimer = setInterval(sendPing, 5_000)
-    })
-    socket.addEventListener('message', event => {
-      try {
-        const value = JSON.parse(String(event.data)) as {
-          type?: string
-          client_time_ms?: number
-          match_id?: string
-          reason?: string
-        }
-        if (value.type === 'pong' && typeof value.client_time_ms === 'number')
-          latencyMs.value = Math.max(0, Math.round(performance.now() - value.client_time_ms))
-        if (value.type === 'match_state_invalidated' && typeof value.match_id === 'string') {
+  onMounted(() => {
+    connection ??= createCoachSocket({
+      url: () => coachWsUrl.value,
+      onState: (next, latency) => {
+        state.value = next
+        latencyMs.value = latency
+      },
+      onMessage: value => {
+        if (value.type === 'match_state_invalidated' && typeof value.match_id === 'string')
           window.dispatchEvent(
             new CustomEvent('vollyai:match-state-invalidated', { detail: value }),
           )
-        }
-      } catch {
-        /* Ignore non-ping service messages. */
-      }
+      },
     })
-    socket.addEventListener('close', () => {
-      socket = null
-      stopTimers()
-      state.value = 'offline'
-      latencyMs.value = null
-      if (subscribers.value > 0) retryTimer = setTimeout(connect, 2_000)
-    })
-    socket.addEventListener('error', () => socket?.close())
-  }
-
-  onMounted(() => {
-    subscribers.value += 1
-    connect()
+    leave = connection.use()
   })
   onBeforeUnmount(() => {
-    subscribers.value = Math.max(0, subscribers.value - 1)
-    if (subscribers.value > 0) return
-    stopTimers()
-    socket?.close()
-    socket = null
+    leave?.()
+    leave = null
   })
 
   return { state: readonly(state), latencyMs: readonly(latencyMs) }

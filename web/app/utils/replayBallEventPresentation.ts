@@ -70,13 +70,3 @@ export function replayBallEventKindLabel(
   if (kind === 'block') return '攔網'
   return 'HIT'
 }
-
-export function replayBallEventLabel(
-  events: readonly ReplayContactEvent[],
-  event: ReplayContactEvent,
-) {
-  const label = replayBallEventKindLabel(events, event)
-  const result = event.ball_event?.result
-  const resultLabel = result === 'success' ? '成功' : result === 'failure' ? '失敗' : null
-  return resultLabel ? `${label} · ${resultLabel}` : label
-}

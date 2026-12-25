@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@volleyball-monitoring/db'
-import { AnnotationStatus, UserRole } from '@volleyball-monitoring/db/client'
+import { AnnotationStatus, type Prisma, UserRole } from '@volleyball-monitoring/db/client'
 import { segmentStartCaptureTimeUs } from '../domain/rally-display-order.js'
 import {
   readClipFrameTimeline,
@@ -81,6 +81,19 @@ const dashboardAnalysisSelect = {
   _count: { select: { tracks: true, segments: true, contactEvents: true } },
 } as const
 
+/** What is left once a coach page needs neither exact coverage nor storage sizes. */
+const coachPageAnalysisSelect = {
+  id: true,
+  status: true,
+  analysisVersion: true,
+  identityMappingCompletedAt: true,
+  analysisDataManifest: { select: { fpsNum: true } },
+  contactEvents: { select: { keyPointId: true, anchorFrameIndex: true, resolvedFrameIndex: true } },
+  contactTimeCorrections: dashboardAnalysisSelect.contactTimeCorrections,
+  contactEdits: dashboardAnalysisSelect.contactEdits,
+  _count: dashboardAnalysisSelect._count,
+} satisfies Prisma.AnalysisRunSelect
+
 function frameCoverage(
   timeline: ClipFrameTimeline,
   firstFrame: bigint | null,
@@ -111,10 +124,15 @@ export async function getCoachMatchState(
     matchId: string
     userId: string
     role: UserRole
-    profile?: 'full' | 'annotation'
+    profile?: 'full' | 'annotation' | 'coach'
   },
   dependencies: CoachDashboardDependencies = {},
 ) {
+  const coachPage = input.profile === 'coach'
+  // The fields a coach page goes without are read only when `coachPage` is not set.
+  const analysisSelect = coachPage
+    ? (coachPageAnalysisSelect as unknown as typeof dashboardAnalysisSelect)
+    : dashboardAnalysisSelect
   const match = await database.match.findFirst({
     where: {
       id: input.matchId,
@@ -233,9 +251,9 @@ export async function getCoachMatchState(
               analysisRuns: {
                 orderBy: { createdAt: 'desc' },
                 take: 1,
-                select: dashboardAnalysisSelect,
+                select: analysisSelect,
               },
-              analysisSourceRun: { select: dashboardAnalysisSelect },
+              analysisSourceRun: { select: analysisSelect },
               supersedes: {
                 select: {
                   clipJobs: {
@@ -248,7 +266,7 @@ export async function getCoachMatchState(
                     where: { status: 'COMPLETED' },
                     orderBy: { activatedAt: 'desc' },
                     take: 1,
-                    select: dashboardAnalysisSelect,
+                    select: analysisSelect,
                   },
                 },
               },
@@ -266,7 +284,7 @@ export async function getCoachMatchState(
       ) ?? [],
   )
   const providerJobs =
-    providerJobIds.length === 0
+    providerJobIds.length === 0 || coachPage
       ? []
       : await database.providerJob.findMany({
           where: { id: { in: providerJobIds } },
@@ -400,7 +418,7 @@ export async function getCoachMatchState(
   const coverageByAnalysisId = new Map<string, CaptureCoverage | null>()
   const timelineByAnalysisId = new Map<string, ClipFrameTimeline>()
   const coverageTasks =
-    input.profile === 'annotation'
+    input.profile === 'annotation' || coachPage
       ? []
       : match.rallies.flatMap(rally => {
           const submission = rally.activeSubmission
@@ -492,7 +510,7 @@ export async function getCoachMatchState(
         status: capture.status.toLowerCase(),
         health: capture.health.toLowerCase(),
       })),
-      drafts: drafts.map(draft => {
+      drafts: (coachPage ? [] : drafts).map(draft => {
         const projection = operatorProjection.segmentById.get(draft.id)
         return {
           id: draft.id,
@@ -572,7 +590,7 @@ export async function getCoachMatchState(
                     contact_count: rally.activeSubmission.keyPoints.filter(
                       point => point.markerKind === 'CONTACT',
                     ).length,
-                    key_points: rally.activeSubmission.keyPoints.map(point => ({
+                    key_points: (coachPage ? [] : rally.activeSubmission.keyPoints).map(point => ({
                       id: point.id,
                       sequence_index: point.sequenceIndex,
                       marker_kind: point.markerKind.toLowerCase(),
@@ -587,11 +605,13 @@ export async function getCoachMatchState(
                           }
                         : null,
                     })),
-                    boundaries: rally.activeSubmission.boundaries.map(boundary => ({
-                      kind: boundary.kind.toLowerCase(),
-                      capture_time_us: boundary.captureTimeUs.toString(),
-                      capture_frame_index: boundary.captureFrameIndex.toString(),
-                    })),
+                    boundaries: (coachPage ? [] : rally.activeSubmission.boundaries).map(
+                      boundary => ({
+                        kind: boundary.kind.toLowerCase(),
+                        capture_time_us: boundary.captureTimeUs.toString(),
+                        capture_frame_index: boundary.captureFrameIndex.toString(),
+                      }),
+                    ),
                     clip: (() => {
                       const clip = displayResultBySubmissionId.get(rally.activeSubmission.id)?.clip
                       return clip
@@ -611,91 +631,97 @@ export async function getCoachMatchState(
                           }
                         : null
                     })(),
-                    processing: (() => {
-                      const clip = rally.activeSubmission.clipJobs[0] ?? null
-                      const aiJob = rally.activeSubmission.aiJobs[0] ?? null
-                      const providerJob = aiJob?.providerJobId
-                        ? (providerJobById.get(aiJob.providerJobId) ?? null)
-                        : null
-                      const effectiveJob = providerJob ?? aiJob
-                      const processingStatus = rally.processingStatus.toLowerCase()
-                      const clipFailed = clip?.status === 'FAILED'
-                      const aiFailed = effectiveJob?.status === 'FAILED'
-                      const failedJob = aiFailed ? effectiveJob : clipFailed ? clip : null
-                      const failureSource = aiFailed ? 'ai' : clipFailed ? 'clip' : null
-                      const stage =
-                        processingStatus === 'completed'
-                          ? 'completed'
-                          : processingStatus === 'artifact_ingesting'
-                            ? 'callback'
-                            : processingStatus === 'ai_processing'
-                              ? (aiJob?.stage ?? 'assigned')
-                              : processingStatus === 'ai_queued'
-                                ? providerJob?.status === 'RUNNING'
-                                  ? (providerJob.stage ?? 'assigned')
-                                  : effectiveJob?.providerInstance
-                                    ? 'assigned'
-                                    : 'waiting_worker'
-                                : processingStatus === 'clip_queued' ||
-                                    processingStatus === 'clipping'
-                                  ? 'clipping'
-                                  : processingStatus === 'failed'
-                                    ? (aiJob?.stage ?? 'clipping')
-                                    : processingStatus
-                      const progress =
-                        processingStatus === 'completed'
-                          ? 1
-                          : processingStatus === 'artifact_ingesting'
-                            ? 0.96
-                            : processingStatus === 'ai_processing'
-                              ? (aiJob?.progress ?? 0.12)
-                              : processingStatus === 'ai_queued'
-                                ? providerJob?.status === 'RUNNING'
-                                  ? (providerJob.progress ?? 0.12)
-                                  : effectiveJob?.providerInstance
-                                    ? 0.12
-                                    : 0.1
-                                : processingStatus === 'clip_queued' ||
-                                    processingStatus === 'clipping'
-                                  ? clip?.status === 'RUNNING'
-                                    ? 0.06
-                                    : 0.02
-                                  : processingStatus === 'failed'
-                                    ? (aiJob?.progress ?? 0.06)
-                                    : 0
-                      return {
-                        schema_version: '2.0.0',
-                        type: 'rally_processing_update',
-                        room_id: `match:${match.id}:capture:${rally.program.captureSessionId}`,
-                        rally_id: rally.id,
-                        submission_id: rally.activeSubmission.id,
-                        processing_status: processingStatus,
-                        ai_job_id: aiJob?.id ?? null,
-                        worker_instance_key: effectiveJob?.providerInstance?.instanceKey ?? null,
-                        provider_build_id: effectiveJob?.providerInstance?.providerBuildId ?? null,
-                        progress,
-                        stage,
-                        updated_at: (
-                          effectiveJob?.updatedAt ??
-                          clip?.updatedAt ??
-                          rally.activeSubmission.submittedAt
-                        ).toISOString(),
-                        analysis_id:
-                          displayResultBySubmissionId.get(rally.activeSubmission.id)?.analysis
-                            ?.id ?? null,
-                        analysis_data_version: null,
-                        error: failedJob
-                          ? {
-                              code: failedJob.errorCode ?? 'PROCESSING_FAILED',
-                              message: failedJob.errorMessage ?? '處理工作失敗',
-                              source: failureSource,
-                              attempt_count: failedJob.attemptCount,
-                              max_attempts: failedJob.maxAttempts,
-                              job_id: failedJob.id,
+                    ...(coachPage
+                      ? {}
+                      : {
+                          processing: (() => {
+                            const clip = rally.activeSubmission.clipJobs[0] ?? null
+                            const aiJob = rally.activeSubmission.aiJobs[0] ?? null
+                            const providerJob = aiJob?.providerJobId
+                              ? (providerJobById.get(aiJob.providerJobId) ?? null)
+                              : null
+                            const effectiveJob = providerJob ?? aiJob
+                            const processingStatus = rally.processingStatus.toLowerCase()
+                            const clipFailed = clip?.status === 'FAILED'
+                            const aiFailed = effectiveJob?.status === 'FAILED'
+                            const failedJob = aiFailed ? effectiveJob : clipFailed ? clip : null
+                            const failureSource = aiFailed ? 'ai' : clipFailed ? 'clip' : null
+                            const stage =
+                              processingStatus === 'completed'
+                                ? 'completed'
+                                : processingStatus === 'artifact_ingesting'
+                                  ? 'callback'
+                                  : processingStatus === 'ai_processing'
+                                    ? (aiJob?.stage ?? 'assigned')
+                                    : processingStatus === 'ai_queued'
+                                      ? providerJob?.status === 'RUNNING'
+                                        ? (providerJob.stage ?? 'assigned')
+                                        : effectiveJob?.providerInstance
+                                          ? 'assigned'
+                                          : 'waiting_worker'
+                                      : processingStatus === 'clip_queued' ||
+                                          processingStatus === 'clipping'
+                                        ? 'clipping'
+                                        : processingStatus === 'failed'
+                                          ? (aiJob?.stage ?? 'clipping')
+                                          : processingStatus
+                            const progress =
+                              processingStatus === 'completed'
+                                ? 1
+                                : processingStatus === 'artifact_ingesting'
+                                  ? 0.96
+                                  : processingStatus === 'ai_processing'
+                                    ? (aiJob?.progress ?? 0.12)
+                                    : processingStatus === 'ai_queued'
+                                      ? providerJob?.status === 'RUNNING'
+                                        ? (providerJob.progress ?? 0.12)
+                                        : effectiveJob?.providerInstance
+                                          ? 0.12
+                                          : 0.1
+                                      : processingStatus === 'clip_queued' ||
+                                          processingStatus === 'clipping'
+                                        ? clip?.status === 'RUNNING'
+                                          ? 0.06
+                                          : 0.02
+                                        : processingStatus === 'failed'
+                                          ? (aiJob?.progress ?? 0.06)
+                                          : 0
+                            return {
+                              schema_version: '2.0.0',
+                              type: 'rally_processing_update',
+                              room_id: `match:${match.id}:capture:${rally.program.captureSessionId}`,
+                              rally_id: rally.id,
+                              submission_id: rally.activeSubmission.id,
+                              processing_status: processingStatus,
+                              ai_job_id: aiJob?.id ?? null,
+                              worker_instance_key:
+                                effectiveJob?.providerInstance?.instanceKey ?? null,
+                              provider_build_id:
+                                effectiveJob?.providerInstance?.providerBuildId ?? null,
+                              progress,
+                              stage,
+                              updated_at: (
+                                effectiveJob?.updatedAt ??
+                                clip?.updatedAt ??
+                                rally.activeSubmission.submittedAt
+                              ).toISOString(),
+                              analysis_id:
+                                displayResultBySubmissionId.get(rally.activeSubmission.id)?.analysis
+                                  ?.id ?? null,
+                              analysis_data_version: null,
+                              error: failedJob
+                                ? {
+                                    code: failedJob.errorCode ?? 'PROCESSING_FAILED',
+                                    message: failedJob.errorMessage ?? '處理工作失敗',
+                                    source: failureSource,
+                                    attempt_count: failedJob.attemptCount,
+                                    max_attempts: failedJob.maxAttempts,
+                                    job_id: failedJob.id,
+                                  }
+                                : null,
                             }
-                          : null,
-                      }
-                    })(),
+                          })(),
+                        }),
                     analysis: displayResultBySubmissionId.get(rally.activeSubmission.id)?.analysis
                       ? (() => {
                           const analysis = displayResultBySubmissionId.get(
@@ -751,13 +777,19 @@ export async function getCoachMatchState(
                                 ? 1
                                 : left.id.localeCompare(right.id),
                           )
-                          const byteLength = [
-                            analysis.rawAnalysisDataAsset?.byteLength,
-                            ...analysis.artifacts.map(artifact => artifact.asset.byteLength),
-                            ...(analysis.analysisDataManifest?.chunks.map(
-                              chunk => chunk.byteLength,
-                            ) ?? []),
-                          ].reduce<bigint>((total, value) => total + (value ?? 0n), 0n)
+                          const storedAssets = coachPage
+                            ? []
+                            : [
+                                analysis.rawAnalysisDataAsset?.byteLength,
+                                ...analysis.artifacts.map(artifact => artifact.asset.byteLength),
+                                ...(analysis.analysisDataManifest?.chunks.map(
+                                  chunk => chunk.byteLength,
+                                ) ?? []),
+                              ]
+                          const byteLength = storedAssets.reduce<bigint>(
+                            (total, value) => total + (value ?? 0n),
+                            0n,
+                          )
                           const capabilities = [
                             analysis._count.tracks > 0 ? 'player_tracking' : null,
                             analysis._count.segments > 0 ? 'ball_tracking' : null,
@@ -768,19 +800,24 @@ export async function getCoachMatchState(
                             id: analysis.id,
                             status: analysis.status.toLowerCase(),
                             version: analysis.analysisVersion,
-                            ...(input.profile === 'annotation'
+                            ...(input.profile === 'annotation' || coachPage
                               ? {}
                               : { summary: analysis.summary }),
                             identity_mapping_completed: Boolean(
                               analysis.identityMappingCompletedAt,
                             ),
-                            coverage_start_capture_time_us: coverage?.startUs.toString() ?? null,
-                            coverage_end_capture_time_us: coverage?.endUs.toString() ?? null,
-                            byte_length: byteLength.toString(),
+                            ...(coachPage
+                              ? {}
+                              : {
+                                  coverage_start_capture_time_us:
+                                    coverage?.startUs.toString() ?? null,
+                                  coverage_end_capture_time_us: coverage?.endUs.toString() ?? null,
+                                  byte_length: byteLength.toString(),
+                                }),
                             track_count: analysis._count.tracks,
                             ball_path_count: analysis._count.segments,
                             contact_count: effectiveContacts.length,
-                            ...(input.profile === 'annotation'
+                            ...(input.profile === 'annotation' || coachPage
                               ? {}
                               : {
                                   contact_points: effectiveContacts.flatMap(contact => {

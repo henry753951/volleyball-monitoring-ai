@@ -28,6 +28,7 @@ const setup = async (state: RallyScanState | null, client: Partial<RallyScanClie
     load: vi.fn().mockResolvedValue(state),
     start: vi.fn().mockResolvedValue(undefined),
     cancel: vi.fn(),
+    follow: vi.fn().mockResolvedValue(undefined),
     accept: vi.fn().mockResolvedValue([]),
     dismiss: vi.fn().mockResolvedValue(undefined),
     ...client,
@@ -88,5 +89,21 @@ describe('RallyScanDialog', () => {
   it('says why an automatic run stopped', async () => {
     const { wrapper } = await setup({ ...completed, error_message: '自動處理已停止：已登出' })
     expect(wrapper.text()).toContain('自動處理已停止：已登出')
+  })
+  it('shows what the AI sees while the video arrives and can be paused', async () => {
+    const { api, wrapper } = await setup({
+      ...completed,
+      status: 'RUNNING',
+      live: true,
+      following: true,
+      end_us: '3725000000',
+      open_start_us: '3720000000',
+      found: [{ start_us: '0', end_us: '1' }],
+    })
+    expect(wrapper.text()).toContain('AI 看到 1:02:05 · 1 球 · 這球進行中')
+    expect(button(wrapper, '全自動')).toBeUndefined()
+    await wrapper.get('[role="switch"]').trigger('click')
+    await flushPromises()
+    expect(api.follow).toHaveBeenCalledWith('match', 'capture', false)
   })
 })

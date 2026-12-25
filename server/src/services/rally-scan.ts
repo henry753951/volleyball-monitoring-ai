@@ -3,6 +3,7 @@ import type { AnnotationCommand, PlaybackWindowDescriptor } from '@volleyball-mo
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import {
   ArtifactState,
+  CaptureStatus,
   JobStatus,
   Prisma,
   ProviderArtifactDirection,
@@ -96,6 +97,121 @@ async function requireEditableMatch(
   if (!match) fail('找不到比賽，或沒有標記權限', 'NOT_FOUND')
 }
 
+const SEGMENT_SELECT = {
+  id: true,
+  captureStartUs: true,
+  captureEndUs: true,
+  readyAt: true,
+  mediaAsset: true,
+  initAsset: true,
+} satisfies Prisma.DvrSegmentSelect
+type ScanMedia = Prisma.DvrSegmentGetPayload<{ select: typeof SEGMENT_SELECT }>
+
+const readySegments = (dvrProgramId: string) =>
+  ({
+    dvrProgramId,
+    isGap: false,
+    readyAt: { not: null },
+    mediaAsset: {
+      is: {
+        state: ArtifactState.READY,
+        deletedAt: null,
+        sha256: { not: null },
+        byteLength: { not: null },
+      },
+    },
+  }) satisfies Prisma.DvrSegmentWhereInput
+
+async function createScanChunk(
+  tx: Prisma.TransactionClient,
+  input: {
+    scanRunId: string
+    matchId: string
+    captureSessionId: string
+    dvrProgramId: string
+    ordinal: number
+    chunk: ScanChunk<ScanMedia>
+    closed?: boolean
+    final?: boolean
+  },
+) {
+  const { chunk, ordinal } = input
+  const providerJobId = randomUUID()
+  const artifacts: Prisma.ProviderJobArtifactCreateManyInput[] = []
+  const artifactIds = new Map<string, string>()
+  const attach = (
+    asset: NonNullable<ScanMedia['mediaAsset']>,
+    artifactKind: 'DVR_INIT_SEGMENT' | 'DVR_MEDIA_SEGMENT',
+  ) => {
+    const existing = artifactIds.get(asset.id)
+    if (existing) return existing
+    const id = randomUUID()
+    artifactIds.set(asset.id, id)
+    artifacts.push({
+      id,
+      providerJobId,
+      mediaAssetId: asset.id,
+      direction: ProviderArtifactDirection.INPUT,
+      artifactKind,
+      ordinal: artifacts.length,
+      required: true,
+      schemaVersion: asset.internalSchemaVersion ?? '1.0.0',
+      sha256: asset.sha256!,
+      byteLength: asset.byteLength!,
+      contentType: asset.contentType,
+    })
+    return id
+  }
+  const request = {
+    schema_version: '1.0.0',
+    provider_job_id: providerJobId,
+    scan_run_id: input.scanRunId,
+    match_id: input.matchId,
+    capture_session_id: input.captureSessionId,
+    dvr_program_id: input.dvrProgramId,
+    recipe_namespace: RALLY_SCAN_RECIPE,
+    core_start_us: chunk.coreStartUs.toString(),
+    core_end_us: chunk.coreEndUs.toString(),
+    segments: chunk.segments.map((segment, index) => ({
+      ordinal: index,
+      media_artifact_id: attach(segment.mediaAsset!, 'DVR_MEDIA_SEGMENT'),
+      init_artifact_id:
+        segment.initAsset?.sha256 && segment.initAsset.byteLength !== null
+          ? attach(segment.initAsset, 'DVR_INIT_SEGMENT')
+          : null,
+      capture_start_us: segment.captureStartUs.toString(),
+      capture_end_us: segment.captureEndUs.toString(),
+    })),
+  }
+  const credential = newProviderCallbackCredential()
+  await tx.providerJob.create({
+    data: {
+      id: providerJobId,
+      workKind: ProviderWorkKind.RALLY_SCAN,
+      idempotencyKey: `rally-scan:${input.scanRunId}:${ordinal}`,
+      requestSchemaVersion: '1.0.0',
+      resultSchemaVersion: '1.0.0',
+      requestPayload: request as Prisma.InputJsonValue,
+      requestPayloadHash: providerRequestSha256(request),
+      callbackTokenHash: credential.tokenHash,
+      callbackTokenExpiresAt: credential.expiresAt,
+      stage: 'rally_scan_queued',
+    },
+  })
+  await tx.providerJobArtifact.createMany({ data: artifacts })
+  await tx.rallyScanChunk.create({
+    data: {
+      scanRunId: input.scanRunId,
+      ordinal,
+      coreStartUs: chunk.coreStartUs,
+      coreEndUs: chunk.coreEndUs,
+      providerJobId,
+      closed: input.closed ?? true,
+      final: input.final ?? false,
+    },
+  })
+}
+
 export async function startRallyScan(
   database: PrismaClient,
   identity: RallyScanIdentity,
@@ -114,27 +230,9 @@ export async function startRallyScan(
   })
   if (!program) fail('影片尚未準備好，無法掃描', 'BAD_USER_INPUT')
   const segments = await database.dvrSegment.findMany({
-    where: {
-      dvrProgramId: program.id,
-      isGap: false,
-      readyAt: { not: null },
-      mediaAsset: {
-        is: {
-          state: ArtifactState.READY,
-          deletedAt: null,
-          sha256: { not: null },
-          byteLength: { not: null },
-        },
-      },
-    },
+    where: readySegments(program.id),
     orderBy: { captureStartUs: 'asc' },
-    select: {
-      id: true,
-      captureStartUs: true,
-      captureEndUs: true,
-      mediaAsset: true,
-      initAsset: true,
-    },
+    select: SEGMENT_SELECT,
   })
   const chunks = planRallyScanChunks(segments)
   if (chunks.length === 0) fail('影片尚未準備好，無法掃描', 'BAD_USER_INPUT')
@@ -144,7 +242,7 @@ export async function startRallyScan(
       // Serialize concurrent clicks so one program never has two active scans.
       await tx.$queryRaw`SELECT "id" FROM "DvrProgram" WHERE "id" = ${program.id}::uuid FOR UPDATE`
       const active = await tx.rallyScanRun.findFirst({
-        where: { dvrProgramId: program.id, status: { in: ACTIVE } },
+        where: { dvrProgramId: program.id, live: false, status: { in: ACTIVE } },
         select: { id: true },
       })
       if (active) return active.id
@@ -160,80 +258,15 @@ export async function startRallyScan(
           endUs: chunks.at(-1)!.coreEndUs,
         },
       })
-      for (const [ordinal, chunk] of chunks.entries()) {
-        const providerJobId = randomUUID()
-        const artifacts: Prisma.ProviderJobArtifactCreateManyInput[] = []
-        const artifactIds = new Map<string, string>()
-        const attach = (
-          asset: NonNullable<(typeof segments)[number]['mediaAsset']>,
-          artifactKind: 'DVR_INIT_SEGMENT' | 'DVR_MEDIA_SEGMENT',
-        ) => {
-          const existing = artifactIds.get(asset.id)
-          if (existing) return existing
-          const id = randomUUID()
-          artifactIds.set(asset.id, id)
-          artifacts.push({
-            id,
-            providerJobId,
-            mediaAssetId: asset.id,
-            direction: ProviderArtifactDirection.INPUT,
-            artifactKind,
-            ordinal: artifacts.length,
-            required: true,
-            schemaVersion: asset.internalSchemaVersion ?? '1.0.0',
-            sha256: asset.sha256!,
-            byteLength: asset.byteLength!,
-            contentType: asset.contentType,
-          })
-          return id
-        }
-        const request = {
-          schema_version: '1.0.0',
-          provider_job_id: providerJobId,
-          scan_run_id: run.id,
-          match_id: input.matchId,
-          capture_session_id: program.captureSessionId,
-          dvr_program_id: program.id,
-          recipe_namespace: RALLY_SCAN_RECIPE,
-          core_start_us: chunk.coreStartUs.toString(),
-          core_end_us: chunk.coreEndUs.toString(),
-          segments: chunk.segments.map((segment, index) => ({
-            ordinal: index,
-            media_artifact_id: attach(segment.mediaAsset!, 'DVR_MEDIA_SEGMENT'),
-            init_artifact_id:
-              segment.initAsset?.sha256 && segment.initAsset.byteLength !== null
-                ? attach(segment.initAsset, 'DVR_INIT_SEGMENT')
-                : null,
-            capture_start_us: segment.captureStartUs.toString(),
-            capture_end_us: segment.captureEndUs.toString(),
-          })),
-        }
-        const credential = newProviderCallbackCredential()
-        await tx.providerJob.create({
-          data: {
-            id: providerJobId,
-            workKind: ProviderWorkKind.RALLY_SCAN,
-            idempotencyKey: `rally-scan:${run.id}:${ordinal}`,
-            requestSchemaVersion: '1.0.0',
-            resultSchemaVersion: '1.0.0',
-            requestPayload: request as Prisma.InputJsonValue,
-            requestPayloadHash: providerRequestSha256(request),
-            callbackTokenHash: credential.tokenHash,
-            callbackTokenExpiresAt: credential.expiresAt,
-            stage: 'rally_scan_queued',
-          },
+      for (const [ordinal, chunk] of chunks.entries())
+        await createScanChunk(tx, {
+          scanRunId: run.id,
+          matchId: input.matchId,
+          captureSessionId: program.captureSessionId,
+          dvrProgramId: program.id,
+          ordinal,
+          chunk,
         })
-        await tx.providerJobArtifact.createMany({ data: artifacts })
-        await tx.rallyScanChunk.create({
-          data: {
-            scanRunId: run.id,
-            ordinal,
-            coreStartUs: chunk.coreStartUs,
-            coreEndUs: chunk.coreEndUs,
-            providerJobId,
-          },
-        })
-      }
       return run.id
     },
     { timeout: 30_000 },
@@ -304,6 +337,7 @@ export async function getRallyScan(
     where: { matchId: input.matchId, dvrProgram: { captureSessionId: input.captureSessionId } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     include: {
+      dvrProgram: { select: { captureSession: { select: { autoScan: true } } } },
       chunks: {
         select: { materializedAt: true, providerJob: { select: { progress: true, status: true } } },
       },
@@ -325,6 +359,14 @@ export async function getRallyScan(
   return {
     scan_run_id: run.id,
     status: run.status,
+    live: run.live,
+    following: run.live && run.dvrProgram.captureSession.autoScan,
+    /** Start of the rally that is being played where the AI looks now. */
+    open_start_us: run.openStartUs?.toString() ?? null,
+    found: run.proposals.map(p => ({
+      start_us: p.startUs.toString(),
+      end_us: p.endUs.toString(),
+    })),
     progress: run.chunks.length ? done / run.chunks.length : 0,
     error_message: run.errorMessage,
     automatic: run.automaticDeviceSessionId !== null,
@@ -538,4 +580,229 @@ export async function dismissRallyProposals(
     data: { status: RallyProposalStatus.DISMISSED, decidedAt: new Date() },
   })
   return updated.count
+}
+
+/** Media is looked at again from this far before the first undecided moment. */
+const FOLLOW_CONTEXT_US = 45_000_000n
+/** A range may not grow beyond this, or an endless warm-up would be looked at forever. */
+const FOLLOW_MAX_US = 300_000_000n
+const HOLE_US = 500_000n
+/** Uploads are stored in parallel; a missing piece gets this long to arrive. */
+const HOLE_PATIENCE_MS = 120_000
+
+/**
+ * The next range of a capture that is still arriving, or null while there is nothing new. Ranges
+ * end where stored media ends, and wait for a piece that is still being stored.
+ */
+export function planFollow<T extends ScanSegment & { readyAt: Date | null }>(
+  segments: readonly T[],
+  state: { cursorUs: bigint; seenUs: bigint; ended: boolean },
+  now = Date.now(),
+): (ScanChunk<T> & { closed: boolean; final: boolean }) | null {
+  let end: bigint | null = null
+  let previous: T | null = null
+  let more = false
+  for (const segment of segments) {
+    const hole = previous !== null && segment.captureStartUs - previous.captureEndUs > HOLE_US
+    if (
+      hole &&
+      !state.ended &&
+      segment.captureEndUs > state.seenUs &&
+      now - (segment.readyAt?.getTime() ?? now) < HOLE_PATIENCE_MS
+    )
+      break
+    if (
+      end !== null &&
+      segment.captureEndUs - state.cursorUs > FOLLOW_MAX_US &&
+      end > state.seenUs
+    ) {
+      more = true
+      break
+    }
+    end = segment.captureEndUs
+    previous = segment
+  }
+  if (end === null) return null
+  const final = state.ended && !more
+  if (end <= state.seenUs && !final) return null
+  const coreStartUs = state.cursorUs
+  const coreEndUs = end > coreStartUs ? end : coreStartUs + 1n
+  const covered = segments.filter(
+    s => s.captureStartUs < coreEndUs && s.captureEndUs > coreStartUs - FOLLOW_CONTEXT_US,
+  )
+  if (covered.length === 0) return null
+  return {
+    coreStartUs,
+    coreEndUs,
+    segments: covered.slice(-MAX_SEGMENTS_PER_CHUNK),
+    closed: final || coreEndUs - coreStartUs >= FOLLOW_MAX_US,
+    final,
+  }
+}
+
+/** Automatic marks are made in the name of the editor of the match who was here last. */
+async function automaticIdentity(database: PrismaClient, matchId: string) {
+  const members = await database.matchMember.findMany({
+    where: { matchId, role: { in: EDITOR_ROLES } },
+    select: { userId: true, role: true },
+  })
+  const session = await database.deviceSession.findFirst({
+    where: { userId: { in: members.map(member => member.userId) }, revokedAt: null },
+    orderBy: { lastSeenAt: 'desc' },
+    select: { id: true, userId: true },
+  })
+  return session
+    ? {
+        requestedByUserId: session.userId,
+        automaticDeviceSessionId: session.id,
+        automaticRole: members.find(member => member.userId === session.userId)!.role,
+      }
+    : null
+}
+
+/** Uploads, streams and web videos alike: looks at whatever arrived since the last call. */
+export async function followCaptures(
+  database: PrismaClient,
+  onError: (error: unknown, matchId: string) => void,
+): Promise<string[]> {
+  const captures = await database.captureSession.findMany({
+    where: {
+      autoScan: true,
+      match: { deletionRequestedAt: null },
+      createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) },
+      programs: { some: { segments: { some: { readyAt: { not: null } } } } },
+      NOT: {
+        programs: {
+          some: { rallyScanRuns: { some: { live: true, status: { notIn: ACTIVE } } } },
+        },
+      },
+    },
+    select: {
+      id: true,
+      matchId: true,
+      status: true,
+      programs: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { id: true } },
+    },
+  })
+  const changed: string[] = []
+  for (const capture of captures)
+    try {
+      if (await followCapture(database, capture)) changed.push(capture.matchId)
+    } catch (error) {
+      onError(error, capture.matchId)
+    }
+  return changed
+}
+
+async function followCapture(
+  database: PrismaClient,
+  capture: { id: string; matchId: string; status: CaptureStatus; programs: Array<{ id: string }> },
+): Promise<boolean> {
+  const dvrProgramId = capture.programs[0]!.id
+  let run = await database.rallyScanRun.findFirst({ where: { dvrProgramId, live: true } })
+  const session = run?.automaticDeviceSessionId
+    ? await database.deviceSession.findFirst({
+        where: { id: run.automaticDeviceSessionId, revokedAt: null },
+        select: { id: true },
+      })
+    : null
+  if (!session) {
+    const identity = await automaticIdentity(database, capture.matchId)
+    if (!identity) return false
+    run = run
+      ? await database.rallyScanRun.update({ where: { id: run.id }, data: identity })
+      : await database.rallyScanRun.create({
+          data: {
+            matchId: capture.matchId,
+            dvrProgramId,
+            ...identity,
+            live: true,
+            status: JobStatus.RUNNING,
+            recipeNamespace: RALLY_SCAN_RECIPE,
+            startUs: 0n,
+            endUs: 0n,
+          },
+        })
+  }
+  const { id: scanRunId } = run!
+  const last = await database.rallyScanChunk.findFirst({
+    where: { scanRunId },
+    orderBy: { ordinal: 'desc' },
+    select: {
+      id: true,
+      ordinal: true,
+      coreEndUs: true,
+      final: true,
+      materializedAt: true,
+      providerJob: { select: { status: true, errorMessage: true } },
+    },
+  })
+  if (last && !last.materializedAt) {
+    if (last.providerJob.status !== JobStatus.FAILED) return false
+    // The job was tried several times already. Go on behind it instead of stopping for good.
+    await database.$transaction([
+      database.rallyScanChunk.update({
+        where: { id: last.id },
+        data: { materializedAt: new Date() },
+      }),
+      database.rallyScanRun.update({
+        where: { id: scanRunId },
+        data: {
+          cursorUs: last.coreEndUs,
+          endUs: last.coreEndUs,
+          openStartUs: null,
+          errorMessage:
+            `有一段影片無法辨識，請人工補標：${last.providerJob.errorMessage ?? '原因不明'}`.slice(
+              0,
+              1_000,
+            ),
+          ...(last.final ? { status: JobStatus.COMPLETED, completedAt: new Date() } : {}),
+        },
+      }),
+    ])
+    return true
+  }
+  const current = await database.rallyScanRun.findUniqueOrThrow({ where: { id: scanRunId } })
+  const segments = await database.dvrSegment.findMany({
+    where: {
+      ...readySegments(dvrProgramId),
+      captureEndUs: { gt: current.cursorUs - FOLLOW_CONTEXT_US },
+    },
+    orderBy: { captureStartUs: 'asc' },
+    take: MAX_SEGMENTS_PER_CHUNK,
+    select: SEGMENT_SELECT,
+  })
+  const chunk = planFollow(segments, {
+    cursorUs: current.cursorUs,
+    seenUs: last ? current.endUs : -1n,
+    ended: capture.status === CaptureStatus.FINISHED || capture.status === CaptureStatus.FAILED,
+  })
+  if (!chunk) return false
+  await database.$transaction(tx =>
+    createScanChunk(tx, {
+      scanRunId,
+      matchId: capture.matchId,
+      captureSessionId: capture.id,
+      dvrProgramId,
+      ordinal: (last?.ordinal ?? -1) + 1,
+      chunk,
+      closed: chunk.closed,
+      final: chunk.final,
+    }),
+  )
+  return true
+}
+
+export async function setAutoScan(
+  database: PrismaClient,
+  identity: RallyScanIdentity,
+  input: { matchId: string; captureSessionId: string; enabled: boolean },
+) {
+  await requireEditableMatch(database, input.matchId, identity)
+  const updated = await database.captureSession.updateMany({
+    where: { id: input.captureSessionId, matchId: input.matchId },
+    data: { autoScan: input.enabled },
+  })
+  if (updated.count === 0) fail('找不到影片來源', 'NOT_FOUND')
+  return input.enabled
 }

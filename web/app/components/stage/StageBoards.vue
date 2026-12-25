@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageScene } from '~/lib/stageLink'
-import { stageLeaders, stageSheets, type Side } from '~/utils/stageHighlights'
-import { leadingSide, stageSets, stageTeamRows } from '~/utils/stagePresentation'
+import { BOARD } from '~/lib/stageMotion'
+import { stageLeaders, type Side } from '~/utils/stageHighlights'
+import { leadingSide, rowShare, stageSets, stageTeamRows } from '~/utils/stagePresentation'
 
 /** Figures painted on the floor. Everything grows out of the net, home to the left. */
 const props = defineProps<{
@@ -13,11 +14,8 @@ const props = defineProps<{
 const SIDES: readonly Side[] = ['home', 'away']
 
 const sets = computed(() => stageSets(props.match).filter(set => set.home + set.away > 0))
-const sheets = computed(() => new Map(stageSheets(props.match).map(s => [s.setNumber, s.points])))
 
 const rows = computed(() => (props.analytics ? stageTeamRows(props.match, props.analytics) : []))
-const share = (value: number, row: { home: number; away: number }) =>
-  value / Math.max(row.home, row.away, 1)
 
 const LEADERS = 4
 const heading = computed(() => {
@@ -41,23 +39,13 @@ const leaders = computed(() => {
 
 <template>
   <div class="boards">
-    <p v-if="scene.kind === 'card'" class="boards__title">{{ match.title }}</p>
-    <p v-else-if="heading" class="boards__heading">{{ heading }}</p>
+    <p v-if="heading" class="boards__heading">{{ heading }}</p>
 
     <ol v-if="scene.kind === 'sets'" class="sets">
       <li v-for="(set, index) in sets" :key="set.number" :style="{ '--i': index }">
         <em>第 {{ set.number }} 局</em>
         <div v-for="side in SIDES" :key="side" :class="[side, { won: set.winner === side }]">
           <b>{{ set[side] }}</b>
-          <span
-            class="ticks"
-            :class="{ tight: (sheets.get(set.number)?.length ?? 0) > 46 }"
-            aria-hidden="true"
-            ><i
-              v-for="point in sheets.get(set.number) ?? []"
-              :key="point.rallyId"
-              :class="{ point: point.winner === side }"
-          /></span>
         </div>
       </li>
     </ol>
@@ -71,12 +59,13 @@ const leaders = computed(() => {
           :class="[side, { ahead: (leadingSide(row) ?? side) === side }]"
         >
           <b
-            ><BitsCountUp :to="row[side]" :delay="0.55 + index * 0.07" :duration="0.9" /><small
-              v-if="row.unit"
-              >{{ row.unit }}</small
-            ></b
+            ><BitsCountUp
+              :to="row[side]"
+              :delay="BOARD.inDelay + index * BOARD.step"
+              :duration="BOARD.count"
+            /><small v-if="row.unit">{{ row.unit }}</small></b
           >
-          <span><i :style="{ width: `${share(row[side], row) * 100}%` }" /></span>
+          <span><i :style="{ width: `${rowShare(row, side) * 100}%` }" /></span>
         </div>
       </li>
     </ul>
@@ -127,20 +116,6 @@ const leaders = computed(() => {
 .away {
   --kit: var(--away);
 }
-.boards__title {
-  position: absolute;
-  top: 176px;
-  right: 200px;
-  left: 200px;
-  overflow: hidden;
-  color: var(--mist);
-  font-size: 32px;
-  font-weight: 500;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  animation: rise 0.6s 0.5s both;
-}
 .boards__heading {
   position: absolute;
   top: 74px;
@@ -151,7 +126,7 @@ const leaders = computed(() => {
   font-weight: 500;
   line-height: 104px;
   text-align: center;
-  animation: rise 0.6s 0.35s both;
+  animation: rise var(--board-in) var(--board-delay) both;
 }
 .sets,
 .rows,
@@ -164,70 +139,46 @@ const leaders = computed(() => {
 }
 .boards li {
   position: relative;
-  animation: rise 0.7s calc(0.4s + var(--i) * 0.06s) cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: rise var(--board-in) calc(var(--board-delay) + var(--i) * var(--board-step)) both;
 }
 
 .sets {
   display: grid;
   align-content: center;
-  gap: 10px;
+  gap: 12px;
 }
 .sets li {
-  height: 142px;
+  height: 132px;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 200px;
-  background: linear-gradient(90deg, #1b2026b3, #14171ce6 50%, #1b2026b3);
-  box-shadow: inset 0 1px #ffffff1a;
+  gap: 260px;
+  background: #171b20e6;
 }
 .sets em {
   position: absolute;
   inset: 0;
-  line-height: 142px;
+  line-height: 132px;
   text-align: center;
 }
 .sets li > div {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 0 0 40px;
   color: #ffffff80;
 }
 .sets li > .home {
-  flex-direction: row-reverse;
-}
-.sets li > .away {
-  padding: 0 40px 0 0;
+  justify-content: flex-end;
 }
 .sets li > .won {
   color: var(--chalk);
 }
 .sets b {
-  font-size: 104px;
+  font-size: 120px;
   font-stretch: 94%;
   font-weight: 640;
   line-height: 1;
 }
 .sets .won b {
   font-weight: 760;
-}
-.ticks {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.ticks.tight {
-  gap: 2px;
-}
-.ticks i {
-  width: 4px;
-  height: 4px;
-  border-radius: 1px;
-  background: #ffffff40;
-}
-.ticks i.point {
-  height: 44px;
-  background: var(--kit);
 }
 
 .rows {
@@ -294,7 +245,13 @@ const leaders = computed(() => {
   border-radius: 4px;
   background: var(--kit);
   opacity: 0.6;
-  animation: grow 0.9s calc(0.55s + var(--i) * 0.07s) cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: grow var(--plate) calc(var(--board-delay) + var(--i) * var(--board-step)) both;
+}
+.rows .home span > i {
+  transform-origin: 100% 50%;
+}
+.rows .away span > i {
+  transform-origin: 0 50%;
 }
 .rows .ahead span > i {
   opacity: 1;
@@ -316,11 +273,11 @@ const leaders = computed(() => {
   align-items: center;
   gap: 30px;
   padding: 0 34px;
-  background: linear-gradient(90deg, #1b2026d9, #14171cd9);
-  box-shadow: inset 0 1px #ffffff1a;
+  background: #171b20e6;
+  box-shadow: inset 5px 0 var(--kit);
 }
-.leaders li:first-child {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--kit) 58%, #14171c), #14171cd9 78%);
+.leaders li:not(:first-child) b {
+  color: #ffffffb8;
 }
 .leaders strong {
   width: 76px;
@@ -364,12 +321,12 @@ const leaders = computed(() => {
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(26px);
+    transform: translateY(18px);
   }
 }
 @keyframes grow {
   from {
-    width: 0;
+    transform: scaleX(0);
   }
 }
 </style>

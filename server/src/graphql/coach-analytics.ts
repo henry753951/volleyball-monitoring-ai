@@ -5,6 +5,7 @@ import {
   getCoachMatchAnalytics,
   swapTrackGidRosterBindings,
 } from '../services/coach-analytics.js'
+import { coachReadCache, readCoachDocument } from '../services/coach-read-cache.js'
 import { applyReidAutomaticAssignments } from '../services/reid-automatic-assignment.js'
 import {
   getReidAssociationRerunRequest,
@@ -29,15 +30,40 @@ export function configureCoachAnalyticsGraphQL(publish: (matchId: string) => voi
 
 builder.queryField('coachMatchAnalytics', t =>
   t.field({
-    args: { matchId: t.arg.id({ required: true }) },
+    args: {
+      matchId: t.arg.id({ required: true }),
+      profile: t.arg.string({
+        description:
+          '"summary" leaves out tracks and unassigned tracks, "tracks" only the unassigned ones.',
+      }),
+      knownHash: t.arg.string({
+        description:
+          'Hash of the answer the caller already has; an equal answer comes back as {"unchanged": true}.',
+      }),
+    },
     nullable: true,
     type: 'JSON',
     resolve: (_root, args, context) => {
       const identity = requireIdentity(context)
-      return getCoachMatchAnalytics(db, {
+      const profile =
+        args.profile === 'summary' || args.profile === 'tracks' ? args.profile : 'full'
+      const load = () =>
+        getCoachMatchAnalytics(db, {
+          matchId: args.matchId,
+          userId: identity.id,
+          role: identity.role,
+          profile,
+        })
+      if (args.knownHash == null) return load()
+      return readCoachDocument({
+        database: db,
+        cache: coachReadCache,
+        identity,
         matchId: args.matchId,
-        userId: identity.id,
-        role: identity.role,
+        kind: 'analytics',
+        profile,
+        knownHash: args.knownHash,
+        load,
       })
     },
   }),

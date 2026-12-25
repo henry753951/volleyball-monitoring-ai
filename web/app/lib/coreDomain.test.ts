@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parse } from 'graphql'
-import type { GraphQLRequestError } from './coreDomain'
-import { CORE_OPERATIONS, createCoreDomainClient, createGraphQLTransport } from './coreDomain'
+import {
+  CORE_OPERATIONS,
+  createCoreDomainClient,
+  createGraphQLTransport,
+  GraphQLRequestError,
+  readableReadError,
+} from './coreDomain'
 
 describe('core domain adapter', () => {
   it('keeps every hand-authored operation syntactically valid', () => {
@@ -125,5 +130,47 @@ describe('core domain adapter', () => {
         roster: [{ id: 'r1', jerseyNumber: '8', name: 'Lin', position: 'OH' }],
       }),
     ).resolves.toMatchObject({ id: 'm1' })
+  })
+
+  it('returns the known object for the same text and does not parse it again', async () => {
+    const text = JSON.stringify({ data: { viewer: { id: 'u1' } } })
+    const transport = createGraphQLTransport('/graphql', async () => new Response(text))
+    let seen = ''
+    const first = await transport.request('query { viewer }', undefined, {
+      onText: value => {
+        seen = value
+      },
+    })
+    const known = { text: seen, data: first }
+    expect(await transport.request('query { viewer }', undefined, { known })).toBe(first)
+    expect(
+      await transport.request('query { viewer }', undefined, { known: { ...known, text: '' } }),
+    ).not.toBe(first)
+  })
+
+  it('answers a dead line and a broken server in short Chinese words', async () => {
+    const dead = createGraphQLTransport('/graphql', () =>
+      Promise.reject(new TypeError('Load failed')),
+    )
+    await expect(dead.request('query { viewer }')).rejects.toMatchObject({ code: 'NETWORK' })
+    const broken = createGraphQLTransport(
+      '/graphql',
+      async () => new Response('<html>Bad Gateway</html>', { status: 502 }),
+    )
+    await expect(broken.request('query { viewer }')).rejects.toMatchObject({
+      message: '伺服器暫時沒有回應，請稍後再試。',
+    })
+  })
+
+  it('translates what a page may show', () => {
+    const english = new GraphQLRequestError([
+      { message: 'Match not found', extensions: { code: 'NOT_FOUND' } },
+    ])
+    expect(readableReadError(english)).toMatchObject({
+      message: '找不到這場比賽，或沒有權限。',
+      cause: english,
+    })
+    expect(readableReadError(new Error('Load failed')).message).toBe('暫時讀不到資料，請稍後再試。')
+    expect(readableReadError(new Error('權限不足')).message).toBe('權限不足')
   })
 })

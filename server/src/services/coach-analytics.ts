@@ -290,10 +290,55 @@ const coachAnalysisRunSelect = {
   },
 } satisfies Prisma.AnalysisRunSelect
 
+/** Same rows without what only the track list shows: presence ranges, previews, cluster names. */
+const summaryAnalysisRunSelect = {
+  ...coachAnalysisRunSelect,
+  tracks: {
+    select: {
+      trackId: true,
+      courtSide: true,
+      identityAssignments: { take: 1, select: { rosterEntryId: true } },
+    },
+  },
+  reidEvidenceSets: {
+    ...coachAnalysisRunSelect.reidEvidenceSets,
+    select: {
+      tracklets: {
+        select: {
+          canonicalTrackId: true,
+          activeProjection: {
+            select: { assignmentRevision: { select: { rosterEntryId: true } } },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AnalysisRunSelect
+
+/** First match wins, as with `Array.find`. */
+function firstBy<T, K>(items: Iterable<T>, keyOf: (item: T) => K) {
+  const result = new Map<K, T>()
+  for (const item of items) {
+    const key = keyOf(item)
+    if (!result.has(key)) result.set(key, item)
+  }
+  return result
+}
+
 export async function getCoachMatchAnalytics(
   database: PrismaClient,
-  input: { matchId: string; userId: string; role: UserRole },
+  input: {
+    matchId: string
+    userId: string
+    role: UserRole
+    profile?: 'full' | 'tracks' | 'summary'
+  },
 ) {
+  const withTracks = input.profile !== 'summary'
+  // The fields the summary leaves out are read only when `withTracks` is set.
+  const analysisRunSelect = withTracks
+    ? coachAnalysisRunSelect
+    : (summaryAnalysisRunSelect as unknown as typeof coachAnalysisRunSelect)
   const match = await database.match.findFirst({
     where: {
       id: input.matchId,
@@ -390,9 +435,9 @@ export async function getCoachMatchAnalytics(
                 where: { status: JobStatus.COMPLETED },
                 orderBy: { activatedAt: 'desc' },
                 take: 1,
-                select: coachAnalysisRunSelect,
+                select: analysisRunSelect,
               },
-              analysisSourceRun: { select: coachAnalysisRunSelect },
+              analysisSourceRun: { select: analysisRunSelect },
             },
           },
         },
@@ -545,6 +590,7 @@ export async function getCoachMatchAnalytics(
           ...event,
           frameIndex,
           actors,
+          actorCorrected: hasCorrection,
           representativePositions:
             submissionFrame !== undefined
               ? []
@@ -582,6 +628,7 @@ export async function getCoachMatchAnalytics(
         return {
           keyPointId: edit.contactId,
           sequenceIndex: null,
+          actorCorrected: false,
           detectionEvidence: null,
           anchorFrameIndex: edit.frameIndex,
           resolvedFrameIndex: edit.frameIndex,
@@ -617,8 +664,16 @@ export async function getCoachMatchAnalytics(
       Number(left.frameIndex - right.frameIndex),
     )
   })
+  const eventsByRally = new Map<string, typeof events>()
+  for (const event of events) {
+    const items = eventsByRally.get(event.rallyId)
+    if (items) items.push(event)
+    else eventsByRally.set(event.rallyId, [event])
+  }
+  const eventBySequence = firstBy(events, event => `${event.rallyId}:${event.sequenceIndex}`)
+  const analyzedByRally = firstBy(analyzed, entry => entry.rally.id)
   const humanBallEvents = rallies.flatMap(rally => {
-    const effectiveEvents = events.filter(event => event.rallyId === rally.id)
+    const effectiveEvents = eventsByRally.get(rally.id) ?? []
     if (!effectiveEvents.length)
       return (rally.submission.ballEvents ?? []).map(event => ({
         ...event,
@@ -662,11 +717,18 @@ export async function getCoachMatchAnalytics(
     set_number: number
     rally_ordinal: number
   }> = []
+  const trackletsByRun = new Map(
+    analyzed.map(entry => [
+      entry.run.id,
+      firstBy(
+        entry.run.reidEvidenceSets?.[0]?.tracklets ?? [],
+        candidate => candidate.canonicalTrackId,
+      ),
+    ]),
+  )
   for (const entry of analyzed)
     for (const track of entry.run.tracks) {
-      const tracklet = entry.run.reidEvidenceSets[0]?.tracklets.find(
-        candidate => candidate.canonicalTrackId === track.trackId,
-      )
+      const tracklet = trackletsByRun.get(entry.run.id)?.get(track.trackId)
       const rosterEntryId =
         tracklet?.activeProjection?.assignmentRevision.rosterEntryId ??
         track.identityAssignments[0]?.rosterEntryId ??
@@ -690,19 +752,23 @@ export async function getCoachMatchAnalytics(
     positions.find(position => position.trackId === null) ??
     positions[0] ??
     null
+  /** A later correction wins over the name from the annotation, as in the replay. */
+  const hitterOf = (
+    event: { actorRosterEntryId: string | null },
+    sourceEvent: (typeof events)[number] | undefined,
+    runId: string | undefined,
+  ) => {
+    const trackId = sourceEvent?.actors[0]?.trackId ?? null
+    const trackPlayer =
+      runId && trackId !== null ? (trackAssignments.get(`${runId}:${trackId}`) ?? null) : null
+    if (!sourceEvent?.actorCorrected) return event.actorRosterEntryId ?? trackPlayer
+    return trackId === null ? null : (trackPlayer ?? event.actorRosterEntryId)
+  }
   const actionEvents = humanBallEvents.map(event => {
     const rally = rallyById.get(event.rallyId)
-    const analysis = analyzed.find(candidate => candidate.rally.id === event.rallyId)
-    const sourceEvent = events.find(
-      candidate =>
-        candidate.rallyId === event.rallyId && candidate.sequenceIndex === event.ordinal - 1,
-    )
-    const inferredTrackId = sourceEvent?.actors[0]?.trackId ?? null
-    const rosterEntryId =
-      event.actorRosterEntryId ??
-      (analysis && inferredTrackId !== null
-        ? (trackAssignments.get(`${analysis.run.id}:${inferredTrackId}`) ?? null)
-        : null)
+    const analysis = analyzedByRally.get(event.rallyId)
+    const sourceEvent = eventBySequence.get(`${event.rallyId}:${event.ordinal - 1}`)
+    const rosterEntryId = hitterOf(event, sourceEvent, analysis?.run.id)
     const trackId = sourceEvent?.actors[0]?.trackId ?? null
     const providerSemantic = providerContactSemantic(sourceEvent?.detectionEvidence)
     const submissionKeyPointId = event.submissionKeyPointId ?? null
@@ -786,17 +852,9 @@ export async function getCoachMatchAnalytics(
   >()
   const rosterById = new Map(match.rosterEntries.map(entry => [entry.id, entry]))
   for (const event of humanBallEvents) {
-    const analysis = analyzed.find(candidate => candidate.rally.id === event.rallyId)
-    const sourceEvent = events.find(
-      candidate =>
-        candidate.rallyId === event.rallyId && candidate.sequenceIndex === event.ordinal - 1,
-    )
-    const inferredTrackId = sourceEvent?.actors[0]?.trackId ?? null
-    const rosterId =
-      event.actorRosterEntryId ??
-      (analysis && inferredTrackId !== null
-        ? (trackAssignments.get(`${analysis.run.id}:${inferredTrackId}`) ?? null)
-        : null)
+    const analysis = analyzedByRally.get(event.rallyId)
+    const sourceEvent = eventBySequence.get(`${event.rallyId}:${event.ordinal - 1}`)
+    const rosterId = hitterOf(event, sourceEvent, analysis?.run.id)
     if (!rosterId) continue
     playerContacts.set(rosterId, (playerContacts.get(rosterId) ?? 0) + 1)
     const rallySet = playerRallies.get(rosterId) ?? new Set<string>()
@@ -852,6 +910,9 @@ export async function getCoachMatchAnalytics(
   const pathCount = analyzed.reduce((sum, entry) => sum + entry.run.segments.length, 0)
   const actionSamples = actors.filter(actor => actor.action !== null).length
   const humanBallEventSamples = humanBallEvents.length
+  const ballEventCountByRally = new Map<string, number>()
+  for (const event of humanBallEvents)
+    ballEventCountByRally.set(event.rallyId, (ballEventCountByRally.get(event.rallyId) ?? 0) + 1)
   const assignedTracks = Array.from(trackAssignments).length
   const totalTracks = analyzed.reduce((sum, entry) => sum + entry.run.tracks.length, 0)
   return {
@@ -982,8 +1043,7 @@ export async function getCoachMatchAnalytics(
         score_resolution: scoreResolutionForRally(rally),
         scoring_team_id: scoringTeamIdForRally(rally.id),
         contact_count:
-          humanBallEvents.filter(event => event.rallyId === rally.id).length ||
-          events.filter(event => event.rallyId === rally.id).length,
+          ballEventCountByRally.get(rally.id) || (eventsByRally.get(rally.id)?.length ?? 0),
         replay_url: `/matches/${match.id}/replay/${rally.id}`,
       })),
     players: match.rosterEntries.map(entry => ({
@@ -999,11 +1059,9 @@ export async function getCoachMatchAnalytics(
       heatmap_samples: playerHeatmaps.get(entry.id) ?? [],
       error_count: null,
     })),
-    tracks: analyzed.flatMap(entry =>
+    tracks: (withTracks ? analyzed : []).flatMap(entry =>
       entry.run.tracks.map(track => {
-        const versionedTracklet = entry.run.reidEvidenceSets?.[0]?.tracklets.find(
-          candidate => candidate.canonicalTrackId === track.trackId,
-        )
+        const versionedTracklet = trackletsByRun.get(entry.run.id)?.get(track.trackId)
         const versioned = versionedTracklet?.activeProjection?.assignmentRevision
         const materialized = track.identityAssignments[0]
         const effectiveRosterEntryId =
@@ -1053,7 +1111,7 @@ export async function getCoachMatchAnalytics(
         }
       }),
     ),
-    unassigned_tracks: unassignedTracks,
+    unassigned_tracks: (input.profile ?? 'full') === 'full' ? unassignedTracks : [],
     action_events: scoredEvents,
   }
 }

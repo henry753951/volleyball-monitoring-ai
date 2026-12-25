@@ -271,5 +271,34 @@ describe('coach identity projections', () => {
       court_side: 'left',
       action_key: 'set',
     })
+
+    const summary = await getCoachMatchAnalytics(database, {
+      matchId: 'match-1',
+      userId: 'coach-1',
+      role: UserRole.COACH,
+      profile: 'summary',
+    })
+    expect(summary).toEqual({ ...analytics, tracks: [], unassigned_tracks: [] })
+    const run =
+      findMatch.mock.calls[1]![0].select.rallies.select.activeSubmission.select.analysisRuns.select
+    expect(run.tracks.select).not.toHaveProperty('metadata')
+
+    // The name from the annotation stands until somebody corrects the hit.
+    const hitterWith = async (
+      corrections: Array<{ keyPointId: string; trackId: number | null }>,
+    ) => {
+      const { ballEvents, analysisRuns } = (await findMatch()).rallies[0].activeSubmission
+      ballEvents[0].actorRosterEntryId = 'roster-9'
+      analysisRuns[0].contactActorCorrections = corrections
+      const read = await getCoachMatchAnalytics(database, {
+        matchId: 'match-1',
+        userId: 'coach-1',
+        role: UserRole.COACH,
+      })
+      return [read?.action_events[0]?.roster_entry_id, read?.players[0]?.contact_count]
+    }
+    expect(await hitterWith([])).toEqual(['roster-9', 0])
+    expect(await hitterWith([{ keyPointId: 'contact-1', trackId: 7 }])).toEqual(['roster-7', 1])
+    expect(await hitterWith([{ keyPointId: 'contact-1', trackId: null }])).toEqual([null, 0])
   })
 })

@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { LoaderCircle } from 'lucide-vue-next'
+import { FetchError } from 'ofetch'
+import { isUnauthenticated } from '~/utils/authBoundary'
+
+useHead({ title: '登入 · VollyAI' })
 
 const route = useRoute()
 const viewerState = useViewerState()
@@ -12,6 +15,10 @@ const redirectTarget = computed(() => {
   const value = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
   return value.startsWith('/') && !value.startsWith('//') ? value : '/'
 })
+/** The check at the start got no answer; it says nothing about the account. */
+const unreachable = computed(
+  () => Boolean(viewerState.error.value) && !isUnauthenticated(viewerState.error.value),
+)
 
 onMounted(async () => {
   if (route.query.logged_out === '1') return
@@ -23,16 +30,21 @@ async function submit() {
   pending.value = true
   error.value = null
   try {
-    const response = await $fetch('/api/v1/auth/login', {
+    await $fetch('/api/v1/auth/login', {
       body: { password: password.value, username: username.value.trim() },
       credentials: 'include',
       method: 'POST',
     })
-    if (!response) throw new Error('登入失敗')
     await viewerState.refresh()
     await navigateTo(redirectTarget.value)
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '帳號或密碼錯誤'
+    const status = cause instanceof FetchError ? cause.statusCode : undefined
+    error.value =
+      status === 400 || status === 401 || status === 403
+        ? '帳號或密碼不對。'
+        : status === 429
+          ? '試太多次了，請等一下再登入。'
+          : '連不上伺服器，請再試一次。'
   } finally {
     pending.value = false
   }
@@ -40,134 +52,93 @@ async function submit() {
 </script>
 
 <template>
-  <main class="login-page">
-    <section class="login-card" aria-labelledby="login-title">
-      <div class="login-brand">VollyAI</div>
-      <div class="login-heading">
-        <h1 id="login-title">登入</h1>
-        <p class="login-description">使用主帳號進入工作區。</p>
-      </div>
-      <form class="login-form" @submit.prevent="submit">
+  <main class="login">
+    <section aria-labelledby="login-title">
+      <p class="login__brand">VollyAI</p>
+      <h1 id="login-title">登入</h1>
+      <form @submit.prevent="submit">
         <label>
           <span>帳號</span>
-          <input v-model="username" autocomplete="username" autofocus required type="text" />
+          <input
+            v-model="username"
+            autocapitalize="none"
+            autocomplete="username"
+            autocorrect="off"
+            autofocus
+            required
+            spellcheck="false"
+            type="text"
+          />
         </label>
         <label>
           <span>密碼</span>
           <input v-model="password" autocomplete="current-password" required type="password" />
         </label>
-        <p v-if="error" class="login-error" role="alert">{{ error }}</p>
-        <button :disabled="pending" type="submit">
-          <LoaderCircle v-if="pending" class="spin" :size="16" />
-          {{ pending ? '登入中…' : '登入' }}
-        </button>
+        <p v-if="error" class="login__error" role="alert">{{ error }}</p>
+        <p v-else-if="unreachable" class="login__line" role="status">現在連不上伺服器。</p>
+        <UiButton type="submit" size="lg" block :loading="pending">登入</UiButton>
       </form>
     </section>
   </main>
 </template>
 
 <style scoped>
-.login-page {
-  min-height: 100%;
-  box-sizing: border-box;
+.login {
   display: grid;
   place-items: center;
-  padding: 32px 20px;
-  background: #fff;
+  padding: var(--s6) var(--gutter);
 }
-.login-card {
+.login section {
   width: min(100%, 360px);
 }
-.login-brand {
-  margin-bottom: 64px;
-  color: #17191c;
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: -0.03em;
+.login__brand {
+  margin: 0 0 var(--s7);
+  font-family: var(--figures);
+  font-size: var(--text-xl);
+  font-stretch: 106%;
+  font-weight: var(--weight-figure);
 }
-.login-heading {
-  margin-bottom: 32px;
+.login h1 {
+  margin: 0 0 var(--s5);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-tight);
 }
-h1 {
-  margin: 0;
-  color: #17191c;
-  font-size: 1.75rem;
-  letter-spacing: -0.03em;
-}
-.login-description {
-  margin: 8px 0 0;
-  color: #68707c;
-  font-size: 0.9rem;
-}
-.login-form {
+.login form {
   display: grid;
-  gap: 18px;
+  gap: var(--s4);
 }
-.login-form label {
+.login label {
   display: grid;
-  gap: 8px;
-  color: #30343a;
-  font-size: 0.82rem;
-  font-weight: 600;
+  gap: var(--s2);
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
 }
-.login-form input {
+/* 16px, or an iPad zooms in on the field. */
+.login input {
   width: 100%;
+  min-height: var(--tap-lg);
   box-sizing: border-box;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 1px solid #d4d8de;
-  border-radius: 6px;
-  outline: none;
-  background: #fff;
-  color: #17191c;
+  padding: 0 var(--s3);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r2);
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
+  font-size: var(--text-base);
+  font-weight: var(--weight);
 }
-.login-form input:focus {
-  border-color: #1769e0;
-  box-shadow: 0 0 0 3px #1769e01f;
+.login input:focus-visible {
+  outline-offset: 0;
 }
-.login-form button {
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 4px;
-  border: 0;
-  border-radius: 6px;
-  background: #1769e0;
-  color: white;
-  cursor: pointer;
-  font: inherit;
-  font-weight: 650;
-}
-.login-form button:hover:not(:disabled) {
-  background: #0f59c6;
-}
-.login-form button:focus-visible {
-  outline: 2px solid #1769e0;
-  outline-offset: 3px;
-}
-.login-form button:disabled {
-  cursor: wait;
-  opacity: 0.55;
-}
-.login-error {
+.login form p {
   margin: 0;
-  color: #b42318;
-  font-size: 0.82rem;
+  font-size: var(--text-md);
 }
-.spin {
-  animation: spin 0.8s linear infinite;
+.login__error {
+  color: var(--bad);
 }
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@media (max-width: 520px) {
-  .login-brand {
-    margin-bottom: 48px;
-  }
+.login__line {
+  color: var(--text-2);
 }
 </style>

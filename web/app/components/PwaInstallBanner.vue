@@ -3,16 +3,30 @@ const { $pwa } = useNuxtApp()
 </script>
 
 <template>
-  <div
-    v-if="$pwa?.needRefresh"
-    class="fixed inset-x-4 top-[calc(env(safe-area-inset-top)+4.25rem)] z-50 mx-auto flex max-w-xl items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-white/95 p-3 shadow-lg backdrop-blur"
-  >
-    <p class="text-sm">有新版本，比賽空檔再更新。</p>
-    <button
-      class="rounded-xl bg-stone-950 px-3 py-2 text-sm text-white"
-      @click="$pwa.updateServiceWorker()"
-    >
-      更新
-    </button>
+  <div v-if="$pwa?.needRefresh" class="surface-dark update" role="status">
+    <p>有新版本，比賽空檔再更新。</p>
+    <UiButton @click="$pwa.updateServiceWorker()">更新</UiButton>
   </div>
 </template>
+
+<style scoped>
+.update {
+  position: fixed;
+  z-index: var(--z-popover);
+  right: var(--s4);
+  bottom: calc(var(--s4) + env(safe-area-inset-bottom));
+  max-width: calc(100vw - 2 * var(--s4));
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  padding: var(--s2) var(--s2) var(--s2) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--float);
+  box-shadow: var(--lift-2);
+}
+.update p {
+  margin: 0;
+  font-size: var(--text-md);
+}
+</style>

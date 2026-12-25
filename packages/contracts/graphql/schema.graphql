@@ -153,6 +153,7 @@ type Mutation {
   requestReidFeatureRebuild(analysisRunId: ID!, reason: String, requestId: ID!): JSON!
   requestReidJerseySuggestions(analysisRunId: ID!, runId: ID!): JSON!
   retryProcessing(input: RetryProcessingInput!): ProcessingState!
+  setAutoScan(captureSessionId: ID!, enabled: Boolean!, matchId: ID!): Boolean!
   startCapture(input: StartCaptureInput!): CaptureSession!
   startNextSet(input: StartNextSetInput!): MatchSet!
   startRallyScan(automatic: Boolean, captureSessionId: ID!, matchId: ID!): ID!
@@ -195,8 +196,26 @@ type Query {
   activeAnnotationRallySnapshot(deviceSessionId: ID!, roomId: String!): JSON
   annotationRallySnapshot(rallyId: ID!, roomId: String!): JSON
   captureSession(id: ID!): CaptureSession
-  coachMatchAnalytics(matchId: ID!): JSON
-  coachMatchState(matchId: ID!, profile: String): JSON
+  coachMatchAnalytics(
+    """
+    Hash of the answer the caller already has; an equal answer comes back as {"unchanged": true}.
+    """
+    knownHash: String
+    matchId: ID!
+
+    """
+    "summary" leaves out tracks and unassigned tracks, "tracks" only the unassigned ones.
+    """
+    profile: String
+  ): JSON
+  coachMatchState(
+    """
+    Hash of the answer the caller already has; an equal answer comes back as {"unchanged": true}.
+    """
+    knownHash: String
+    matchId: ID!
+    profile: String
+  ): JSON
   coachRallyReplay(rallyId: ID!): JSON
   health: Health!
   match(id: ID!): Match

@@ -6,6 +6,7 @@ import {
   cancelRallyScan,
   dismissRallyProposals,
   getRallyScan,
+  setAutoScan,
   startRallyScan,
   type AcceptRallyProposalDependencies,
   type RallyScanIdentity,
@@ -56,6 +57,15 @@ builder.mutationFields(t => ({
         automaticDeviceSessionId: automatic ? context.deviceSessionId! : null,
       })
     },
+  }),
+  setAutoScan: t.field({
+    args: {
+      matchId: t.arg.id({ required: true }),
+      captureSessionId: t.arg.id({ required: true }),
+      enabled: t.arg.boolean({ required: true }),
+    },
+    type: 'Boolean',
+    resolve: (_root, args, context) => setAutoScan(db, requireIdentity(context), args),
   }),
   cancelRallyScan: t.field({
     args: { scanRunId: t.arg.id({ required: true }) },

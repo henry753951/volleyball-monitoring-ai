@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   acceptRallyProposals,
   overlaps,
+  planFollow,
   planRallyScanChunks,
   proposalUuid,
 } from '../src/services/rally-scan.js'
@@ -115,5 +116,45 @@ describe('acceptRallyProposals', () => {
     s.database.match.findFirst.mockResolvedValue(null)
     await expect(run(s)).rejects.toThrow()
     expect(s.apply).not.toHaveBeenCalled()
+  })
+})
+
+describe('planFollow', () => {
+  const now = 1_000_000_000
+  const piece = (index: number, readyAt = now) => ({
+    id: String(index),
+    captureStartUs: BigInt(index) * 15_000_000n,
+    captureEndUs: BigInt(index + 1) * 15_000_000n,
+    readyAt: new Date(readyAt),
+  })
+  const pieces = (count: number) => Array.from({ length: count }, (_, index) => piece(index))
+
+  it('looks from the first undecided moment, with context, to the end of the media', () => {
+    const plan = planFollow(
+      pieces(10),
+      { cursorUs: 100_000_000n, seenUs: 135_000_000n, ended: false },
+      now,
+    )!
+    expect([plan.coreStartUs, plan.coreEndUs]).toEqual([100_000_000n, 150_000_000n])
+    expect(plan.segments[0]!.id).toBe('3')
+    expect([plan.closed, plan.final]).toEqual([false, false])
+  })
+  it('does nothing until something arrives, and closes once when the capture ends', () => {
+    const state = { cursorUs: 100_000_000n, seenUs: 150_000_000n }
+    expect(planFollow(pieces(10), { ...state, ended: false }, now)).toBeNull()
+    expect(planFollow(pieces(10), { ...state, ended: true }, now)?.final).toBe(true)
+  })
+  it('waits for a missing piece, but not forever', () => {
+    const holed = pieces(10).filter(item => item.id !== '4')
+    const state = { cursorUs: 0n, seenUs: -1n, ended: false }
+    expect(planFollow(holed, state, now)?.coreEndUs).toBe(60_000_000n)
+    expect(planFollow(holed, state, now + 300_000)?.coreEndUs).toBe(150_000_000n)
+  })
+  it('takes a long upload in bounded steps and never sticks in an endless rally', () => {
+    const state = { cursorUs: 0n, ended: true }
+    const first = planFollow(pieces(60), { ...state, seenUs: -1n }, now)!
+    expect([first.coreEndUs, first.closed, first.final]).toEqual([300_000_000n, true, false])
+    const stuck = planFollow(pieces(60), { ...state, seenUs: 295_000_000n }, now)!
+    expect(stuck.closed).toBe(true)
   })
 })

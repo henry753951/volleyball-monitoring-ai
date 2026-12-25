@@ -27,33 +27,34 @@ function match(
 }
 
 describe('coach match status', () => {
-  it('only calls a healthy active capture live', () => {
-    expect(
-      coachMatchStatus(match('LIVE', [capture({ status: 'LIVE', health: 'HEALTHY' })])),
-    ).toEqual({ kind: 'live', label: '直播中' })
-    expect(
-      coachMatchStatus(match('LIVE', [capture({ status: 'LIVE', health: 'OFFLINE' })])),
-    ).toEqual({ kind: 'failed', label: '直播異常' })
-  })
-
-  it('distinguishes completed live and video sources', () => {
-    expect(coachMatchStatus(match('LIVE', [capture({ sourceKind: 'youtube_live' })]))).toEqual({
-      kind: 'finished',
-      label: '直播已結束',
-    })
-    expect(coachMatchStatus(match('LIVE', [capture({ sourceKind: 'youtube_vod' })]))).toEqual({
-      kind: 'ready',
-      label: '影片已就緒',
+  it('only calls a healthy live source live', () => {
+    const live = (overrides: Partial<CaptureSession>) =>
+      coachMatchStatus(match('LIVE', [capture({ status: 'LIVE', ...overrides })]))
+    expect(live({ health: 'HEALTHY' })).toEqual({ kind: 'live', label: '直播中' })
+    expect(live({ health: 'OFFLINE' })).toMatchObject({ kind: 'lost', label: '訊號中斷' })
+    expect(live({ health: 'HEALTHY', sourceKind: 'local_mp4' })).toEqual({
+      kind: 'processing',
+      label: '處理中',
     })
   })
 
-  it('uses explicit lifecycle and recovery states', () => {
-    expect(coachMatchStatus(match('PLANNED'))).toEqual({ kind: 'planned', label: '尚未開始' })
+  it('calls every match with a finished source finished', () => {
+    for (const sourceKind of ['youtube_live', 'youtube_vod', 'local_mp4'])
+      expect(coachMatchStatus(match('LIVE', [capture({ sourceKind })]))).toEqual({
+        kind: 'finished',
+        label: '已結束',
+      })
     expect(coachMatchStatus(match('FINISHED'))).toEqual({ kind: 'finished', label: '已結束' })
-    expect(coachMatchStatus(match('LIVE', [capture({ status: 'FAILED' })]))).toEqual({
-      kind: 'failed',
-      label: '影音失敗',
-    })
-    expect(coachMatchStatus(match('LIVE'))).toEqual({ kind: 'processing', label: '等待影音' })
+  })
+
+  it('only reports a failed video as the state when nothing was played', () => {
+    const failed = match('LIVE', [capture({ status: 'FAILED' })])
+    expect(coachMatchStatus(failed, true)).toMatchObject({ kind: 'finished', line: '影片不完整' })
+    expect(coachMatchStatus(failed)).toMatchObject({ kind: 'failed', label: '影片失敗' })
+  })
+
+  it('knows a match without a source', () => {
+    expect(coachMatchStatus(match('PLANNED'))).toEqual({ kind: 'planned', label: '未開始' })
+    expect(coachMatchStatus(match('LIVE'))).toEqual({ kind: 'planned', label: '等待影片' })
   })
 })

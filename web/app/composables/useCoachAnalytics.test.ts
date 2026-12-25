@@ -1,14 +1,15 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
+import { clearMatchStore } from './useMatchStore'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useCoachAnalytics } from './useCoachAnalytics'
 
 const analyticsRequest = vi.hoisted(() => vi.fn())
 
-vi.mock('~/lib/coachDomain', () => ({
+vi.mock('~/lib/coachDomain', async original => ({
+  ...(await original<typeof import('~/lib/coachDomain')>()),
   createCoachDomainClient: () => ({ analytics: analyticsRequest }),
 }))
-vi.mock('~/lib/coreDomain', () => ({ createGraphQLTransport: vi.fn() }))
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -18,7 +19,8 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
-afterEach(() => {
+afterEach(async () => {
+  await clearMatchStore()
   vi.useRealTimers()
   analyticsRequest.mockReset()
 })
@@ -32,7 +34,7 @@ describe('useCoachAnalytics refresh visibility', () => {
     const wrapper = mount(
       defineComponent({
         setup() {
-          state = useCoachAnalytics(ref('match-1'), { refreshIntervalMs: 100 })
+          state = useCoachAnalytics(ref('match-1'), { refreshIntervalMs: 60_000 })
           return () => h('div')
         },
       }),
@@ -44,7 +46,7 @@ describe('useCoachAnalytics refresh visibility', () => {
 
     const background = deferred<unknown>()
     analyticsRequest.mockReturnValueOnce(background.promise)
-    await vi.advanceTimersByTimeAsync(100)
+    await vi.advanceTimersByTimeAsync(60_000)
 
     expect(analyticsRequest).toHaveBeenCalledTimes(2)
     expect(state.refreshing.value).toBe(false)
@@ -73,12 +75,12 @@ describe('useCoachAnalytics refresh visibility', () => {
     const wrapper = mount(
       defineComponent({
         setup() {
-          state = useCoachAnalytics(ref('match-1'), { refreshIntervalMs: 100 })
+          state = useCoachAnalytics(ref('match-1'), { refreshIntervalMs: 60_000 })
           return () => h('div')
         },
       }),
     )
-    await vi.advanceTimersByTimeAsync(350)
+    await vi.advanceTimersByTimeAsync(200_000)
     expect(analyticsRequest).toHaveBeenCalledTimes(1)
     slow.resolve({ teams: [], players: [], tracks: [] })
     await flushPromises()

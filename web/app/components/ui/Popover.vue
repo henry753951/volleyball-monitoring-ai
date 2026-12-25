@@ -40,7 +40,7 @@ const emit = defineEmits<{ 'update:open': [open: boolean] }>()
     <PopoverTrigger v-else-if="$slots.trigger" as-child><slot name="trigger" /></PopoverTrigger>
     <PopoverPortal>
       <PopoverContent
-        :class="['ui-popover', contentClass]"
+        :class="['surface-dark', 'ui-popover', contentClass]"
         :side="side"
         :align="align"
         :side-offset="sideOffset"
@@ -57,41 +57,37 @@ const emit = defineEmits<{ 'update:open': [open: boolean] }>()
 
 <style>
 .ui-popover {
-  z-index: 1200;
+  z-index: var(--z-popover);
   min-width: 180px;
   padding: 7px;
-  border: 1px solid #ffffff1a;
-  border-radius: 13px;
-  background: rgba(27, 31, 37, 0.96);
-  color: #f5f7fa;
-  box-shadow: 0 18px 46px #0007;
-  backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid var(--edge);
+  border-radius: var(--float-radius);
+  background: var(--float);
+  color: var(--text);
+  box-shadow: var(--lift-2);
   outline: 0;
   transform-origin: var(--reka-popover-content-transform-origin);
 }
 .ui-popover[data-state='open'] {
-  animation: ui-popover-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ui-popover-in var(--t-base) var(--ease-out) both;
 }
 .ui-popover[data-state='closed'] {
-  animation: ui-popover-out 120ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: ui-popover-out var(--t-fast) var(--ease-in) both;
 }
 .ui-popover__arrow {
-  fill: #1b1f25;
+  fill: var(--float);
 }
 .ui-popover:focus-visible {
-  box-shadow:
-    0 18px 46px #0007,
-    0 0 0 3px #71aef03d;
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 @keyframes ui-popover-in {
   from {
     opacity: 0;
-    filter: blur(3px);
     transform: scale(0.96) translateY(4px);
   }
   to {
     opacity: 1;
-    filter: blur(0);
     transform: scale(1) translateY(0);
   }
 }
@@ -108,12 +104,6 @@ const emit = defineEmits<{ 'update:open': [open: boolean] }>()
 @media (prefers-reduced-motion: reduce) {
   .ui-popover {
     animation: none;
-  }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .ui-popover {
-    background: #1b1f25;
-    backdrop-filter: none;
   }
 }
 </style>

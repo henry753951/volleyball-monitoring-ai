@@ -1,0 +1,29 @@
+<style>
+  .boot {
+    position: fixed;
+    inset: 0;
+    background: #f4f5f7;
+  }
+  .boot b {
+    height: 56px;
+    box-sizing: content-box;
+    display: flex;
+    align-items: center;
+    padding: env(safe-area-inset-top) 22px 0;
+    background: #0b0d10;
+    color: #f5f7f9;
+    font:
+      700 18px ui-sans-serif,
+      system-ui,
+      sans-serif;
+  }
+  /* The annotation and control desks are dark from the first moment. */
+  .boot.is-tool {
+    background: #09090b;
+  }
+</style>
+<div class="boot"><b>VollyAI</b></div>
+<script>
+  if (/^\/(annotate|control)\b/.test(location.pathname))
+    document.querySelector('.boot').classList.add('is-tool')
+</script>

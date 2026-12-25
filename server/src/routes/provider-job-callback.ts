@@ -19,6 +19,7 @@ import {
 import Ajv2020 from 'ajv/dist/2020.js'
 import type { FastifyPluginAsync, FastifyReply } from 'fastify'
 import { Client } from 'minio'
+import { isProviderArtifactLink } from '../services/provider-artifact-link.js'
 import { acceptedProviderResultKinds, providerResultShapeError } from '../services/provider-jobs.js'
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -70,6 +71,7 @@ export interface ProviderResultStorage {
   bucket: string
   put(path: string, objectKey: string, contentType: string): Promise<void>
   remove(objectKey: string): Promise<void>
+  read?(bucket: string, objectKey: string): Promise<NodeJS.ReadableStream>
 }
 
 function createProviderResultStorage(): ProviderResultStorage {
@@ -94,6 +96,7 @@ function createProviderResultStorage(): ProviderResultStorage {
     remove: async objectKey => {
       await client.removeObject(bucket, objectKey)
     },
+    read: (source, objectKey) => client.getObject(source, objectKey),
   }
 }
 
@@ -153,6 +156,31 @@ export const providerJobCallbackRoutes =
   async app => {
     const database = dependencies.database
     const storage = dependencies.storage ?? createProviderResultStorage()
+
+    app.get<{
+      Params: { providerJobId: string; artifactId: string }
+      Querystring: { expires?: string; signature?: string }
+    }>('/api/v1/provider-jobs/:providerJobId/artifacts/:artifactId', async (request, reply) => {
+      const { providerJobId, artifactId } = request.params
+      if (!uuid.test(providerJobId) || !uuid.test(artifactId) || !storage.read)
+        return reject(reply, 404, 'NOT_FOUND', 'Artifact not found')
+      if (!isProviderArtifactLink(providerJobId, artifactId, request.query))
+        return reject(reply, 403, 'LINK_EXPIRED', 'Artifact link is invalid or has expired')
+      const artifact = await database.providerJobArtifact.findFirst({
+        where: { id: artifactId, providerJobId, direction: ProviderArtifactDirection.INPUT },
+        select: {
+          byteLength: true,
+          contentType: true,
+          mediaAsset: { select: { bucket: true, objectKey: true } },
+        },
+      })
+      if (!artifact) return reject(reply, 404, 'NOT_FOUND', 'Artifact not found')
+      return reply
+        .header('cache-control', 'private, no-store')
+        .header('content-length', artifact.byteLength.toString())
+        .type(artifact.contentType)
+        .send(await storage.read(artifact.mediaAsset.bucket, artifact.mediaAsset.objectKey))
+    })
 
     app.post<{ Params: { providerJobId: string } }>(
       '/api/v1/provider-jobs/:providerJobId/callback',

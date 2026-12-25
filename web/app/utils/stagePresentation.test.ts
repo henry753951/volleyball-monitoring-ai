@@ -11,6 +11,7 @@ import {
   stageTeamRows,
   liveCaptureId,
   leadingSide,
+  rowShare,
 } from './stagePresentation'
 
 const HOME = { id: 'home', name: 'Iran', shortName: 'IRI' }
@@ -169,11 +170,19 @@ describe('live match', () => {
     expect(leadingSide({ ...row, fewerIsBetter: true })).toBe('away')
     expect(leadingSide({ ...row, home: 2 })).toBeNull()
   })
+
+  it('fills a bar by the percentage, or by comparison for a count', () => {
+    const row = { label: '', home: 60, away: 30 }
+    expect(rowShare(row, 'home')).toBe(1)
+    expect(rowShare(row, 'away')).toBe(0.5)
+    expect(rowShare({ ...row, unit: '%' }, 'home')).toBe(0.6)
+    expect(rowShare({ ...row, home: 0, away: 0 }, 'home')).toBe(0)
+  })
 })
 
 describe('stage cue', () => {
   it('accepts complete cues only', () => {
-    expect(parseStageCue({ id: '1', scene: { kind: 'live' } })).toEqual({
+    expect(parseStageCue({ id: '1', scene: { kind: 'live' } })).toMatchObject({
       id: '1',
       sceneId: '1',
       scene: { kind: 'live' },

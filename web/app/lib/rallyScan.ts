@@ -14,6 +14,15 @@ export interface RallyScanState {
   error_message: string | null
   /** Every rally found is marked and submitted without asking. */
   automatic?: boolean
+  /** Looks at the capture while it arrives; `following` is false while somebody paused it. */
+  live?: boolean
+  following?: boolean
+  start_us?: string
+  /** How far the video has been looked at. */
+  end_us?: string
+  /** Start of the rally that is being played at `end_us`. */
+  open_start_us?: string | null
+  found?: Array<{ start_us: string; end_us: string }>
   accepted_count: number
   dismissed_count: number
   proposals: RallyScanProposal[]
@@ -44,6 +53,19 @@ export function proposalSeconds(proposal: RallyScanProposal): number {
   return Number(BigInt(proposal.end_us) - BigInt(proposal.start_us)) / 1_000_000
 }
 
+/** What the AI sees right now, in one line for the marking page. */
+export function followSummary(scan: RallyScanState | null): string | null {
+  if (!scan?.live) return null
+  const parts = [
+    `AI 看到 ${formatCaptureTime(scan.end_us ?? '0')}`,
+    `${scan.found?.length ?? 0} 球`,
+  ]
+  if (scan.status === 'COMPLETED') parts[0] = 'AI 已看完'
+  else if (!scan.following) parts.push('已暫停')
+  else if (scan.open_start_us) parts.push('這球進行中')
+  return parts.join(' · ')
+}
+
 export function createRallyScanClient(transport: ReturnType<typeof createGraphQLTransport>) {
   return {
     async load(matchId: string, captureSessionId: string) {
@@ -65,6 +87,14 @@ export function createRallyScanClient(transport: ReturnType<typeof createGraphQL
           )
         }`,
         { matchId, captureSessionId, automatic },
+      )
+    },
+    async follow(matchId: string, captureSessionId: string, enabled: boolean) {
+      await transport.request(
+        `mutation SetAutoScan($matchId: ID!, $captureSessionId: ID!, $enabled: Boolean!) {
+          setAutoScan(matchId: $matchId, captureSessionId: $captureSessionId, enabled: $enabled)
+        }`,
+        { matchId, captureSessionId, enabled },
       )
     },
     async cancel(scanRunId: string) {

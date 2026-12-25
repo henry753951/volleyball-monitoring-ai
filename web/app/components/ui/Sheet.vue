@@ -33,7 +33,7 @@ const emit = defineEmits<{ 'update:open': [open: boolean] }>()
     <DialogTrigger v-if="$slots.trigger" as-child><slot name="trigger" /></DialogTrigger>
     <DialogPortal>
       <DialogOverlay class="ui-sheet__overlay" />
-      <DialogContent class="ui-sheet" :class="`ui-sheet--${side}`">
+      <DialogContent class="surface-light ui-sheet" :class="`ui-sheet--${side}`">
         <header class="ui-sheet__header">
           <div>
             <DialogTitle class="ui-sheet__title">{{ title }}</DialogTitle>
@@ -55,59 +55,58 @@ const emit = defineEmits<{ 'update:open': [open: boolean] }>()
 <style>
 .ui-sheet__overlay {
   position: fixed;
-  z-index: 1000;
+  z-index: var(--z-scrim);
   inset: 0;
-  background: #07111f42;
-  backdrop-filter: blur(3px);
+  background: var(--scrim);
 }
 .ui-sheet__overlay[data-state='open'] {
-  animation: ui-sheet-fade-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ui-sheet-fade-in var(--t-base) ease-out both;
 }
 .ui-sheet__overlay[data-state='closed'] {
-  animation: ui-sheet-fade-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: ui-sheet-fade-out var(--t-fast) ease-in both;
 }
 .ui-sheet {
   position: fixed;
-  z-index: 1001;
+  z-index: var(--z-dialog);
   top: 0;
   bottom: 0;
   width: min(390px, 88vw);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
-  background: rgba(249, 250, 252, 0.96);
-  color: #16181d;
-  box-shadow: 0 0 52px #11182733;
-  backdrop-filter: blur(28px) saturate(170%);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--lift-3);
   outline: 0;
 }
 .ui-sheet--right {
   right: 0;
-  border-left: 1px solid #fff9;
+  border-radius: var(--r3) 0 0 var(--r3);
 }
 .ui-sheet--left {
   left: 0;
-  border-right: 1px solid #fff9;
+  border-radius: 0 var(--r3) var(--r3) 0;
 }
 .ui-sheet--right[data-state='open'] {
-  animation: ui-sheet-in-right 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ui-sheet-in-right var(--t-slow) var(--ease-out) both;
 }
 .ui-sheet--right[data-state='closed'] {
-  animation: ui-sheet-out-right 220ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: ui-sheet-out-right var(--t-base) var(--ease-in) both;
 }
 .ui-sheet--left[data-state='open'] {
-  animation: ui-sheet-in-left 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ui-sheet-in-left var(--t-slow) var(--ease-out) both;
 }
 .ui-sheet--left[data-state='closed'] {
-  animation: ui-sheet-out-left 220ms cubic-bezier(0.4, 0, 1, 1) both;
+  animation: ui-sheet-out-left var(--t-base) var(--ease-in) both;
 }
 .ui-sheet__header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: calc(18px + env(safe-area-inset-top)) 18px 15px;
-  border-bottom: 1px solid #dfe4e9;
+  min-height: var(--dialog-head);
+  padding: calc(8px + env(safe-area-inset-top)) 8px 8px 18px;
+  border-bottom: 1px solid var(--line);
 }
 .ui-sheet__header > div {
   min-width: 0;
@@ -115,32 +114,29 @@ const emit = defineEmits<{ 'update:open': [open: boolean] }>()
   gap: 4px;
 }
 .ui-sheet__title {
-  font-size: 1.05rem;
-  font-weight: 760;
-  letter-spacing: -0.02em;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
 }
 .ui-sheet__description {
   margin: 0;
-  color: #6e7681;
-  font-size: 0.72rem;
+  color: var(--text-2);
+  font-size: var(--text-sm);
   line-height: 1.45;
 }
 .ui-sheet__close {
-  width: 40px;
-  height: 40px;
+  width: var(--tap);
+  height: var(--tap);
   display: grid;
   flex: none;
   place-items: center;
   border: 0;
-  border-radius: 11px;
-  background: #e8edf2;
-  color: #4f5863;
+  border-radius: var(--r2);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
 }
 .ui-sheet__close:active {
-  transform: scale(0.96);
-}
-.ui-sheet__close:focus-visible {
-  box-shadow: 0 0 0 3px #1266c43d;
+  background: var(--surface-2);
 }
 .ui-sheet__scroll {
   height: 100%;
@@ -156,8 +152,7 @@ const emit = defineEmits<{ 'update:open': [open: boolean] }>()
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
-  border-top: 1px solid #dfe4e9;
-  background: #f9fafce8;
+  border-top: 1px solid var(--line);
 }
 @keyframes ui-sheet-fade-in {
   from {
@@ -215,15 +210,6 @@ const emit = defineEmits<{ 'update:open': [open: boolean] }>()
   .ui-sheet__overlay[data-state='closed'],
   .ui-sheet[data-state='closed'] {
     animation: ui-sheet-fade-out 120ms ease-in both;
-  }
-}
-@media (prefers-reduced-transparency: reduce) {
-  .ui-sheet {
-    background: #f9fafc;
-    backdrop-filter: none;
-  }
-  .ui-sheet__overlay {
-    backdrop-filter: none;
   }
 }
 </style>

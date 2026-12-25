@@ -1,11 +1,6 @@
 <script setup lang="ts">
-import {
-  createCoachDomainClient,
-  type CoachMatchAnalytics,
-  type CoachMatchState,
-  type CoachRallyReplay,
-} from '~/lib/coachDomain'
-import { createGraphQLTransport } from '~/lib/coreDomain'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import type { StageClipState, StageLayers, TeamColors } from '~/lib/stageLink'
 import { stageSheets } from '~/utils/stageHighlights'
 import { rallyHits } from '~/utils/stageRally'
 import { rallyClipUrl, stageTeams } from '~/utils/stagePresentation'
@@ -14,35 +9,56 @@ const props = defineProps<{
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
   rallyId: string
+  /** On screen. Before that the clip is loaded and stands on its first frame. */
+  playing: boolean
+  layers: StageLayers
+  colors: TeamColors
+  level: number
+  /** The whole clip is stored on this computer before it plays. */
+  stored?: boolean
+  /** The big screen is loading this clip already. */
+  wait?: boolean
+  still?: boolean
 }>()
-const emit = defineEmits<{ ready: []; decided: []; ended: [] }>()
+const emit = defineEmits<{
+  state: [value: Exclude<StageClipState, 'none'>]
+  progress: [value: number]
+  decided: []
+  ended: []
+}>()
 
 const rally = computed(() => props.match.rallies.find(item => item.id === props.rallyId) ?? null)
 const url = computed(() => (rally.value ? rallyClipUrl(rally.value) : null))
-const replay = shallowRef<CoachRallyReplay | null>(null)
+const replay = useStageReplay(() => props.rallyId)
 const video = useTemplateRef<HTMLVideoElement>('video')
-const seconds = ref(0)
+const ballMark = useTemplateRef<SVGCircleElement>('ballMark')
+const clip = useStageVideo(
+  () => video.value,
+  () => url.value,
+  { part: () => ({ from: 0, to: null }), stored: props.stored, wait: () => props.wait },
+)
 const duration = ref(0)
+/** The number of touches so far. The ball itself is moved without drawing the page again. */
+const count = ref(0)
 const finished = ref(false)
 const HOLD_MS = 3_400
 let frame = 0
 let holdTimer: ReturnType<typeof setTimeout> | undefined
 
-onMounted(async () => {
-  const tick = () => {
-    if (video.value) seconds.value = video.value.currentTime
-    frame = requestAnimationFrame(tick)
-  }
-  tick()
-  try {
-    replay.value = await createCoachDomainClient(createGraphQLTransport('/graphql')).rallyReplay(
-      props.rallyId,
-    )
-  } catch {
-    // The picture still plays; only the ball line is missing.
-  }
-})
-onUnmounted(() => {
+watch(clip.state, value => emit('state', value), { immediate: true })
+watch(clip.progress, value => emit('progress', value))
+watch(
+  [() => props.playing, video],
+  ([playing, element]) => {
+    if (!element) return
+    if (playing && !finished.value) {
+      void element.play().catch(() => undefined)
+      if (!frame) frame = requestAnimationFrame(tick)
+    } else element.pause()
+  },
+  { flush: 'post' },
+)
+onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
   clearTimeout(holdTimer)
 })
@@ -54,7 +70,6 @@ const teamOfPlayer = computed(
   () => new Map((props.analytics?.players ?? []).map(item => [item.roster_entry_id, item.team_id])),
 )
 const hits = computed(() => rallyHits(replay.value, teamOfPlayer.value))
-const count = computed(() => hits.value.filter(hit => hit.at <= seconds.value + 0.04).length)
 const current = computed(() => hits.value[count.value - 1] ?? null)
 const winner = computed(() => sideOf(rally.value?.scoring_team_id))
 const result = computed(() =>
@@ -86,25 +101,41 @@ const arcs = computed(() =>
       `M${x(flight.from)} ${LINE_Y}Q${(x(flight.from) + x(flight.to)) / 2} ${LINE_Y - flight.top * 2} ${x(flight.to)} ${LINE_Y}`,
   ),
 )
-const ball = computed(() => {
-  const at = seconds.value
+function ballAt(at: number) {
   const flight = flights.value.find(item => at >= item.from && at < item.to)
   if (!flight) return { x: x(at), y: LINE_Y }
   const share = (at - flight.from) / (flight.to - flight.from)
   return { x: x(at), y: LINE_Y - flight.top * 4 * share * (1 - share) }
-})
+}
+function place() {
+  const at = video.value?.currentTime ?? 0
+  const touches = hits.value.filter(hit => hit.at <= at + 0.04).length
+  if (touches !== count.value) count.value = touches
+  const ball = ballAt(at)
+  ballMark.value?.setAttribute('transform', `translate(${ball.x} ${ball.y})`)
+}
+function tick() {
+  frame = 0
+  place()
+  if (props.playing && !finished.value) frame = requestAnimationFrame(tick)
+}
+watch([hits, duration, () => props.layers], place, { flush: 'post' })
 const plateX = computed(() =>
   current.value ? Math.min(1_260, Math.max(48, x(current.value.at) - 30)) : 48,
 )
 
+function failed() {
+  if (clip.state.value === 'loading') clip.onError()
+  else finish()
+}
 function finish() {
-  if (finished.value) return
+  if (finished.value || !props.playing || props.still) return
   finished.value = true
   emit('decided')
   holdTimer = setTimeout(() => emit('ended'), HOLD_MS)
 }
 useStalledVideo(() => video.value, {
-  playing: () => !finished.value,
+  playing: () => props.playing && !finished.value,
   patienceMs: 7_000,
   onStalled: finish,
 })
@@ -113,49 +144,63 @@ useStalledVideo(() => video.value, {
 <template>
   <div class="rally">
     <video
-      v-if="url"
+      v-if="clip.src.value"
       ref="video"
-      :src="url"
-      autoplay
+      :src="clip.src.value"
       muted
       playsinline
+      preload="auto"
       @loadedmetadata="duration = ($event.target as HTMLVideoElement).duration"
-      @loadeddata="emit('ready')"
       @ended="finish"
-      @error="finish"
+      @error="failed"
+    />
+    <StageOverlay
+      v-if="!still"
+      :rally-id="rallyId"
+      :match="match"
+      :analytics="analytics"
+      :video="video"
+      :layers="layers"
+      :colors="colors"
+      :level="level"
+      :wanted="clip.state.value === 'ready'"
     />
     <template v-if="hits.length && duration">
-      <div class="rally__shade" />
-      <svg viewBox="0 0 1920 1080" aria-hidden="true">
-        <path class="rally__line" :d="`M${LINE_LEFT} ${LINE_Y}H${LINE_LEFT + LINE_WIDTH}`" />
-        <path
-          v-for="(arc, index) in arcs"
-          :key="index"
-          class="rally__arc"
-          :class="{ flown: index < count - 1 }"
-          :d="arc"
-        />
-        <circle
-          v-for="(hit, index) in hits"
-          :key="hit.id"
-          class="rally__hit"
-          :class="{ done: index < count }"
-          :cx="x(hit.at)"
-          :cy="LINE_Y"
-          r="6"
-        />
-        <circle class="rally__ball" :cx="ball.x" :cy="ball.y" r="12" />
-      </svg>
+      <Transition name="line">
+        <div v-if="layers.on && layers.ball && !finished" class="rally__track">
+          <div class="rally__shade" />
+          <svg viewBox="0 0 1920 1080" aria-hidden="true">
+            <path class="rally__line" :d="`M${LINE_LEFT} ${LINE_Y}H${LINE_LEFT + LINE_WIDTH}`" />
+            <path
+              v-for="(arc, index) in arcs"
+              :key="index"
+              class="rally__arc"
+              :class="{ flown: index < count - 1 }"
+              :d="arc"
+            />
+            <circle
+              v-for="(hit, index) in hits"
+              :key="hit.id"
+              class="rally__hit"
+              :class="{ done: index < count }"
+              :cx="x(hit.at)"
+              :cy="LINE_Y"
+              r="6"
+            />
+            <circle ref="ballMark" class="rally__ball" r="12" />
+          </svg>
+        </div>
+      </Transition>
       <Transition name="touch">
         <div
-          v-if="current && !finished"
+          v-if="layers.on && current && !finished"
           :key="current.id"
           class="rally__touch"
           :class="sideOf(current.teamId)"
           :style="{ left: `${plateX}px` }"
         >
           <strong>{{ current.label }}</strong
-          ><span v-if="current.name"
+          ><span v-if="layers.names && current.name"
             ><b>{{ current.jersey }}</b
             >{{ current.name }}</span
           ><em v-if="current.kmh">約 {{ current.kmh }} km/h</em>
@@ -164,7 +209,7 @@ useStalledVideo(() => video.value, {
     </template>
     <Transition name="point">
       <div v-if="finished && winner && teams" class="rally__point" :class="winner">
-        <StageFit :text="teams[winner].name" :size="66" :width="900" :weight="720" :widest="104" />
+        <StageFit :text="teams[winner].name" :size="52" :width="620" :weight="720" :widest="104" />
         <span>得分</span>
         <b v-if="result">{{ result.home }}<i />{{ result.away }}</b>
       </div>
@@ -175,14 +220,12 @@ useStalledVideo(() => video.value, {
 <style scoped>
 .rally,
 .rally video,
+.rally__track,
 .rally svg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-}
-.rally {
-  background: var(--ink);
 }
 .rally video {
   object-fit: cover;
@@ -232,8 +275,7 @@ useStalledVideo(() => video.value, {
   padding: 0 26px 0 22px;
   border-left: 5px solid var(--kit, #ffffff80);
   border-radius: 3px;
-  background: linear-gradient(#22272eeb, #101317eb);
-  box-shadow: inset 0 1px #ffffff24;
+  background: #14171cf2;
   color: var(--chalk);
   font-size: 31px;
   font-weight: 600;
@@ -258,44 +300,51 @@ useStalledVideo(() => video.value, {
 }
 .rally__point {
   position: absolute;
-  right: 48px;
   bottom: 48px;
   left: 48px;
-  height: 138px;
+  width: fit-content;
+  min-width: 640px;
+  max-width: 1100px;
+  height: 104px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 26px;
-  padding: 0 44px 0 40px;
-  border-left: 8px solid var(--kit);
-  border-radius: 4px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--kit) 46%, #14171c), #14171cf2 46%);
-  box-shadow:
-    inset 0 1px #ffffff2e,
-    0 30px 70px #00000080;
+  gap: 22px;
+  padding: 0 36px 0 32px;
+  border-left: 5px solid var(--kit);
+  border-radius: 3px;
+  background: #14171cf2;
 }
 .rally__point > span:not(.fit) {
-  font-size: 40px;
+  font-size: 34px;
   font-weight: 500;
 }
 .rally__point b {
   display: flex;
   align-items: center;
-  gap: 26px;
+  gap: 22px;
   margin-left: auto;
-  font-size: 84px;
+  padding-left: 30px;
+  font-size: 64px;
   font-stretch: 94%;
   font-weight: 740;
   line-height: 1;
 }
 .rally__point i {
   width: 2px;
-  height: 56px;
+  height: 44px;
   background: #ffffff4d;
 }
+.line-enter-active,
+.line-leave-active {
+  transition: opacity var(--layer);
+}
+.line-enter-from,
+.line-leave-to {
+  opacity: 0;
+}
 .touch-enter-active {
-  transition:
-    transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-    clip-path 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: clip-path var(--board-in);
 }
 .touch-leave-active {
   display: none;
@@ -307,7 +356,7 @@ useStalledVideo(() => video.value, {
   clip-path: inset(0);
 }
 .point-enter-active {
-  transition: clip-path 0.6s cubic-bezier(0.76, 0, 0.18, 1);
+  transition: clip-path var(--plate) var(--board-delay);
 }
 .point-enter-from {
   clip-path: inset(0 100% 0 0);

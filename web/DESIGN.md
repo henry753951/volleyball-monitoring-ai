@@ -23,9 +23,13 @@ The signature is a continuous media rail: score, video, key points and analysis 
 
 ## Colors
 
-The tokens live in `app/assets/css/main.css`. Everything is graphite, white and gray; the match picture brings the colour. Only four things may be coloured: the home kit (`--home`), the away kit (`--away`), the ball (`--ball`) and what is on air (`--onair`). The director sets both kit colours; on the big screen they arrive with the cue.
+The tokens live in `app/assets/css/tokens.css`, and nowhere else. Everything is graphite, white and gray; the match picture brings the colour. Only four things may be coloured: the home kit (`--home`), the away kit (`--away`), the ball (`--ball`) and what is on air (`--onair`). The director sets both kit colours; on the big screen they arrive with the cue, and the coach pages on the same computer take them over (`useMatchKits`). Other devices show the usual two.
 
-**The Thin Colour Rule.** A kit colour is an edge, an underline, a bar or a route. It never fills a panel; at most it fades out behind the leading row.
+**The Thin Colour Rule.** A kit colour is an edge, an underline, a bar or a route. It never fills a panel and is never text on paper (too little contrast).
+
+**The Role Rule.** Components use role names, not the base colours: `--bg --surface --surface-2 --hover --text --text-2 --line --fill --on-fill --focus --good --bad --warn`. The same component then works on both grounds. Pages are light. The top bar, pictures, the court and everything that floats above a picture (popover, tooltip, select, dialog) carry the class `surface-dark`. The side sheet is `surface-light`. Portalled content sits under `<body>`, so the floating primitives set the class themselves.
+
+**The One Hit Palette Rule.** A kind of hit has one colour on the court, the timeline, the lists and the overlay: `--hit-serve --hit-receive --hit-set --hit-attack --hit-block --hit-other`. None of them may look like one of the usual kit colours. Use `hitVar(key)` in styles and `hitColor(key)` on a canvas (`app/utils/hitColors.ts`).
 
 **The State Has One Color Rule.** Green means "next" on the director's desk and red means "on air". Neither is used for anything else there.
 
@@ -33,21 +37,65 @@ The tokens live in `app/assets/css/main.css`. Everything is graphite, white and 
 
 Figures, and all text on the big screen, use Archivo Variable (`--figures`), with Noto Sans TC for Chinese on the big screen. Coach and director pages keep the platform stack for text. A long name first gets narrower letters and only then smaller ones (`fitText`).
 
+Sizes are `--text-xs` to `--text-score` (12 13 14 16 18 22 28 40 56 px) and weights 400, 600 and 700. Nothing on a coach page is smaller than 12px.
+
 **The Measurement Type Rule.** Monospace is for time, frame, revision and track identifiers only, not for product personality.
 
 ## Big screen
 
 The stage is always 1920x1080 and scaled to its window. There are three layers: the arena out of focus (`StageBackdrop`), one court in three dimensions (`StageCourt`) and the picture (`StageCurtain`).
 
-- From a picture to a board the camera pulls focus, and back again.
-- From one picture to another a thin line draws the new picture over the old one. Nothing opens before the first frame is there.
+- Nothing goes on air before it can play through. Until then the scene on screen stays, and the desk shows how far the clip is loaded.
+- From a picture to a board the picture fades over the arena, which is always out of focus, and back again.
+- From one picture to another a thin line draws the new picture over the old one.
 - From board to board only the camera above the court moves.
-- The two team plates are never replaced. The score in the corner grows into the headline of a board and shrinks back.
+- The team plates have a few fixed places. One set fades out and the next one comes; they never travel.
+- The big screen decides when a replay starts and ends. The desk only asks and follows.
+- The AI layers (`useAiLayers`) are drawn from the analysis on top of the clip, so they can be switched without starting it again.
+- On a busy computer it leaves out parts step by step (`app/utils/stageLevel.ts`). Names, score and the point plate always stay.
 - All of it uses the timing in `app/lib/stageMotion.ts`.
+
+## Director's desk
+
+Next is on the left in green, on air on the right in red, and the take button stands between them. The desk plays no video: the picture on air is a small copy that the big screen sends. The line at the bottom names what can go wrong (big screen, live delay, network, next clip, analysis) and opens the figures behind it.
 
 ## Score sheet
 
 Rallies are shown as the scorer writes them (`Scoresheet`): one box per rally with the new score of the side that won it, home high and away low. It replaces long rally lists on the coach pages and the director's desk.
+
+## Components
+
+Build pages from `app/components/ui`. Do not write a new button, tab or row in a page.
+
+| Component                                                          | Use                                                                                                                                                     |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UiButton`                                                         | `primary`, `secondary`, `ghost`, `danger`, `link`; `md` 44px, `lg` 48px; `to` makes it a link, `loading` blocks a second press. One primary per view.   |
+| `UiIconButton`                                                     | A picture only, 44px. `label` is required; `pressed` for one that stays on.                                                                             |
+| `UiTabs`                                                           | `variant="line"` for sections, sets and filters, `segment` for 2 to 4 modes. `as="filter"` when it narrows a list. Leave `count` out until it is known. |
+| `UiRow`                                                            | One 56px line of a list: number, title, second line, figure. `edge` is the kit colour.                                                                  |
+| `UiChip`                                                           | A short state, dot and word. `live` only for on air.                                                                                                    |
+| `UiSwitch`                                                         | On or off, applied at once.                                                                                                                             |
+| `UiSkeleton`                                                       | What is still loading, in the shape of what comes. It shows after 150 ms.                                                                               |
+| `UiState`                                                          | Empty or failed. An error always has 重試; the raw message goes to the console.                                                                         |
+| `UiAnimatedModal`, `UiSheet`, `UiPopover`, `UiSelect`, `UiTooltip` | Things that float. Flat, no blur.                                                                                                                       |
+| `CourtFloor`                                                       | The only flat court, `horizontal` or `upright`. Its slot gives `point` (canonical position, never clamped) and `px` (screen pixels).                    |
+| `MatchBar`                                                         | The bar of every match page: back, the four sections, the line, 導播台, more. Pages do not write their own.                                             |
+| `MatchRow`                                                         | One match in the list. Every match has the same row; live is only a red dot and 直播中.                                                                 |
+| `ConnectionStatus`                                                 | How the line is, in one word; a tap shows delay, speed, data time and 省流量.                                                                           |
+
+What a coach chose (set, filter, player) lives in the address through `useMatchChoice`, so back, reload and the other sections keep it.
+
+A match is called by its teams everywhere: `matchDisplay(match).label` gives 「Iran 對 Taipei」. The stored title is a second line at most.
+
+Show data first, then an error, then loading: a failed refresh never takes away what is already on the page.
+
+## Motion
+
+Three durations and one press: `--t-fast` 140, `--t-base` 220, `--t-slow` 320, `--t-press` 90 ms, with `--ease-out` to arrive, `--ease-in` to leave and `--ease-move` for what travels across the page (the same curve as the big screen). Animate only `transform` and `opacity`; never blur. An effect must say something (a score that counts, a court that is drawn), plays once and is off with reduced motion.
+
+## Touch and focus
+
+Every control on a coach page is at least 44px high. The focus ring comes from `tokens.css` and is never removed; a component may only move it inwards.
 
 ## Layout
 
@@ -57,6 +105,8 @@ The Annotation workstation uses a thin window-style toolbar, a video workspace w
 
 **The One Working Plane Rule.** Video, transport and timeline share a single aligned horizontal coordinate system wherever time is represented.
 
+The annotation and control desks are made for a mouse and keep smaller controls and their own greys. `app.vue` sets `ui-tool` on `<html>` there, and `tokens.css` holds those values.
+
 ## Elevation & Depth
 
 Content surfaces are primarily separated by tone and spacing. Annotation depth is tonal: video black, editor graphite, inspector charcoal and floating popovers one step lighter.
@@ -65,7 +115,7 @@ Content surfaces are primarily separated by tone and spacing. Annotation depth i
 
 ## Shapes
 
-Corners are small: 3–6px on controls and panels, 10px on the one leading panel of the home page. Pills are limited to short status badges and segmented controls. Timeline masks stay low-radius so duration remains visually measurable.
+Corners are small: `--r1` 3px for cells, `--r2` 6px for controls and panels, `--r3` 10px for dialogs and sheets. Only dots and switches are round; there are no pills. Timeline masks stay low-radius so duration remains visually measurable.
 
 ## Do's and Don'ts
 
@@ -83,4 +133,5 @@ Corners are small: 3–6px on controls and panels, 10px on the one leading panel
 - **Don't** repeat page titles, subtitles or navigation destinations in the content body.
 - **Don't** build the coach surface from equal-sized dashboard cards.
 - **Don't** expose Annotation preferences in the coach PWA.
-- **Don't** use decorative glass, colored glows or large empty headers.
+- **Don't** use glass, blur, gradients, colored glows or large empty headers.
+- **Don't** write a colour, a size or a duration in a page; add or use a token.

@@ -17,7 +17,7 @@ withDefaults(defineProps<{ id?: string; label?: string }>(), {
   width: 5px;
   flex: 0 0 5px;
   border: 0;
-  background: #18181b;
+  background: var(--surface);
   cursor: col-resize;
 }
 .ui-resizable-handle::after {
@@ -31,9 +31,9 @@ withDefaults(defineProps<{ id?: string; label?: string }>(), {
   top: calc(50% - 18px);
   width: 1px;
   height: 36px;
-  background: #52525b;
+  background: var(--line-2);
 }
 .ui-resizable-handle[data-resize-handle-active] {
-  background: #27272a;
+  background: var(--surface-2);
 }
 </style>

@@ -73,8 +73,8 @@ withDefaults(defineProps<{ horizontal?: boolean }>(), { horizontal: false })
 .scroll-area :deep(.scroll-area__thumb) {
   position: relative;
   flex: 1;
-  border-radius: 999px;
-  background: #65717d99;
+  border-radius: var(--r-round);
+  background: color-mix(in srgb, var(--text-2) 60%, transparent);
 }
 .scroll-area :deep(.scroll-area__thumb)::before {
   position: absolute;

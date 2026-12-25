@@ -23,6 +23,7 @@ import {
 } from './canonical-match-projection.js'
 import {
   acceptRallyProposals,
+  followCaptures,
   proposalUuid,
   type AcceptRallyProposalDependencies,
 } from './rally-scan.js'
@@ -524,6 +525,7 @@ function loadAutomaticScans(database: PrismaClient) {
       automaticDeviceSessionId: { not: null },
       status: { not: JobStatus.CANCELLED },
       match: { deletionRequestedAt: null },
+      OR: [{ live: false }, { dvrProgram: { captureSession: { autoScan: true } } }],
       proposals: {
         some: { status: { in: [RallyProposalStatus.PENDING, RallyProposalStatus.ACCEPTED] } },
       },
@@ -531,6 +533,7 @@ function loadAutomaticScans(database: PrismaClient) {
     },
     select: {
       id: true,
+      live: true,
       matchId: true,
       requestedByUserId: true,
       automaticDeviceSessionId: true,
@@ -580,7 +583,8 @@ export async function advanceAutomaticScans(
       }
     } catch (error) {
       deps.onError(error, run.matchId)
-      if (!isPermanent(error)) {
+      // A follower gets another editor's session by itself.
+      if (run.live || !isPermanent(error)) {
         memory.retryAt.set(run.id, Date.now() + RETRY_MS)
         continue
       }
@@ -734,6 +738,11 @@ export function createMatchAutomation(
   let running: Promise<void> = Promise.resolve()
 
   async function tick() {
+    try {
+      for (const matchId of await followCaptures(deps.database, deps.onError)) deps.publish(matchId)
+    } catch (error) {
+      deps.onError(error, null)
+    }
     try {
       await advanceAutomaticScans(deps, scans)
     } catch (error) {

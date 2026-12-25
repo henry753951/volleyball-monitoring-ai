@@ -18,6 +18,13 @@ export function classifyViewerState(
   return viewer ? 'authenticated' : 'unauthenticated'
 }
 
-export function authRedirectQuery(error: { code?: string } | null): 'required' | 'unavailable' {
-  return error?.code === 'UNAUTHENTICATED' ? 'required' : 'unavailable'
+/** Only the server can say that nobody is logged in; a request that got no answer says nothing. */
+export function isUnauthenticated(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'UNAUTHENTICATED'
+}
+
+/** A page opens without a confirmed login when the line is down, and shows what it already has. */
+export function needsLogin(viewer: unknown, checked: boolean, error: unknown): boolean {
+  if (viewer || !checked) return false
+  return !error || isUnauthenticated(error)
 }

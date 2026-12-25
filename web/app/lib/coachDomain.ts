@@ -2,7 +2,7 @@ import type {
   AnnotationRallyProcessingUpdate,
   BallEventValue,
 } from '@volleyball-monitoring/contracts'
-import type { GraphQLTransport, RosterPosition } from './coreDomain'
+import { GraphQLRequestError, type GraphQLTransport, type RosterPosition } from './coreDomain'
 
 export interface CoachTeam {
   id: string
@@ -435,16 +435,106 @@ export interface CoachMatchAnalytics {
     outcome: 'won' | 'lost' | 'unknown'
   }>
 }
+export type CoachStateProfile = 'full' | 'annotation' | 'coach'
+/** `summary` leaves out the tracks; only the player page lists them, and they are most of the size. */
+export type CoachAnalyticsProfile = 'summary' | 'tracks'
+
+/** The last answer to one question, so that an equal answer costs nothing and wakes nobody. */
+export interface CoachAnswer<T> {
+  text: string | null
+  data: unknown
+  value: T | null
+  hash: string | null
+}
+export function emptyCoachAnswer<T>(): CoachAnswer<T> {
+  return { text: null, data: null, value: null, hash: null }
+}
+type CoachDocumentField = 'coachMatchState' | 'coachMatchAnalytics'
+type CoachDocument = { content_hash?: string; unchanged?: boolean } | null
+
+function fillAnswer<T>(
+  answer: CoachAnswer<T>,
+  field: CoachDocumentField,
+  text: string | null,
+  data: unknown,
+) {
+  const value = (data as Record<string, CoachDocument>)[field] ?? null
+  answer.text = text
+  answer.data = data
+  answer.value = value as T | null
+  answer.hash = value?.content_hash ?? null
+}
+
+/** Fills an answer from its stored text. Returns null when the text is not usable. */
+export function restoreCoachAnswer<T>(
+  answer: CoachAnswer<T>,
+  field: CoachDocumentField,
+  text: string,
+): T | null {
+  try {
+    fillAnswer(answer, field, text, (JSON.parse(text) as { data: unknown }).data)
+    return answer.value
+  } catch {
+    return null
+  }
+}
+
+const ASK_AGAIN_MS = 10 * 60_000
+/** A server from before `knownHash` refuses the question; it is then asked the old way for a while. */
+let plainUntil = 0
+function refusesHash(cause: unknown) {
+  return cause instanceof GraphQLRequestError && /knownHash|unknown argument/i.test(cause.message)
+}
+
 export function createCoachDomainClient(transport: GraphQLTransport) {
-  return {
-    async matchState(matchId: string, profile?: 'full' | 'annotation') {
-      const result = await transport.request<{ coachMatchState: CoachMatchState | null }>(
-        `query CoachMatchState($matchId: ID!, $profile: String) {
-          coachMatchState(matchId: $matchId, profile: $profile)
+  async function readDocument<T>(
+    field: CoachDocumentField,
+    matchId: string,
+    profile: string | null,
+    answer: CoachAnswer<T>,
+  ): Promise<T | null> {
+    const name = field[0]!.toUpperCase() + field.slice(1)
+    const ask = async (withHash: boolean) => {
+      // The state always had a profile, the analytics got one together with the hash.
+      const withProfile = withHash || field === 'coachMatchState'
+      let text: string | null = null
+      const data = await transport.request<Record<string, CoachDocument>>(
+        `query ${name}($matchId: ID!${withProfile ? ', $profile: String' : ''}${withHash ? ', $knownHash: String' : ''}) {
+          ${field}(matchId: $matchId${withProfile ? ', profile: $profile' : ''}${withHash ? ', knownHash: $knownHash' : ''})
         }`,
-        { matchId, profile: profile ?? null },
+        {
+          matchId,
+          ...(withProfile ? { profile } : {}),
+          ...(withHash ? { knownHash: answer.hash ?? '' } : {}),
+        },
+        {
+          known: answer.text === null ? undefined : { text: answer.text, data: answer.data },
+          onText: value => {
+            text = value
+          },
+        },
       )
-      return result.coachMatchState
+      if (data[field]?.unchanged || data === answer.data) return answer.value
+      fillAnswer(answer, field, text, data)
+      return answer.value
+    }
+    if (Date.now() < plainUntil) return ask(false)
+    try {
+      return await ask(true)
+    } catch (cause) {
+      if (!refusesHash(cause)) throw cause
+      plainUntil = Date.now() + ASK_AGAIN_MS
+      return ask(false)
+    }
+  }
+
+  return {
+    matchState(
+      matchId: string,
+      profile?: CoachStateProfile,
+      answer: CoachAnswer<CoachMatchState> = emptyCoachAnswer(),
+    ) {
+      return readDocument('coachMatchState', matchId, profile ?? null, answer)
     },
     async deleteRally(rallyId: string) {
       const result = await transport.request<{
@@ -499,12 +589,12 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
       )
       return result.coachRallyReplay
     },
-    async analytics(matchId: string) {
-      const result = await transport.request<{ coachMatchAnalytics: CoachMatchAnalytics | null }>(
-        'query CoachMatchAnalytics($matchId: ID!) { coachMatchAnalytics(matchId: $matchId) }',
-        { matchId },
-      )
-      return result.coachMatchAnalytics
+    analytics(
+      matchId: string,
+      profile: CoachAnalyticsProfile = 'tracks',
+      answer: CoachAnswer<CoachMatchAnalytics> = emptyCoachAnswer(),
+    ) {
+      return readDocument('coachMatchAnalytics', matchId, profile, answer)
     },
     async assignTrackIdentity(input: {
       analysisRunId: string

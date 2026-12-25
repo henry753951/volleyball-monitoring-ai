@@ -5,26 +5,83 @@ import { isLongRally, type StagePoint } from '~/utils/stageHighlights'
  * A set as the scorer writes it: one box per rally, holding the new score of the side that won
  * it. Home points sit high and away points low, so runs show up as steps.
  */
-defineProps<{
+const props = defineProps<{
   points: readonly StagePoint[]
   /** Rallies that can be picked; the others are still being worked on. */
   enabled?: ReadonlySet<string>
+  /** `faded` boxes are outside the filter and cannot be picked either. */
   state?: (rallyId: string) => Record<string, boolean>
 }>()
 const emit = defineEmits<{ pick: [rallyId: string] }>()
 function describe(point: StagePoint) {
   return `第 ${point.ordinal} 回合，${point.home} 比 ${point.away}，${point.contacts} 次觸球`
 }
+
+const boxes = computed(() =>
+  props.points.map(point => {
+    const state = props.state?.(point.rallyId) ?? {}
+    return {
+      point,
+      state,
+      off: Boolean(state.faded) || (props.enabled ? !props.enabled.has(point.rallyId) : false),
+    }
+  }),
+)
+
+/** The sheet is one stop for the Tab key; the arrows walk through its boxes. */
+const sheet = useTemplateRef<HTMLElement>('sheet')
+const visited = ref<string | null>(null)
+const stop = computed(() => {
+  const open = boxes.value.filter(box => !box.off)
+  return (
+    open.find(box => box.point.rallyId === visited.value) ??
+    open.find(box => box.state.current) ??
+    open[0]
+  )?.point.rallyId
+})
+function move(event: KeyboardEvent) {
+  const from = (event.target as HTMLElement).closest('button')
+  const buttons = [...(sheet.value?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])]
+  const index = from ? buttons.indexOf(from) : -1
+  if (!from || index < 0) return
+  const { left, top } = from.getBoundingClientRect()
+  /** The nearest box in the next line that has one. */
+  const line = (direction: 1 | -1) => {
+    const beyond = buttons
+      .map(button => ({ button, box: button.getBoundingClientRect() }))
+      .filter(item => (item.box.top - top) * direction > 1)
+    const nearest = Math.min(...beyond.map(item => Math.abs(item.box.top - top)))
+    return beyond
+      .filter(item => Math.abs(item.box.top - top) < nearest + 1)
+      .toSorted((one, two) => Math.abs(one.box.left - left) - Math.abs(two.box.left - left))[0]
+      ?.button
+  }
+  const steps: Record<string, () => HTMLElement | undefined> = {
+    ArrowRight: () => buttons[index + 1],
+    ArrowLeft: () => buttons[index - 1],
+    ArrowDown: () => line(1),
+    ArrowUp: () => line(-1),
+    Home: () => buttons[0],
+    End: () => buttons.at(-1),
+  }
+  const next = steps[event.key]?.()
+  if (!next) return
+  event.preventDefault()
+  next.focus()
+}
 </script>
 
 <template>
-  <ol class="sheet">
-    <li v-for="point in points" :key="point.rallyId">
+  <ol ref="sheet" class="sheet" @keydown="move">
+    <li v-for="{ point, state: marks, off } in boxes" :key="point.rallyId">
       <button
         type="button"
-        :class="[point.winner ?? 'open', state?.(point.rallyId)]"
-        :disabled="enabled && !enabled.has(point.rallyId)"
+        :class="[point.winner ?? 'open', marks]"
+        :disabled="off"
+        :tabindex="point.rallyId === stop ? 0 : -1"
         :aria-label="describe(point)"
+        :aria-current="marks.current || undefined"
+        @focus="visited = point.rallyId"
         @click="emit('pick', point.rallyId)"
       >
         <b>{{ point.winner ? point[point.winner] : '?' }}</b>
@@ -53,11 +110,17 @@ function describe(point: StagePoint) {
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 3px;
-  background: var(--sheet-cell, var(--ink-2));
+  border-radius: var(--r1);
+  background: var(--surface);
   color: inherit;
   font: inherit;
   cursor: pointer;
+  transition:
+    background-color var(--t-fast) ease-out,
+    opacity var(--t-fast) ease-out;
+}
+.sheet button:active:not(:disabled) {
+  background: var(--surface-3);
 }
 .sheet button::before {
   position: absolute;
@@ -81,38 +144,38 @@ function describe(point: StagePoint) {
 }
 @media (hover: hover) {
   .sheet button:hover:not(:disabled) {
-    background: var(--sheet-hover, var(--ink-3));
+    background: var(--hover);
   }
 }
 .sheet button.next {
-  background: color-mix(in srgb, var(--next) 14%, var(--ink-2));
+  background: color-mix(in srgb, var(--next) 14%, var(--surface));
   box-shadow: inset 0 0 0 2px var(--next);
 }
 .sheet button.air {
-  background: color-mix(in srgb, var(--onair) 16%, var(--ink-2));
+  background: color-mix(in srgb, var(--onair) 16%, var(--surface));
   box-shadow: inset 0 0 0 2px var(--onair);
 }
 .sheet button.current {
   box-shadow: inset 0 0 0 2px currentColor;
 }
-.sheet button.faded {
-  opacity: 0.22;
-}
 .sheet button:disabled {
   opacity: 0.35;
   cursor: default;
 }
+.sheet button.faded:disabled {
+  opacity: 0.26;
+}
 .sheet button:focus-visible {
-  outline: 2px solid var(--ball) !important;
+  outline-offset: -2px;
 }
 .sheet b {
   position: absolute;
   right: 0;
   left: 0;
   font-family: var(--figures);
-  font-size: 1.12rem;
+  font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
+  font-weight: var(--weight-figure);
   line-height: 1;
   text-align: center;
 }
@@ -129,8 +192,8 @@ function describe(point: StagePoint) {
   position: absolute;
   right: 0;
   left: 0;
-  color: var(--sheet-note, var(--mist));
-  font-size: 0.66rem;
+  color: var(--text-2);
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   line-height: 1;
   text-align: center;
@@ -149,6 +212,7 @@ function describe(point: StagePoint) {
   height: 6px;
   border-radius: 50%;
   background: var(--ball);
+  box-shadow: 0 0 0 1px #0b0d1040;
 }
 .sheet .home i {
   bottom: 11px;
