@@ -12,9 +12,9 @@ b395c52a1ad69331d58e5d8b5be82f34bcd337996b1c81fa6ef77c05ea1cb8cf  ./.github/work
 f22760823f753cd2a7c3506d2ce452272684294de8749a9e75cde35b6fff65d1  ./.oxfmtrc.json
 3877de021c19f9c73b7e885f6f71ee388bfefc82e7c01c9db33b8dcee058b4e6  ./.oxlintrc.json
 89bca2bb5b1d934901dfb58af0bc8ddd248710746043c55e2dc4bd36053d4629  ./.release-please-config.json
-6183b2926de15ec3dc7b94b9194390e590ae9d799826a263bab7e03a76409544  ./.release-please-manifest.json
+0d401bb2ba98d8441ba214d47ca4c6195e93006cde3a2df19179274f07047495  ./.release-please-manifest.json
 b39c86e9cc0def9a192cabdab0205c75f904b0770ce1db62f3320a67b59661ab  ./AGENTS.md
-a98bac3c69530388040e4ba71f6a1820ca8ffff1ea98d858f4a3a46f365f7fbe  ./CHANGELOG.md
+9d6a54e8415480ba8ff52612e8cb4b3e2b18476210d8856cdfbdba611d18385d  ./CHANGELOG.md
 7d8bce16c46787a57e6ec210e592fde913fef00f1fa4719828acebbf382940ac  ./CODEX_SOL_PROMPT.txt
 2a24c9293ee8102e1f876a99ca9c69fa27b3d4258dc15fa08e1b0d1bff31cd02  ./DELIVERY_MANIFEST.md
 45d518b12d3ece5b2000b9c8ab60b6088e1172863e98b68ddd5e83246c151f09  ./README.md
@@ -440,8 +440,6 @@ ea136aaa6ba07c90b6058404e8e75532dd97cef5078c0c63ea26f7d3b207e642  ./server/src/h
 e681902b49e0e2ad0220b928fa4da6853cdfe197e8a56215ee77b4a8629a4d69  ./server/src/http/etag.ts
 ce22dbf70f306185df485768ae252f381600350e45c86281d70baf2a46ecfed2  ./server/src/http/response-compression.ts
 63880c5855f720cf4ad89a73dfe35660a21ab60ddbca562453c93fc1e2feb70c  ./server/src/index.ts
-63880c5855f720cf4ad89a73dfe35660a21ab60ddbca562453c93fc1e2feb70c  ./server/src/index.ts
-63880c5855f720cf4ad89a73dfe35660a21ab60ddbca562453c93fc1e2feb70c  ./server/src/index.ts
 3e66f3f7eaa2cc0ed051739c2d0347dd7499accd54d8be51453dca6ed379d4ac  ./server/src/media/analysis-dataset.ts
 49f99afcc2784214ceae089a459a7403769cf87f3a09ab1a0c11cbb1e341bdc7  ./server/src/media/analysis-domain-reader.ts
 c6eedcf30e338a8bc530abd0dd574de6f679427c97d283bcbd252f7ba20aecc6  ./server/src/media/clip-timing-coverage.ts
@@ -483,8 +481,6 @@ bc904311a335399c0f74c91ff02c5cd963b65817c37b5101e5cb2de53ed3f482  ./server/src/s
 46ade9235a91cf2f9cf5e748e9d9a0a0a6e35b7e53e5e8aab822f12f9041aef9  ./server/src/services/annotation-snapshot.ts
 6fdcfc7da9e3cf9894717051ec6a1daee46cf060339990813009dd9508afa9f5  ./server/src/services/canonical-match-projection.ts
 579a806cb628fc6d425569ec8bcb7b8d2af4c1375db7703411357cffee78f942  ./server/src/services/capture-processing.ts
-d6fa93f4d67b0982e834262276b1131f917302f0188ef409384314f20eb5c75e  ./server/src/services/coach-analytics.ts
-d6fa93f4d67b0982e834262276b1131f917302f0188ef409384314f20eb5c75e  ./server/src/services/coach-analytics.ts
 d6fa93f4d67b0982e834262276b1131f917302f0188ef409384314f20eb5c75e  ./server/src/services/coach-analytics.ts
 4f4c1e557eb977e222d744fd30ac93e999784434f8ac2841f7dc437860e8148c  ./server/src/services/coach-dashboard.ts
 05759dea675b9e5f9c4c3e1b8304ccc28e61350a40188de12035d708fc6c2831  ./server/src/services/coach-read-cache.ts
@@ -825,11 +821,7 @@ e3d36b6f6c6d6e05b11677ef47aaff85c3eae8ded79944c8001631d0b8a3cd33  ./web/app/page
 736c2afe536e115155f0a23f68dae007ac712571b51e16227cb0b89138cae245  ./web/app/pages/matches/[matchId]/live.vue
 69a0f7dd20a08ee17460b15c5d24c93b9150a59017c75e8ecc1b419f0a7cb9f3  ./web/app/pages/matches/[matchId]/paths.vue
 2065fe07d55df85154cc309a7d37517b2fcef1da784b001b54b7db36dfe1b5aa  ./web/app/pages/matches/[matchId]/players.vue
-2065fe07d55df85154cc309a7d37517b2fcef1da784b001b54b7db36dfe1b5aa  ./web/app/pages/matches/[matchId]/players.vue
-2065fe07d55df85154cc309a7d37517b2fcef1da784b001b54b7db36dfe1b5aa  ./web/app/pages/matches/[matchId]/players.vue
 afdc877263b01830ecb1e1a0683532bd4272ef0ea5dc3cd4c56f53ab13b4ad8d  ./web/app/pages/matches/[matchId]/rallies.vue
-ba44db60d6da0fac390d1737804083a7e4c46ef47869ba19b9b3f985eca717e9  ./web/app/pages/matches/[matchId]/replay/[rallyId].vue
-ba44db60d6da0fac390d1737804083a7e4c46ef47869ba19b9b3f985eca717e9  ./web/app/pages/matches/[matchId]/replay/[rallyId].vue
 ba44db60d6da0fac390d1737804083a7e4c46ef47869ba19b9b3f985eca717e9  ./web/app/pages/matches/[matchId]/replay/[rallyId].vue
 4d44902fe2d9e53f39e4e9d446519d56cd0068a72485ee04da164e4661c1d15d  ./web/app/pages/matches/[matchId]/stats.vue
 40128081573dc259c4c6fcef7f47e23e99e2ecc6f7b4d9fe362e9458df00eebd  ./web/app/pages/matches/new.vue

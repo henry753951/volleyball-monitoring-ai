@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.4.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.3.1...v2.4.0) (2026-12-25)
+
+
+### Features
+
+* work out rally winners, set ends and side changes automatically ([f764710](https://github.com/henry753951/volleyball-monitoring-ai/commit/f764710b4a0887f93e2374515ab27c309088e829))
+* work out rally winners, set ends and side changes automatically ([b1bb4bd](https://github.com/henry753951/volleyball-monitoring-ai/commit/b1bb4bdbe8988517b6268f11b3346d426a525f56))
+
 ## [2.3.1](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.3.0...v2.3.1) (2026-12-24)
 
 
