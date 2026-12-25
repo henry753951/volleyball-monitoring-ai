@@ -48,7 +48,7 @@ The stage is always 1920x1080 and scaled to its window. There are three layers: 
 - Nothing goes on air before it can play through. Until then the scene on screen stays, and the desk shows how far the clip is loaded.
 - From a picture to a board the picture fades over the arena, which is always out of focus, and back again.
 - From one picture to another a thin line draws the new picture over the old one.
-- From board to board only the camera above the court moves.
+- The match card stands on the footage of the match itself. There is no drawn court behind the boards.
 - The team plates have a few fixed places. One set fades out and the next one comes; they never travel.
 - The big screen decides when a replay starts and ends. The desk only asks and follows.
 - The AI layers (`useAiLayers`) are drawn from the analysis on top of the clip, so they can be switched without starting it again.
@@ -57,11 +57,23 @@ The stage is always 1920x1080 and scaled to its window. There are three layers: 
 
 ## Director's desk
 
-Next is on the left in green, on air on the right in red, and the take button stands between them. The desk plays no video: the picture on air is a small copy that the big screen sends. The line at the bottom names what can go wrong (big screen, live delay, network, next clip, analysis) and opens the figures behind it.
+Next is on the left in green, on air on the right in red, and the take button stands between them. With a big screen the desk plays no video: the picture on air is a small copy that it sends, and the desk makes the same move with it. Without one the right monitor is a rehearsal that plays everything as the audience would see it. The line at the bottom names what can go wrong (big screen, live delay, network, next clip, analysis) and opens the figures behind it.
 
-## Score sheet
+## A match for the coach
 
-Rallies are shown as the scorer writes them (`Scoresheet`): one box per rally with the new score of the side that won it, home high and away low. It replaces long rally lists on the coach pages and the director's desk.
+- One page for the match (`live.vue`): the picture, how the set went, and every rally. A pick plays where the picture is; nobody is sent to another page to watch a rally. The live picture can be pulled back on its own line, and 回直播 returns to it.
+- A rally is always one line (`WatchRallyList`): the score, how the point was made and by whom, and below it what the point is based on (`pointReasons`). Never 「推測」 or 「AI 判斷」 without the reason. The desk uses the same line.
+- `WatchSetFlow` shows a set at a glance: up and down are the teams, long bars were won, short ones given away.
+- `WatchScoreboard` is the only score of a coach page. A column opens its set.
+- Rates are shown only from three decided hits on.
+
+## The court in 3D
+
+`drawBallCourt` is the only drawing of a ball in the air. The coach turns it by hand (`turnOrbit`, `zoomOrbit`), from 後方, 側面 or 俯視. On the big screen `followCamera` leans towards the ball and closes in where it lands; it depends only on the time of the picture. Without a measured ball the big screen shows no court.
+
+## What an audience may read
+
+Only figures from the score or from the hit that ended a rally (`audienceRows`). Rates and speeds stay with the coach. The ranking of scorers cannot be chosen until four of five winning hits have a name.
 
 ## Components
 
@@ -79,7 +91,7 @@ Build pages from `app/components/ui`. Do not write a new button, tab or row in a
 | `UiState`                                                          | Empty or failed. An error always has 重試; the raw message goes to the console.                                                                         |
 | `UiAnimatedModal`, `UiSheet`, `UiPopover`, `UiSelect`, `UiTooltip` | Things that float. Flat, no blur.                                                                                                                       |
 | `CourtFloor`                                                       | The only flat court, `horizontal` or `upright`. Its slot gives `point` (canonical position, never clamped) and `px` (screen pixels).                    |
-| `MatchBar`                                                         | The bar of every match page: back, the four sections, the line, 導播台, more. Pages do not write their own.                                             |
+| `MatchBar`                                                         | The bar of every match page: back, the three sections, the line, 導播台, more. Pages do not write their own.                                            |
 | `MatchRow`                                                         | One match in the list. Every match has the same row; live is only a red dot and 直播中.                                                                 |
 | `ConnectionStatus`                                                 | How the line is, in one word; a tap shows delay, speed, data time and 省流量.                                                                           |
 
@@ -99,7 +111,7 @@ Every control on a coach page is at least 44px high. The focus ring comes from `
 
 ## Layout
 
-Coach screens use one top bar with the match title and the four sections, and give the rest to the content. Every page fits the viewport; only lists scroll. The director's desk sizes both monitors from the height of the window, so the take button is always visible.
+Coach screens use one top bar with the match title and the three sections, and give the rest to the content. Every page fits the viewport; only lists scroll. The director's desk sizes both monitors from the height of the window, so the take button is always visible.
 
 The Annotation workstation uses a thin window-style toolbar, a video workspace with a fixed but resizable-feeling inspector, a transport row, buffer rail, editable timeline and compact command deck. No nested card grid is used inside the editor.
 

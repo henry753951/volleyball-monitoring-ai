@@ -263,6 +263,51 @@ export function stagePlayer(
   }
 }
 
+/** Points that this kind of hit won; a good attack that came back is not one. */
+const wonBy = (analytics: CoachMatchAnalytics, teamId: string, key: string) =>
+  (analytics.action_events ?? []).filter(
+    event => event.wins_rally && event.action_key === key && event.team_id === teamId,
+  ).length
+
+/**
+ * What an audience may read: only figures that come from the score, or from the hit that ended a
+ * rally. Rates and speeds are estimates and stay with the coach.
+ */
+export function audienceRows(match: Match, analytics: CoachMatchAnalytics): StageTeamRow[] {
+  const teams = stageTeams(match)
+  if (!teams) return []
+  const total = { home: 0, away: 0 }
+  const run = { home: 0, away: 0 }
+  const lead = { home: 0, away: 0 }
+  for (const set of stageSets(match)) {
+    total.home += set.home
+    total.away += set.away
+    const won = match.rallies
+      .filter(rally => rally.display_set_number === set.number && rally.scoring_team_id)
+      .toSorted((left, right) => left.display_ordinal - right.display_ordinal)
+      .map(rally => (rally.scoring_team_id === teams.home.id ? 'home' : 'away'))
+    let [length, ahead] = [0, 0]
+    won.forEach((side, index) => {
+      length = won[index - 1] === side ? length + 1 : 1
+      ahead += side === 'home' ? 1 : -1
+      run[side] = Math.max(run[side], length)
+      lead.home = Math.max(lead.home, ahead)
+      lead.away = Math.max(lead.away, -ahead)
+    })
+  }
+  const byHit = (key: string) => ({
+    home: wonBy(analytics, teams.home.id, key),
+    away: wonBy(analytics, teams.away.id, key),
+  })
+  return [
+    { label: '總得分', ...total },
+    { label: '殺球得分', ...byHit('spike') },
+    { label: '發球得分', ...byHit('serve') },
+    { label: '最多連續得分', ...run },
+    { label: '最大領先', ...lead },
+  ].filter(item => item.home > 0 || item.away > 0)
+}
+
 export function stageTeamRows(match: Match, analytics: CoachMatchAnalytics): StageTeamRow[] {
   const teams = stageTeams(match)
   if (!teams) return []
@@ -289,7 +334,8 @@ export function stageTeamRows(match: Match, analytics: CoachMatchAnalytics): Sta
     row('總得分', id =>
       stageSets(match).reduce((sum, set) => sum + set[id === teams.home.id ? 'home' : 'away'], 0),
     ),
-    row('殺球得分', id => of(id, 'spike').filter(event => event.outcome === 'won').length),
+    row('殺球得分', id => wonBy(analytics, id, 'spike')),
+    row('發球得分', id => wonBy(analytics, id, 'serve')),
     row('殺球成功率', id => percent(rate(of(id, 'spike'))), '%'),
     row('接球成功率', id => percent(rate(of(id, 'receive'))), '%'),
     {

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { pointReasons } from '~/utils/pointReason'
+import { rallyStories, storyTitle } from '~/utils/rallyStory'
 import {
   Gauge,
   Layers,
@@ -124,36 +126,31 @@ const teamName = (side: 'left' | 'right') => {
   const team = side === 'left' ? rally?.left_team : rally?.right_team
   return team?.name || team?.shortName || ''
 }
-/** Says so when no person decided the point; the weaker source is called a guess. */
-function scoringNote(basis: string | null | undefined) {
-  if (!basis) return ''
-  return basis === 'team_activity' ? '（推測）' : '（自動）'
-}
+const analytics = useCoachAnalytics(matchId, { profile: 'summary' })
 const result = computed(() => {
-  const outcome = replay.value?.rally.outcome
-  if (!outcome) return null
-  const side = outcome.scoring_court_side
-  const team =
-    outcome.scoring_team?.name ?? (side === 'left' || side === 'right' ? teamName(side) : null)
-  if (!team || outcome.score_resolution !== 'resolved') return { text: '得分待確認', edge: null }
-  const score = match.value ? coachRallyScore(match.value, rallyId.value) : null
-  const scoredLeft = replay.value?.rally.left_team.id === outcome.scoring_team?.id
+  if (!match.value) return null
+  const story = rallyStories(match.value, analytics.data.value).find(
+    item => item.rallyId === rallyId.value,
+  )
+  if (!story) return null
+  const [home, away] = match.value.teams
   return {
-    text: `${team} 得分${scoringNote(outcome.scoring_basis)}`,
-    score: score ? `${score.home} : ${score.away}` : null,
-    edge: colors.value[scoredLeft || side === 'left' ? 'left' : 'right'],
+    text: storyTitle(story, { home: home?.name ?? '', away: away?.name ?? '' }),
+    why: pointReasons(match.value, analytics.data.value).get(rallyId.value)?.short ?? '',
+    score: story.side ? `${story.home} : ${story.away}` : null,
+    edge: story.side ? kits.value[story.side] : null,
   }
 })
+const courtLarge = useLocalStorage('vollyai-large-court', false, { initOnMounted: true })
 
 /* The rally before and after, inside the filter the coach came with */
 const show = computed(() => {
   const value = Array.isArray(route.query.show) ? route.query.show[0] : route.query.show
   return value && Object.hasOwn(MOMENT_LABELS, value) ? (value as StageMoment['kind']) : null
 })
-const analytics = show.value ? useCoachAnalytics(matchId, { profile: 'summary' }) : null
 const steps = computed(() => {
   const all = match.value?.rallies ?? []
-  if (!show.value || !match.value || !analytics?.data.value) return all
+  if (!show.value || !match.value || !analytics.data.value) return all
   const kept = new Set(
     stageMoments(match.value, analytics.data.value)
       .filter(moment => moment.kind === show.value)
@@ -447,7 +444,7 @@ const touchDetail = (touch: ReplayTouch) =>
       }}
     </h1>
     <template v-if="replay || (pending && !error)">
-      <div class="replay__top">
+      <div class="replay__top" :class="{ 'is-court': courtLarge }">
         <div ref="media" class="replay__media">
           <video
             v-show="!replay || replay.clip"
@@ -534,6 +531,8 @@ const touchDetail = (touch: ReplayTouch) =>
           :show-names="layers.names"
           :fps="fps"
           :loading="!replay"
+          :large="courtLarge"
+          @enlarge="courtLarge = $event"
           @pick="pickTouch"
         />
       </div>
@@ -568,8 +567,12 @@ const touchDetail = (touch: ReplayTouch) =>
           /></UiIconButton>
         </div>
         <p v-if="result" class="replay__result">
-          <i v-if="result.edge" :style="{ background: result.edge }" /><span>{{ result.text }}</span
-          ><b v-if="result.score">{{ result.score }}</b>
+          <i v-if="result.edge" :style="{ background: result.edge }" /><b v-if="result.score">{{
+            result.score
+          }}</b
+          ><span
+            >{{ result.text }}<small v-if="result.why">{{ result.why }}</small></span
+          >
         </p>
         <span v-else />
         <div class="replay__group">
@@ -679,6 +682,9 @@ const touchDetail = (touch: ReplayTouch) =>
   display: grid;
   flex: 1;
   grid-template-columns: minmax(0, 1fr) clamp(220px, 22%, 330px);
+}
+.replay__top.is-court {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .replay__media {
   position: relative;
@@ -799,8 +805,12 @@ const touchDetail = (touch: ReplayTouch) =>
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.replay__result small {
+  margin-left: var(--s2);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
 .replay__result b {
-  margin-left: var(--s1);
   font-family: var(--figures);
   font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;

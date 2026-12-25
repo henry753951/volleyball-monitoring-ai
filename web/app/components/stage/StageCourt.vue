@@ -1,27 +1,24 @@
 <script setup lang="ts">
 import { animate } from 'motion-v'
 import {
-  COURT_CAMERAS,
   courtSpot,
   HALF_LENGTH,
   HALF_WIDTH,
   mixCameras,
   NET_BOTTOM,
   NET_TOP,
+  PLAYER_CAMERA,
+  PLAYER_CAMERA_FROM,
   projector,
-  type CourtViewName,
   type Spot,
 } from '~/lib/courtCamera'
-import { curve, FOCUS, prefersStill, STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stageMotion'
+import { curve, FOCUS, prefersStill, STAGE_HEIGHT, STAGE_WIDTH, WIPE } from '~/lib/stageMotion'
 import type { StageRoute } from '~/utils/stagePresentation'
 
-/** The one court of the big screen, in three dimensions. Scenes only move the camera. */
+/** The court behind the figures of a player. The camera comes round it, then drifts. */
 const props = defineProps<{
-  view: CourtViewName
   color: string
   routes: StageRoute[]
-  /** The contacts of a real rally, played as a flying ball. */
-  flight: { x: number; y: number; at: number }[]
   /** Nothing is drawn while a picture covers it. */
   covered?: boolean
   still?: boolean
@@ -32,32 +29,26 @@ const props = defineProps<{
 }>()
 
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
-const BALL = '#f7cf47'
 const DRIFT_DEGREES = 2.4
 const DRIFT_S = 14
 const ROUTE_S = 0.75
 const ROUTES_SPREAD_S = 1.8
-const PAUSE_S = 1.4
-const GRAVITY = 9.8
-const TOUCH_HEIGHT = 1.9
 const SPIKE_HEIGHT = 2.9
 
 /** A slow camera looks the same at half the rate. */
 const DRIFT_FRAME_MS = 32
 const FADE_OUT_MS = 500
 
-let camera = COURT_CAMERAS[props.view]
+let camera = props.covered && !props.still ? PLAYER_CAMERA_FROM : PLAYER_CAMERA
 let running: ReturnType<typeof animate> | null = null
 let frame = 0
 let routesSince = 0
-let flightSince = 0
 let driftedS = 0
 let lastFrame = 0
 let lastDrawn = 0
 let coveredSince = 0
 
-/** At a tenth of the light nobody sees the camera drift, so a board stands still. */
-const drifts = () => !props.still && !props.calm && props.view !== 'board' && !prefersStill()
+const drifts = () => !props.still && !props.calm && !prefersStill()
 const routesMove = (now: number) =>
   !props.still &&
   props.routes.length > 0 &&
@@ -73,7 +64,7 @@ function tick(now: number) {
   if (props.covered && now - coveredSince > FADE_OUT_MS) return
   const passed = Math.min(100, now - lastFrame)
   lastFrame = now
-  const moves = running !== null || routesMove(now) || (props.flight.length > 1 && !props.still)
+  const moves = running !== null || routesMove(now)
   if (drifts()) driftedS += passed / 1_000
   if (moves || now - lastDrawn >= DRIFT_FRAME_MS || !drifts()) {
     lastDrawn = now
@@ -83,33 +74,29 @@ function tick(now: number) {
 }
 
 watch(
-  () => props.view,
-  view => {
+  () => props.covered,
+  covered => {
     running?.stop()
     running = null
-    const from = camera
-    const to = COURT_CAMERAS[view]
-    if (props.still || props.covered || prefersStill()) {
-      camera = to
+    if (covered) {
+      coveredSince = performance.now()
+      wake()
+      return
+    }
+    if (props.still || prefersStill()) {
+      camera = PLAYER_CAMERA
       wake()
       return
     }
     running = animate(0, 1, {
-      duration: FOCUS.s * 1.5,
-      ease: curve(FOCUS.ease),
-      onUpdate: at => (camera = mixCameras(from, to, at)),
+      duration: FOCUS.s * 2.6,
+      ease: curve(WIPE.ease),
+      onUpdate: at => (camera = mixCameras(PLAYER_CAMERA_FROM, PLAYER_CAMERA, at)),
       onComplete: () => {
-        camera = to
+        camera = PLAYER_CAMERA
         running = null
       },
     })
-    wake()
-  },
-)
-watch(
-  () => props.covered,
-  covered => {
-    if (covered) coveredSince = performance.now()
     wake()
   },
 )
@@ -121,13 +108,6 @@ watch(
   () => JSON.stringify(props.routes),
   () => {
     routesSince = performance.now()
-    wake()
-  },
-)
-watch(
-  () => JSON.stringify(props.flight),
-  () => {
-    flightSince = performance.now()
     wake()
   },
 )
@@ -236,7 +216,6 @@ function draw(now: number) {
   }
 
   drawRoutes(context, project, now)
-  drawBall(context, project, now)
 }
 
 type Project = ReturnType<typeof projector>
@@ -302,69 +281,8 @@ function drawRoutes(context: CanvasRenderingContext2D, project: Project, now: nu
     })
 }
 
-function drawBall(context: CanvasRenderingContext2D, project: Project, now: number) {
-  const hits = props.flight
-  const first = hits[0]
-  const last = hits.at(-1)
-  if (!first || !last || last.at <= first.at) return
-  const at = first.at + (((now - flightSince) / 1_000) % (last.at - first.at + PAUSE_S))
-  const index = Math.max(
-    0,
-    hits.findLastIndex(hit => hit.at <= at),
-  )
-  const spotAt = (time: number): Spot => {
-    const from = hits[index]!
-    const to = hits[index + 1] ?? from
-    const share =
-      to.at > from.at ? Math.min(1, Math.max(0, (time - from.at) / (to.at - from.at))) : 1
-    const [start, end] = [courtSpot(from), courtSpot(to)]
-    return {
-      x: start.x + (end.x - start.x) * share,
-      y: start.y + (end.y - start.y) * share,
-      // A ball in the air falls freely, so the time between two touches gives its height.
-      z: TOUCH_HEIGHT + (GRAVITY * (to.at - from.at) ** 2 * share * (1 - share)) / 2,
-    }
-  }
-  const spot = spotAt(at)
-  const ground = project({ ...spot, z: 0 })
-  const ball = project(spot)
-  if (!ground || !ball) return
-  context.fillStyle = 'rgba(0,0,0,0.45)'
-  context.beginPath()
-  context.ellipse(ground.x, ground.y, 0.2 * ground.scale, 0.06 * ground.scale, 0, 0, 7)
-  context.fill()
-  context.lineCap = 'round'
-  for (let step = 10; step > 0; step -= 1) {
-    const older = project(spotAt(at - step * 0.018))
-    const newer = project(spotAt(at - (step - 1) * 0.018))
-    if (!older || !newer) continue
-    context.strokeStyle = `rgba(247,207,71,${0.3 * (1 - step / 11)})`
-    context.lineWidth = 0.2 * ball.scale * (1 - step / 14)
-    context.beginPath()
-    context.moveTo(older.x, older.y)
-    context.lineTo(newer.x, newer.y)
-    context.stroke()
-  }
-  const radius = 0.15 * ball.scale
-  const shine = context.createRadialGradient(
-    ball.x - radius * 0.35,
-    ball.y - radius * 0.45,
-    radius * 0.1,
-    ball.x,
-    ball.y,
-    radius,
-  )
-  shine.addColorStop(0, '#fff6d2')
-  shine.addColorStop(0.45, BALL)
-  shine.addColorStop(1, '#a87d13')
-  context.fillStyle = shine
-  context.beginPath()
-  context.arc(ball.x, ball.y, radius, 0, 7)
-  context.fill()
-}
-
 onMounted(() => {
-  routesSince = flightSince = performance.now()
+  routesSince = performance.now()
   wake()
 })
 onBeforeUnmount(() => {

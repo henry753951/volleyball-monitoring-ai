@@ -7,7 +7,7 @@ export function reviewReason(rally: CoachRally, isNewest = false): string | null
   if (analysis?.status !== 'completed') return null
   if (rally.not_played) return '像是練習或空檔，不算分'
   if (!analysis.contact_count) return '沒抓到擊球'
-  if (rally.scoring_basis === 'team_activity') return '得分是推測的'
+  if (rally.scoring_basis === 'team_activity') return '看不到誰發下一球，是看球員慶祝判的'
   // The newest rally waits for the next serve; that is not a fault.
   if (!side && !rally.point_by_hand && !isNewest) return '不知道誰得分'
   return null
@@ -47,9 +47,16 @@ export function nextToReview(rallies: readonly CoachRally[], currentId: string |
   )
 }
 
+/** What decided the point, in words. */
+export const POINT_BASIS: Record<string, string> = {
+  next_serve: '看下一球由誰發球',
+  set_point: '打完就換邊，只有這隊差一分',
+  team_activity: '看哪隊在慶祝',
+}
+
 export function pointSource(rally: CoachRally) {
   if (rally.point_by_hand) return '人工改的'
   if (!rally.submission.scoring_court_side) return ''
   if (!rally.scoring_basis) return '人工改的'
-  return rally.scoring_basis === 'team_activity' ? 'AI 推測' : 'AI 判斷'
+  return POINT_BASIS[rally.scoring_basis] ?? '自動'
 }

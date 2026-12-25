@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import type { CoachRallyReplay } from '~/lib/coachDomain'
+import { followCamera } from '~/lib/ballCamera'
 import type { CourtCamera } from '~/lib/courtCamera'
 import type { TeamColors } from '~/lib/stageLink'
 import { drawBallCourt } from '~/utils/ballCourtDrawing'
 import { ballRoute } from '~/utils/stageBallRoute'
 
 /**
- * A small model of the court in the corner of a replay. With a ball measured in 3D it is seen from
- * the side and the ball flies; otherwise it is a map from above with the way between the hitters.
+ * A small model of the court in the corner of a replay: the ball flies as it was measured and the
+ * camera goes with it. Without a measured ball there is nothing worth showing to an audience.
  */
 const props = defineProps<{
   replay: CoachRallyReplay | null
@@ -21,17 +22,19 @@ const props = defineProps<{
 
 const WIDTH = 560
 const HEIGHT = 330
-const SPACE: CourtCamera = {
-  turn: -16,
-  height: 24,
-  distance: 70,
+const SIDE: CourtCamera = {
+  turn: -14,
+  height: 25,
+  distance: 71,
   screenX: WIDTH / 2,
-  screenY: 205,
+  screenY: 196,
   light: 1,
 }
-const FLOOR: CourtCamera = { ...SPACE, turn: 0, height: 89.9, distance: 74, screenY: 165 }
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
-const route = computed(() => ballRoute(props.replay))
+const route = computed(() => {
+  const path = ballRoute(props.replay)
+  return path?.kind === 'space' ? path : null
+})
 let frame = 0
 let drawnAt = -1
 
@@ -49,7 +52,7 @@ function draw() {
   drawBallCourt(context, {
     route: path,
     at,
-    camera: path.kind === 'space' ? SPACE : FLOOR,
+    camera: followCamera(path, at, SIDE),
     left,
     right,
   })
@@ -65,10 +68,6 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
 
 <template>
   <figure v-if="route" class="mini" data-copy="box">
-    <figcaption>
-      <strong data-copy>{{ route.kind === 'space' ? '3D 球路' : '俯視球路' }}</strong
-      ><span data-copy>{{ route.kind === 'space' ? '虛線是推算' : '依擊球者位置' }}</span>
-    </figcaption>
     <canvas ref="canvas" :width="WIDTH" :height="HEIGHT" aria-hidden="true" />
     <p>
       <span data-copy>{{ names.left }}</span
@@ -87,8 +86,8 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
   margin: 0;
   overflow: hidden;
   container-type: inline-size;
-  border-radius: 6px;
-  background: #0f1217d9;
+  border-radius: 3px;
+  background: #0f1217e6;
   color: var(--chalk);
 }
 .mini.below {
@@ -99,17 +98,9 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
   right: auto;
   left: 2.9%;
 }
-.mini figcaption {
-  display: flex;
-  align-items: baseline;
-  gap: 2.5cqw;
-  padding: 2.5cqw 3.6cqw 0;
-  font-size: 4.8cqw;
-}
-.mini figcaption span,
 .mini p {
   color: #c3cad3;
-  font-size: 4cqw;
+  font-size: 4.4cqw;
 }
 .mini canvas {
   width: 100%;

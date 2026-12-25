@@ -16,6 +16,7 @@ import {
 } from './stageBallRoute'
 
 const TRAIL_S = 0.5
+const BALL = '#f7cf47'
 
 export interface CourtFigure extends Spot {
   color: string
@@ -46,6 +47,7 @@ export function drawBallCourt(
     right,
     players = [],
     size = 1,
+    names,
   }: {
     route: BallRoute
     at: number
@@ -56,6 +58,8 @@ export function drawBallCourt(
     players?: readonly CourtFigure[]
     /** Of lines and marks. */
     size?: number
+    /** Written behind each half, so they stay with their side when the court is turned. */
+    names?: { left: string; right: string }
   },
 ) {
   const space = path.kind === 'space'
@@ -68,25 +72,35 @@ export function drawBallCourt(
     }
     if (close) context.closePath()
   }
-  const half = (from: number, to: number, color: string) => {
+  const box = (x1: number, y1: number, x2: number, y2: number) =>
     line(
       [
-        { x: from, y: -HALF_WIDTH },
-        { x: to, y: -HALF_WIDTH },
-        { x: to, y: HALF_WIDTH },
-        { x: from, y: HALF_WIDTH },
+        { x: x1, y: y1 },
+        { x: x2, y: y1 },
+        { x: x2, y: y2 },
+        { x: x1, y: y2 },
       ],
       true,
     )
-    context.fillStyle = `${color}38`
+  // The floor is solid, so the ball and its shadow stand out from whatever lies behind.
+  box(-HALF_LENGTH - 2, -HALF_WIDTH - 1.6, HALF_LENGTH + 2, HALF_WIDTH + 1.6)
+  context.fillStyle = '#14181e'
+  context.fill()
+  for (const [from, to, color] of [
+    [-HALF_LENGTH, 0, left],
+    [0, HALF_LENGTH, right],
+  ] as const) {
+    box(from, -HALF_WIDTH, to, HALF_WIDTH)
+    context.fillStyle = '#1e242c'
     context.fill()
-    context.strokeStyle = '#ffffffd0'
-    context.lineWidth = 2.5 * size
-    context.stroke()
+    context.fillStyle = `${color}2e`
+    context.fill()
   }
-  half(-HALF_LENGTH, 0, left)
-  half(0, HALF_LENGTH, right)
-  context.strokeStyle = '#ffffff70'
+  context.strokeStyle = '#e9eef4'
+  context.lineWidth = 2 * size
+  box(-HALF_LENGTH, -HALF_WIDTH, HALF_LENGTH, HALF_WIDTH)
+  context.stroke()
+  context.strokeStyle = '#e9eef490'
   context.lineWidth = 1.5 * size
   for (const x of [-3, 3]) {
     line([
@@ -95,20 +109,20 @@ export function drawBallCourt(
     ])
     context.stroke()
   }
-  if (space) {
-    line(
-      [
-        { x: 0, y: -HALF_WIDTH, z: NET_BOTTOM },
-        { x: 0, y: HALF_WIDTH, z: NET_BOTTOM },
-        { x: 0, y: HALF_WIDTH, z: NET_TOP },
-        { x: 0, y: -HALF_WIDTH, z: NET_TOP },
-      ],
-      true,
-    )
-    context.fillStyle = '#ffffff30'
-    context.fill()
-    context.strokeStyle = '#ffffff'
-    context.stroke()
+  if (space) drawNet(context, line, size)
+  if (names) {
+    context.font = `600 ${13 * size}px 'Archivo Variable', 'Noto Sans TC Variable', system-ui, sans-serif`
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.fillStyle = '#e9eef4'
+    for (const [name, x] of [
+      [names.left, -HALF_LENGTH - 1.1],
+      [names.right, HALF_LENGTH + 1.1],
+    ] as const) {
+      const place = project({ x, y: 0 })
+      if (place) context.fillText(name, place.x, place.y)
+    }
+    context.textBaseline = 'alphabetic'
   }
   for (const player of players) {
     const place = project(player)
@@ -126,26 +140,38 @@ export function drawBallCourt(
   const lift = (spot: Required<Spot>) => (space ? spot : { ...spot, z: 0 })
   // Every flight up to now, the newest the brightest.
   const flights = flownUntil(path, at)
-  const newest = lineStrength(path, at)
+  // A ball that came down has its whole way: the one that won the point stays bright.
+  const landed = path.landing !== null && at >= path.landing.at
+  const newest = landed ? 1 : lineStrength(path, at)
   flights.forEach((spots, index) => {
     const age = flights.length - 1 - index
-    context.strokeStyle = '#f7cf47'
-    context.lineWidth = (age ? 2.5 : 4) * size
     // Old ones keep a trace; the newest goes with the ball when that is lost.
-    context.globalAlpha = age ? Math.max(0.18, 0.9 - age * 0.28) : 0.18 + 0.72 * newest
+    const strength = age ? Math.max(0.14, 0.62 - age * 0.24) : 0.18 + 0.82 * newest
+    if (space && age < 2) {
+      // Its shadow on the floor tells where above the court the ball was.
+      context.globalAlpha = strength * 0.6
+      context.strokeStyle = '#000000'
+      context.lineWidth = 3 * size
+      line(spots.map(spot => ({ ...spot, z: 0 })))
+      context.stroke()
+    }
+    context.strokeStyle = BALL
+    context.lineCap = context.lineJoin = 'round'
     for (const stretch of stretches(spots)) {
-      context.setLineDash(stretch.guessed ? [7 * size, 7 * size] : [])
+      // Thinner where the ball could not be seen.
+      context.globalAlpha = strength * (stretch.guessed ? 0.55 : 1)
+      context.lineWidth = (age ? 2 : 3.5) * size * (stretch.guessed ? 0.7 : 1)
       line(stretch.spots.map(lift))
       context.stroke()
     }
-    context.setLineDash([])
+    context.lineCap = 'butt'
     context.globalAlpha = 1
     const place = project(lift(spots[0]!))
     if (!place) return
     context.beginPath()
-    context.arc(place.x, place.y, (age ? 4 : 6) * size, 0, 7)
+    context.arc(place.x, place.y, (age ? 3 : 4.5) * size, 0, 7)
     context.fillStyle = '#ffffff'
-    context.globalAlpha = Math.max(0.3, 1 - age * 0.2)
+    context.globalAlpha = Math.max(0.25, 1 - age * 0.3)
     context.fill()
     context.globalAlpha = 1
   })
@@ -153,8 +179,8 @@ export function drawBallCourt(
   if (down) {
     context.beginPath()
     context.ellipse(down.x, down.y, 13 * size, 7 * size, 0, 0, 7)
-    context.strokeStyle = '#f7cf47'
-    context.lineWidth = 3 * size
+    context.strokeStyle = BALL
+    context.lineWidth = 2.5 * size
     context.stroke()
     context.fillStyle = '#ffffff'
     context.font = `600 ${20 * size}px system-ui, sans-serif`
@@ -189,18 +215,68 @@ export function drawBallCourt(
     context.moveTo(tail.x, tail.y)
     context.lineTo(place.x, place.y)
     context.strokeStyle = '#ffe58a'
-    context.lineWidth = 9 * size
+    context.lineWidth = 7 * size
     context.lineCap = 'round'
     context.stroke()
     context.lineCap = 'butt'
   }
+  const radius = Math.max(6 * size, 0.2 * place.scale)
+  const shine = context.createRadialGradient(
+    place.x - radius * 0.35,
+    place.y - radius * 0.4,
+    radius * 0.1,
+    place.x,
+    place.y,
+    radius,
+  )
+  shine.addColorStop(0, '#fff3c4')
+  shine.addColorStop(0.5, BALL)
+  shine.addColorStop(1, '#b98a17')
   context.beginPath()
-  context.arc(place.x, place.y, 9 * size, 0, 7)
-  // A ring instead of a ball where the place is only calculated.
-  context.fillStyle = ball.guessed ? '#f7cf4740' : '#f7cf47'
+  context.arc(place.x, place.y, radius, 0, 7)
+  context.fillStyle = shine
   context.fill()
-  context.strokeStyle = ball.guessed ? '#f7cf47' : '#14171c'
-  context.lineWidth = (ball.guessed ? 3 : 2) * size
-  context.stroke()
   context.globalAlpha = 1
+}
+
+type Line = (spots: Spot[], close?: boolean) => void
+function drawNet(context: CanvasRenderingContext2D, line: Line, size: number) {
+  const upright = (y: number, from: number, to: number) => {
+    line([
+      { x: 0, y, z: from },
+      { x: 0, y, z: to },
+    ])
+    context.stroke()
+  }
+  line(
+    [
+      { x: 0, y: -HALF_WIDTH, z: NET_BOTTOM },
+      { x: 0, y: HALF_WIDTH, z: NET_BOTTOM },
+      { x: 0, y: HALF_WIDTH, z: NET_TOP },
+      { x: 0, y: -HALF_WIDTH, z: NET_TOP },
+    ],
+    true,
+  )
+  context.fillStyle = '#ffffff14'
+  context.fill()
+  context.strokeStyle = '#ffffff2e'
+  context.lineWidth = size
+  for (let y = -HALF_WIDTH; y <= HALF_WIDTH; y += 0.75) upright(y, NET_BOTTOM, NET_TOP)
+  for (const z of [NET_BOTTOM, (NET_BOTTOM + NET_TOP) / 2]) {
+    line([
+      { x: 0, y: -HALF_WIDTH, z },
+      { x: 0, y: HALF_WIDTH, z },
+    ])
+    context.stroke()
+  }
+  context.strokeStyle = '#aab3be'
+  context.lineWidth = 2 * size
+  for (const y of [-HALF_WIDTH - 0.6, HALF_WIDTH + 0.6]) upright(y, 0, NET_TOP + 0.1)
+  context.strokeStyle = '#ffffff'
+  context.lineWidth = 3 * size
+  line([
+    { x: 0, y: -HALF_WIDTH - 0.6, z: NET_TOP },
+    { x: 0, y: HALF_WIDTH + 0.6, z: NET_TOP },
+  ])
+  context.stroke()
 }

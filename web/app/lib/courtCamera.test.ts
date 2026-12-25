@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
-  COURT_CAMERAS,
   courtSpot,
   HALF_LENGTH,
   HALF_WIDTH,
   mixCameras,
+  PLAYER_CAMERA,
+  PLAYER_CAMERA_FROM,
   projector,
 } from './courtCamera'
 
 describe('court camera', () => {
-  const { intro, player } = COURT_CAMERAS
+  const [from, player] = [PLAYER_CAMERA_FROM, PLAYER_CAMERA]
 
   it('puts the middle of the court where the camera says', () => {
     expect(projector(player)({ x: 0, y: 0 })).toMatchObject({
@@ -19,7 +20,7 @@ describe('court camera', () => {
   })
 
   it('keeps home left, the far side up and the air above the floor', () => {
-    const project = projector({ ...intro, turn: 0 })
+    const project = projector({ ...player, turn: 0 })
     const middle = project({ x: 0, y: 0 })!
     expect(project({ x: -HALF_LENGTH, y: 0 })!.x).toBeLessThan(middle.x)
     expect(project({ x: 0, y: HALF_WIDTH })!.y).toBeLessThan(middle.y)
@@ -27,12 +28,20 @@ describe('court camera', () => {
     expect(project({ x: 0, y: 0, z: 2.4 })!.y).toBeLessThan(middle.y)
   })
 
-  it('draws nothing behind the camera', () => {
-    expect(projector(intro)({ x: 0, y: -60 })).toBeNull()
+  it('puts another place in the middle when it looks there', () => {
+    const look = { x: 5, y: -2 }
+    expect(projector({ ...player, look })(look)).toMatchObject({
+      x: player.screenX,
+      y: player.screenY,
+    })
   })
 
-  it.each(['intro', 'player'] as const)('shows the whole court in the %s view', view => {
-    const project = projector(COURT_CAMERAS[view])
+  it('draws nothing behind the camera', () => {
+    expect(projector(player)({ x: 0, y: -60 })).toBeNull()
+  })
+
+  it('shows the whole court behind the figures of a player', () => {
+    const project = projector(player)
     for (const x of [-HALF_LENGTH, HALF_LENGTH])
       for (const y of [-HALF_WIDTH, HALF_WIDTH]) {
         const corner = project({ x, y })!
@@ -43,8 +52,8 @@ describe('court camera', () => {
   })
 
   it('moves between two views and reads analysis positions', () => {
-    expect(mixCameras(intro, player, 0)).toEqual(intro)
-    expect(mixCameras(intro, player, 1).distance).toBeCloseTo(player.distance)
+    expect(mixCameras(from, player, 0)).toEqual(from)
+    expect(mixCameras(from, player, 1).distance).toBeCloseTo(player.distance)
     expect(courtSpot({ x: 0, y: 0 })).toEqual({ x: -HALF_LENGTH, y: HALF_WIDTH })
   })
 })

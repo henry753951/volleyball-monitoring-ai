@@ -85,9 +85,21 @@ const clipNote = computed(() =>
           :delay-s="health?.liveDelayS"
           mirror
         />
-        <p v-else>{{ asked ? '大螢幕未開啟' : '確認大螢幕中' }}</p>
+        <!-- Without a big screen this one is it: everything moves as it would for the audience. -->
+        <StageProgram
+          v-else-if="asked"
+          :match="match"
+          :analytics="analytics"
+          :cue="link.cue.value as StageCue"
+          :prepare="next"
+          :layers="link.layers.value"
+          @scene="desk.rehearsed.value = $event"
+        />
+        <p v-else>確認大螢幕中</p>
       </div>
-      <figcaption>播出中</figcaption>
+      <figcaption>
+        {{ link.connected.value ? '播出中' : asked ? '預演 · 大螢幕還沒開' : '' }}
+      </figcaption>
     </figure>
   </section>
 </template>

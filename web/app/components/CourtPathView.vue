@@ -1,11 +1,21 @@
 <script setup lang="ts">
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
-import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2 } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import type { ReplayPath } from '~/lib/coachDomain'
 import type { ReplayClock } from '~/utils/replayClock'
 import { useLocalStorage } from '@vueuse/core'
-import { courtSpot, HALF_LENGTH, HALF_WIDTH, type CourtCamera } from '~/lib/courtCamera'
+import { animate } from 'motion-v'
+import {
+  fitDistance,
+  orbitCamera,
+  ORBITS,
+  turnOrbit,
+  zoomOrbit,
+  type Orbit,
+  type OrbitName,
+} from '~/lib/ballCamera'
+import { courtSpot, HALF_LENGTH, HALF_WIDTH } from '~/lib/courtCamera'
 import { drawBallCourt, stretches } from '~/utils/ballCourtDrawing'
 import { courtFloorPoint, courtFloorViewBox } from '~/utils/courtFloor'
 import { ballSpot, flownUntil, lineStrength, type BallRoute } from '~/utils/stageBallRoute'
@@ -46,6 +56,8 @@ const props = withDefaults(
     loading?: boolean
     /** The measured way of the ball, for the view in 3D. */
     route?: BallRoute | null
+    /** It has half of the page; without a value it cannot be made larger. */
+    large?: boolean | null
   }>(),
   {
     chunk: null,
@@ -59,9 +71,10 @@ const props = withDefaults(
     fps: 60,
     loading: false,
     route: null,
+    large: null,
   },
 )
-const emit = defineEmits<{ pick: [touch: ReplayTouch] }>()
+const emit = defineEmits<{ pick: [touch: ReplayTouch]; enlarge: [value: boolean] }>()
 
 const touchById = computed(() => new Map(props.touches.map(touch => [touch.id, touch])))
 const routes = computed(() =>
@@ -87,34 +100,96 @@ const shown = computed(() =>
     .filter(({ index }) => index >= focus.value - 3 && index <= focus.value + 1),
 )
 
-/* From above or in 3D; the choice stays for the next rally. */
+/* Three places to look from; from the first two the court can be turned by hand. */
 const VIEWS = [
-  { value: 'floor', label: '俯視' },
-  { value: 'space', label: '3D' },
+  { value: 'back', label: '後方' },
+  { value: 'side', label: '側面' },
+  { value: 'top', label: '俯視' },
 ]
-const chosen = useLocalStorage('vollyai-court-view', 'floor', { initOnMounted: true })
+const chosen = useLocalStorage('vollyai-court-from', 'back', { initOnMounted: true })
 const measured = computed(() => props.route?.kind === 'space')
-const inSpace = computed(() => chosen.value === 'space' && measured.value)
-const source = computed(() => {
-  if (chosen.value === 'space' && !measured.value && !props.loading)
-    return '這球沒有 3D 資料，先看俯視（連接擊球的球員位置）'
-  return inSpace.value
-    ? '球的高度和位置由 AI 從影片估算'
-    : measured.value
-      ? 'AI 估算的 3D 球路，從正上方看'
-      : '這球沒有 3D 資料：連接每次擊球的球員腳下位置'
+const inSpace = computed(() => chosen.value !== 'top' && measured.value)
+const nameOf = (value: string): OrbitName => (value === 'side' ? 'side' : 'back')
+/** Not reactive: it changes with every move of the hand, and only the canvas needs to know. */
+let orbit: Orbit = ORBITS.back
+const byHand = ref(false)
+const view3d = computed({
+  get: () => (measured.value ? (byHand.value && inSpace.value ? '' : chosen.value) : 'top'),
+  set: value => {
+    const from = orbit
+    const already = inSpace.value
+    chosen.value = value
+    byHand.value = false
+    if (value !== 'top') swing(already ? from : { ...ORBITS[nameOf(value)], height: 88 })
+  },
 })
-const SPACE_WIDTH = 420
-/** Seen from behind the left team, which is at the bottom like on the map. */
-function spaceCamera(height: number): CourtCamera {
-  return {
-    turn: -83,
-    height: 36,
-    distance: 54,
-    screenX: SPACE_WIDTH / 2,
-    screenY: height * 0.56,
-    light: 1,
+let running: ReturnType<typeof animate> | null = null
+function swing(from: Orbit) {
+  running?.stop()
+  const to = ORBITS[nameOf(chosen.value)]
+  // The short way round.
+  const turn = ((to.turn - from.turn + 540) % 360) - 180
+  running = animate(0, 1, {
+    duration: 0.6,
+    ease: [0.3, 0, 0.2, 1],
+    onUpdate: at => {
+      orbit = {
+        turn: from.turn + turn * at,
+        height: from.height + (to.height - from.height) * at,
+        zoom: from.zoom + (to.zoom - from.zoom) * at,
+      }
+      draw()
+    },
+  })
+}
+const fingers = new Map<number, { x: number; y: number }>()
+const spread = () => {
+  const [one, two] = [...fingers.values()]
+  return one && two ? Math.hypot(one.x - two.x, one.y - two.y) : 0
+}
+function grab(event: PointerEvent) {
+  if (!inSpace.value) return
+  running?.stop()
+  ;(event.currentTarget as Element).setPointerCapture(event.pointerId)
+  fingers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+}
+function drag(event: PointerEvent) {
+  const before = fingers.get(event.pointerId)
+  if (!before) return
+  const wide = spread()
+  fingers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+  if (wide) orbit = zoomOrbit(orbit, spread() / wide)
+  else orbit = turnOrbit(orbit, event.clientX - before.x, event.clientY - before.y)
+  byHand.value = true
+  draw()
+}
+const release = (event: PointerEvent) => fingers.delete(event.pointerId)
+function wheel(event: WheelEvent) {
+  if (!inSpace.value) return
+  event.preventDefault()
+  running?.stop()
+  orbit = zoomOrbit(orbit, Math.exp(-event.deltaY * 0.0025))
+  byHand.value = true
+  draw()
+}
+function turnByKey(event: KeyboardEvent) {
+  const moves: Record<string, [number, number]> = {
+    ArrowLeft: [-20, 0],
+    ArrowRight: [20, 0],
+    ArrowUp: [0, 20],
+    ArrowDown: [0, -20],
   }
+  const by = moves[event.key]
+  if (!by || !inSpace.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  orbit = turnOrbit(orbit, ...by)
+  byHand.value = true
+  draw()
+}
+function reset() {
+  byHand.value = false
+  swing(orbit)
 }
 
 function step(by: -1 | 1) {
@@ -136,21 +211,13 @@ function draw() {
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, width, height)
   if (inSpace.value && props.route) {
-    const share = Math.min(width / SPACE_WIDTH, height / 460)
-    const high = height / share
-    context.setTransform(
-      ratio * share,
-      0,
-      0,
-      ratio * share,
-      (width - SPACE_WIDTH * share) * ratio * 0.5,
-      0,
-    )
+    const fitted = fitDistance(ORBITS[nameOf(chosen.value)], width, height)
     const hitter = touchNow(props.touches, props.clock.frame.value, props.fps)?.trackId
     drawBallCourt(context, {
       route: props.route,
       at: props.clock.seconds.value,
-      camera: spaceCamera(high),
+      camera: orbitCamera(orbit, width, height, fitted),
+      names: { left: props.leftTeam, right: props.rightTeam },
       left: props.colors.left,
       right: props.colors.right,
       players: courtPlayersAt(props.chunk, props.clock.frame.value, props.sides)
@@ -160,7 +227,7 @@ function draw() {
           color: props.colors[player.side],
           active: player.trackId === hitter,
         })),
-      size: 1.1,
+      size: Math.min(1.7, Math.max(0.9, Math.min(width, height) / 330)),
     })
     return
   }
@@ -351,13 +418,17 @@ watch(
   { flush: 'post' },
 )
 onMounted(() => {
+  orbit = ORBITS[nameOf(chosen.value)]
   measure()
   void document.fonts?.ready.then(draw)
   if (typeof ResizeObserver === 'undefined' || !canvas.value) return
   observer = new ResizeObserver(measure)
   observer.observe(canvas.value)
 })
-onBeforeUnmount(() => observer?.disconnect())
+onBeforeUnmount(() => {
+  running?.stop()
+  observer?.disconnect()
+})
 </script>
 
 <template>
@@ -381,8 +452,14 @@ onBeforeUnmount(() => observer?.disconnect())
       /></UiIconButton>
     </header>
     <div class="court-view__view">
-      <UiTabs v-model="chosen" as="filter" :options="VIEWS" aria-label="球路的看法" />
-      <p>{{ source }}</p>
+      <UiTabs v-if="measured" v-model="view3d" as="filter" :options="VIEWS" aria-label="從哪裡看" />
+      <p v-else-if="!loading">這球沒有立體球路，畫的是擊球者之間的連線</p>
+      <UiIconButton
+        v-if="large !== null"
+        :label="large ? '縮小球場' : '放大球場'"
+        @click="emit('enlarge', !large)"
+        ><Minimize2 v-if="large" :size="18" /><Maximize2 v-else :size="18"
+      /></UiIconButton>
     </div>
     <CourtFloor
       class="court-view__floor"
@@ -431,7 +508,23 @@ onBeforeUnmount(() => observer?.disconnect())
         </g>
       </template>
       <template #over>
-        <canvas ref="canvas" class="court-view__canvas" aria-hidden="true" />
+        <canvas
+          ref="canvas"
+          class="court-view__canvas"
+          :class="{ turns: inSpace }"
+          :tabindex="inSpace ? 0 : undefined"
+          :role="inSpace ? 'img' : undefined"
+          :aria-hidden="!inSpace"
+          aria-label="立體球路，方向鍵可以轉動"
+          @pointerdown="grab"
+          @pointermove="drag"
+          @pointerup="release"
+          @pointercancel="release"
+          @wheel="wheel"
+          @dblclick="reset"
+          @keydown="turnByKey"
+        />
+        <p v-if="inSpace && !byHand" class="court-view__hint">拖曳旋轉 · 滾輪縮放</p>
         <p v-if="!routes.length && !loading && !measured" class="court-view__empty">
           只有一次擊球，連不成線
         </p>
@@ -493,10 +586,12 @@ onBeforeUnmount(() => observer?.disconnect())
   white-space: nowrap;
 }
 .court-view__view {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  padding: var(--s2) var(--s3) 0;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2) 0;
 }
 .court-view__view p {
   margin: 0;
@@ -505,8 +600,9 @@ onBeforeUnmount(() => observer?.disconnect())
   line-height: 1.4;
   text-align: center;
 }
-/* The names stay; the flat floor makes room for the one in 3D. */
-.court-view__floor.space :deep(svg) {
+/* The flat floor and its names make room for the ones in 3D. */
+.court-view__floor.space :deep(svg),
+.court-view__floor.space :deep(.court-floor__names) {
   visibility: hidden;
 }
 .court-view__canvas {
@@ -515,6 +611,28 @@ onBeforeUnmount(() => observer?.disconnect())
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+.court-view__canvas.turns {
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+}
+.court-view__canvas.turns:active {
+  cursor: grabbing;
+}
+.court-view__canvas:focus-visible {
+  outline-offset: -3px;
+}
+.court-view__hint {
+  position: absolute;
+  right: 0;
+  bottom: var(--s2);
+  left: 0;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  pointer-events: none;
+  text-align: center;
 }
 .court-view__empty {
   position: absolute;

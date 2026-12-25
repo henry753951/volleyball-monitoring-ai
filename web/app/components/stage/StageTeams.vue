@@ -5,7 +5,7 @@ import type { StageScore } from '~/utils/stagePresentation'
  * The two teams, in one of a few fixed places. One set of plates goes and the next one comes: a
  * name never flies across the screen, and every set keeps its own figures until it is gone.
  */
-export type TeamsPose = 'corner' | 'card' | 'board' | 'home' | 'away' | 'hidden'
+export type TeamsPose = 'corner' | 'board' | 'home' | 'away' | 'hidden'
 
 const props = defineProps<{
   score: StageScore
@@ -70,18 +70,6 @@ onBeforeUnmount(() => clearTimeout(light))
             ><b :key="score[side].points">{{ score[side].points }}</b></Transition
           ></span
         >
-      </div>
-    </div>
-    <div v-else-if="pose === 'card'" key="card" class="teams card">
-      <div v-for="side in SIDES" :key="side" class="plate" :class="side">
-        <StageFit
-          :text="score[side].team.name"
-          :size="124"
-          :width="722"
-          :weight="WEIGHT"
-          :widest="106"
-        />
-        <i class="kit" />
       </div>
     </div>
     <div v-else-if="pose === 'board'" key="board" class="teams board">
@@ -211,20 +199,6 @@ onBeforeUnmount(() => clearTimeout(light))
   }
 }
 
-.card .plate {
-  top: 250px;
-  left: 140px;
-  width: 770px;
-  height: 164px;
-  box-sizing: border-box;
-  justify-content: flex-end;
-  padding: 0 24px;
-}
-.card .plate.away {
-  left: 1010px;
-  justify-content: flex-start;
-}
-.card .kit,
 .board .kit,
 .player .kit {
   right: 0;

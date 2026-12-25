@@ -22,8 +22,12 @@ export function useDirectorDesk(matchId: string) {
   const reelSet = ref<number | null>(null)
   let prepareTimer: ReturnType<typeof setTimeout> | undefined
 
-  /** What the audience sees; nothing while there is no big screen. */
-  const air = computed(() => (link.connected.value ? (link.air.value.scene as StageScene) : null))
+  /** What the rehearsal on the desk shows, while there is no big screen. */
+  const rehearsed = shallowRef<StageScene | null>(null)
+  /** What the audience sees, or would see. */
+  const air = computed(() =>
+    link.connected.value ? (link.air.value.scene as StageScene) : rehearsed.value,
+  )
 
   function prepare() {
     clearTimeout(prepareTimer)
@@ -110,6 +114,7 @@ export function useDirectorDesk(matchId: string) {
     next,
     pickedAt,
     air,
+    rehearsed,
     setNumber,
     reelSet,
     choose,

@@ -211,6 +211,13 @@ export function reelSeconds(reel: readonly StageMoment[]) {
 }
 
 /** Points scored by a player's own spike or serve. */
+/** Of how many winning hits the player is known. A ranking from half of them would be wrong. */
+export function namedPoints(moments: readonly StageMoment[]) {
+  const won = moments.filter(moment => moment.kind === 'spike' || moment.kind === 'ace')
+  const named = won.filter(moment => moment.player).length
+  return { named, total: won.length, enough: won.length > 0 && named / won.length >= 0.8 }
+}
+
 export function stageLeaders(
   match: Match,
   analytics: CoachMatchAnalytics,

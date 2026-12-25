@@ -3,7 +3,7 @@ import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageScene } from '~/lib/stageLink'
 import { BOARD } from '~/lib/stageMotion'
 import { stageLeaders, type Side } from '~/utils/stageHighlights'
-import { leadingSide, rowShare, stageSets, stageTeamRows } from '~/utils/stagePresentation'
+import { audienceRows, leadingSide, rowShare, stageSets } from '~/utils/stagePresentation'
 
 /** Figures painted on the floor. Everything grows out of the net, home to the left. */
 const props = defineProps<{
@@ -15,7 +15,7 @@ const SIDES: readonly Side[] = ['home', 'away']
 
 const sets = computed(() => stageSets(props.match).filter(set => set.home + set.away > 0))
 
-const rows = computed(() => (props.analytics ? stageTeamRows(props.match, props.analytics) : []))
+const rows = computed(() => (props.analytics ? audienceRows(props.match, props.analytics) : []))
 
 const LEADERS = 4
 const heading = computed(() => {

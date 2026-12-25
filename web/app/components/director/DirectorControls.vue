@@ -9,7 +9,6 @@ const props = defineProps<{
   status: DirectorStatusState
   nextLabel: string
   asked: boolean
-  canOpen: boolean
   /** A live source is on, not the match played back. */
   live?: boolean
 }>()
@@ -37,9 +36,11 @@ const loading = computed(() => clip.value.state === 'loading' || waiting.value)
 const button = computed(() => {
   if (!link.connected.value) {
     if (!props.asked) return { title: '播出', note: '確認大螢幕中', warn: false }
-    return props.canOpen
-      ? { title: '開啟大螢幕', note: '開好就能播出', warn: false }
-      : { title: '大螢幕未開啟', note: '要在同一台電腦上開啟', warn: false }
+    return {
+      title: already.value ? '已在預演' : '預演',
+      note: already.value ? '大螢幕還沒開，只有你看得到' : props.nextLabel,
+      warn: false,
+    }
   }
   if (waiting.value) return { title: '等影片載入', note: '載好會自動播出', warn: true }
   if (clip.value.state === 'failed')
@@ -56,7 +57,7 @@ const button = computed(() => {
     warn: false,
   }
 })
-const off = computed(() => !link.connected.value && (!props.asked || !props.canOpen))
+const off = computed(() => !link.connected.value && !props.asked)
 /** Layers are drawn from the analysis, which a live picture does not have yet. */
 const onReplay = computed(() => {
   const kind = props.desk.air.value?.kind

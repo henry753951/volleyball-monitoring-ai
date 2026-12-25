@@ -4,7 +4,7 @@ import { useMediaQuery } from '@vueuse/core'
 import { readState } from '~/lib/readState'
 import { openStageWindow, raiseStageWindow } from '~/lib/stageWindow'
 import { directorBoards, directorReturnPath, sceneLabel } from '~/utils/directorScenes'
-import { stageLeaders, stageMoments, stageSheets } from '~/utils/stageHighlights'
+import { namedPoints, stageLeaders, stageMoments, stageSheets } from '~/utils/stageHighlights'
 import { playableRallies } from '~/utils/stagePresentation'
 
 definePageMeta({ layout: false })
@@ -39,7 +39,14 @@ const leaders = computed(() =>
 )
 const boards = computed(() =>
   match.value
-    ? directorBoards(match.value, analytics.data.value, sheet.value, setNumber.value, leaders.value)
+    ? directorBoards(
+        match.value,
+        analytics.data.value,
+        sheet.value,
+        setNumber.value,
+        leaders.value,
+        namedPoints(moments.value),
+      )
     : [],
 )
 const nextLabel = computed(() =>
@@ -68,8 +75,8 @@ function raiseStage() {
 const canOpen = useMediaQuery('(any-pointer: fine)', { ssrWidth: 1280 })
 
 function take() {
-  if (link.connected.value) desk.take()
-  else if (canOpen.value && asked.value) void openStage()
+  // Without a big screen the monitor on the right plays it, with every move.
+  if (link.connected.value || asked.value) desk.take()
 }
 const layers = useAiLayers()
 const panelOpen = ref(false)
@@ -94,7 +101,7 @@ function chooseLatest() {
 }
 useDirectorKeys({
   take,
-  live: () => link.connected.value && desk.take({ kind: 'live' }),
+  live: () => (link.connected.value || asked.value) && desk.take({ kind: 'live' }),
   board: index => {
     const board = boards.value[index]
     if (board && !board.empty) desk.choose(board.scene)
@@ -158,7 +165,6 @@ useDirectorKeys({
           :status="status"
           :next-label="nextLabel"
           :asked="asked"
-          :can-open="canOpen"
           :live="match ? liveCaptureId(match) !== null : false"
           @take="take"
         >

@@ -30,7 +30,7 @@ describe('what a person should look at', () => {
   it('names the reason, but not for the newest rally or for what a person decided', () => {
     expect([...reviewReasons(rallies)]).toEqual([
       ['r2', '不知道誰得分'],
-      ['r3', '得分是推測的'],
+      ['r3', '看不到誰發下一球，是看球員慶祝判的'],
       ['r5', '沒抓到擊球'],
     ])
   })
@@ -41,6 +41,13 @@ describe('what a person should look at', () => {
     expect(nextToReview([rally(1)], 'r1')).toBeNull()
   })
   it('says who gave the point', () => {
-    expect(rallies.map(pointSource)).toEqual(['AI 判斷', '', 'AI 推測', '人工改的', 'AI 判斷', ''])
+    expect(rallies.map(pointSource)).toEqual([
+      '看下一球由誰發球',
+      '',
+      '看哪隊在慶祝',
+      '人工改的',
+      '看下一球由誰發球',
+      '',
+    ])
   })
 })

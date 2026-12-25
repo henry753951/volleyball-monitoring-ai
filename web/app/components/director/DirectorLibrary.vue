@@ -2,6 +2,8 @@
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import type { DirectorBoard } from '~/utils/directorScenes'
+import { pointReasons } from '~/utils/pointReason'
+import { fitsFilter, rallyStories, STORY_FILTERS, type StoryFilter } from '~/utils/rallyStory'
 import type { StageLeader, StageMoment, StageSheet } from '~/utils/stageHighlights'
 
 /**
@@ -22,7 +24,37 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ latest: []; retry: [] }>()
 const { cueState, pick } = props.desk
-const enabled = computed(() => new Set(props.playable.map(rally => rally.id)))
+const stories = computed(() => rallyStories(props.match, props.analytics))
+const reasons = computed(() => pointReasons(props.match, props.analytics))
+const names = computed(() => ({
+  home: props.match.teams[0]?.name ?? '',
+  away: props.match.teams[1]?.name ?? '',
+}))
+const setTabs = computed(() =>
+  props.sheets.map(sheet => ({
+    value: String(sheet.setNumber),
+    label: `第 ${sheet.setNumber} 局`,
+    count: result(sheet),
+  })),
+)
+const setTab = computed({
+  get: () => String(props.desk.setNumber.value ?? props.sheets.at(-1)?.setNumber ?? ''),
+  set: value => (props.desk.setNumber.value = Number(value)),
+})
+const filter = ref<StoryFilter>('all')
+const filterTab = computed({
+  get: () => filter.value as string,
+  set: value => (filter.value = value as StoryFilter),
+})
+const listed = computed(() =>
+  stories.value.filter(
+    story => String(story.setNumber) === setTab.value && fitsFilter(story, filter.value),
+  ),
+)
+const nextRally = computed(() => {
+  const next = props.desk.next.value
+  return next.kind === 'rally' ? next.rallyId : null
+})
 const cueOf = (item: DirectorBoard) => {
   const state = cueState(item.scene)
   // A split screen stays the same tile, whatever is in its halves.
@@ -34,7 +66,7 @@ const cueOf = (item: DirectorBoard) => {
 }
 const result = (sheet: StageSheet) => {
   const last = sheet.points.at(-1)
-  return last ? `${last.home} : ${last.away}` : ''
+  return last ? `${last.home}:${last.away}` : ''
 }
 </script>
 
@@ -58,23 +90,38 @@ const result = (sheet: StageSheet) => {
 
     <div class="zone zone--match">
       <h2>
-        每一球<small>點一下預備，再點一下播出</small>
+        <UiTabs
+          v-if="sheets.length"
+          v-model="setTab"
+          as="filter"
+          variant="line"
+          :options="setTabs"
+          aria-label="哪一局"
+        />
         <UiButton v-if="playable.length" variant="secondary" @click="emit('latest')"
           >最新一球</UiButton
         >
       </h2>
+      <UiTabs
+        v-if="sheets.length"
+        v-model="filterTab"
+        class="zone__filter"
+        as="filter"
+        :options="STORY_FILTERS"
+        fill
+        aria-label="篩選"
+      />
       <div class="zone__list">
-        <section v-for="sheet in sheets" :key="sheet.setNumber" class="set">
-          <h3>
-            第 {{ sheet.setNumber }} 局<b>{{ result(sheet) }}</b>
-          </h3>
-          <Scoresheet
-            :points="sheet.points"
-            :enabled="enabled"
-            :state="id => cueState({ kind: 'rally', rallyId: id })"
-            @pick="pick({ kind: 'rally', rallyId: $event })"
-          />
-        </section>
+        <WatchRallyList
+          v-if="listed.length"
+          :stories="listed"
+          :names="names"
+          :reasons="reasons"
+          :current="nextRally"
+          :state="id => cueState({ kind: 'rally', rallyId: id })"
+          @pick="pick({ kind: 'rally', rallyId: $event })"
+        />
+        <UiState v-else-if="sheets.length" compact title="這一局沒有這種球" />
         <UiState
           v-if="!sheets.length"
           compact
@@ -161,24 +208,12 @@ const result = (sheet: StageSheet) => {
   padding: 4px var(--s3);
   gap: 0;
 }
-.set h3 {
-  display: flex;
-  gap: var(--s3);
-  margin: 0;
-  padding: 2px 0 6px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  font-weight: var(--weight);
+.zone--match > h2 {
+  height: 44px;
 }
-.set b {
-  color: var(--text);
-  font-family: var(--figures);
-}
-.set + .set {
-  margin-top: var(--s3);
-}
-.zone--match {
-  --sheet-box: 62px;
+.zone__filter {
+  flex: none;
+  margin-bottom: var(--s2);
 }
 .zone--extras :deep(.kinds) {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -195,6 +230,12 @@ const result = (sheet: StageSheet) => {
 }
 .zone--extras :deep(.players) {
   grid-template-columns: minmax(0, 1fr);
+}
+/* A low window needs the room for the rallies. */
+@media (max-height: 640px) {
+  .zone__filter {
+    display: none;
+  }
 }
 @media (max-aspect-ratio: 1 / 1) {
   .library {

@@ -13,15 +13,8 @@ import {
   type StagePictureMessage,
   type StageScene,
 } from '~/lib/stageLink'
-import type { CourtViewName } from '~/lib/courtCamera'
 import { STAGE_HEIGHT, STAGE_TIMES, STAGE_WIDTH } from '~/lib/stageMotion'
-import {
-  REEL_LABELS,
-  stageLeaders,
-  stageMoments,
-  stageSheets,
-  type StageMoment,
-} from '~/utils/stageHighlights'
+import { REEL_LABELS, stageLeaders, stageSheets, type StageMoment } from '~/utils/stageHighlights'
 import { scoreProgressText } from '~/utils/scoreProgress'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
 import {
@@ -86,17 +79,6 @@ provide(
   computed(() => (props.cue.scorebug ? props.cue.corner : 'left')),
 )
 const level = computed(() => props.level ?? 0)
-
-/* Every scene is either a picture or a place above the court. */
-const VIEWS: Partial<Record<StageScene['kind'], CourtViewName>> = {
-  card: 'intro',
-  split: 'board',
-  sets: 'board',
-  teams: 'board',
-  leaders: 'board',
-  flow: 'board',
-  player: 'player',
-}
 
 /* A replay or reel lies over the live picture. The newest is on top; the old one goes once it is
    covered or gone. One that is not on air yet waits here, loaded and invisible. */
@@ -253,6 +235,11 @@ function onLoad(id: number, change: { state?: StageClipState; progress?: number 
   if (wanted.value?.id === id) settleWanted()
 }
 
+/** For `mirror`: the picture that goes, under the line that takes it away. */
+const leaving = useTemplateRef<Curtain>('leaving')
+const leavingPicture = useTemplateRef<HTMLCanvasElement>('leavingPicture')
+/** Until the first copy of the new picture has come from the big screen. */
+const COPY_LAG_MS = 220
 /** Where the line is past the score in the corner. */
 const cornerX = computed(() => (props.cue.corner === 'right' ? 1_872 : 460))
 const playedCurtains = () =>
@@ -279,7 +266,16 @@ async function go(next: StageScene, overlay: Overlay | null) {
   onAir.value = next
   shownId.value = overlay?.id ?? null
   moving.value = true
-  if (overlay) {
+  const seen = props.mirror && fromPicture && isPictureScene(next) ? copy.value?.canvas : null
+  if (seen && leaving.value && leavingPicture.value) {
+    // The desk has only one picture, so the old one is kept as a still and the line takes it away.
+    leavingPicture.value.getContext('2d')?.drawImage(seen, 0, 0, 480, 270)
+    leaving.value.set(1)
+    await new Promise(resolve => setTimeout(resolve, COPY_LAG_MS))
+    if (mine === turn) await leaving.value?.wipeOut(pastCorner)
+    if (mine === turn) leaving.value?.set(0)
+    turnOver()
+  } else if (overlay) {
     played.add(overlay.id)
     lastZ += 1
     overlays.value = overlays.value.map(item =>
@@ -351,15 +347,6 @@ watch(livePicture, async shown => {
 /** The scene as it is drawn. */
 const look = computed<StageScene>(() =>
   scene.value.kind === 'live' && !livePicture.value ? { kind: 'card' } : scene.value,
-)
-const view = ref<CourtViewName>('intro')
-watch(
-  look,
-  value => {
-    // Under a picture the camera stays where it is.
-    if (!isPictureScene(value)) view.value = VIEWS[value.kind] ?? 'intro'
-  },
-  { immediate: true },
 )
 onMounted(() => {
   const { scene: first } = props.cue
@@ -438,8 +425,9 @@ const playerPoints = computed(() => {
 const playerOnCourt = ref(false)
 const pose = computed<TeamsPose>(() => {
   switch (look.value.kind) {
+    // The card has the names on its own picture.
     case 'card':
-      return 'card'
+      return 'hidden'
     case 'player':
       return player.value?.teamId === props.match.teams[1]?.id ? 'away' : 'home'
     case 'sets':
@@ -466,23 +454,6 @@ const caption = computed(() => {
     delay: onLive ? (small.value ? (props.delayS ?? null) : delay.value) : null,
     score: onLive ? scoreProgressText(props.match) : null,
   }
-})
-
-/** The longest rally of the match, played on the floor while the teams are introduced. */
-const NO_FLIGHT: { x: number; y: number; at: number }[] = []
-const flight = computed(() => {
-  if (look.value.kind !== 'card' || !props.analytics) return NO_FLIGHT
-  const longest = stageMoments(props.match, props.analytics).toSorted(
-    (left, right) => right.contacts - left.contacts,
-  )[0]
-  return (props.analytics.action_events ?? [])
-    .filter(event => event.rally_id === longest?.rallyId)
-    .flatMap(event =>
-      event.route_start
-        ? [{ ...event.route_start, at: Number(event.anchor_time_us) / 1_000_000 }]
-        : [],
-    )
-    .toSorted((left, right) => left.at - right.at)
 })
 
 /** The big screen plays every newly analysed rally once; only it decides that. */
@@ -534,12 +505,12 @@ const label = computed(() => {
     case 'player':
       return player.value ? `#${player.value.jersey} ${player.value.name}` : '球員'
     case 'rally':
-      return `第 ${rally} 回合回放`
+      return `第 ${rally} 球回放`
     case 'reel':
       return REEL_LABELS[current.reel]
     case 'live':
       if (holdLive.value) return live.value ? '直播' : '正在連接直播'
-      return shownRally.value ? `比賽回放 第 ${rally} 回合` : '等待比賽畫面'
+      return shownRally.value ? `比賽回放 第 ${rally} 球` : '等待比賽畫面'
     default:
       return {
         card: '對戰卡',
@@ -556,6 +527,8 @@ watch(onAir, value => emit('scene', value), { immediate: true })
 
 /** The video the audience sees now, or the one behind the board. */
 function videoOnScreen() {
+  const footage = frame.value?.querySelector<HTMLVideoElement>('.matchup-scene video')
+  if (look.value.kind === 'card' && footage?.readyState) return footage
   const curtain = shownId.value === null ? liveCurtain.value : curtains.get(shownId.value)
   return (
     [...(curtain?.root?.querySelectorAll('video') ?? [])].findLast(
@@ -615,11 +588,9 @@ defineExpose({
         :frozen="small || level >= STAGE_LEVEL.calm"
       />
       <StageCourt
-        :view="view"
         :color="cue.colors[pose === 'away' ? 'away' : 'home']"
         :routes="routes"
-        :flight="flight"
-        :covered="isPictureScene(look) || (scene.kind === 'player' && !playerOnCourt)"
+        :covered="scene.kind !== 'player' || !playerOnCourt"
         :still="still"
         :calm="mirror || level >= STAGE_LEVEL.calm"
         :scale="scale"
@@ -634,6 +605,18 @@ defineExpose({
           :still="small"
           :style="{ '--kit': cue.colors[pose === 'away' ? 'away' : 'home'] }"
           @court="playerOnCourt = $event"
+        />
+        <StageMatchup
+          v-else-if="look.kind === 'card'"
+          key="card"
+          ref="matchup"
+          class="matchup-scene"
+          :match="match"
+          :analytics="analytics"
+          :still="still"
+          :mirror="mirror"
+          :picture="picture"
+          :calm="level >= STAGE_LEVEL.calm"
         />
         <StageSplit
           v-else-if="look.kind === 'split'"
@@ -726,6 +709,9 @@ defineExpose({
           @ended="ended(overlay.id)"
         />
       </StageCurtain>
+      <StageCurtain v-if="mirror" ref="leaving" hidden :style="{ zIndex: FIRST_Z }">
+        <canvas ref="leavingPicture" class="leaving" width="480" height="270" />
+      </StageCurtain>
       <StageTeams
         v-if="score"
         class="above"
@@ -752,6 +738,10 @@ defineExpose({
     'Archivo Variable', 'Noto Sans TC Variable', 'PingFang TC', 'Microsoft JhengHei', system-ui,
     sans-serif;
   font-variant-numeric: tabular-nums;
+}
+.leaving {
+  width: 100%;
+  height: 100%;
 }
 </style>
 

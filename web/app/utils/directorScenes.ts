@@ -2,11 +2,11 @@ import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageScene } from '~/lib/stageLink'
 import { REEL_LABELS, type StageLeader, type StageSheet } from './stageHighlights'
 import {
+  audienceRows,
   liveCaptureId,
   stagePlayer,
   stageScore,
   stageSets,
-  stageTeamRows,
   stageTeams,
 } from './stagePresentation'
 
@@ -29,12 +29,13 @@ export function directorBoards(
   sheet: StageSheet | null,
   setNumber: number,
   leaders: { home: StageLeader[]; away: StageLeader[] } | null,
+  points: { named: number; total: number; enough: boolean } = { named: 0, total: 0, enough: true },
 ): DirectorBoard[] {
   const teams = stageTeams(match)
   if (!teams) return []
   const results = stageSets(match)
   const score = stageScore(match, null)
-  const compared = analytics ? stageTeamRows(match, analytics) : []
+  const compared = analytics ? audienceRows(match, analytics) : []
   const spikes = compared.find(row => row.label === '殺球得分')
   const best = [...(leaders?.home ?? []), ...(leaders?.away ?? [])].toSorted(
     (left, right) => right.points - left.points,
@@ -77,8 +78,12 @@ export function directorBoards(
     {
       scene: { kind: 'leaders' },
       label: '得分排行',
-      detail: best ? `#${best.jersey} ${best.points} 分領先` : '還沒有得分紀錄',
-      empty: !best,
+      detail: !best
+        ? '還沒有得分紀錄'
+        : points.enough
+          ? `#${best.jersey} ${best.points} 分領先`
+          : `${points.total} 分只認得 ${points.named} 分是誰`,
+      empty: !best || !points.enough,
     },
   ]
 }

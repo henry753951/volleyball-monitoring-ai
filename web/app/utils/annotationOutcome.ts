@@ -1,3 +1,5 @@
+import { POINT_BASIS } from './rallyReview'
+
 interface OutcomeTeam {
   id: string
   name: string
@@ -29,11 +31,8 @@ export function annotationOutcomeLabel(input: {
         : null
   const sidePrefix =
     input.scoringCourtSide === 'left' ? '左側' : input.scoringCourtSide === 'right' ? '右側' : null
-  const note = !input.scoringBasis
-    ? ''
-    : input.scoringBasis === 'team_activity'
-      ? '（推測）'
-      : '（自動）'
+  const basis = input.scoringBasis && POINT_BASIS[input.scoringBasis]
+  const note = basis ? `（${basis}）` : ''
   return sidePrefix
     ? `${sidePrefix} ${teamLabel || sideLabel || '隊伍'} 得分${note}`
     : `${teamLabel || sideLabel || '得分隊'} 得分${note}`

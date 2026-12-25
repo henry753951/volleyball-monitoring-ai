@@ -11,6 +11,8 @@ const props = defineProps<{
   playing?: boolean
   /** What each point is based on. */
   reasons?: ReadonlyMap<string, PointReason>
+  /** For the desk: what is next and what is on air. */
+  state?: (rallyId: string) => { next: boolean; air: boolean }
 }>()
 const emit = defineEmits<{ pick: [rallyId: string] }>()
 const why = (story: RallyStory) => props.reasons?.get(story.rallyId)?.short ?? ''
@@ -38,11 +40,11 @@ onMounted(follow)
 </script>
 
 <template>
-  <ol ref="list" class="rallies">
+  <ol ref="list" class="rallies" :class="{ desk: state }">
     <li v-for="story in stories" :key="story.rallyId">
       <button
         type="button"
-        :class="story.side ?? 'open'"
+        :class="[story.side ?? 'open', state?.(story.rallyId)]"
         :disabled="!story.playable"
         :aria-current="current === story.rallyId || undefined"
         :aria-label="`第 ${story.ordinal} 球，${story.home} 比 ${story.away}，${what(story)}，${why(story)}`"
@@ -57,7 +59,7 @@ onMounted(follow)
           ><small>{{ why(story) || `第 ${story.ordinal} 球` }}</small></span
         >
         <AudioLines
-          v-if="current === story.rallyId"
+          v-if="current === story.rallyId && !state"
           class="rallies__now"
           :class="{ still: !playing }"
           :size="18"
@@ -179,6 +181,23 @@ onMounted(follow)
 }
 .rallies button:disabled {
   cursor: default;
+}
+.rallies.desk {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  column-gap: var(--s2);
+}
+.rallies.desk button {
+  min-height: 48px;
+  padding: 0 var(--s3);
+}
+.rallies button.next {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 2px var(--next);
+}
+.rallies button.air {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 2px var(--onair);
 }
 @media (hover: hover) {
   .rallies button:hover:not(:disabled, [aria-current]) {
