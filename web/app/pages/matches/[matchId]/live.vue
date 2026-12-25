@@ -1,222 +1,280 @@
 <script setup lang="ts">
-import { Play } from 'lucide-vue-next'
-import type { CoachRally } from '~/lib/coachDomain'
-import { DEFAULT_COLORS } from '~/lib/stageLink'
-import { MOMENT_LABELS, stageMoments, stageSheets } from '~/utils/stageHighlights'
+import { SkipBack, SkipForward } from 'lucide-vue-next'
+import { useLocalStorage } from '@vueuse/core'
+import { pointReasons } from '~/utils/pointReason'
+import {
+  fitsFilter,
+  rallyStories,
+  STORY_FILTERS,
+  storyTitle,
+  type StoryFilter,
+} from '~/utils/rallyStory'
 import { scoreProgressText } from '~/utils/scoreProgress'
-import { liveCaptureId, stageScore, stageSets } from '~/utils/stagePresentation'
+import {
+  liveCaptureId,
+  rallyClipUrl,
+  stageScore,
+  stageSets,
+  stageTeams,
+} from '~/utils/stagePresentation'
 
+/** The match in one place: the picture, how the set went, and every rally. A pick plays right here. */
 const route = useRoute()
 const matchId = computed(() => String(route.params.matchId))
 const coach = useCoachMatchState(matchId)
 const analytics = useCoachAnalytics(matchId, { refreshIntervalMs: 15_000, profile: 'summary' })
 const match = computed(() => coach.data.value?.match ?? null)
-
-const isLive = ref(false)
-const delay = ref<number | null>(null)
-const onAir = computed(() => match.value !== null && liveCaptureId(match.value) !== null)
-const playing = shallowRef<CoachRally | null>(null)
-/** The strip belongs to the match; the score of a replayed rally stands under its picture. */
+const teams = computed(() => (match.value ? stageTeams(match.value) : null))
+const names = computed(() => ({
+  home: teams.value?.home.name ?? '',
+  away: teams.value?.away.name ?? '',
+}))
 const score = computed(() => (match.value ? stageScore(match.value, null) : null))
-const replayed = computed(() =>
-  match.value && playing.value ? stageScore(match.value, playing.value, false) : null,
-)
 const sets = computed(() =>
   match.value ? stageSets(match.value).filter(set => set.home + set.away > 0) : [],
 )
-const note = computed(() => (isLive.value ? '直播' : onAir.value ? '連接中' : undefined))
-
-/** The replay goes on where it was when the coach comes back to this page. */
-const position = useState(`coach-live-position:${String(route.params.matchId)}`, () => 0)
-/** With the data saver no picture plays by itself, except what is on air. */
-const saver = useDataSaver()
-const layers = useAiLayers()
-const wanted = ref(false)
-const shows = computed(() => onAir.value || wanted.value || !saver.active.value)
-watch(playing, rally => {
-  if (rally) wanted.value = true
-})
-
-const sheets = computed(() => (match.value ? stageSheets(match.value) : []))
-const chosenSet = useMatchChoice('set', value => /^\d+$/.test(value))
-/** Without a choice the sheet shows the last set, like the points under the picture. */
-const shownSet = computed({
-  get: () => {
-    if (sheets.value.some(item => String(item.setNumber) === chosenSet.value))
-      return chosenSet.value!
-    return String(sheets.value.at(-1)?.setNumber ?? 1)
-  },
-  set: value => (chosenSet.value = value),
-})
-const setTabs = computed(() =>
-  sheets.value.map(item => ({ value: String(item.setNumber), label: `第 ${item.setNumber} 局` })),
+const captureId = computed(() => (match.value ? liveCaptureId(match.value) : null))
+const startedAt = computed(
+  () => match.value?.captures.find(item => item.id === captureId.value)?.started_at ?? null,
 )
-const sheet = computed(
-  () => sheets.value.find(item => String(item.setNumber) === shownSet.value) ?? null,
+const stories = computed(() => (match.value ? rallyStories(match.value, analytics.data.value) : []))
+const reasons = computed(() =>
+  match.value ? pointReasons(match.value, analytics.data.value) : new Map(),
 )
-const finished = computed(
+
+/* What was picked is in the address, so a link and the way back show the same rally. */
+const picked = useMatchChoice('rally')
+const current = computed(() => stories.value.find(story => story.rallyId === picked.value) ?? null)
+/** Nothing picked: the live picture, or the first rally of a match that is over. */
+const shown = computed(
   () =>
-    new Set(
-      (match.value?.rallies ?? [])
-        .filter(rally => rally.submission.analysis?.status === 'completed')
-        .map(rally => rally.id),
-    ),
+    current.value ??
+    (captureId.value ? null : (stories.value.find(story => story.playable) ?? null)),
 )
-/** The newest rally whose analysis came in while the page was open. */
-const announced = shallowRef<CoachRally | null>(null)
-const ANNOUNCED_MS = 60_000
-let announcedTimer: ReturnType<typeof setTimeout> | undefined
-let known: Set<string> | null = null
-const present = usePresentAnswer(coach.lastUpdatedAt)
-watch(
-  [finished, present],
-  ([ids, now]) => {
-    if (!match.value || !now) return
-    const before = known
-    known = ids
-    if (!before) return
-    const fresh = match.value.rallies
-      .filter(rally => ids.has(rally.id) && !before.has(rally.id))
-      .toSorted(
-        (left, right) =>
-          left.display_set_number - right.display_set_number ||
-          left.display_ordinal - right.display_ordinal,
-      )
-      .at(-1)
-    if (!fresh) return
-    announced.value = fresh
-    clearTimeout(announcedTimer)
-    announcedTimer = setTimeout(() => (announced.value = null), ANNOUNCED_MS)
+const asked = ref(0)
+const setChoice = useMatchChoice('set', value => /^\d+$/.test(value))
+const newest = computed(() => stories.value.at(-1)?.setNumber ?? 1)
+const setNumber = computed({
+  get: () => {
+    const chosen = Number(setChoice.value)
+    if (stories.value.some(story => story.setNumber === chosen)) return chosen
+    return shown.value?.setNumber ?? newest.value
   },
-  { immediate: true },
-)
-onBeforeUnmount(() => clearTimeout(announcedTimer))
-const RECENT = 6
-const recent = computed(() =>
-  match.value && analytics.data.value
-    ? stageMoments(match.value, analytics.data.value).slice(-RECENT).toReversed()
-    : [],
-)
-const replay = (rallyId: string) => ({
-  path: `/matches/${matchId.value}/replay/${rallyId}`,
-  query: { from: 'live' },
+  set: value => (setChoice.value = String(value)),
 })
-const open = (rallyId: string) => navigateTo(replay(rallyId))
-const side = useTemplateRef<HTMLElement>('side')
-useKeptScroll(`live:${matchId.value}`, side)
+const filterChoice = useMatchChoice('show', value =>
+  STORY_FILTERS.some(item => item.value === value && value !== 'all'),
+)
+const filter = computed({
+  get: () => (filterChoice.value ?? 'all') as StoryFilter,
+  set: value => (filterChoice.value = value === 'all' ? null : value),
+})
+const inSet = computed(() => stories.value.filter(story => story.setNumber === setNumber.value))
+const filters = computed(() =>
+  STORY_FILTERS.map(item => ({
+    ...item,
+    // Unknown is not zero.
+    count:
+      item.value === 'all' || !analytics.data.value
+        ? undefined
+        : inSet.value.filter(story => fitsFilter(story, item.value)).length,
+  })),
+)
+const listed = computed(() => inSet.value.filter(story => fitsFilter(story, filter.value)))
+const matching = computed(() =>
+  filter.value === 'all' ? null : new Set(listed.value.map(story => story.rallyId)),
+)
+
+function play(rallyId: string) {
+  picked.value = rallyId
+  const story = stories.value.find(item => item.rallyId === rallyId)
+  if (story && story.setNumber !== setNumber.value) setNumber.value = story.setNumber
+  asked.value += 1
+}
+/** Along the filter, over the end of a set. */
+const line = computed(() =>
+  stories.value.filter(story => story.playable && fitsFilter(story, filter.value)),
+)
+function neighbour(by: -1 | 1) {
+  const at = line.value.findIndex(story => story.rallyId === shown.value?.rallyId)
+  return at < 0 ? null : (line.value[at + by] ?? null)
+}
+const before = computed(() => neighbour(-1))
+const after = computed(() => neighbour(1))
+const goesOn = useLocalStorage('vollyai-plays-on', true, { initOnMounted: true })
+function ended() {
+  if (goesOn.value && after.value) play(after.value.rallyId)
+}
+// The next one is here before this one ends.
+watch(after, story => {
+  const rally = match.value?.rallies.find(item => item.id === story?.rallyId)
+  if (!rally) return
+  prefetchRallyReplay(rally.id)
+  const url = rallyClipUrl(rally)
+  if (url) prefetchClips([url], 'next')
+})
+
+const playing = ref(false)
+const running = ref(false)
+const delay = ref<number | null>(null)
+function goLive() {
+  picked.value = null
+  setChoice.value = null
+}
+watch(shown, () => (playing.value = false))
+
+const player = useTemplateRef<{ toggle: () => void; step: (by: -1 | 1) => void }>('player')
+const OWN =
+  'input, textarea, select, [role="slider"], [role="tab"], [role="dialog"], [contenteditable="true"]'
+function onKey(event: KeyboardEvent) {
+  if (event.metaKey || event.ctrlKey || event.altKey) return
+  const target = event.target as Element | null
+  if (target?.closest?.(OWN)) return
+  if (event.code === 'Space' && target?.closest?.('a, button')) return
+  const actions: Record<string, () => void> = {
+    Space: () => player.value?.toggle(),
+    ArrowLeft: () => player.value?.step(-1),
+    ArrowRight: () => player.value?.step(1),
+    ArrowUp: () => before.value && play(before.value.rallyId),
+    ArrowDown: () => after.value && play(after.value.rallyId),
+  }
+  const action = actions[event.code]
+  if (!action) return
+  event.preventDefault()
+  action()
+}
+onMounted(() => document.addEventListener('keydown', onKey))
+onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
 </script>
 
 <template>
-  <section class="live-page">
-    <h1 class="page-heading" tabindex="-1">現場</h1>
-    <template v-if="match">
-      <MatchScoreStrip
-        v-if="score"
-        :score="score"
-        :sets="sets"
-        :note="note"
-        :live="isLive"
-        :in-play="onAir"
-        :delay-s="isLive ? delay : null"
-        :progress="onAir ? scoreProgressText(match) : null"
-      />
-      <div class="live-page__body">
-        <div class="watch">
-          <div class="watch__video surface-dark">
-            <StageLive
-              v-if="shows"
-              v-model:position="position"
-              :match="match"
-              :overlay="{
-                match,
-                analytics: analytics.data.value,
-                layers: layers.layers.value,
-                colors: DEFAULT_COLORS,
-                level: 0,
-              }"
-              @live="isLive = $event"
-              @delay="delay = $event"
-              @rally="playing = $event"
-            />
-            <button v-else type="button" class="watch__start" @click="wanted = true">
-              <Play :size="30" fill="currentColor" /><span>播放比賽回放</span>
-            </button>
-          </div>
-          <div class="watch__under">
-            <UiButton v-if="announced" role="status" :to="replay(announced.id)"
-              >第 {{ announced.display_ordinal }} 回合分析完成，看回放</UiButton
-            >
-            <p v-else-if="playing && replayed" class="watch__which">
-              回放<b>第 {{ playing.display_set_number }} 局 第 {{ playing.display_ordinal }} 球</b
-              ><em>{{ replayed.home.points }}:{{ replayed.away.points }}</em>
-            </p>
-            <label class="watch__ai"
-              >AI 圖層<UiSwitch v-model="layers.on.value" aria-label="AI 圖層"
-            /></label>
-            <AiExplain />
-          </div>
-          <UiSkeleton
-            v-if="analytics.pending.value"
-            class="recent"
-            :count="3"
-            label="載入最近的得分"
-          />
-          <template v-else-if="recent.length"
-            ><h2 id="recent-points">最近得分</h2>
-            <ol class="recent" aria-labelledby="recent-points">
-              <li v-for="moment in recent" :key="`${moment.rallyId}${moment.kind}`">
-                <UiRow
-                  :to="replay(moment.rallyId)"
-                  :number="moment.player?.jersey"
-                  :title="moment.player?.name ?? match.teams[moment.side === 'home' ? 0 : 1]?.name"
-                  :sub="`第 ${moment.setNumber} 局 · ${MOMENT_LABELS[moment.kind]}`"
-                  :edge="`var(--${moment.side})`"
-                  :chevron="false"
-                  ><template #trail
-                    ><em>{{ moment.points.home }}:{{ moment.points.away }}</em></template
-                  ></UiRow
-                >
-              </li>
-            </ol></template
+  <section class="watch">
+    <h1 class="page-heading" tabindex="-1">比賽</h1>
+    <template v-if="match && score">
+      <div class="watch__main">
+        <WatchRallyPlayer
+          v-if="shown"
+          ref="player"
+          class="watch__picture"
+          :match="match"
+          :rally-id="shown.rallyId"
+          :asked="asked"
+          from="live"
+          @ended="ended"
+          @playing="playing = $event"
+        >
+          <template v-if="captureId" #corner
+            ><UiButton variant="secondary" @click="goLive"
+              ><i class="watch__dot" />回直播</UiButton
+            ></template
           >
+          <template #bar>
+            <UiIconButton label="上一球" :disabled="!before" @click="before && play(before.rallyId)"
+              ><SkipBack :size="19"
+            /></UiIconButton>
+            <UiIconButton label="下一球" :disabled="!after" @click="after && play(after.rallyId)"
+              ><SkipForward :size="19"
+            /></UiIconButton>
+            <label class="watch__on"
+              ><UiSwitch v-model="goesOn" aria-label="播完接下一球" /><span
+                >接著播下一球</span
+              ></label
+            >
+          </template>
+        </WatchRallyPlayer>
+        <WatchLivePlayer
+          v-else-if="captureId"
+          ref="player"
+          class="watch__picture"
+          :capture-id="captureId"
+          :started-at="startedAt"
+          :stories="stories"
+          @live="running = $event"
+          @delay="delay = $event"
+        >
+          <template #delay
+            ><span v-if="running && delay" class="watch__quiet"
+              >延遲 {{ delay.toFixed(1) }} 秒</span
+            ></template
+          >
+          <template #bar
+            ><span class="watch__quiet watch__progress">{{
+              scoreProgressText(match)
+            }}</span></template
+          >
+        </WatchLivePlayer>
+        <UiState v-else class="watch__picture" title="還沒有回合" line="比賽開始後會出現在這裡。" />
+
+        <div v-if="shown" class="watch__story" :class="shown.side ?? 'open'">
+          <p>
+            <b>第 {{ shown.setNumber }} 局 第 {{ shown.ordinal }} 球</b
+            ><em>{{ shown.home }}:{{ shown.away }}</em
+            ><strong
+              >{{ storyTitle(shown, names)
+              }}<template v-if="shown.player">
+                · {{ shown.player.jersey }} {{ shown.player.name }}</template
+              ></strong
+            >
+          </p>
+          <p v-if="reasons.get(shown.rallyId)" class="watch__why">
+            為什麼：{{ reasons.get(shown.rallyId)!.who
+            }}<template v-if="reasons.get(shown.rallyId)!.how"
+              >。{{ reasons.get(shown.rallyId)!.how }}</template
+            >。
+          </p>
         </div>
-        <aside v-if="sheet" ref="side" aria-label="回合">
-          <div class="live-page__sets">
-            <UiTabs
-              v-model="shownSet"
-              as="filter"
-              variant="line"
-              :options="setTabs"
-              aria-label="選擇局"
-            />
-          </div>
-          <Scoresheet
-            :points="sheet.points"
-            :enabled="finished"
-            :state="id => ({ current: id === playing?.id })"
-            @pick="open"
-          />
-        </aside>
-        <aside v-else aria-label="回合">
-          <UiState title="還沒有回合" line="標好第一個回合後，會出現在這裡。" />
-        </aside>
+        <WatchSetFlow
+          class="watch__flow"
+          :stories="inSet"
+          :names="names"
+          :current="shown?.rallyId"
+          :matching="matching"
+          @pick="play"
+        />
       </div>
+
+      <aside class="watch__side" aria-label="回合">
+        <WatchScoreboard
+          v-model="setNumber"
+          class="watch__board"
+          :score="score"
+          :sets="sets"
+          :playing="captureId ? newest : null"
+        />
+        <UiTabs
+          v-model="filter"
+          class="watch__filter"
+          as="filter"
+          variant="line"
+          :options="filters"
+          aria-label="篩選回合"
+        />
+        <div class="watch__list">
+          <WatchRallyList
+            v-if="listed.length"
+            :stories="listed"
+            :names="names"
+            :reasons="reasons"
+            :current="shown?.rallyId"
+            :playing="playing"
+            @pick="play"
+          />
+          <UiState v-else compact title="這一局沒有這種球" />
+        </div>
+      </aside>
     </template>
     <UiState
       v-else-if="coach.error.value"
       kind="error"
-      title="場次讀不到"
+      title="比賽讀不到"
       :line="coach.error.value.message"
       :error="coach.error.value"
       :retrying="coach.refreshing.value"
       @retry="coach.refresh"
     />
     <template v-else-if="coach.pending.value">
-      <div class="surface-dark live-page__strip"><UiSkeleton shape="strip" /></div>
-      <div class="live-page__body">
-        <div class="watch"><div class="watch__video" /></div>
-        <aside><UiSkeleton shape="sheet" :count="30" class="live-page__boxes" /></aside>
-      </div>
+      <div class="watch__main"><div class="watch__picture watch__empty" /></div>
+      <aside class="watch__side"><UiSkeleton :count="10" row="54px" /></aside>
     </template>
     <UiState v-else title="找不到場次" line="它可能已經刪除。">
       <UiButton to="/">回場次列表</UiButton>
@@ -225,164 +283,152 @@ useKeptScroll(`live:${matchId.value}`, side)
 </template>
 
 <style scoped>
-.live-page {
+.watch {
   height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 29vw, 400px);
+}
+.watch > :only-child,
+.watch > h1 + :last-child:nth-child(2) {
+  grid-column: 1 / -1;
+}
+.watch__main {
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
 }
-.live-page__strip {
-  height: 84px;
-  flex: none;
-  display: grid;
-  align-items: center;
-  background: var(--surface);
-}
-.live-page__boxes {
-  padding-top: 60px;
-}
-.live-page__body {
+.watch__picture {
   min-height: 0;
   flex: 1;
+}
+.watch__empty {
+  background: #000;
+}
+.watch__story {
+  --kit: var(--line-2);
+  flex: none;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(260px, 29vw, 380px);
+  gap: 2px;
+  margin: 0 var(--s4) var(--s3);
+  padding-left: var(--s3);
+  border-left: 3px solid var(--kit);
 }
-.watch {
-  min-height: 0;
+.watch__story.home {
+  --kit: var(--home);
+}
+.watch__story.away {
+  --kit: var(--away);
+}
+.watch__story p {
   display: flex;
-  flex-direction: column;
-}
-/* The whole picture is always visible; what is left of the height belongs to the list below. */
-.watch__video {
-  --feed-fit: contain;
-  --title-size: 34px;
-  position: relative;
-  width: 100%;
-  min-height: 0;
-  /* Score strip, line below, heading and two rows of points. */
-  max-height: calc(100dvh - var(--bar) - 84px - 56px - 152px);
-  flex: none;
-  aspect-ratio: 16 / 9;
-  background: var(--ink);
-}
-.watch__video :deep(.overlay),
-.watch__video :deep(video) {
-  object-fit: contain;
-}
-.watch__video :deep(.live p) {
-  font-size: var(--text-lg);
-}
-.watch__video :deep(.live .live__lost) {
-  inset: auto 0 20px;
-  padding: 10px 20px;
-  font-size: var(--text-base);
-}
-.watch__start {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s3);
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--text-lg);
-  font-weight: var(--weight-strong);
-  cursor: pointer;
-}
-.watch__start:focus-visible {
-  outline-offset: -4px;
-}
-.watch__under {
-  height: 56px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  padding: 0 var(--s4);
-}
-.watch__ai {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  margin: 0 var(--s3) 0 auto;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-.watch__under p {
-  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--s3);
+  gap: 0 var(--s3);
   margin: 0;
+  line-height: 1.5;
+}
+.watch__story b {
   color: var(--text-2);
   font-size: var(--text-md);
+  font-weight: var(--weight);
 }
-.watch__under b {
-  color: var(--text);
-  font-weight: var(--weight-strong);
-}
-.watch em {
+.watch__story em {
   font-family: var(--figures);
-  font-size: var(--text-base);
+  font-size: var(--text-lg);
   font-style: normal;
   font-variant-numeric: tabular-nums;
   font-weight: var(--weight-figure);
 }
-.watch__under em {
-  color: var(--text);
-}
-.watch h2 {
-  flex: none;
-  margin: 0;
-  padding: 0 var(--s4) var(--s1);
-  color: var(--text-2);
-  font-size: var(--text-sm);
+.watch__story strong {
+  font-size: var(--text-base);
   font-weight: var(--weight-strong);
-  line-height: 1.5;
 }
-.recent {
-  min-height: 0;
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  align-content: start;
-  gap: 0 var(--s4);
-  margin: 0;
-  padding: 0 var(--s4) var(--s3);
-  overflow: hidden auto;
-  list-style: none;
+.watch__story .watch__why {
+  color: var(--text-2);
+  font-size: var(--text-md);
 }
-.recent li {
+.watch__flow {
+  flex: none;
+  padding: var(--s2) var(--s4) var(--s3);
   border-top: 1px solid var(--line);
 }
-.live-page aside {
+.watch__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--onair);
+}
+.watch__on {
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 var(--s2);
+  color: var(--text-2);
+  font-size: var(--text-md);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.watch__quiet {
+  color: var(--text-2);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight);
+}
+.watch__progress {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.watch__side {
   min-height: 0;
-  overflow: hidden auto;
-  padding: 0 var(--s4) var(--s4);
+  display: flex;
+  flex-direction: column;
   border-left: 1px solid var(--line);
 }
-.live-page__sets {
-  position: sticky;
-  z-index: var(--z-sticky);
-  top: 0;
-  margin: 0 calc(var(--s4) * -1) var(--s3);
-  padding: 0 2px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg);
+.watch__board {
+  flex: none;
+  padding: var(--s3) var(--s4) var(--s2);
 }
-@media (max-width: 860px) {
-  .live-page__body {
-    display: block;
-    overflow: hidden auto;
+.watch__filter {
+  flex: none;
+  padding: 0 var(--s1);
+  border-bottom: 1px solid var(--line);
+}
+.watch__list {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+/* A low window keeps the picture and the list; the course of the set needs room. */
+@media (max-height: 640px) {
+  .watch__flow {
+    display: none;
   }
-  .recent {
-    max-height: 180px;
+}
+@media (max-width: 1000px) {
+  .watch__on span {
+    display: none;
   }
-  .live-page aside {
-    overflow: visible;
-    border: 0;
+}
+@media (max-width: 760px) {
+  .watch {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .watch__picture {
+    height: calc(56vw + 116px);
+    flex: none;
+  }
+  .watch__side {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+  .watch__flow {
+    display: none;
   }
 }
 </style>

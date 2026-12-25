@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { knownHitsLine } from '~/utils/playerBoard'
+import { isEarned, rallyStories, type PointKind, type StoryFilter } from '~/utils/rallyStory'
 import { stageLeaders } from '~/utils/stageHighlights'
 import {
   leadingSide,
@@ -32,6 +33,33 @@ const rows = computed(() =>
   match.value && analytics.value ? stageTeamRows(match.value, analytics.value) : [],
 )
 const SIDES = ['home', 'away'] as const
+/** Where the points of each team came from. */
+const SOURCES: { kinds: PointKind[]; label: string; show?: StoryFilter; tone: string }[] = [
+  { kinds: ['spike'], label: '殺球得分', show: 'spike', tone: '100%' },
+  { kinds: ['ace'], label: '發球得分', show: 'ace', tone: '74%' },
+  { kinds: ['serve_error', 'spike_error'], label: '對方失誤', show: 'error', tone: '48%' },
+  { kinds: ['point'], label: '其他', tone: '26%' },
+]
+const sources = computed(() => {
+  if (!match.value || !analytics.value) return null
+  const stories = rallyStories(match.value, analytics.value)
+  return SIDES.map(side => {
+    const own = stories.filter(story => story.side === side)
+    return {
+      side,
+      name: match.value!.teams[side === 'home' ? 0 : 1]?.name ?? '',
+      total: own.length,
+      earned: own.filter(story => isEarned(story.kind)).length,
+      parts: SOURCES.map(source => ({
+        ...source,
+        count: own.filter(story => source.kinds.includes(story.kind)).length,
+      })),
+    }
+  }).filter(item => item.total)
+})
+const chosenSet = ref<number | null>(null)
+const openSet = (set: number | null) =>
+  set !== null && navigateTo({ path: `/matches/${matchId.value}/live`, query: { set } })
 const SHOWN_LEADERS = 6
 const leaders = computed(() => {
   if (!match.value || !analytics.value) return null
@@ -50,9 +78,46 @@ useKeptScroll(`${matchId.value}:stats`, page)
   <section ref="page" class="stats">
     <h1 class="page-heading" tabindex="-1">統計</h1>
     <template v-if="ready">
-      <MatchScoreStrip v-if="score" :score="score" :sets="sets" :in-play="inPlay" />
       <UiState v-if="!rows.length" title="還沒有統計" line="回合分析完成後會出現在這裡。" />
       <div v-else class="stats__body">
+        <div class="stats__top">
+          <WatchScoreboard
+            v-if="score"
+            v-model="chosenSet"
+            :score="score"
+            :sets="sets"
+            :playing="inPlay ? score.setNumber : null"
+            @update:model-value="openSet"
+          />
+          <section v-if="sources?.length" class="sources" aria-label="得分怎麼來的">
+            <h2>得分怎麼來的</h2>
+            <div
+              v-for="item in sources"
+              :key="item.side"
+              :style="{ '--kit': `var(--${item.side})` }"
+            >
+              <p>
+                <strong>{{ item.name }}</strong
+                ><span>{{ item.total }} 分裡，{{ item.earned }} 分是自己打下來的</span>
+              </p>
+              <div class="sources__bar">
+                <component
+                  :is="part.show ? 'a' : 'span'"
+                  v-for="part in item.parts.filter(entry => entry.count)"
+                  :key="part.label"
+                  :href="part.show ? `/matches/${matchId}/live?show=${part.show}` : undefined"
+                  :style="{ flexGrow: part.count, '--tone': part.tone }"
+                  @click.prevent="
+                    part.show &&
+                    navigateTo({ path: `/matches/${matchId}/live`, query: { show: part.show } })
+                  "
+                  ><i /><b>{{ part.count }}</b
+                  ><small>{{ part.label }}</small></component
+                >
+              </div>
+            </div>
+          </section>
+        </div>
         <ul class="compare" aria-label="兩隊比較">
           <li v-for="(row, index) in rows" :key="row.label">
             <em>{{ row.label }}</em>
@@ -75,7 +140,7 @@ useKeptScroll(`${matchId.value}:stats`, page)
         </ul>
 
         <template v-if="hasLeaders">
-          <h2>得分排行</h2>
+          <h2>球員得分</h2>
           <p v-if="known" class="stats__known">{{ known }}，其他的沒有算進來。</p>
           <div class="leaders">
             <ol v-for="side in SIDES" :key="side">
@@ -105,7 +170,6 @@ useKeptScroll(`${matchId.value}:stats`, page)
       @retry="retry"
     />
     <template v-else-if="pending">
-      <div class="surface-dark wait__strip"><UiSkeleton shape="strip" /></div>
       <div class="stats__body"><UiSkeleton :count="6" row="62px" /></div>
     </template>
     <UiState v-else title="找不到這場比賽" />
@@ -122,12 +186,6 @@ useKeptScroll(`${matchId.value}:stats`, page)
   max-width: 1080px;
   margin: 0 auto;
   padding: var(--s3) var(--s5) var(--s6);
-}
-.wait__strip {
-  height: 91px;
-  box-sizing: border-box;
-  padding: var(--s3) var(--s5);
-  background: var(--bg);
 }
 .compare,
 .leaders ol {
@@ -228,6 +286,68 @@ useKeptScroll(`${matchId.value}:stats`, page)
   display: flex;
   align-items: center;
   color: var(--text-2);
+}
+.stats__top {
+  display: grid;
+  grid-template-columns: minmax(300px, 2fr) 3fr;
+  align-items: start;
+  gap: var(--s6);
+  padding: var(--s4) 0 var(--s5);
+}
+.sources h2 {
+  margin: 0 0 var(--s3);
+  font-size: var(--text-md);
+}
+.sources > div + div {
+  margin-top: var(--s4);
+}
+.sources p {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s3);
+  margin: 0 0 6px;
+}
+.sources p span {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.sources__bar {
+  display: flex;
+  gap: 2px;
+}
+.sources__bar > * {
+  min-width: 58px;
+  display: grid;
+  flex-basis: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+.sources i {
+  height: 8px;
+  margin-bottom: 6px;
+  background: color-mix(in srgb, var(--kit) var(--tone), var(--surface-2));
+}
+.sources b {
+  font-family: var(--figures);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.sources small {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .sources a:hover small {
+    color: var(--text);
+    text-decoration: underline;
+  }
+}
+@media (max-width: 860px) {
+  .stats__top {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 /* The bars grow once out of the middle of the page. */
 @media (prefers-reduced-motion: no-preference) {

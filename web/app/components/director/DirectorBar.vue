@@ -20,8 +20,7 @@ watch(menu, () => (sure.value = false))
 
 const pages = computed(() =>
   [
-    { path: 'live', label: '現場' },
-    { path: 'rallies', label: '回合' },
+    { path: 'live', label: '比賽' },
     { path: 'players', label: '球員' },
     { path: 'stats', label: '統計' },
   ].map(page => ({ ...page, to: `/matches/${props.matchId}/${page.path}` })),

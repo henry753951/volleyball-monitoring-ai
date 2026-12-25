@@ -62,7 +62,7 @@ const activeEvent = computed(() => shown.value.find(event => event.id === active
 const activeText = computed(() => {
   const event = activeEvent.value
   return event
-    ? `第 ${event.rallyOrdinal} 回合 · ${event.actionLabel} · ${outcomeLabel(event)}`
+    ? `第 ${event.rallyOrdinal} 球 · ${event.actionLabel} · ${outcomeLabel(event)}`
     : null
 })
 const state = (event: CoachPlayerActionEvent) => ({
@@ -152,7 +152,7 @@ function zonePlace(zone: { column: number; row: number }) {
               }"
               role="button"
               tabindex="-1"
-              :aria-label="`第 ${event.rallyOrdinal} 回合${event.actionLabel}，${outcomeLabel(event)}，看影片`"
+              :aria-label="`第 ${event.rallyOrdinal} 球${event.actionLabel}，${outcomeLabel(event)}，看影片`"
               @pointerenter="hover(event)"
               @pointerleave="hover(null)"
               @pointerdown="hover(event)"
@@ -200,7 +200,7 @@ function zonePlace(zone: { column: number; row: number }) {
               :class="state(event)"
               role="button"
               tabindex="-1"
-              :aria-label="`第 ${event.rallyOrdinal} 回合${event.actionLabel}落點，${outcomeLabel(event)}，看影片`"
+              :aria-label="`第 ${event.rallyOrdinal} 球${event.actionLabel}落點，${outcomeLabel(event)}，看影片`"
               :style="{ '--hit': hitVar(event.actionKey) }"
               :cx="point(event.routeEnd!).x"
               :cy="point(event.routeEnd!).y"

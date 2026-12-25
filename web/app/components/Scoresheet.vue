@@ -14,7 +14,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ pick: [rallyId: string] }>()
 function describe(point: StagePoint) {
-  return `第 ${point.ordinal} 回合，${point.home} 比 ${point.away}，${point.contacts} 次觸球`
+  return `第 ${point.ordinal} 球，${point.home} 比 ${point.away}，${point.contacts} 次觸球`
 }
 
 const boxes = computed(() =>

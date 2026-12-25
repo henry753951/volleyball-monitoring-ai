@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import type { StageLayers, TeamColors } from '~/lib/stageLink'
-import { omeLiveManifestUrl } from '~/lib/omeLivePlayback'
 import { liveCaptureId, playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
 
 const props = defineProps<{
@@ -33,35 +32,15 @@ const emit = defineEmits<{
   picture: [value: boolean]
 }>()
 
-const RETRY_MS = 5_000
-const endpoints = usePublicEndpoints()
 const captureId = computed(() => liveCaptureId(props.match))
-const manifestUrl = ref<string | null>(null)
+const manifestUrl = useLiveManifest(captureId)
 const playing = ref(false)
 const played = ref(false)
-let retry: ReturnType<typeof setTimeout> | undefined
 
-async function open(id: string) {
-  const session = await useCoreDomain()
-    .captureSession(id)
-    .catch(() => null)
-  if (id !== captureId.value) return
-  if (session?.ingestPath)
-    manifestUrl.value = omeLiveManifestUrl(endpoints.liveHlsBaseUrl.value, session.ingestPath)
-  else retry = setTimeout(() => void open(id), RETRY_MS)
-}
-watch(
-  captureId,
-  id => {
-    clearTimeout(retry)
-    manifestUrl.value = null
-    playing.value = false
-    played.value = false
-    if (id && import.meta.client) void open(id)
-  },
-  { immediate: true },
-)
-onBeforeUnmount(() => clearTimeout(retry))
+watch(captureId, () => {
+  playing.value = false
+  played.value = false
+})
 function onPlaying(value: boolean) {
   playing.value = value
   if (value) played.value = true

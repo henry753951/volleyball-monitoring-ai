@@ -8,12 +8,14 @@ describe('way back in the match bar', () => {
   it('leads from a replay to the page it was opened from', () => {
     const parent = (query: Record<string, string>) =>
       barParent({ path: '/matches/m/replay/r', query })
-    expect(parent({ from: 'live' })).toEqual({ path: '/matches/m/live' })
-    expect(parent({ from: 'rallies', show: 'spike' })).toEqual({
-      path: '/matches/m/rallies',
-      query: { show: 'spike' },
+    const back = { path: '/matches/m/live', query: { rally: 'r' } }
+    expect(parent({ from: 'live' })).toEqual(back)
+    expect(parent({ from: 'live', show: 'spike' })).toEqual({
+      ...back,
+      query: { show: 'spike', rally: 'r' },
     })
-    expect(parent({})).toEqual({ path: '/matches/m/rallies' })
-    expect(parent({ from: '//evil.example' })).toEqual({ path: '/matches/m/rallies' })
+    expect(parent({ from: 'players' })).toEqual({ path: '/matches/m/players' })
+    expect(parent({})).toEqual(back)
+    expect(parent({ from: '//evil.example' })).toEqual(back)
   })
 })

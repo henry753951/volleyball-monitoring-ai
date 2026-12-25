@@ -28,7 +28,7 @@ function point(event: PointerEvent, hit: CoachPlayerActionEvent | null) {
   <section class="hits">
     <header>
       <h2>每一球</h2>
-      <span>點一下看影片</span>
+      <span>點一下，上面就播</span>
     </header>
     <div class="hits__rows">
       <UiRow
@@ -47,7 +47,7 @@ function point(event: PointerEvent, hit: CoachPlayerActionEvent | null) {
         /></template>
         <span class="hits__copy"
           ><b>{{ hit.actionLabel }}</b
-          ><span>第 {{ hit.rallyOrdinal }} 回合</span></span
+          ><span>第 {{ hit.setNumber }} 局 第 {{ hit.rallyOrdinal }} 球</span></span
         >
         <template #trail
           ><span class="hits__outcome" :data-outcome="hit.outcome">{{

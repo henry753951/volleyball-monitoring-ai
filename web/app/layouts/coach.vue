@@ -9,8 +9,7 @@ const page = computed(() => (matchId.value ? (route.path.split('/')[3] ?? '') : 
 const isReplay = computed(() => page.value === 'replay')
 /** These pages fill the screen and scroll inside; the others are one long sheet. */
 const fills = computed(
-  () =>
-    route.path === '/' || ['live', 'rallies', 'players', 'stats', 'replay'].includes(page.value),
+  () => route.path === '/' || ['live', 'players', 'stats', 'replay'].includes(page.value),
 )
 const needsWidth = computed(() => isReplay.value || page.value === 'players')
 
@@ -35,7 +34,7 @@ onBeforeUnmount(() => clearTimeout(focusTimer))
 </script>
 
 <template>
-  <div class="coach-shell">
+  <div class="coach-shell surface-dark">
     <PwaInstallBanner />
     <LandscapeGuard v-if="needsWidth" />
     <MatchBar v-if="matchId" :match-id="matchId" />

@@ -878,7 +878,18 @@ export async function getCoachMatchAnalytics(
             times.reduce((a, b) => (a > b ? a : b)) - times.reduce((a, b) => (a < b ? a : b)),
           ) + Number(rally.submission.clipPreRollUs ?? 0n)
         : null
-    const winning = winningHit(hits, winnerId, endUs)
+    const seen = winningHit(hits, winnerId, endUs)
+    // A person said that this attack was a point; nothing that was detected knows better.
+    const winning =
+      seen >= 0
+        ? seen
+        : hits.findLastIndex(
+            (hit, index) =>
+              hit.action_key === 'spike' &&
+              hit.result_key === 'success' &&
+              hit.team_id === winnerId &&
+              hits.slice(index + 1).every(later => later.team_id !== winnerId),
+          )
     return inferHitOutcomes(
       hits,
       // Hits a person judged keep their own statistics; only untouched rallies are filled in.

@@ -442,8 +442,8 @@ const touchDetail = (touch: ReplayTouch) =>
     <h1 class="page-heading" tabindex="-1">
       {{
         replay
-          ? `第 ${replay.rally.display_set_number} 局 第 ${replay.rally.display_ordinal} 回合`
-          : '回合回放'
+          ? `第 ${replay.rally.display_set_number} 局 第 ${replay.rally.display_ordinal} 球`
+          : '回放'
       }}
     </h1>
     <template v-if="replay || (pending && !error)">
@@ -504,7 +504,7 @@ const touchDetail = (touch: ReplayTouch) =>
                 size="lg"
                 class="replay__next"
                 @click="openRally(neighbours.next)"
-                ><Play :size="18" fill="currentColor" />下一回合</UiButton
+                ><Play :size="18" fill="currentColor" />下一球</UiButton
               >
             </div>
             <button
@@ -649,12 +649,10 @@ const touchDetail = (touch: ReplayTouch) =>
       :error="error"
       :retrying="pending"
       @retry="retry"
-      ><UiButton variant="secondary" :to="`/matches/${matchId}/rallies`"
-        >回合列表</UiButton
-      ></UiState
+      ><UiButton variant="secondary" :to="`/matches/${matchId}/live`">回比賽</UiButton></UiState
     >
     <UiState v-else title="找不到這個回合" line="它可能已經被重新標記。"
-      ><UiButton :to="`/matches/${matchId}/rallies`">回合列表</UiButton></UiState
+      ><UiButton :to="`/matches/${matchId}/live`">回比賽</UiButton></UiState
     >
   </section>
 </template>

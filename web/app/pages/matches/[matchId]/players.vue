@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import type { CoachRouteMapSideLabel } from '~/components/CoachBallRouteMap.vue'
 import { ROSTER_POSITION_OPTIONS } from '~/lib/rosterPositions'
+import { useLocalStorage } from '@vueuse/core'
+import { ChevronLeft, ChevronRight, SkipBack, SkipForward, UserRoundPen } from 'lucide-vue-next'
 import { provideIdentityAssignmentService } from '~/composables/useIdentityAssignmentService'
 import { formatActionTime, type CoachPlayerActionEvent } from '~/utils/coachPlayerActions'
 import { hitVar } from '~/utils/hitColors'
 import {
   byRally,
-  EMPTY_TALLY,
   hitKindLabel,
   hitKindOrder,
   hitLabels,
   hitsLine,
   hitsOfTrack,
   knownHitsLine,
-  shareOf,
   tallyByPlayer,
   tallyHits,
   toPlayerActionEvent,
@@ -42,8 +42,8 @@ const exportClips = computed(
     ),
 )
 
-// What the coach chose. Nothing chosen: the newest set and the first player of the home team.
-const setChoice = useMatchChoice('set', value => /^\d+$/.test(value))
+// What the coach chose. Nothing chosen: the whole match and the player who did the most.
+const setChoice = useMatchChoice('players-set', value => /^\d+$/.test(value))
 /** A link to a player shows that player, not the list or kind of hit that was open before. */
 const linked = { recall: !('player' in route.query) }
 const viewChoice = useMatchChoice(
@@ -81,31 +81,11 @@ const setNumbers = computed(() =>
     ]),
   ].toSorted((left, right) => left - right),
 )
-/**
- * The newest set when the page was opened, from the server and not from the copy on the device. A
- * set that starts later must not take the page away from somebody who reads.
- */
-const firstSet = ref<number | null>(null)
-const seenSets = reactive(new Set<number>())
-const present = usePresentAnswer(analyticsState.lastUpdatedAt)
-watch(
-  [setNumbers, present],
-  ([numbers, now]) => {
-    if (!now || firstSet.value !== null || !numbers.length) return
-    firstSet.value = numbers.at(-1)!
-    for (const number of numbers) seenSets.add(number)
-  },
-  { immediate: true },
-)
-const setNumber = computed(
-  () =>
-    [Number(setChoice.value), firstSet.value].find(
-      number => number !== null && setNumbers.value.includes(number),
-    ) ??
-    setNumbers.value.at(-1) ??
-    null,
-)
-watch(setNumber, number => number !== null && firstSet.value !== null && seenSets.add(number))
+/** Null is the whole match. */
+const setNumber = computed(() => {
+  const chosen = Number(setChoice.value)
+  return setNumbers.value.includes(chosen) ? chosen : null
+})
 /** Matches from before sets were recorded hold everything in one. */
 const withoutSets = computed(() => {
   const [only] = analytics.value?.sets ?? []
@@ -115,32 +95,23 @@ const withoutSets = computed(() => {
     Object.values(only!.team_points).some(points => points > 50)
   )
 })
-const setTabs = computed(() =>
-  setNumbers.value.map(number => {
-    const points = analytics.value?.sets.find(set => set.set_number === number)?.team_points
-    const [home, away] = teams.value
-    return {
-      value: String(number),
-      label: withoutSets.value ? '全場' : `第 ${number} 局`,
-      ...(points && home && away && !withoutSets.value
-        ? { count: `${points[home.id] ?? 0}:${points[away.id] ?? 0}` }
-        : {}),
-      // Came while the page was open and was not looked at yet.
-      ...(firstSet.value !== null && !seenSets.has(number) ? { dot: 'var(--next)' } : {}),
-    }
-  }),
-)
+const setTabs = computed(() => [
+  { value: 'all', label: '全場' },
+  ...(withoutSets.value || setNumbers.value.length < 2
+    ? []
+    : setNumbers.value.map(number => ({ value: String(number), label: `第 ${number} 局` }))),
+])
 const setTab = computed({
-  get: () => String(setNumber.value ?? ''),
-  set: value => (setChoice.value = value),
+  get: () => String(setNumber.value ?? 'all'),
+  set: value => (setChoice.value = value === 'all' ? null : value),
 })
+const inScope = (item: { set_number: number }) =>
+  setNumber.value === null || item.set_number === setNumber.value
 
 // Counted once per set, not once per row.
-const setHits = computed(() => hits.value.filter(hit => hit.set_number === setNumber.value))
+const setHits = computed(() => hits.value.filter(inScope))
 const tallies = computed(() => tallyByPlayer(setHits.value))
-const setTracks = computed(() =>
-  (analytics.value?.tracks ?? []).filter(track => track.set_number === setNumber.value),
-)
+const setTracks = computed(() => (analytics.value?.tracks ?? []).filter(inScope))
 const labels = computed(() => hitLabels(hits.value))
 const toEvent = (hit: MatchHit) => toPlayerActionEvent(hit, labels.value)
 const people = computed(() => trackedPeople(setHits.value, setTracks.value))
@@ -178,12 +149,14 @@ function leaveHit(back: boolean) {
   const { for: hit, ...query } = router.currentRoute.value.query
   void router.replace({ query: { ...query, ...(back ? { hit, view: undefined } : {}) } })
 }
-const views = computed(() => [
-  { value: 'players', label: '球員' },
-  { value: 'unnamed', label: '未指定', count: people.value.unnamed.length },
-  { value: 'teams', label: '隊伍' },
-])
-
+/** Points a player made alone: the attack or serve that won the rally. */
+const pointsOf = computed(() => {
+  const points = new Map<string, number>()
+  for (const hit of setHits.value)
+    if (hit.wins_rally && hit.roster_entry_id)
+      points.set(hit.roster_entry_id, (points.get(hit.roster_entry_id) ?? 0) + 1)
+  return points
+})
 const playersByTeam = computed(
   () =>
     new Map(
@@ -193,6 +166,10 @@ const playersByTeam = computed(
           .filter(player => player.team_id === team.id)
           .toSorted(
             (left, right) =>
+              (pointsOf.value.get(right.roster_entry_id) ?? 0) -
+                (pointsOf.value.get(left.roster_entry_id) ?? 0) ||
+              (tallies.value.get(right.roster_entry_id)?.total ?? 0) -
+                (tallies.value.get(left.roster_entry_id)?.total ?? 0) ||
               left.jersey_number.localeCompare(right.jersey_number, 'zh-Hant', { numeric: true }) ||
               left.name.localeCompare(right.name, 'zh-Hant'),
           ),
@@ -251,7 +228,7 @@ const subject = computed(() => {
       teamId,
       number: named?.jersey_number ?? '?',
       name: named?.name ?? '還不知道是誰',
-      note: [teamName(teamId), `第 ${track.value.rally_ordinal} 回合`].filter(Boolean).join(' · '),
+      note: [teamName(teamId), `第 ${track.value.rally_ordinal} 球`].filter(Boolean).join(' · '),
       hits: own,
     }
   }
@@ -292,14 +269,6 @@ const suggestion = computed(() => {
   return null
 })
 const subjectTally = computed(() => tallyHits(subject.value?.hits ?? []))
-/** Of the hits that somebody is known for, or a player would seem to have done less than they did. */
-const share = computed(() =>
-  shareOf(
-    subjectTally.value.total,
-    setHits.value.filter(hit => (view.value === 'teams' ? hitTeam(hit) : hit.roster_entry_id))
-      .length,
-  ),
-)
 const known = computed(() => knownHitsLine(setHits.value))
 
 const events = computed(() =>
@@ -311,20 +280,24 @@ const events = computed(() =>
         Number(BigInt(left.anchorTimeUs) - BigInt(right.anchorTimeUs)),
     ),
 )
-const kinds = computed(() => {
-  return Object.entries(subjectTally.value.counts)
-    .map(([key, count]) => ({ key, label: hitKindLabel(key), count }))
-    .toSorted((left, right) => hitKindOrder(left.key) - hitKindOrder(right.key))
-})
-const kindTabs = computed(() => [
-  { value: 'all', label: '全部', count: events.value.length },
-  ...kinds.value.map(kind => ({
-    value: kind.key,
-    label: kind.label,
-    count: kind.count,
-    dot: hitVar(kind.key),
-  })),
-])
+const kinds = computed(() =>
+  Object.entries(subjectTally.value.counts)
+    .map(([key, count]) => {
+      const own = events.value.filter(event => event.actionKey === key)
+      const won = own.filter(event => event.outcome === 'won').length
+      const lost = own.filter(event => event.outcome === 'lost').length
+      return {
+        key,
+        label: hitKindLabel(key),
+        count,
+        rate: won + lost > 2 ? Math.round((won / (won + lost)) * 100) : null,
+      }
+    })
+    .toSorted((left, right) => hitKindOrder(left.key) - hitKindOrder(right.key)),
+)
+const subjectPoints = computed(
+  () => (subject.value?.hits ?? []).filter(hit => hit.wins_rally).length,
+)
 /** A kind this player never played counts as "all", but is remembered for the next player. */
 const kind = computed({
   get: () => (kinds.value.some(item => item.key === action.value) ? action.value : 'all'),
@@ -338,38 +311,54 @@ const shownEvents = computed(() =>
     ? events.value
     : events.value.filter(event => event.actionKey === kind.value),
 )
-const outcome = computed(() => {
-  const won = shownEvents.value.filter(event => event.outcome === 'won').length
-  const lost = shownEvents.value.filter(event => event.outcome === 'lost').length
+/**
+ * Teams change ends, so every route is turned until the own team plays from left to right. Only
+ * then can the hits of two sets lie on one court.
+ */
+const turned = (point: { x: number; y: number } | null) =>
+  point && { x: 1 - point.x, y: 1 - point.y }
+const courtEvents = computed(() =>
+  shownEvents.value.map(event =>
+    event.courtSide === 'right'
+      ? { ...event, routeStart: turned(event.routeStart), routeEnd: turned(event.routeEnd) }
+      : event,
+  ),
+)
+const sideLabels = computed<{ left: CoachRouteMapSideLabel; right: CoachRouteMapSideLabel }>(() => {
+  const own = subject.value?.teamId ?? null
+  const label = (item: (typeof teams.value)[number] | undefined): CoachRouteMapSideLabel =>
+    item
+      ? {
+          teamShortName: item.shortName || item.name,
+          teamName: item.name,
+          tone: teams.value[1]?.id === item.id ? 'red' : 'blue',
+        }
+      : { teamShortName: '' }
   return {
-    won,
-    lost,
-    unknown: shownEvents.value.length - won - lost,
-    rate: won + lost ? Math.round((won / (won + lost)) * 100) : null,
+    left: label(teams.value.find(item => item.id === own) ?? teams.value[0]),
+    right: label(teams.value.find(item => item.id !== (own ?? teams.value[0]?.id))),
   }
 })
 
-/** Teams change ends between sets, so the side comes from the hits of this set. */
-const sideLabels = computed<{ left: CoachRouteMapSideLabel; right: CoachRouteMapSideLabel }>(() => {
-  const [home, away] = teams.value
-  let homeOnLeft = 0
-  for (const hit of setHits.value) {
-    const teamId = hitTeam(hit)
-    if (!home || !teamId || (hit.court_side !== 'left' && hit.court_side !== 'right')) continue
-    homeOnLeft += (teamId === home.id) === (hit.court_side === 'left') ? 1 : -1
-  }
-  const label = (
-    item: typeof home,
-    tone: 'blue' | 'red',
-    fallback: string,
-  ): CoachRouteMapSideLabel =>
-    item && homeOnLeft !== 0
-      ? { teamShortName: item.shortName || item.name, teamName: item.name, tone }
-      : { teamShortName: fallback }
-  return homeOnLeft >= 0
-    ? { left: label(home, 'blue', '左側'), right: label(away, 'red', '右側') }
-    : { left: label(away, 'red', '左側'), right: label(home, 'blue', '右側') }
-})
+/* A hit plays next to the court. */
+const playedId = ref<string | null>(null)
+const played = computed(
+  () => events.value.find(event => event.id === playedId.value) ?? shownEvents.value[0] ?? null,
+)
+const asked = ref(0)
+function play(event: CoachPlayerActionEvent) {
+  playedId.value = event.id
+  focusedId.value = null
+  asked.value += 1
+}
+const goesOn = useLocalStorage('vollyai-plays-on', true, { initOnMounted: true })
+/** From hit to hit, not through the whole rally: that is what a coach wants to see of a player. */
+const AFTER_S = 3.5
+function step(by: 1 | -1) {
+  const at = shownEvents.value.findIndex(event => event.id === played.value?.id)
+  const next = shownEvents.value[at + by]
+  if (next) play(next)
+}
 
 // The rally of a hit is only asked for when the hit is opened.
 const focusedId = ref<string | null>(null)
@@ -488,39 +477,58 @@ function openPlayer(id: string) {
   <section class="players">
     <h1 class="page-heading" tabindex="-1">球員</h1>
     <template v-if="analytics">
-      <div class="players__sets">
-        <UiTabs
-          v-if="setTabs.length"
-          v-model="setTab"
-          variant="line"
-          :options="setTabs"
-          aria-label="局數"
-        />
-        <p v-if="known" class="players__known">{{ known }}</p>
-      </div>
       <aside class="players__list" aria-label="球員名單">
-        <UiTabs v-model="view" fill :options="views" aria-label="名單" class="players__views" />
+        <header>
+          <UiTabs
+            v-if="setTabs.length > 1"
+            v-model="setTab"
+            fill
+            :options="setTabs"
+            as="filter"
+            aria-label="看哪一局"
+          />
+        </header>
         <div ref="list" class="players__scroll">
-          <template v-if="view === 'players'">
-            <section v-for="item in teams" :key="item.id">
-              <h2 :style="{ '--kit': kitOf(item.id) }">
-                <span>{{ item.name }}</span
-                ><small>擊球</small>
+          <template v-if="view !== 'unnamed'">
+            <section v-for="item in teams" :key="item.id" :style="{ '--kit': kitOf(item.id) }">
+              <h2>
+                <button
+                  type="button"
+                  :aria-pressed="view === 'teams' && team?.id === item.id"
+                  :class="{ 'is-active': view === 'teams' && team?.id === item.id }"
+                  @click="((teamChoice = item.id), (view = 'teams'))"
+                >
+                  {{ item.name }}<small>全隊</small>
+                </button>
+                <span>得分</span>
               </h2>
               <PlayersPlayerRows
                 :players="playersByTeam.get(item.id) ?? []"
                 :tallies="tallies"
-                :selected-id="player?.roster_entry_id"
-                :edge="kitOf(item.id)"
-                @select="playerChoice = $event"
+                :points="pointsOf"
+                :selected-id="view === 'players' ? player?.roster_entry_id : null"
+                @select="openPlayer"
               />
             </section>
+            <button
+              v-if="people.unnamed.length"
+              type="button"
+              class="players__unnamed"
+              @click="view = 'unnamed'"
+            >
+              <span
+                ><b>還不知道是誰</b><small>{{ known }}</small></span
+              ><ChevronRight :size="18" aria-hidden="true" />
+            </button>
             <UiState v-if="!analytics.players.length" title="還沒有球員名單" />
           </template>
-          <template v-else-if="view === 'unnamed'">
+          <template v-else>
+            <button type="button" class="players__back" @click="view = 'players'">
+              <ChevronLeft :size="18" aria-hidden="true" />球員名單
+            </button>
             <div v-if="forHit" class="players__for">
               <UiButton variant="ghost" @click="leaveHit(true)">回到這一球</UiButton>
-              <UiButton variant="ghost" @click="leaveHit(false)">看整局的人</UiButton>
+              <UiButton variant="ghost" @click="leaveHit(false)">看所有人</UiButton>
             </div>
             <UiTabs
               v-if="shownPeople.named.length"
@@ -532,7 +540,7 @@ function openPlayer(id: string) {
               aria-label="哪些人"
             />
             <section v-for="group in peopleByRally" :key="group.rallyId">
-              <h2 class="players__rally">第 {{ group.ordinal }} 回合</h2>
+              <h2 class="players__rally">第 {{ group.ordinal }} 球</h2>
               <UiRow
                 v-for="person in group.people"
                 :key="person.key"
@@ -559,21 +567,7 @@ function openPlayer(id: string) {
               />
             </section>
             <UiSkeleton v-if="peopleComing" :count="8" row="61px" />
-            <UiState v-else-if="!peopleByRally.length" title="這一局的球都有球員" />
-          </template>
-          <template v-else>
-            <UiRow
-              v-for="item in teams"
-              :key="item.id"
-              button
-              class="players__person"
-              :title="item.name"
-              :sub="`${playersByTeam.get(item.id)?.length ?? 0} 名球員`"
-              :figure="setHits.filter(hit => hitTeam(hit) === item.id).length"
-              :active="team?.id === item.id"
-              :edge="kitOf(item.id)"
-              @click="teamChoice = item.id"
-            />
+            <UiState v-else-if="!peopleByRally.length" title="每一球都有球員" />
           </template>
         </div>
       </aside>
@@ -582,23 +576,22 @@ function openPlayer(id: string) {
         <header class="subject" :style="{ '--kit': kitOf(subject.teamId) }">
           <b v-if="subject.number !== null" class="subject__number">{{ subject.number }}</b>
           <div class="subject__name">
-            <p>{{ subject.note }}</p>
             <h2>{{ subject.name }}</h2>
+            <p>
+              {{ subject.note }} · {{ setNumber === null ? '全場' : `第 ${setNumber} 局` }}
+              {{ subjectTally.total }} 次擊球
+            </p>
           </div>
-          <dl>
-            <div>
-              <dt>擊球</dt>
-              <dd>{{ subjectTally.total }}</dd>
-            </div>
-            <div v-if="view !== 'unnamed'">
-              <dt>佔全場</dt>
-              <dd>{{ share }}</dd>
-            </div>
-            <div v-if="view !== 'unnamed'">
-              <dt>回合</dt>
-              <dd>{{ subjectTally.rallies }}</dd>
-            </div>
-          </dl>
+          <CoachHighlightExport
+            v-if="events.length"
+            class="subject__export"
+            :match-id="matchId"
+            :events="shownEvents"
+            :replays="exportClips"
+            :subject-label="subject.number ? `#${subject.number} ${subject.name}` : subject.name"
+            :filter-label="kindLabel"
+            :loading="!coachMatch.data.value"
+          />
         </header>
 
         <CoachTrackIdentityEditor
@@ -613,78 +606,66 @@ function openPlayer(id: string) {
           @changed="analyticsState.refresh"
         />
 
-        <UiState
-          v-if="!events.length"
-          title="這一局沒有擊球"
-          :line="setNumbers.length > 1 ? '換一局，或看其他球員。' : undefined"
-        />
+        <UiState v-if="!events.length" title="這裡沒有擊球" line="換一局，或看其他球員。" />
         <template v-else>
-          <UiTabs
-            v-model="kind"
-            class="players__kinds"
-            variant="line"
-            as="filter"
-            :options="kindTabs"
-            aria-label="球種"
-          />
+          <div class="figures" role="group" aria-label="看哪一種球">
+            <button type="button" :aria-pressed="kind === 'all'" @click="kind = 'all'">
+              <span>得分</span><b>{{ subjectPoints }}</b
+              ><small>全部 {{ events.length }} 球</small>
+            </button>
+            <button
+              v-for="item in kinds"
+              :key="item.key"
+              type="button"
+              :aria-pressed="kind === item.key"
+              @click="kind = item.key"
+            >
+              <span><i :style="{ background: hitVar(item.key) }" />{{ item.label }}</span
+              ><b>{{ item.count }}</b
+              ><small>{{ item.rate === null ? '次' : `成功 ${item.rate}%` }}</small>
+            </button>
+          </div>
           <div class="players__board">
             <CoachBallRouteMap
-              :events="shownEvents"
+              class="players__court"
+              :events="courtEvents"
               :label="kindLabel"
               :side-labels="sideLabels"
               :start-with="view === 'teams' ? 'landings' : 'routes'"
-              :selected-event-id="focusedId ?? openId"
-              @select="open"
+              :selected-event-id="focusedId ?? played?.id"
+              @select="play"
               @focus="focusedId = $event?.id ?? null"
             />
-            <aside class="result" aria-label="結果">
-              <p>成功率</p>
-              <strong
-                >{{ outcome.rate ?? '–' }}<small v-if="outcome.rate !== null">%</small></strong
-              >
-              <ul>
-                <li>
-                  <i class="mark mark--won" />成功<b>{{ outcome.won }}</b>
-                </li>
-                <li>
-                  <i class="mark mark--lost" />失敗<b>{{ outcome.lost }}</b>
-                </li>
-                <li>
-                  <i class="mark mark--unknown" />未判定<b>{{ outcome.unknown }}</b>
-                </li>
-              </ul>
-              <CoachHighlightExport
-                :match-id="matchId"
-                :events="shownEvents"
-                :replays="exportClips"
-                :subject-label="
-                  subject.number ? `#${subject.number} ${subject.name}` : subject.name
-                "
-                :filter-label="kindLabel"
-                :loading="!coachMatch.data.value"
-              />
-            </aside>
+            <WatchRallyPlayer
+              v-if="played && coachMatch.data.value"
+              class="players__video"
+              :match="coachMatch.data.value.match"
+              :rally-id="played.rallyId"
+              :at="Number(played.anchorTimeUs) / 1_000_000"
+              :until="Number(played.anchorTimeUs) / 1_000_000 + AFTER_S"
+              :asked="asked"
+              from="players"
+              :focus="view === 'players' ? player?.roster_entry_id : null"
+              @ended="goesOn && step(1)"
+            >
+              <template #bar>
+                <UiIconButton label="上一球" @click="step(-1)"
+                  ><SkipBack :size="19"
+                /></UiIconButton>
+                <UiIconButton label="下一球" @click="step(1)"
+                  ><SkipForward :size="19"
+                /></UiIconButton>
+                <UiIconButton label="不是這個人？改球員" @click="open(played)"
+                  ><UserRoundPen :size="19"
+                /></UiIconButton>
+              </template>
+            </WatchRallyPlayer>
           </div>
-          <section v-if="view === 'teams'" class="players__team">
-            <h2>球員</h2>
-            <PlayersPlayerRows
-              :players="
-                (playersByTeam.get(subject.key) ?? []).toSorted(
-                  (a, b) =>
-                    (tallies.get(b.roster_entry_id) ?? EMPTY_TALLY).total -
-                    (tallies.get(a.roster_entry_id) ?? EMPTY_TALLY).total,
-                )
-              "
-              :tallies="tallies"
-              @select="openPlayer"
-            />
-          </section>
-          <!-- New rows for another person, or a dialog that closes would scroll back to its row. -->
           <PlayersHitList
             :key="subjectKey ?? ''"
             :events="shownEvents"
-            :active-id="focusedId ?? openId"
-            @select="open"
+            :active-id="focusedId ?? played?.id ?? null"
+            @select="play"
             @focus="focusedId = $event?.id ?? null"
           />
         </template>
@@ -704,17 +685,10 @@ function openPlayer(id: string) {
     />
     <!-- The frame of the page is there from the start; only what is inside is on its way. -->
     <template v-else-if="analyticsState.pending.value">
-      <div class="players__sets" />
-      <aside class="players__list">
-        <div class="players__views"><UiSkeleton shape="panel" class="wait__tabs" /></div>
-        <UiSkeleton :count="10" row="61px" />
-      </aside>
+      <aside class="players__list"><UiSkeleton :count="12" row="53px" /></aside>
       <div class="players__detail" aria-hidden="true">
         <div class="wait__subject"><UiSkeleton :count="1" row="64px" /></div>
-        <div class="players__board">
-          <UiSkeleton shape="panel" class="wait__court" />
-          <UiSkeleton :count="4" row="44px" />
-        </div>
+        <UiSkeleton shape="panel" class="wait__court" />
       </div>
     </template>
     <UiState v-else class="players__all" title="找不到這場比賽" />
@@ -746,29 +720,10 @@ function openPlayer(id: string) {
 .players {
   height: 100%;
   display: grid;
-  /* The row of sets is as high as the filters of the rallies page. */
-  grid-template-rows: calc(var(--tap-lg) + 1px) minmax(0, 1fr);
-  grid-template-columns: clamp(268px, 26vw, 330px) minmax(0, 1fr);
+  grid-template-columns: clamp(248px, 24vw, 320px) minmax(0, 1fr);
 }
 .players__all {
-  grid-area: 1 / 1 / -1 / -1;
-}
-.players__sets {
   grid-column: 1 / -1;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--s4);
-  padding: 0 var(--s2);
-  border-bottom: 1px solid var(--line);
-}
-.players__known {
-  align-self: center;
-  margin: 0;
-  padding-right: var(--s3);
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
 }
 .players__list {
   min-height: 0;
@@ -776,7 +731,7 @@ function openPlayer(id: string) {
   flex-direction: column;
   border-right: 1px solid var(--line);
 }
-.players__views {
+.players__list > header {
   flex: none;
   padding: var(--s2);
 }
@@ -794,26 +749,87 @@ function openPlayer(id: string) {
   z-index: var(--z-sticky);
   top: 0;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   margin: 0;
-  padding: var(--s2) var(--s3) var(--s2) var(--s4);
+  padding-right: var(--s4);
   border-bottom: 2px solid var(--kit);
   background: var(--bg);
-  font-size: var(--text-md);
+  font-size: var(--text-base);
   font-weight: var(--weight-strong);
-  line-height: 1.4;
 }
-.players__scroll h2 small {
+.players__scroll h2 > span {
   color: var(--text-2);
   font-size: var(--text-xs);
   font-weight: var(--weight);
 }
+.players__scroll h2 button {
+  min-height: var(--tap);
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 var(--s4);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.players__scroll h2 small {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight);
+}
+.players__scroll h2 .is-active {
+  background: var(--surface-2);
+}
 .players__scroll .players__rally {
-  padding-block: 6px;
+  padding: 6px var(--s4);
   border-bottom: 1px solid var(--line);
   color: var(--text-2);
   font-size: var(--text-sm);
+}
+.players__unnamed,
+.players__back {
+  width: 100%;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: 0 var(--s4);
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.players__back {
+  min-height: var(--tap);
+  justify-content: flex-start;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.players__unnamed span {
+  display: grid;
+}
+.players__unnamed b {
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+}
+.players__unnamed small {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+@media (hover: hover) {
+  .players__unnamed:hover,
+  .players__back:hover,
+  .players__scroll h2 button:hover {
+    background: #ffffff0d;
+  }
 }
 .players__for {
   display: flex;
@@ -824,11 +840,10 @@ function openPlayer(id: string) {
   border-bottom: 1px solid var(--line);
 }
 .players__person {
-  min-height: 60px;
-  border-bottom: 1px solid var(--line);
-  /* A whole set can have a hundred rows; the ones out of sight cost nothing. */
+  min-height: 56px;
+  /* A whole match can have hundreds of rows; the ones out of sight cost nothing. */
   content-visibility: auto;
-  contain-intrinsic-size: auto 60px;
+  contain-intrinsic-size: auto 56px;
 }
 
 .players__detail {
@@ -838,17 +853,17 @@ function openPlayer(id: string) {
   display: flex;
   align-items: center;
   gap: var(--s4);
-  padding: var(--s4) 0 var(--s3);
+  padding: var(--s4) 0;
 }
 .subject__number {
   flex: none;
   padding-left: var(--s3);
-  border-left: 4px solid var(--kit);
+  border-left: 3px solid var(--kit);
   font-family: var(--figures);
-  font-size: var(--text-score);
+  font-size: var(--text-3xl);
   font-variant-numeric: tabular-nums;
   font-weight: var(--weight-figure);
-  line-height: 1.1;
+  line-height: 1.15;
 }
 .subject__name {
   min-width: 0;
@@ -856,169 +871,119 @@ function openPlayer(id: string) {
 }
 .subject__name:first-child {
   padding-left: var(--s3);
-  border-left: 4px solid var(--kit);
+  border-left: 3px solid var(--kit);
+}
+.subject__name h2 {
+  overflow: clip visible;
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-strong);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .subject__name p {
   margin: 0;
   color: var(--text-2);
   font-size: var(--text-md);
-  line-height: 1.4;
 }
-.subject__name h2 {
-  overflow: clip visible;
-  margin: 0;
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-strong);
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.subject dl {
+.subject__export {
   flex: none;
-  display: flex;
-  margin: 0;
-}
-.subject dl div {
-  min-width: 72px;
-  padding: 0 var(--s4);
-  text-align: right;
-}
-.subject dl div:last-child {
-  padding-right: 0;
-}
-.subject dl div + div {
-  border-left: 1px solid var(--line);
-}
-.subject dt {
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-.subject dd {
-  margin: 2px 0 0;
-  font-family: var(--figures);
-  font-size: var(--text-2xl);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--weight-figure);
-  line-height: 1.2;
 }
 .players__assign {
   margin-bottom: var(--s4);
 }
-.players__kinds {
-  margin: 0 calc(-1 * var(--s3));
-}
-.players__board {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 208px;
-  gap: var(--s5);
-  margin: var(--s3) 0 var(--s5);
-}
-.result {
+/* What the player did, and at the same time the filter for the court, the video and the list. */
+.figures {
   display: flex;
-  flex-direction: column;
+  border-block: 1px solid var(--line);
+  overflow: auto hidden;
 }
-.result > p {
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--text-md);
+.figures button {
+  position: relative;
+  min-width: 92px;
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  justify-items: start;
+  padding: var(--s2) var(--s4) var(--s3);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-.result > strong {
-  font-family: var(--figures);
-  font-size: var(--text-score);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--weight-figure);
-  line-height: 1.15;
+.figures button + button {
+  border-left: 1px solid var(--line);
 }
-.result > strong small {
-  margin-left: 2px;
-  color: var(--text-2);
-  font-size: var(--text-xl);
-}
-.result ul {
-  margin: var(--s2) 0 var(--s4);
-  padding: 0;
-  list-style: none;
-}
-.result li {
-  min-height: 40px;
+.figures span {
   display: flex;
   align-items: center;
-  gap: 10px;
-  border-top: 1px solid var(--line);
-  font-size: var(--text-md);
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  white-space: nowrap;
 }
-.result li b {
-  margin-left: auto;
-  font-family: var(--figures);
-  font-size: var(--text-lg);
-  font-variant-numeric: tabular-nums;
-}
-.result > :last-child {
-  margin-top: auto;
-}
-/* The same marks as at the end of a route. */
-.mark {
-  position: relative;
-  width: 11px;
-  height: 11px;
-  box-sizing: border-box;
-  flex: none;
-  border: 2px solid var(--text);
+.figures i {
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
 }
-.mark--won {
-  background: var(--text);
+.figures b {
+  font-family: var(--figures);
+  font-size: var(--text-2xl);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-figure);
+  line-height: 1.1;
 }
-.mark--lost {
-  border: 0;
+.figures small {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  white-space: nowrap;
 }
-.mark--lost::before,
-.mark--lost::after {
+.figures button[aria-pressed='true'] {
+  background: var(--surface);
+}
+.figures button[aria-pressed='true']::after {
   position: absolute;
-  top: 4.5px;
-  left: -1px;
-  width: 13px;
+  right: 0;
+  bottom: 0;
+  left: 0;
   height: 2px;
   background: var(--text);
   content: '';
-  transform: rotate(45deg);
 }
-.mark--lost::after {
-  transform: rotate(-45deg);
+@media (hover: hover) {
+  .figures button:hover:not([aria-pressed='true']) {
+    background: #ffffff0a;
+  }
 }
-.players__team {
-  margin-bottom: var(--s5);
+.figures button:focus-visible {
+  outline-offset: -2px;
 }
-.players__team h2 {
-  margin: 0;
-  padding-bottom: var(--s2);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--text-lg);
-  font-weight: var(--weight-strong);
-}
-.players__team :deep(.player-rows) {
+.players__board {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: var(--s5);
+  gap: var(--s4);
+  margin: var(--s4) 0 var(--s5);
 }
-
-.wait__tabs {
-  height: 50px;
-  min-height: 0;
+.players__video {
+  height: 100%;
+  min-height: 300px;
 }
 .wait__subject {
   padding: var(--s4) 0;
 }
 .wait__court {
-  aspect-ratio: 1.45;
+  aspect-ratio: 2.4;
 }
 @media (max-width: 1000px) {
-  .players {
-    grid-template-columns: 236px minmax(0, 1fr);
-  }
   .players__detail {
     padding-inline: var(--s4);
   }
+}
+@media (max-width: 860px) {
   .players__board {
     grid-template-columns: minmax(0, 1fr);
   }

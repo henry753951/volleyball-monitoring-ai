@@ -82,7 +82,7 @@ describe('CoachBallRouteMap', () => {
     const route = wrapper.get('.route')
 
     await route.trigger('pointerenter')
-    expect(wrapper.get('header p').text()).toBe('第 3 回合 · 殺球 · 成功')
+    expect(wrapper.get('header p').text()).toBe('第 3 球 · 殺球 · 成功')
     await route.trigger('pointerleave')
     await route.trigger('click')
 

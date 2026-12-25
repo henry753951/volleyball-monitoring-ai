@@ -9,14 +9,13 @@ const props = defineProps<{ matchId: string }>()
 const route = useRoute()
 const router = useRouter()
 const sections = [
-  { id: 'live', label: '現場' },
-  { id: 'rallies', label: '回合' },
+  { id: 'live', label: '比賽' },
   { id: 'players', label: '球員' },
   { id: 'stats', label: '統計' },
 ]
 const isReplay = computed(() => route.path.startsWith(`/matches/${props.matchId}/replay/`))
 const active = computed(() =>
-  isReplay.value ? 1 : sections.findIndex(item => route.path.split('/')[3] === item.id),
+  isReplay.value ? 0 : sections.findIndex(item => route.path.split('/')[3] === item.id),
 )
 
 // Shares the data of the page below; 0 means it asks for nothing on its own later.
