@@ -27,6 +27,8 @@ const props = defineProps<{
   /** The score stands in the corner of the title. */
   titledLow?: boolean
   still?: boolean
+  /** Starts over instead of ending. */
+  again?: boolean
 }>()
 const emit = defineEmits<{
   state: [value: Exclude<StageClipState, 'none'>]
@@ -50,28 +52,40 @@ const moments = stageReel(stageMoments(props.match, props.analytics), props.scen
   },
 )
 type ClipState = Exclude<StageClipState, 'none'>
+/** Places count on when the reel starts over, so every round has clips of its own. */
 const states = reactive(new Map<number, ClipState>())
+const unreadable = reactive(new Set<number>())
 const onScreen = ref(0)
+const momentAt = (place: number) => moments[place % moments.length] ?? null
+/** What may follow the clip on screen, in order. */
+const following = computed(() =>
+  moments
+    .map((_, step) => onScreen.value + 1 + step)
+    .filter(
+      place => (props.again || place < moments.length) && !unreadable.has(place % moments.length),
+    ),
+)
 /** The clip below the one on screen; it goes once it is covered. */
 const below = ref<number | null>(null)
 /** The next clips wait behind the current one, so a change never shows a loading picture. */
-const loaded = computed(() => {
-  const next = moments
-    .map((_, at) => at)
-    .filter(at => at > onScreen.value && states.get(at) !== 'failed')
-    .slice(0, props.still ? 0 : AHEAD)
-  return [...(below.value === null ? [] : [below.value]), onScreen.value, ...next].flatMap(at =>
-    moments[at] ? [{ at, moment: moments[at] }] : [],
-  )
-})
+const loaded = computed(() =>
+  [
+    ...(below.value === null ? [] : [below.value]),
+    onScreen.value,
+    ...following.value.slice(0, props.still ? 0 : AHEAD),
+  ].flatMap(at => {
+    const moment = momentAt(at)
+    return moment ? [{ at, moment }] : []
+  }),
+)
 type Curtain = InstanceType<typeof StageCurtain>
 const curtains = new Map<number, Curtain>()
 let waiting: ReturnType<typeof setTimeout> | undefined
 /** The current clip is over and the next one has to come. */
 let due = false
 
-const current = computed(() => moments[onScreen.value] ?? null)
-watch(current, moment => emit('moment', moment), { immediate: true })
+const current = computed(() => momentAt(onScreen.value))
+watch(onScreen, () => emit('moment', current.value), { immediate: true })
 const title = computed(() =>
   props.scene.setNumber === null
     ? REEL_LABELS[props.scene.reel]
@@ -80,6 +94,7 @@ const title = computed(() =>
 
 function onState(at: number, state: ClipState) {
   states.set(at, state)
+  if (state === 'failed') unreadable.add(at % moments.length)
   if (!props.playing) void startWithReadable()
   if (due) advance()
 }
@@ -95,20 +110,32 @@ async function startWithReadable() {
   emit('state', states.get(first) ?? 'loading')
 }
 function advance() {
-  const rest = moments.map((_, at) => at).filter(at => at > onScreen.value)
-  if (rest.every(at => states.get(at) === 'failed')) return over()
-  const following = rest.find(at => states.get(at) === 'ready')
-  if (following === undefined) return
+  if (!following.value.length) return over()
+  const next = following.value.find(at => states.get(at) === 'ready')
+  if (next === undefined) return
   // A clip that is still loading does not hold up one that is ready.
   due = false
+  stands = false
   clearTimeout(waiting)
-  void bring(following)
+  void bring(next)
 }
+/** It has ended and stays on its last picture. */
+let stands = false
 function over() {
   due = false
+  stands = true
   clearTimeout(waiting)
   emit('ended')
 }
+watch(
+  () => props.again,
+  again => {
+    if (!again || !stands || !props.playing) return
+    due = true
+    advance()
+  },
+  { flush: 'post' },
+)
 async function bring(at: number) {
   below.value = onScreen.value
   onScreen.value = at
@@ -165,7 +192,10 @@ onBeforeUnmount(() => clearTimeout(waiting))
     <div class="reel__title" :class="{ low: titledLow }">
       <strong>{{ title }}</strong
       ><span aria-hidden="true"
-        ><i v-for="(moment, at) in moments" :key="moment.rallyId" :class="{ on: at <= onScreen }"
+        ><i
+          v-for="(moment, at) in moments"
+          :key="moment.rallyId"
+          :class="{ on: at <= onScreen % moments.length }"
       /></span>
     </div>
     <Transition name="lower" mode="out-in">

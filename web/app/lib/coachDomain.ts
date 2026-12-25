@@ -32,6 +32,8 @@ export interface CoachCapture {
   source_label: string | null
   status: string
   health: string
+  /** When the first picture came in: capture time zero. */
+  started_at?: string | null
 }
 export interface CoachDraft {
   id: string
@@ -96,6 +98,7 @@ export interface CoachRally {
     left_team_id: string
     right_team_id: string
     contact_count: number
+    end_capture_time_us?: string | null
     key_points: Array<{
       id: string
       sequence_index: number
@@ -147,6 +150,8 @@ export interface CoachMatchState {
     id: string
     title: string
     status: string
+    /** Who said which team plays on which side: until a person does, the first team starts left. */
+    sides_by?: 'default' | 'person'
     clip_pre_roll_us: string
     clip_post_roll_us: string
     teams: CoachTeam[]
@@ -436,6 +441,8 @@ export interface CoachMatchAnalytics {
     route_end: { x: number; y: number } | null
     court_side: string | null
     outcome: 'won' | 'lost' | 'unknown'
+    /** This attack or serve won the point. */
+    wins_rally?: boolean
   }>
 }
 export type CoachStateProfile = 'full' | 'annotation' | 'coach'

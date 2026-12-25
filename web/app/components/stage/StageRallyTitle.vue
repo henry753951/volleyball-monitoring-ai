@@ -2,12 +2,12 @@
 import type { CoachRally } from '~/lib/coachDomain'
 
 /** Says for a moment which rally begins, so a change of the picture is never a riddle. */
-const props = defineProps<{ rally: CoachRally | null; playing: boolean }>()
+const props = defineProps<{ rally: CoachRally | null; playing: boolean; round?: number }>()
 const SHOWN_MS = 2_800
 const shown = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 watch(
-  [() => props.rally?.id, () => props.playing],
+  [() => props.rally?.id, () => props.playing, () => props.round],
   ([id, playing]) => {
     clearTimeout(timer)
     shown.value = Boolean(id && playing)

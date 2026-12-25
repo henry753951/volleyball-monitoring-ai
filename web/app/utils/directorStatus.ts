@@ -14,6 +14,10 @@ export const showCount = (value: number | null | undefined) =>
   known(value) ? String(Math.round(value)) : UNKNOWN
 export const showSeconds = (value: number | null | undefined) =>
   known(value) ? `${value.toFixed(1)} 秒` : UNKNOWN
+export const showTime = (value: number | null | undefined) =>
+  known(value)
+    ? new Date(value).toLocaleTimeString('zh-TW', { hour12: false, timeZone: 'Asia/Taipei' })
+    : UNKNOWN
 export const showMs = (value: number | null | undefined) =>
   known(value) ? `${Math.round(value)} ms` : UNKNOWN
 export const showMbps = (kbps: number | null | undefined) =>
@@ -134,6 +138,8 @@ export interface DeskFacts {
   read: ReadState
   clip: NextClip
   jobs: readonly AnalysisJob[]
+  /** How long ago the oldest rally without a result was played. */
+  behindS?: number | null
 }
 export interface StatusItem {
   id: 'stage' | 'live' | 'net' | 'clip' | 'jobs'
@@ -173,7 +179,7 @@ function liveItem({ health }: DeskFacts): Said | null {
   if (!health || !known(health.liveDelayS)) return null
   if (known(health.bufferS) && health.bufferS < LITTLE_BUFFER_S)
     return { text: `緩衝只剩 ${showSeconds(health.bufferS)}`, warn: true }
-  return { text: `落後 ${showSeconds(health.liveDelayS)}`, warn: false }
+  return { text: `延遲 ${showSeconds(health.liveDelayS)}`, warn: false }
 }
 function netItem({ net, read }: DeskFacts): Said {
   if (read === 'ended') return { text: '登入已過期', warn: true }
@@ -210,7 +216,7 @@ export function deskStatus(facts: DeskFacts): StatusItem[] {
     items.push({
       id: 'jobs',
       label: '分析',
-      text: `${working} 段`,
+      text: facts.behindS ? `${working} 球，落後 ${facts.behindS} 秒` : `${working} 球`,
       warn: false,
     })
   return items

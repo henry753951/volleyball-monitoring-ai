@@ -102,7 +102,8 @@ let boxes = new Map<number, StageBox>()
 let lastFrame = -1
 let skipped = false
 let drawn = false
-let mediaTime = 0
+/** Not reactive: it changes with every frame of the video. */
+const clock = { at: 0 }
 
 function frameAt(seconds: number) {
   const timing = data.manifest.value?.frame_timing
@@ -118,13 +119,13 @@ function clear(context: CanvasRenderingContext2D) {
   context.clearRect(0, 0, context.canvas.width, context.canvas.height)
 }
 function draw() {
-  const touches = hits.value.filter(hit => hit.at <= mediaTime + 0.04).length
+  const touches = hits.value.filter(hit => hit.at <= clock.at + 0.04).length
   if (touches !== count.value) count.value = touches
   const context = canvas.value?.getContext('2d')
   const { video } = props
   if (!context) return
   const size = data.manifest.value?.chunk_frame_count
-  const frame = size && video ? frameAt(mediaTime) : -1
+  const frame = size && video ? frameAt(clock.at) : -1
   // Switched off, the last drawing fades out.
   if (!showBoxes.value && !showTrail.value && !props.layers.on) return
   if (frame < 0 || !size || !video) return clear(context)
@@ -162,7 +163,7 @@ function draw() {
   const hit = props.over ? null : current.value
   if (hit) {
     const ball = trail.at(-1)?.at(-1)
-    const age = mediaTime - hit.at
+    const age = clock.at - hit.at
     if (hit.kmh && ball && frame - ball.frame < 4) drawSpeed(context, ball, hit.kmh)
     const spot = hit.ball
       ? {
@@ -193,7 +194,7 @@ function follow(video: HTMLVideoElement | null) {
   if (!video) return
   let id = 0
   const shown = (seconds: number) => {
-    mediaTime = seconds
+    clock.at = seconds
     if (props.level >= STAGE_LEVEL.halfRate) {
       skipped = !skipped
       if (skipped) return
@@ -210,7 +211,7 @@ function follow(video: HTMLVideoElement | null) {
     return
   }
   const next = () => {
-    if (video.currentTime !== mediaTime) shown(video.currentTime)
+    if (video.currentTime !== clock.at) shown(video.currentTime)
     id = requestAnimationFrame(next)
   }
   next()
@@ -239,7 +240,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
   <StageMiniCourt
     v-if="showCourt && replay"
     :replay="replay"
-    :video="video"
+    :clock="clock"
     :colors="colors"
     :turned="leftIsAway"
     :names="courtNames"

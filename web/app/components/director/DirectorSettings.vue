@@ -32,6 +32,11 @@ const after = computed({
   get: () => playback.value.after as string,
   set: value => setPlayback({ after: value as StagePlayback['after'] }),
 })
+/** A split screen stays until something else is chosen, so its replay repeats or stands still. */
+const splitAfter = computed({
+  get: () => (playback.value.after === 'hold' ? 'hold' : 'repeat'),
+  set: value => setPlayback({ after: value as StagePlayback['after'] }),
+})
 const rallies = computed(() =>
   props.playable.map(rally => ({
     value: rally.id,
@@ -151,6 +156,19 @@ const plays = computed(
         aria-label="集錦取哪一局"
       />
     </div>
+    <div v-if="next.kind === 'split' && plays">
+      <span>回放播完</span
+      ><UiTabs
+        v-model="splitAfter"
+        as="filter"
+        fill
+        :options="[
+          { value: 'repeat', label: '重播' },
+          { value: 'hold', label: '停住' },
+        ]"
+        aria-label="回放播完"
+      />
+    </div>
     <div v-if="next.kind === 'rally' || next.kind === 'reel'">
       <span>播完後</span
       ><UiTabs
@@ -158,7 +176,8 @@ const plays = computed(
         as="filter"
         fill
         :options="[
-          { value: 'match', label: '回比賽' },
+          { value: 'repeat', label: '重播' },
+          { value: 'match', label: live ? '回直播' : '回比賽' },
           { value: 'hold', label: '停住' },
         ]"
         aria-label="播完後"

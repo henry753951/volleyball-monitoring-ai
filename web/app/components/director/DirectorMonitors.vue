@@ -82,6 +82,7 @@ const clipNote = computed(() =>
           :analytics="analytics"
           :cue="airCue"
           :picture="link.picture.value"
+          :delay-s="health?.liveDelayS"
           mirror
         />
         <p v-else>{{ asked ? '大螢幕未開啟' : '確認大螢幕中' }}</p>

@@ -77,7 +77,7 @@ describe('director status', () => {
   it('says in a few words that all is well', () => {
     expect(deskStatus(facts).map(entry => entry.text)).toEqual([
       '順暢',
-      '落後 4.1 秒',
+      '延遲 4.1 秒',
       '良好',
       '已載好',
     ])

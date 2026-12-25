@@ -99,10 +99,7 @@ export function isLongRally(point: Pick<StagePoint, 'contacts'>) {
   return point.contacts >= LONG_RALLY_CONTACTS
 }
 
-/**
- * The hit that won each rally: the last spike or serve, when the hitter's team scored. Everything
- * after it is the other side failing to bring the ball back.
- */
+/** The attack or serve that won each rally, and the long rallies. The server decides which hit won. */
 export function stageMoments(match: Match, analytics: CoachMatchAnalytics): StageMoment[] {
   const teams = stageTeams(match)
   if (!teams) return []
@@ -136,9 +133,9 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
       },
     }
     const moments: StageMoment[] = []
-    const decisive = events.findLast(event => ['spike', 'serve'].includes(event.action_key))
+    const decisive = events.find(event => event.wins_rally)
     const hitter = decisive?.roster_entry_id ? players.get(decisive.roster_entry_id) : undefined
-    if (decisive && (hitter?.team_id ?? decisive.team_id) === teams[side].id) {
+    if (decisive) {
       const at = seconds(decisive)
       moments.push({
         ...base,

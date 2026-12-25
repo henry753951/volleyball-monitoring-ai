@@ -2,6 +2,7 @@
 import type Hls from 'hls.js'
 import { emptyVideo } from '~/utils/emptyVideo'
 import { bufferedAhead } from '~/utils/stageClipReady'
+import { createServerClock, liveDelay, type LiveDelay } from '~/utils/liveClock'
 import { feedFacts } from '~/utils/stageMeasure'
 
 /** The live picture for viewers: always playing, always near the live edge, never giving up. */
@@ -10,7 +11,7 @@ const props = defineProps<{
   /** The audience sees it now. */
   onAir: boolean
 }>()
-const emit = defineEmits<{ playing: [value: boolean] }>()
+const emit = defineEmits<{ playing: [value: boolean]; delay: [value: LiveDelay | null] }>()
 
 const BEHIND_S = 4
 const TOO_FAR_BEHIND_S = 12
@@ -31,6 +32,7 @@ let lastTime = 0
 let movedAt = 0
 let connectedAt = 0
 let short = false
+let measureDelay: () => LiveDelay | null = () => null
 
 watch(playing, value => emit('playing', value))
 
@@ -72,11 +74,25 @@ async function connect() {
     if (rates.length > 5) rates.shift()
   })
   const running = hls
+  const serverClock = createServerClock()
+  hls.on(HlsRuntime.Events.LEVEL_LOADED, (_event, { stats, networkDetails }) => {
+    const answer = networkDetails as XMLHttpRequest | Response | null
+    const date =
+      answer instanceof Response ? answer.headers.get('date') : answer?.getResponseHeader('date')
+    serverClock.sample(date, performance.timeOrigin + stats.loading.first)
+  })
+  measureDelay = () =>
+    liveDelay({
+      playingDate: running.playingDate,
+      now: performance.timeOrigin + performance.now(),
+      offset: serverClock.offset(),
+      ahead: bufferedAhead(element.buffered, element.currentTime),
+    })
   feedFacts.set(element, () => ({
     bitrateKbps: rates.length ? rates.reduce((sum, rate) => sum + rate, 0) / rates.length : null,
     downKbps: running.bandwidthEstimate ? running.bandwidthEstimate / 1_000 : null,
-    // Behind the newest part of the stream; the way from the camera to the server is not in it.
-    liveDelayS: running.latency > 0 ? running.latency : null,
+    // The way from the camera to the server cannot be measured here.
+    delay: measureDelay(),
   }))
   hls.attachMedia(element)
   hls.loadSource(props.src)
@@ -96,6 +112,7 @@ function check() {
   const element = video.value
   if (!element) return
   shareLine(element)
+  emit('delay', playing.value ? measureDelay() : null)
   const now = Date.now()
   if (element.currentTime !== lastTime) {
     lastTime = element.currentTime

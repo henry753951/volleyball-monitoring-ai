@@ -6,9 +6,9 @@ import type { ReplayPath } from '~/lib/coachDomain'
 import type { ReplayClock } from '~/utils/replayClock'
 import { useLocalStorage } from '@vueuse/core'
 import { courtSpot, HALF_LENGTH, HALF_WIDTH, type CourtCamera } from '~/lib/courtCamera'
-import { drawBallCourt } from '~/utils/ballCourtDrawing'
+import { drawBallCourt, stretches } from '~/utils/ballCourtDrawing'
 import { courtFloorPoint, courtFloorViewBox } from '~/utils/courtFloor'
-import { ballSpot, flownUntil, type BallRoute } from '~/utils/stageBallRoute'
+import { ballSpot, flownUntil, lineStrength, type BallRoute } from '~/utils/stageBallRoute'
 import { hitVar } from '~/utils/hitColors'
 import { courtPlayersAt, drawPlate, touchNow } from '~/utils/replayOverlay'
 import {
@@ -272,18 +272,23 @@ function drawFromAbove(
 ) {
   const seconds = props.clock.seconds.value
   const flights = flownUntil(route, seconds)
+  const newest = lineStrength(route, seconds)
   flights.forEach((spots, index) => {
     const age = flights.length - 1 - index
     const hit = props.touches.findLast(item => item.seconds <= route.stops[index]!.at + 0.02)
-    context.beginPath()
-    for (const spot of spots) {
-      const { x, y } = place(spot)
-      context.lineTo(x, y)
-    }
     context.strokeStyle = hitColor(hit?.group)
-    context.globalAlpha = age ? Math.max(0.16, 0.5 - age * 0.12) : 1
+    context.globalAlpha = age ? Math.max(0.16, 0.5 - age * 0.12) : 0.2 + 0.8 * newest
     context.lineWidth = age ? 2 : 3
-    context.stroke()
+    for (const stretch of stretches(spots)) {
+      context.setLineDash(stretch.guessed ? [5, 5] : [])
+      context.beginPath()
+      for (const spot of stretch.spots) {
+        const { x, y } = place(spot)
+        context.lineTo(x, y)
+      }
+      context.stroke()
+    }
+    context.setLineDash([])
     const { x, y } = place(spots[0]!)
     context.beginPath()
     context.arc(x, y, 4, 0, Math.PI * 2)
@@ -308,8 +313,15 @@ function drawFromAbove(
   context.beginPath()
   // A little larger while it is high, as it would be from above.
   context.arc(x, y, 5.5 + Math.min(4, ball.z * 0.7), 0, Math.PI * 2)
-  context.fillStyle = '#f7cf47'
+  context.globalAlpha = ball.strength
+  context.fillStyle = ball.guessed ? '#f7cf4740' : '#f7cf47'
   context.fill()
+  if (ball.guessed) {
+    context.strokeStyle = '#f7cf47'
+    context.lineWidth = 2
+    context.stroke()
+  }
+  context.globalAlpha = 1
 }
 
 let observer: ResizeObserver | null = null

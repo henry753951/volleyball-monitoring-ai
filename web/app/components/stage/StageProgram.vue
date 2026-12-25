@@ -22,6 +22,7 @@ import {
   stageSheets,
   type StageMoment,
 } from '~/utils/stageHighlights'
+import { scoreProgressText } from '~/utils/scoreProgress'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
 import {
   liveCaptureId,
@@ -56,6 +57,8 @@ const props = defineProps<{
   mirror?: boolean
   /** The picture on air, for `mirror` and `still`. */
   picture?: StagePictureMessage | null
+  /** For `mirror`: what the big screen measured. */
+  delayS?: number | null
   /** For `still`: the big screen is loading the clip already. */
   wait?: boolean
   /**
@@ -107,6 +110,10 @@ interface Overlay {
   z: number
 }
 type Curtain = InstanceType<typeof StageCurtain>
+/** The replays that came on air by themselves: they always go back to the match. */
+const automatic = reactive(new Set<number>())
+const repeats = (overlay: Overlay) =>
+  props.cue.playback.after === 'repeat' && !automatic.has(overlay.id)
 const overlays = shallowRef<Overlay[]>([])
 const curtains = new Map<number, Curtain>()
 const liveCurtain = useTemplateRef<Curtain>('liveCurtain')
@@ -169,6 +176,7 @@ function dropOverlays(gone: (overlay: Overlay) => boolean) {
     if (!left.includes(overlay)) {
       loads.delete(overlay.id)
       played.delete(overlay.id)
+      automatic.delete(overlay.id)
     }
   overlays.value = left
 }
@@ -228,6 +236,7 @@ function settleWanted() {
   const overlay = overlays.value.find(item => item.id === now.id)
   wanted.value = null
   if (state === 'ready' && !late && overlay) {
+    if (now.auto) automatic.add(overlay.id)
     void go(now.scene, overlay)
     return
   }
@@ -320,6 +329,7 @@ watch(
 onUnmounted(() => (turn += 1))
 
 const live = ref(false)
+const delay = ref<number | null>(null)
 /** The live picture stays connected behind the other scenes, so going back to it is instant. */
 const small = computed(() => Boolean(props.still || props.mirror))
 const holdLive = computed(() => !small.value && liveCaptureId(props.match) !== null)
@@ -453,6 +463,8 @@ const caption = computed(() => {
     set: `第 ${score.value.setNumber} 局`,
     note: onLive ? '直播' : shownRally.value ? '回放' : '',
     live: onLive,
+    delay: onLive ? (small.value ? (props.delayS ?? null) : delay.value) : null,
+    score: onLive ? scoreProgressText(props.match) : null,
   }
 })
 
@@ -501,7 +513,7 @@ watch(
 /** The live scene comes back by itself. Something that is still loading goes on air later. */
 function ended(id: number) {
   if (props.still || shownId.value !== id) return
-  if (props.cue.playback.after === 'hold') held.value = id
+  if (props.cue.playback.after !== 'match' && !automatic.has(id)) held.value = id
   else void go({ kind: 'live' }, null)
 }
 /** A replay that stands on its last picture. */
@@ -658,6 +670,7 @@ defineExpose({
           :rate="cue.playback.rate"
           :overlay="{ match, analytics, layers, colors: cue.colors, level }"
           @live="live = $event"
+          @delay="delay = $event"
           @rally="matchRally = $event"
           @picture="livePicture = $event"
         />
@@ -678,6 +691,8 @@ defineExpose({
           :analytics="analytics"
           :rally-id="overlay.scene.rallyId"
           :rate="cue.playback.rate"
+          :again="repeats(overlay)"
+          @restarted="decided.delete(overlay.id)"
           :playing="played.has(overlay.id) && !still"
           :stored="overlay.stored"
           :wait="wait"
@@ -695,6 +710,7 @@ defineExpose({
           :match="match"
           :analytics="analytics"
           :scene="overlay.scene"
+          :again="repeats(overlay)"
           :playing="played.has(overlay.id) && !still"
           :early="overlay.stored"
           :wait="wait"
@@ -721,7 +737,9 @@ defineExpose({
       <Transition name="caption">
         <div v-if="caption" class="caption above" :class="cue.corner">
           {{ caption.set
-          }}<b v-if="caption.note" :class="{ live: caption.live }">{{ caption.note }}</b>
+          }}<b v-if="caption.note" :class="{ live: caption.live }">{{ caption.note }}</b
+          ><span v-if="caption.delay !== null">延遲 {{ caption.delay.toFixed(1) }} 秒</span>
+          <small v-if="caption.score">{{ caption.score }}</small>
         </div>
       </Transition>
     </div>
@@ -765,9 +783,6 @@ defineExpose({
   position: absolute;
   top: 156px;
   left: 48px;
-  height: 36px;
-  display: flex;
-  align-items: center;
   overflow: hidden;
   border-radius: 3px;
   background: #15181d;
@@ -784,10 +799,21 @@ defineExpose({
   left: auto;
 }
 .caption b {
+  display: inline-block;
   margin-left: 14px;
   padding: 0 14px;
   background: #ffffff1f;
   font-weight: 600;
+}
+.caption span {
+  padding: 0 14px;
+}
+.caption small {
+  display: block;
+  padding-right: 16px;
+  color: #aeb7c2;
+  font-size: 18px;
+  line-height: 30px;
 }
 .caption b.live {
   background: var(--onair);

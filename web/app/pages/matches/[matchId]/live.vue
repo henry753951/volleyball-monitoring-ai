@@ -3,6 +3,7 @@ import { Play } from 'lucide-vue-next'
 import type { CoachRally } from '~/lib/coachDomain'
 import { DEFAULT_COLORS } from '~/lib/stageLink'
 import { MOMENT_LABELS, stageMoments, stageSheets } from '~/utils/stageHighlights'
+import { scoreProgressText } from '~/utils/scoreProgress'
 import { liveCaptureId, stageScore, stageSets } from '~/utils/stagePresentation'
 
 const route = useRoute()
@@ -12,6 +13,7 @@ const analytics = useCoachAnalytics(matchId, { refreshIntervalMs: 15_000, profil
 const match = computed(() => coach.data.value?.match ?? null)
 
 const isLive = ref(false)
+const delay = ref<number | null>(null)
 const onAir = computed(() => match.value !== null && liveCaptureId(match.value) !== null)
 const playing = shallowRef<CoachRally | null>(null)
 /** The strip belongs to the match; the score of a replayed rally stands under its picture. */
@@ -115,6 +117,8 @@ useKeptScroll(`live:${matchId.value}`, side)
         :note="note"
         :live="isLive"
         :in-play="onAir"
+        :delay-s="isLive ? delay : null"
+        :progress="onAir ? scoreProgressText(match) : null"
       />
       <div class="live-page__body">
         <div class="watch">
@@ -131,6 +135,7 @@ useKeptScroll(`live:${matchId.value}`, side)
                 level: 0,
               }"
               @live="isLive = $event"
+              @delay="delay = $event"
               @rally="playing = $event"
             />
             <button v-else type="button" class="watch__start" @click="wanted = true">

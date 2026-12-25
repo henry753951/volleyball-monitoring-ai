@@ -567,8 +567,9 @@ export function projectEffectiveReplayEvents(
       sequence_index: sequenceIndex,
       ball_event: event.wire.ball_event ?? {
         ordinal: sequenceIndex + 1,
-        kind: sequenceIndex === 0 ? 'serve' : sequenceIndex === 1 ? 'receive' : 'contact',
-        result: sequenceIndex === 0 && ordered.length > 1 ? 'success' : null,
+        // The hitter's action tells the kind; the order only helps where nobody was recognized.
+        kind: sequenceIndex === 0 && !event.wire.actors[0]?.action ? 'serve' : 'contact',
+        result: null,
         semantic_source: 'system_default',
         actor: null,
       },

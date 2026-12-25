@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageClipState, StageLayers, TeamColors } from '~/lib/stageLink'
-import { stageSheets } from '~/utils/stageHighlights'
+import { setRate } from '~/utils/stageClipReady'
 import { rallyClipUrl, stageTeams } from '~/utils/stagePresentation'
 
 const props = defineProps<{
@@ -19,11 +19,15 @@ const props = defineProps<{
   wait?: boolean
   still?: boolean
   rate?: number
+  /** Starts over instead of ending. */
+  again?: boolean
 }>()
 const emit = defineEmits<{
   state: [value: Exclude<StageClipState, 'none'>]
   progress: [value: number]
   decided: []
+  /** It plays from the start once more. */
+  restarted: []
   ended: []
 }>()
 
@@ -40,11 +44,9 @@ const HOLD_MS = 3_400
 let holdTimer: ReturnType<typeof setTimeout> | undefined
 
 watch(clip.state, value => emit('state', value), { immediate: true })
-watch(
-  [() => props.rate, video, clip.state],
-  () => video.value && (video.value.playbackRate = props.rate ?? 1),
-  { flush: 'post' },
-)
+watch([() => props.rate, video, clip.state], () => setRate(video.value, props.rate), {
+  flush: 'post',
+})
 watch(clip.progress, value => emit('progress', value))
 watch(
   [() => props.playing, video],
@@ -64,11 +66,6 @@ const teams = computed(() => stageTeams(props.match))
 const sideOf = (teamId: string | null | undefined) =>
   !teamId || !teams.value ? null : teamId === teams.value.home.id ? 'home' : 'away'
 const winner = computed(() => sideOf(rally.value?.scoring_team_id))
-const result = computed(() =>
-  stageSheets(props.match)
-    .flatMap(sheet => sheet.points)
-    .find(point => point.rallyId === props.rallyId),
-)
 
 function failed() {
   if (clip.state.value === 'loading') clip.onError()
@@ -78,8 +75,28 @@ function finish() {
   if (finished.value || !props.playing || props.still) return
   finished.value = true
   emit('decided')
-  holdTimer = setTimeout(() => emit('ended'), HOLD_MS)
+  holdTimer = setTimeout(() => {
+    if (props.again) return restart()
+    stands = true
+    emit('ended')
+  }, HOLD_MS)
 }
+/** It has ended and stays on its last picture. */
+let stands = false
+const round = ref(0)
+function restart() {
+  stands = false
+  finished.value = false
+  round.value += 1
+  emit('restarted')
+  if (!video.value) return
+  video.value.currentTime = 0
+  void video.value.play().catch(() => undefined)
+}
+watch(
+  () => props.again,
+  again => again && stands && props.playing && restart(),
+)
 useStalledVideo(() => video.value, {
   playing: () => props.playing && !finished.value,
   patienceMs: 7_000,
@@ -111,12 +128,11 @@ useStalledVideo(() => video.value, {
       :wanted="clip.state.value === 'ready'"
       :over="finished"
     />
-    <StageRallyTitle :rally="rally" :playing="playing && !still" />
+    <StageRallyTitle :rally="rally" :playing="playing && !still" :round="round" />
     <Transition name="point">
       <div v-if="finished && winner && teams" class="rally__point" :class="winner">
         <StageFit :text="teams[winner].name" :size="52" :width="620" :weight="720" :widest="104" />
         <span>得分</span>
-        <b v-if="result">{{ result.home }}<i />{{ result.away }}</b>
       </div>
     </Transition>
   </div>
@@ -144,7 +160,6 @@ useStalledVideo(() => video.value, {
   bottom: 48px;
   left: 48px;
   width: fit-content;
-  min-width: 640px;
   max-width: 1100px;
   height: 104px;
   box-sizing: border-box;
@@ -160,44 +175,9 @@ useStalledVideo(() => video.value, {
   font-size: 34px;
   font-weight: 500;
 }
-.rally__point b {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  margin-left: auto;
-  padding-left: 30px;
-  font-size: 64px;
-  font-stretch: 94%;
-  font-weight: 740;
-  line-height: 1;
-}
-.rally__point i {
-  width: 2px;
-  height: 44px;
-  background: #ffffff4d;
-}
-.line-enter-active,
-.line-leave-active {
-  transition: opacity var(--layer);
-}
-.line-enter-from,
-.line-leave-to {
-  opacity: 0;
-}
-.touch-enter-active {
-  transition: clip-path var(--board-in);
-}
-.touch-leave-active {
-  display: none;
-}
-.touch-enter-from {
-  clip-path: inset(0 100% 0 0);
-}
-.touch-enter-to {
-  clip-path: inset(0);
-}
 .point-enter-active {
-  transition: clip-path var(--plate) var(--board-delay);
+  /* Together with the point in the corner. */
+  transition: clip-path var(--plate);
 }
 .point-enter-from {
   clip-path: inset(0 100% 0 0);

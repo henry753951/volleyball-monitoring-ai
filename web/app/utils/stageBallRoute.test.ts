@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CoachRallyReplay } from '~/lib/coachDomain'
-import { ballRoute, ballSpot, flownUntil } from './stageBallRoute'
+import { stretches } from './ballCourtDrawing'
+import { ballRoute, ballSpot, flownUntil, lineStrength } from './stageBallRoute'
 
 const hit = (seconds: number, x: number) => ({
   anchor_time_us: String(seconds * 1_000_000),
@@ -36,13 +37,35 @@ describe('ballRoute', () => {
     expect(ballRoute(replay([]))).toBeNull()
     expect(ballRoute(null)).toBeNull()
   })
-  it('does not draw over a hole in the track', () => {
-    const route = ballRoute(
+  const holed = (from: number, to: number) =>
+    ballRoute(
       replay(
         [hit(0.5, 0)],
-        serve.filter(([at]) => at! < 1 || at! > 1.5),
+        Array.from({ length: 41 }, (_, index) => [index / 10, index / 2, 4.5, 3]).filter(
+          ([at]) => at! <= from || at! >= to,
+        ),
       ),
     )!
-    expect(ballSpot(route, 1.2)).toBeNull()
+  it('fills a short hole with a flight and says that it is calculated', () => {
+    const route = holed(1, 1.6)
+    const middle = ballSpot(route, 1.3)!
+    expect(middle).toMatchObject({ guessed: true, strength: 1 })
+    expect(middle.x).toBeCloseTo(6.5 - 9)
+    expect(middle.z).toBeGreaterThan(3)
+    expect(ballSpot(route, 0.8)).toMatchObject({ guessed: false })
+    expect(ballSpot(route, 1.8)).toMatchObject({ guessed: false })
+    const [flight] = flownUntil(route, 2)
+    expect(stretches(flight!).map(item => item.guessed)).toEqual([false, true, false])
+  })
+  it('lets the ball fade in a long hole and at the end, never hang in the air', () => {
+    const route = holed(1, 3.2)
+    const fading = ballSpot(route, 1.2)!
+    expect(fading.strength).toBeLessThan(1)
+    expect(fading.x).toBeGreaterThan(5 - 9)
+    expect(ballSpot(route, 1.5)).toBeNull()
+    expect(lineStrength(route, 1.05)).toBe(1)
+    expect(lineStrength(route, 2.5)).toBe(0)
+    expect(ballSpot(route, 3.4)).toMatchObject({ strength: 1 })
+    expect(ballSpot(route, 4.5)).toBeNull()
   })
 })

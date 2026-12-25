@@ -4,7 +4,8 @@ import type { CoachMatchState } from '~/lib/coachDomain'
 import { readState } from '~/lib/readState'
 import { sameScene, type StageHealth, type StageScene } from '~/lib/stageLink'
 import { analysisJobs, currentHealth, deskStatus, nextClip } from '~/utils/directorStatus'
-import { rallyClipUrl } from '~/utils/stagePresentation'
+import { analysisBacklog } from '~/utils/scoreProgress'
+import { liveCaptureId, rallyClipUrl } from '~/utils/stagePresentation'
 import { clipStatus } from './useClipStore'
 import type { DirectorDesk } from './useDirectorDesk'
 import { useNetHealth } from './useNetHealth'
@@ -56,6 +57,11 @@ export function useDirectorStatus(
     const current = toValue(match)
     return current ? analysisJobs(current) : []
   })
+  /** Only for a match that is on now: an old one is not behind anything. */
+  const backlog = computed(() => {
+    const current = toValue(match)
+    return current && liveCaptureId(current) ? analysisBacklog(current, now.value) : null
+  })
   const items = computed(() =>
     deskStatus({
       connected: link.connected.value,
@@ -71,11 +77,12 @@ export function useDirectorStatus(
       read: readState.value,
       clip: clip.value,
       jobs: jobs.value,
+      behindS: backlog.value?.behindS ?? null,
     }),
   )
   watch(link.connected, connected => {
     if (!connected) fpsHistory.value = []
   })
-  return { net, health, speed, fpsHistory, speedHistory, clip, waiting, jobs, items }
+  return { net, health, speed, fpsHistory, speedHistory, clip, waiting, jobs, backlog, items }
 }
 export type DirectorStatusState = ReturnType<typeof useDirectorStatus>

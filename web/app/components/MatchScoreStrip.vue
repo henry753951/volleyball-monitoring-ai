@@ -9,6 +9,10 @@ const props = defineProps<{
   score: StageScore
   sets: readonly StageSetResult[]
   note?: string
+  /** How old the live picture is, in seconds. */
+  delayS?: number | null
+  /** How far the score has been worked out. */
+  progress?: string | null
   /** The live picture is on. */
   live?: boolean
   /** The match is being played now. */
@@ -43,7 +47,12 @@ const figure = (side: 'home' | 'away') =>
           >:<i :class="{ won: set.winner === 'away' }">{{ set.away }}</i></span
         >
       </li>
-      <li v-if="note" class="note"><UiChip :tone="live ? 'live' : 'neutral'" :label="note" /></li>
+      <li v-if="note" class="note">
+        <UiChip :tone="live ? 'live' : 'neutral'" :label="note" /><small v-if="delayS"
+          >延遲 {{ delayS.toFixed(1) }} 秒</small
+        >
+      </li>
+      <li v-if="progress" class="progress">{{ progress }}</li>
     </ol>
   </div>
 </template>

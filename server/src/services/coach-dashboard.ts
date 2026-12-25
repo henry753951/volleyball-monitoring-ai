@@ -142,6 +142,7 @@ export async function getCoachMatchState(
       id: true,
       title: true,
       status: true,
+      layoutByHumanAt: true,
       clipPreRollUs: true,
       clipPostRollUs: true,
       matchTeams: { select: { team: { select: { id: true, name: true, shortName: true } } } },
@@ -166,7 +167,14 @@ export async function getCoachMatchState(
       },
       captureSessions: {
         orderBy: { createdAt: 'desc' },
-        select: { id: true, sourceKind: true, sourceLabel: true, status: true, health: true },
+        select: {
+          startedAt: true,
+          id: true,
+          sourceKind: true,
+          sourceLabel: true,
+          status: true,
+          health: true,
+        },
       },
       courtSideSwapMarkers: {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -473,6 +481,7 @@ export async function getCoachMatchState(
       id: match.id,
       title: match.title,
       status: match.status.toLowerCase(),
+      sides_by: match.layoutByHumanAt ? 'person' : 'default',
       clip_pre_roll_us: match.clipPreRollUs.toString(),
       clip_post_roll_us: match.clipPostRollUs.toString(),
       teams: match.matchTeams.map(entry => entry.team),
@@ -509,6 +518,7 @@ export async function getCoachMatchState(
         source_label: capture.sourceLabel,
         status: capture.status.toLowerCase(),
         health: capture.health.toLowerCase(),
+        started_at: capture.startedAt?.toISOString() ?? null,
       })),
       drafts: (coachPage ? [] : drafts).map(draft => {
         const projection = operatorProjection.segmentById.get(draft.id)
@@ -590,6 +600,10 @@ export async function getCoachMatchState(
                     contact_count: rally.activeSubmission.keyPoints.filter(
                       point => point.markerKind === 'CONTACT',
                     ).length,
+                    end_capture_time_us:
+                      rally.activeSubmission.boundaries
+                        .find(boundary => boundary.kind === 'END')
+                        ?.captureTimeUs.toString() ?? null,
                     key_points: (coachPage ? [] : rally.activeSubmission.keyPoints).map(point => ({
                       id: point.id,
                       sequence_index: point.sequenceIndex,

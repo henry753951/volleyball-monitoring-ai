@@ -177,6 +177,20 @@ describe('hits nobody judged', () => {
     expect(inferHitOutcomes(hits, 'b')[0]!.outcome).toBe('unknown')
     expect(inferHitOutcomes(hits, 'a').map(item => item.outcome)).toEqual(['won', 'lost'])
   })
+  it('gives no point to a serve or an attack that was played on', () => {
+    // Received, set and played back: the attack of the winner was not seen.
+    const played = [hit('serve', 'a'), hit('receive', 'b'), hit('set', 'b'), hit('receive', 'b')]
+    expect(inferHitOutcomes(played, 'a')[0]!.outcome).toBe('unknown')
+    // Blocked and dug up again.
+    const blocked = [hit('spike', 'a'), hit('block', 'b'), hit('receive', 'a')]
+    expect(inferHitOutcomes(blocked, 'a')[0]!.outcome).toBe('unknown')
+    // One touch that failed is a point.
+    expect(inferHitOutcomes([hit('serve', 'a'), hit('receive', 'b')], 'a')[0]!.outcome).toBe('won')
+    // Long after the last touch that was seen the ball was still in play.
+    const timed = [{ ...hit('spike', 'a'), anchor_time_us: '5000000' }]
+    expect(inferHitOutcomes(timed, 'a', 8_000_000)[0]!.outcome).toBe('won')
+    expect(inferHitOutcomes(timed, 'a', 12_000_000)[0]!.outcome).toBe('unknown')
+  })
   it('keeps human results and unknown rallies', () => {
     expect(inferHitOutcomes([hit('spike', 'a', 'lost')], 'a')[0]!.outcome).toBe('lost')
     expect(inferHitOutcomes([hit('spike', 'a')], null)[0]!.outcome).toBe('unknown')

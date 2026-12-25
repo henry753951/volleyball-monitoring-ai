@@ -11,7 +11,8 @@ import { ballRoute } from '~/utils/stageBallRoute'
  */
 const props = defineProps<{
   replay: CoachRallyReplay | null
-  video: HTMLVideoElement | null
+  /** The time of the video frame on screen, the same that the boxes are drawn for. */
+  clock: { at: number }
   colors: TeamColors
   /** The home team is on the right side in this rally. */
   turned: boolean
@@ -38,7 +39,7 @@ function draw() {
   const context = canvas.value?.getContext('2d')
   const path = route.value
   if (!context || !path) return
-  const at = props.video?.currentTime ?? 0
+  const { at } = props.clock
   drawnAt = at
   context.setTransform(1, 0, 0, 1, 0, 0)
   context.clearRect(0, 0, WIDTH, HEIGHT)
@@ -54,7 +55,7 @@ function draw() {
   })
 }
 function tick() {
-  if (props.video && props.video.currentTime !== drawnAt) draw()
+  if (props.clock.at !== drawnAt) draw()
   frame = requestAnimationFrame(tick)
 }
 watch([route, () => props.colors, () => props.turned, canvas], draw, { flush: 'post' })
@@ -66,7 +67,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
   <figure v-if="route" class="mini" data-copy="box">
     <figcaption>
       <strong data-copy>{{ route.kind === 'space' ? '3D 球路' : '俯視球路' }}</strong
-      ><span data-copy>{{ route.kind === 'space' ? 'AI 估算' : '依擊球者位置' }}</span>
+      ><span data-copy>{{ route.kind === 'space' ? '虛線是推算' : '依擊球者位置' }}</span>
     </figcaption>
     <canvas ref="canvas" :width="WIDTH" :height="HEIGHT" aria-hidden="true" />
     <p>

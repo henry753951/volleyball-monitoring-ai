@@ -29,3 +29,10 @@ export function bufferedAhead(ranges: TimeRanges, at: number) {
     if (ranges.start(index) <= at + 0.1 && ranges.end(index) > at) return ranges.end(index) - at
   return 0
 }
+
+/** Also as the default, or the browser goes back to normal speed when it loads the clip again. */
+export function setRate(video: HTMLVideoElement | null, rate = 1) {
+  if (!video) return
+  video.defaultPlaybackRate = rate
+  video.playbackRate = rate
+}

@@ -27,6 +27,8 @@ const position = defineModel<number>('position', { default: 0 })
 const emit = defineEmits<{
   rally: [value: CoachRally | null]
   live: [value: boolean]
+  /** Seconds between the server receiving the picture and it being seen here. */
+  delay: [value: number | null]
   /** There is something to look at. Without it the big screen shows the teams instead. */
   picture: [value: boolean]
 }>()
@@ -200,7 +202,13 @@ onBeforeUnmount(() => {
 <template>
   <div class="live">
     <template v-if="captureId">
-      <StageFeed v-if="manifestUrl" :src="manifestUrl" :on-air="onAir" @playing="onPlaying" />
+      <StageFeed
+        v-if="manifestUrl"
+        :src="manifestUrl"
+        :on-air="onAir"
+        @playing="onPlaying"
+        @delay="emit('delay', $event?.totalS ?? null)"
+      />
       <p v-if="!played">正在連接直播</p>
       <p v-else-if="!playing" class="live__lost" role="status">直播訊號中斷，正在重新連接</p>
     </template>

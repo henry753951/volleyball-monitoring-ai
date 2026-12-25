@@ -26,8 +26,6 @@ const props = defineProps<{
 const root = useTemplateRef<HTMLElement>('root')
 const panes = computed(() => [props.scene.left, props.scene.right])
 const moves = (pane: StagePane) => pane.kind === 'live' || pane.kind === 'rally'
-/** A replayed rally starts over as long as the screen is split. */
-const rounds = reactive([0, 0])
 const TITLES = { live: '比賽', sets: '局數', teams: '兩隊比較', leaders: '得分' } as const
 function title(pane: StagePane) {
   if (pane.kind !== 'rally') return TITLES[pane.kind]
@@ -56,7 +54,6 @@ defineExpose({ root })
           </template>
           <StageRally
             v-else-if="pane.kind === 'rally'"
-            :key="rounds[index]"
             :match="match"
             :analytics="analytics"
             :rally-id="pane.rallyId"
@@ -66,7 +63,7 @@ defineExpose({ root })
             :level="level"
             :still="still"
             :rate="playback.rate"
-            @ended="rounds[index]! += 1"
+            :again="playback.after !== 'hold'"
           />
           <StageBoards v-else :match="match" :analytics="analytics" :scene="pane" />
         </div>

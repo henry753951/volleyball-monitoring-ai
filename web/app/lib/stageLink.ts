@@ -14,8 +14,8 @@ export type StagePane =
 export interface StagePlayback {
   /** After the last rally of a match that is played back. */
   matchEnd: 'loop' | 'stop'
-  /** After a single rally or a reel. */
-  after: 'match' | 'hold'
+  /** After a single rally or a reel: again until something else goes on air, the match, or stay. */
+  after: 'repeat' | 'match' | 'hold'
   rate: 1 | 0.5 | 0.25
 }
 export const DEFAULT_PLAYBACK: StagePlayback = { matchEnd: 'loop', after: 'match', rate: 1 }
@@ -96,7 +96,12 @@ export interface StageHealth {
   bitrateKbps: number | null
   /** Speed of the line while the live stream loads. */
   downKbps: number | null
+  /** From the server receiving a picture until it is seen here. */
   liveDelayS: number | null
+  /** The part of it that the player keeps in stock. */
+  liveBufferS?: number | null
+  /** When the server received the picture that is seen now. */
+  liveShownAt?: number | null
   /** The scene that was taken or prepared last and still has to load. */
   clipState: StageClipState
   clipProgress: number
@@ -196,7 +201,7 @@ function parsePlayback(value: unknown): StagePlayback {
   const playback = (value ?? {}) as Partial<StagePlayback>
   return {
     matchEnd: playback.matchEnd === 'stop' ? 'stop' : 'loop',
-    after: playback.after === 'hold' ? 'hold' : 'match',
+    after: playback.after === 'hold' || playback.after === 'repeat' ? playback.after : 'match',
     rate: playback.rate === 0.5 || playback.rate === 0.25 ? playback.rate : 1,
   }
 }

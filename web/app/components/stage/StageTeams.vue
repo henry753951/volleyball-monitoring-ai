@@ -22,7 +22,12 @@ const WEIGHT = 720
 const scored = ref<'home' | 'away' | null>(null)
 let light: ReturnType<typeof setTimeout> | undefined
 watch(
-  () => [props.score.setNumber, props.score.home.points, props.score.away.points] as const,
+  // Three sources: one array would count every refresh of the match as a change.
+  [
+    () => props.score.setNumber,
+    () => props.score.home.points,
+    () => props.score.away.points,
+  ] as const,
   ([set, home, away], [oldSet, oldHome, oldAway]) => {
     clearTimeout(light)
     const side =
@@ -34,7 +39,7 @@ watch(
             ? 'away'
             : null
     scored.value = side
-    if (side) light = setTimeout(() => (scored.value = null), 900)
+    if (side) light = setTimeout(() => (scored.value = null), 3_400)
   },
 )
 onBeforeUnmount(() => clearTimeout(light))
@@ -190,15 +195,18 @@ onBeforeUnmount(() => clearTimeout(light))
   background: var(--chalk);
 }
 .corner .scored .kit {
-  animation: scored 0.9s linear;
+  animation: scored 3.4s linear;
+}
+.corner .scored {
+  background: color-mix(in srgb, var(--kit, #fff) 42%, #15181d);
 }
 @keyframes scored {
   0%,
   100% {
     transform: none;
   }
-  15%,
-  70% {
+  5%,
+  90% {
     transform: scaleX(2.6);
   }
 }

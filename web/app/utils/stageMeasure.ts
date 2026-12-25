@@ -1,9 +1,10 @@
+import type { LiveDelay } from './liveClock'
 import { bufferedAhead } from './stageClipReady'
 
 export interface FeedFacts {
   bitrateKbps: number | null
   downKbps: number | null
-  liveDelayS: number | null
+  delay: LiveDelay | null
 }
 /** What only the player of the live stream knows about its video. */
 export const feedFacts = new WeakMap<HTMLVideoElement, () => FeedFacts>()
@@ -56,14 +57,15 @@ export function createFrameCounter() {
 }
 
 export function videoFacts(video: HTMLVideoElement | null) {
-  if (!video) return { bufferS: null, bitrateKbps: null, downKbps: null, liveDelayS: null }
-  const feed = feedFacts.get(video)?.()
+  const feed = video ? feedFacts.get(video)?.() : undefined
   return {
-    bufferS: video.readyState
+    bufferS: video?.readyState
       ? Math.round(bufferedAhead(video.buffered, video.currentTime) * 10) / 10
       : null,
     bitrateKbps: feed?.bitrateKbps ?? null,
     downKbps: feed?.downKbps ?? null,
-    liveDelayS: feed?.liveDelayS ?? null,
+    liveDelayS: feed?.delay?.totalS ?? null,
+    liveBufferS: feed?.delay?.bufferS ?? null,
+    liveShownAt: feed?.delay?.shownAt ?? null,
   }
 }

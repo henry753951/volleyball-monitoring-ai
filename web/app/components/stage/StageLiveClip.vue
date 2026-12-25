@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageLayers, TeamColors } from '~/lib/stageLink'
+import { setRate } from '~/utils/stageClipReady'
 
 /** One rally of a match that is played back as if it were live. */
 const props = defineProps<{
@@ -38,11 +39,9 @@ watch(
   },
   { flush: 'post' },
 )
-watch(
-  [() => props.rate, video, clip.state],
-  () => video.value && (video.value.playbackRate = props.rate ?? 1),
-  { flush: 'post' },
-)
+watch([() => props.rate, video, clip.state], () => setRate(video.value, props.rate), {
+  flush: 'post',
+})
 let done = false
 function over() {
   if (done) return
