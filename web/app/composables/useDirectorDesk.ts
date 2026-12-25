@@ -9,8 +9,6 @@ import {
 } from '~/lib/stageLink'
 import { useStageLink } from './useStageLink'
 
-/** A double click by mistake must not go on air. */
-const SECOND_PRESS_MS = 350
 /** Stepping through rallies with the arrow keys loads only the one where it stops. */
 const PREPARE_AFTER_MS = 200
 
@@ -23,7 +21,6 @@ export function useDirectorDesk(matchId: string) {
   const setNumber = ref<number | null>(null)
   const reelSet = ref<number | null>(null)
   let prepareTimer: ReturnType<typeof setTimeout> | undefined
-  let pressedAt = 0
 
   /** What the audience sees; nothing while there is no big screen. */
   const air = computed(() => (link.connected.value ? (link.air.value.scene as StageScene) : null))
@@ -46,11 +43,8 @@ export function useDirectorDesk(matchId: string) {
   }
   /** The first press prepares, the second puts it on air. */
   function pick(scene: StageScene) {
-    const now = performance.now()
-    const again = sameScene(scene, next.value)
-    if (again && now - pressedAt >= SECOND_PRESS_MS) take(scene)
+    if (sameScene(scene, next.value)) take(scene)
     else choose(scene)
-    pressedAt = now
   }
   function setAutoReplay(autoReplay: boolean) {
     link.send({ ...link.cue.value, autoReplay })

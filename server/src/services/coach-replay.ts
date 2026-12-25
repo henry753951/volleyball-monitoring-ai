@@ -244,7 +244,8 @@ export function projectReplayTrack(
   tracklet: ReplayVersionedTracklet | null = null,
 ) {
   const revision = tracklet?.activeProjection?.assignmentRevision ?? null
-  const rosterEntry = revision?.rosterEntry ?? null
+  // A name read from the shirt stands beside the matching between rallies.
+  const rosterEntry = revision?.rosterEntry ?? track.identityAssignments[0]?.rosterEntry ?? null
   const globalIdentity = revision?.personCluster ?? null
   return {
     track_id: track.trackId,

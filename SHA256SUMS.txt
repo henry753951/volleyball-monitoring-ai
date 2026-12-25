@@ -488,7 +488,7 @@ faadf61f7f42a9ffd4c219edc15ff5a2eb276008d4b4dc54c7cdc395cf39cdb6  ./server/src/s
 d6fa93f4d67b0982e834262276b1131f917302f0188ef409384314f20eb5c75e  ./server/src/services/coach-analytics.ts
 4f4c1e557eb977e222d744fd30ac93e999784434f8ac2841f7dc437860e8148c  ./server/src/services/coach-dashboard.ts
 05759dea675b9e5f9c4c3e1b8304ccc28e61350a40188de12035d708fc6c2831  ./server/src/services/coach-read-cache.ts
-75c25d29edacdd6a7aebbf91977765c0c9800beee479978e2fd93f9930f02294  ./server/src/services/coach-replay.ts
+a72214534d154b85c219add694bcc6ef00052553e9f0d25070c2521eb9f2b828  ./server/src/services/coach-replay.ts
 ceb89cad090ca3fec6397e3f3dae1101b3d0ed7ef0fcd4e9231a335f59680ccc  ./server/src/services/core-domain.ts
 c4a31b153adf64e37256067b29cd65fcbe98fd958c9c5fef05a87747cedee470  ./server/src/services/correction-draft.ts
 13d54b2d5fb999b10bd02e18a3bb43217392ba7f763031a6de42106a1bd53c33  ./server/src/services/effective-contact-actor.ts
@@ -726,8 +726,8 @@ adcb3695e44269366cf5c0715545bdd90284cfe19c59ac2c3d626b77db6b4003  ./web/app/comp
 f12b29e023af07175557dce3529de9e174dbfb2825cd23607b8bd664d92c3394  ./web/app/composables/useCoreDomain.ts
 a56cf4586b55b5ca9378f2f327ad67b390f9d4eef331464b8922706ef0cc73c8  ./web/app/composables/useDataSaver.test.ts
 983d896996a04c124e64a7b73969e0a379163f54a1de2b0b394eb07f22e2d92d  ./web/app/composables/useDataSaver.ts
-df1c838bdbd318537bbdc37f71f7a608467324bf5b736e97983f06688826ddd0  ./web/app/composables/useDirectorDesk.test.ts
-76422ff6ac19da93bb01c70a87019325be0b908cd04a1c5424035c108470fcf3  ./web/app/composables/useDirectorDesk.ts
+dff952929674ac07df9cfddf617f54623a9ec27b581e759a00f8e4fc456c76e9  ./web/app/composables/useDirectorDesk.test.ts
+6700ff40e4c4f07551f03ceaf3e1afabb35b4dbcbba6f43862b6825bec5c43b4  ./web/app/composables/useDirectorDesk.ts
 a2d21959a7ee253fb29bde1e36d60641aff990aefe0a6b1e62ed2d8fb3e57e5d  ./web/app/composables/useDirectorStatus.ts
 c1ed00dc7415bfebfd748801993aa21a5d065d71fd61dda1728fc649f56705e9  ./web/app/composables/useDvrPlayback.test.ts
 b2b61ede3eba8a777587a56506a3f52b022d29954c434c6583553b4efa557ac1  ./web/app/composables/useDvrPlayback.ts

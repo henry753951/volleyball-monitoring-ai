@@ -51,13 +51,6 @@ describe('useDirectorDesk', () => {
     desk.pick(rally)
     expect(Channel.sent.at(-1)).toMatchObject({ type: 'cue', cue: { scene: rally } })
   })
-  it('does not go on air on a double click', () => {
-    const desk = openDesk()
-    desk.pick(rally)
-    vi.advanceTimersByTime(200)
-    desk.pick(rally)
-    expect(Channel.sent.some(message => message.type === 'cue')).toBe(false)
-  })
   it('loads only the rally where the arrow keys stop', () => {
     const desk = openDesk()
     vi.advanceTimersByTime(500)
