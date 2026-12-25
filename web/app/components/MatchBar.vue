@@ -3,7 +3,6 @@ import { ChevronLeft, Ellipsis, MonitorPlay, MonitorUp, SlidersHorizontal } from
 import { toast } from 'vue-sonner'
 import { openStageWindow } from '~/lib/stageWindow'
 import { barParent } from '~/utils/matchBar'
-import { noteBeside } from '~/utils/matchList'
 
 /** The one bar of every page of a match: back, who plays, the four pages, the line, the desk. */
 const props = defineProps<{ matchId: string }>()
@@ -28,7 +27,7 @@ const match = computed(
 )
 const title = useMatchTitle(match)
 const label = computed(() => (match.value ? title.value.label : ''))
-const note = computed(() => noteBeside(title.value))
+const note = computed(() => title.value.note)
 useHead({
   title: () =>
     [sections[active.value]?.label, label.value || 'VollyAI'].filter(Boolean).join(' · '),

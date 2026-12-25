@@ -28,6 +28,8 @@ describe('AnnotationMatchInspector outcomes', () => {
             segments: {
               affectsCurrentDraft: computed(() => false),
               deletePending: ref(false),
+              pointPending: ref(null),
+              setPoint: vi.fn(),
               placementSaving: ref(false),
               requestBatchAnalysisReset: vi.fn(),
               requestDelete,
@@ -161,10 +163,8 @@ describe('AnnotationMatchInspector outcomes', () => {
       },
     })
 
-    expect(wrapper.findAll('.outcome-badge').map(badge => badge.text())).toEqual([
-      '左側 TPE 得分',
-      '左側 PUR 得分',
-    ])
+    expect(wrapper.find('.segment-point button[aria-pressed="true"]').text()).toBe('TPE 得分')
+    expect(wrapper.findAll('.outcome-badge').map(badge => badge.text())).toEqual(['左側 PUR 得分'])
     expect(wrapper.find('.outcome-badge.unknown').exists()).toBe(false)
     expect(wrapper.findAll('.score-at-rally').map(score => score.text())).toEqual([
       '1 : 0',
@@ -177,7 +177,7 @@ describe('AnnotationMatchInspector outcomes', () => {
     expect(removeSetWinner.attributes('aria-label')).toBe('刪除第 1 局勝局標記')
     await removeSetWinner.trigger('click')
     expect(execute).toHaveBeenCalledWith('segment.reopen-last-set')
-    await wrapper.get('.row-action-danger').trigger('click')
+    await wrapper.get('[aria-label="強制刪除未結束片段"]').trigger('click')
     expect(requestDelete).toHaveBeenCalledWith('draft', null)
     await wrapper.setProps({
       setResults: [
@@ -246,6 +246,8 @@ describe('AnnotationMatchInspector outcomes', () => {
               segments: {
                 affectsCurrentDraft: computed(() => false),
                 deletePending: ref(false),
+                pointPending: ref(null),
+                setPoint: vi.fn(),
                 placementSaving: ref(false),
                 requestBatchAnalysisReset: vi.fn(),
                 requestDelete: vi.fn(),

@@ -37,20 +37,6 @@ export interface MatchListRow {
   spoken: string
 }
 
-/** The teams stand next to it already, so 「U17 Iran vs Taipei」 only adds 「U17」. */
-export function noteBeside({ home, away, note }: Pick<MatchDisplay, 'home' | 'away' | 'note'>) {
-  if (!note) return null
-  const name = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const pair = `(?:${name(home)}|${name(away)})`
-  return (
-    note
-      .replace(new RegExp(`${pair}\\s*(?:vs?\\.?|對)\\s*${pair}`, 'iu'), '')
-      .replace(/(\s*[·|,，-]\s*){2,}/gu, ' · ')
-      .replace(/^[\s·|,，-]+|[\s·|,，-]+$/gu, '')
-      .replace(/\s{2,}/gu, ' ') || null
-  )
-}
-
 function matchTime(match: ListedMatch) {
   const planned = Date.parse(match.scheduledAt ?? '')
   if (planned) return planned
@@ -86,7 +72,7 @@ function rowOf(match: ListedMatch, now: number): MatchListRow {
   return {
     id: match.id,
     label,
-    note: noteBeside(shown),
+    note: shown.note,
     status,
     line: status.line ?? (running ? `第 ${sets.at(-1)?.number ?? 1} 局` : date),
     sides: SIDES.map(key => {

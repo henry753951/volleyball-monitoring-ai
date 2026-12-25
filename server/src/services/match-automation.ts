@@ -19,8 +19,10 @@ import {
 } from '../domain/rally-outcome.js'
 import {
   loadCanonicalMatchProjection,
+  POINT_BY_HAND,
   type CanonicalMatchProjection,
 } from './canonical-match-projection.js'
+import { nameByNumbers, newJerseyNameMemory } from './jersey-names.js'
 import {
   acceptRallyProposals,
   followCaptures,
@@ -156,6 +158,8 @@ async function loadLooks(database: PrismaClient, runIds: string[]) {
 }
 
 function humanSide(rally: LoadedRally, projection: CanonicalMatchProjection): Side | null {
+  const { autoScoringBasis, autoScoringCourtSide } = rally.activeSubmission!
+  if (autoScoringBasis === POINT_BY_HAND) return autoScoringCourtSide
   const resolved =
     (rally.scoreResolutionState ?? rally.activeSubmission!.scoreResolutionState) === 'RESOLVED'
   const side = projection.segmentById.get(rally.id)?.scoringCourtSide
@@ -164,6 +168,8 @@ function humanSide(rally: LoadedRally, projection: CanonicalMatchProjection): Si
 
 /** A person pressed "?" on purpose, for example for a replayed point. */
 function saidUnknown(rally: LoadedRally) {
+  const { autoScoringBasis, autoScoringCourtSide } = rally.activeSubmission!
+  if (autoScoringBasis === POINT_BY_HAND) return autoScoringCourtSide === null
   return (
     rally.scoreResolutionState === 'UNKNOWN' && lastChosenOutcome(rally.operations) === 'unknown'
   )
@@ -451,17 +457,22 @@ export async function automateMatch(
   let changed = false
   for (const rally of rallies) {
     const submission = rally.activeSubmission!
+    if (submission.autoScoringBasis === POINT_BY_HAND) continue
     const result = results.get(rally.id) ?? null
-    // What could not be read this time must not erase what was known.
-    if (!result && unread.has(rally.id)) continue
+    // What could not be read this time, or waits for a new analysis, must not erase what was known.
+    if (!result && (unread.has(rally.id) || !analyses.get(rally.id))) continue
     if (
       submission.autoScoringCourtSide === (result?.side ?? null) &&
       submission.autoScoringBasis === (result?.basis ?? null)
     )
       continue
     await database.$transaction([
-      database.rallySubmission.update({
-        where: { id: submission.id },
+      // Somebody may have given the point by hand in the meantime.
+      database.rallySubmission.updateMany({
+        where: {
+          id: submission.id,
+          OR: [{ autoScoringBasis: null }, { autoScoringBasis: { not: POINT_BY_HAND } }],
+        },
         data: {
           autoScoringCourtSide: result?.side ?? null,
           autoScoringBasis: result?.basis ?? null,
@@ -708,8 +719,11 @@ async function openMatches(database: PrismaClient) {
       (SELECT "layoutByHumanAt" FROM "Match" WHERE id = open.id),
       (SELECT md5(string_agg(concat_ws(':', rally.id, rally."activeSubmissionId",
           rally."scoreResolutionState", rally."scoringCourtSide", rally."scoringTeamId", run.id,
-          evidence.id, capture.status), ',' ORDER BY rally.id, run.id, evidence.id))
+          evidence.id, capture.status,
+          CASE WHEN submission."autoScoringBasis" = 'manual'
+            THEN concat('hand', submission."autoScoringCourtSide") END), ',' ORDER BY rally.id, run.id, evidence.id))
         FROM "Rally" rally
+        JOIN "RallySubmission" submission ON submission.id = rally."activeSubmissionId"
         JOIN "DvrProgram" program ON program.id = rally."dvrProgramId"
         JOIN "CaptureSession" capture ON capture.id = program."captureSessionId"
         LEFT JOIN "AnalysisRun" run
@@ -733,6 +747,7 @@ export function createMatchAutomation(
   const retryAt = new Map<string, number>()
   const activity: TeamActivityMemory = new Map()
   const scans = newScanMemory()
+  const names = newJerseyNameMemory()
   let stopped = true
   let timer: ReturnType<typeof setTimeout> | null = null
   let running: Promise<void> = Promise.resolve()
@@ -745,6 +760,11 @@ export function createMatchAutomation(
     }
     try {
       await advanceAutomaticScans(deps, scans)
+    } catch (error) {
+      deps.onError(error, null)
+    }
+    try {
+      for (const matchId of await nameByNumbers(deps, names)) deps.publish(matchId)
     } catch (error) {
       deps.onError(error, null)
     }

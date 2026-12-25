@@ -12,6 +12,7 @@ import {
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import {
   ArtifactState,
+  CaptureStatus,
   JobStatus,
   Prisma,
   ProviderWorkKind,
@@ -397,6 +398,26 @@ export const providerWorkWebSocketRoutes =
           // Following incoming media is short and everything else waits for it. A whole-match scan
           // queues many long jobs and must never delay an operator's rally.
           const following = queuedCandidates({ equals: ProviderWorkKind.RALLY_SCAN })
+          const newestLiveAnalysis = async () => {
+            const live = await database.captureSession.findMany({
+              where: { status: CaptureStatus.LIVE },
+              select: { matchId: true },
+            })
+            if (!live.length) return undefined
+            const queued = queuedCandidates({ equals: ProviderWorkKind.ANALYSIS })
+            return (
+              await database.providerJob.findMany({
+                ...queued,
+                where: {
+                  AND: [
+                    queued.where,
+                    { OR: live.map(capture => providerMatchScopeWhere(capture.matchId)) },
+                  ],
+                },
+                orderBy: { createdAt: 'desc' },
+              })
+            ).find(isOfferable)
+          }
           const job =
             (supportedWorkKinds.includes(ProviderWorkKind.RALLY_SCAN)
               ? (
@@ -408,6 +429,11 @@ export const providerWorkWebSocketRoutes =
                     },
                   })
                 ).find(isOfferable)
+              : undefined) ??
+            // During a match the rally that just ended is the one people wait for. Older ones that
+            // were left behind are caught up in the breaks.
+            (supportedWorkKinds.includes(ProviderWorkKind.ANALYSIS)
+              ? await newestLiveAnalysis()
               : undefined) ??
             (
               await database.providerJob.findMany(

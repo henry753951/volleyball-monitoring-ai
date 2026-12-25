@@ -2,6 +2,8 @@
 import type { AnnotationRallyProcessingUpdate } from '@volleyball-monitoring/contracts'
 import { usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
 import {
+  ArrowLeftToLine,
+  ArrowRightToLine,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -66,6 +68,7 @@ withDefaults(
 
 const emit = defineEmits<{
   'focus-cursor': []
+  'set-cut': [edge: 'start' | 'end']
 }>()
 
 const workstation = useAnnotationWorkstationService()
@@ -337,6 +340,30 @@ const clipTransition = computed(() =>
               <RotateCcw :size="14" />建立修正版草稿
             </button></UiTooltip
           >
+          <template v-if="!submissionPending && submittedSelected">
+            <UiTooltip content="把這球的開頭改到播放位置"
+              ><button
+                type="button"
+                class="tool-button"
+                :disabled="!cursorAvailable || workstation.segments?.cutPending.value"
+                aria-label="開頭改到這裡"
+                @click="emit('set-cut', 'start')"
+              >
+                <ArrowRightToLine :size="14" />開頭改到這裡
+              </button></UiTooltip
+            >
+            <UiTooltip content="把這球的結尾改到播放位置"
+              ><button
+                type="button"
+                class="tool-button"
+                :disabled="!cursorAvailable || workstation.segments?.cutPending.value"
+                aria-label="結尾改到這裡"
+                @click="emit('set-cut', 'end')"
+              >
+                <ArrowLeftToLine :size="14" />結尾改到這裡
+              </button></UiTooltip
+            >
+          </template>
           <UiTooltip
             :content="
               action('clip.download').enabled

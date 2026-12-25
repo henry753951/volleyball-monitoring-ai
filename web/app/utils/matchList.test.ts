@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchListRows, noteBeside } from './matchList'
+import { matchListRows } from './matchList'
 
 const NOW = Date.parse('2026-12-24T04:00:00.000Z')
 const teams = [
@@ -73,7 +73,7 @@ describe('match list', () => {
       NOW,
     )
     expect(row!.label).toBe('Iran 對 Taipei')
-    expect(row!.note).toBeNull()
+    expect(row!.note).toContain('Iran')
     expect(row!.sides.map(side => side.won)).toEqual([2, 1])
     expect(row!.sides.map(side => side.lost)).toEqual([false, true])
     expect(row!.sides[1]!.points.map(point => point.value)).toEqual([15, 25, 17])
@@ -84,13 +84,5 @@ describe('match list', () => {
     const [row] = matchListRows([match('m', { sets: [set(1, 0, 0)] })], NOW)
     expect(row!.sides.map(side => side.won)).toEqual([null, null])
     expect(row!.sides[0]!.points).toEqual([])
-  })
-
-  it('leaves the teams out of the second line', () => {
-    const note = (text: string) => noteBeside({ home: 'Iran', away: 'Taipei', note: text })
-    expect(note('U17 Iran vs Taipei')).toBe('U17')
-    expect(note('Cup · Gold Medal · Taipei vs Iran · Day 2')).toBe('Cup · Gold Medal · Day 2')
-    expect(note('U17 TPE vs PAK 第三局')).toBe('U17 TPE vs PAK 第三局')
-    expect(noteBeside({ home: 'A(1)', away: 'B', note: null })).toBeNull()
   })
 })

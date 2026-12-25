@@ -164,10 +164,12 @@ function draw() {
     const ball = trail.at(-1)?.at(-1)
     const age = mediaTime - hit.at
     if (hit.kmh && ball && frame - ball.frame < 4) drawSpeed(context, ball, hit.kmh)
-    const spot = hit.ball && {
-      x: rect.x + hit.ball.x * rect.width,
-      y: rect.y + hit.ball.y * rect.height,
-    }
+    const spot = hit.ball
+      ? {
+          x: rect.x + hit.ball.x * rect.width,
+          y: rect.y + hit.ball.y * rect.height,
+        }
+      : ball
     if (spot && age < LABEL_S) {
       const side = currentSide.value
       const who =

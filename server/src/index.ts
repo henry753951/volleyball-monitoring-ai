@@ -135,9 +135,6 @@ const annotationCommands = createAnnotationCommandService({
       : resolvePlaybackCursor(cursor, identity, cursorDependencies),
   timingManifestReader,
 })
-configureAnnotationGraphQL(annotationCommands, (matchId, reason) =>
-  coachMatchEvents.publish(matchId, reason),
-)
 const resolvePlaybackSample = createPersistedSampleSnapResolver(db, mediaObjectReader)
 const rallyScanDependencies: AcceptRallyProposalDependencies = {
   annotation: annotationCommands,
@@ -154,6 +151,32 @@ const rallyScanDependencies: AcceptRallyProposalDependencies = {
     ),
 }
 configureRallyScanGraphQL(rallyScanDependencies)
+configureAnnotationGraphQL(
+  annotationCommands,
+  (matchId, reason) => coachMatchEvents.publish(matchId, reason),
+  async (captureSessionId, captureTimeUs, viewer) => {
+    const window = await rallyScanDependencies.createPlaybackWindow(
+      captureSessionId,
+      captureTimeUs,
+      viewer,
+    )
+    const cursor = {
+      playback_window_id: window.playback_window_id,
+      mapping_version: window.mapping_version,
+      player_media_time_us: window.target_player_media_time_us,
+      observation_source: 'current_time_fallback' as const,
+      presented_frames: null,
+      seek_generation: 0,
+      cursor_status: 'ready' as const,
+    }
+    const anchor = await resolvePlaybackCursor(
+      { schema_version: '1.0.0', ...cursor },
+      viewer,
+      cursorDependencies,
+    )
+    return { anchor, cursor }
+  },
+)
 const matchAutomation = createMatchAutomation({
   ...rallyScanDependencies,
   database: db,

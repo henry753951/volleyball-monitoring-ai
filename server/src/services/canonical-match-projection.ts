@@ -107,6 +107,9 @@ function compareSegments(left: CanonicalMatchSegmentInput, right: CanonicalMatch
   )
 }
 
+/** The basis of a point somebody gave by hand where the system would otherwise work it out. */
+export const POINT_BY_HAND = 'manual'
+
 function effectiveSides(segment: CanonicalMatchSegmentInput) {
   const leftTeamId = segment.baseLeftTeamId ?? null
   const rightTeamId = segment.baseRightTeamId ?? null
@@ -129,7 +132,9 @@ function scoringProjection(
     return {
       scoringCourtSide: side === 'LEFT' ? ('left' as const) : ('right' as const),
       scoringTeamId: automaticTeamId,
-      scoringBasis: segment.autoScoringBasis ?? null,
+      // A point given by hand is not marked as a guess.
+      scoringBasis:
+        segment.autoScoringBasis === POINT_BY_HAND ? null : (segment.autoScoringBasis ?? null),
     }
   }
 

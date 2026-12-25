@@ -71,6 +71,9 @@ export function createSegmentManagementService(options: SegmentManagementService
   const reopenLastSetPending = ref(false)
   const placementSaving = ref(false)
   const deletePending = ref(false)
+  const cutPending = ref(false)
+  /** The rally whose point is being changed. */
+  const pointPending = ref<string | null>(null)
   const affectsCurrentDraft = computed(options.currentDraft)
   const sideSwapLocked = computed(() => sideSwapPending.value || sideSwapConfirmationPending.value)
 
@@ -231,6 +234,41 @@ export function createSegmentManagementService(options: SegmentManagementService
       danger: true,
       onConfirm: () => removeAnalysis(rallyId, submissionId, true),
     })
+  }
+
+  async function setPoint(rallyId: string, point: 'left' | 'right' | 'none') {
+    if (pointPending.value) return
+    pointPending.value = rallyId
+    try {
+      await options.coach.setRallyPoint(rallyId, point)
+      await options.refreshCoach()
+    } catch (cause) {
+      options.feedback.notify({
+        level: 'error',
+        title: cause instanceof Error ? cause.message : '無法更改得分',
+      })
+    } finally {
+      pointPending.value = null
+    }
+  }
+
+  async function setCut(rallyId: string, edge: 'start' | 'end', captureTimeUs: string) {
+    if (cutPending.value) return
+    cutPending.value = true
+    try {
+      await options.coach.setRallyCut(rallyId, edge, captureTimeUs)
+      options.room.forgetRally(rallyId)
+      await Promise.all([options.refreshMatch(), options.refreshCoach()])
+      success(edge === 'start' ? '開頭已改到這裡，正在重新分析' : '結尾已改到這裡，正在重新分析')
+    } catch (cause) {
+      await options.refreshCoach().catch(() => undefined)
+      options.feedback.notify({
+        level: 'error',
+        title: cause instanceof Error ? cause.message : '無法移動切點',
+      })
+    } finally {
+      cutPending.value = false
+    }
   }
 
   function requestDelete(targetRallyId?: string, targetSubmissionId?: string | null) {
@@ -467,6 +505,10 @@ export function createSegmentManagementService(options: SegmentManagementService
     affectsCurrentDraft,
     sideSwapTarget: resolvedSideSwapTarget,
     requestDelete,
+    setPoint,
+    setCut,
+    cutPending: readonly(cutPending),
+    pointPending: readonly(pointPending),
     requestBatchAnalysisReset,
     resetAnalysisBatch,
     removeAnalysis,

@@ -272,6 +272,33 @@ export function createReplayOverlay() {
         size,
       )
     }
+    // Nobody was recognized as the hitter: the word then stands beside the ball itself.
+    const tagged = now && order.some(box => box.trackId === now.trackId)
+    if (layers.actions && now && !now.landing && !tagged) {
+      const spot = trailAt(scene.chunks, frame, rect).at(-1)?.at(-1)
+      const ball = now.ball
+        ? { x: now.ball.x * width, y: now.ball.y * height }
+        : spot && { x: spot.x * unit, y: spot.y * unit }
+      if (ball)
+        drawPlate(
+          context,
+          {
+            action: { text: now.label, color: hitColor(now.group) },
+            edge: now.side ? scene.colors[now.side] : '#98a2ae',
+          },
+          (plateWidth, plateHeight) =>
+            freeSpot(
+              {
+                x: clamp(ball.x + 16, 6, Math.max(6, width - plateWidth - 6)),
+                y: Math.max(6, ball.y - plateHeight - 14),
+                width: plateWidth,
+                height: plateHeight,
+              },
+              taken,
+            ),
+          size,
+        )
+    }
     if (layers.map) drawMap(context, scene, chunk)
   }
 }

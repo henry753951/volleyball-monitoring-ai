@@ -612,6 +612,13 @@ export async function submitRally(
       scoreResolutionState: resolution,
       scoringCourtSide: side,
       scoringTeamId,
+      // The known point stays when the clip is cut again; a new analysis may correct a guess.
+      ...(resolution !== 'RESOLVED' && superseded?.autoScoringBasis
+        ? {
+            autoScoringBasis: superseded.autoScoringBasis,
+            autoScoringCourtSide: superseded.autoScoringCourtSide,
+          }
+        : {}),
       leftTeamId: effectiveAssignment.leftTeamId,
       rightTeamId: effectiveAssignment.rightTeamId,
       sideAssignmentId: assignment.id,

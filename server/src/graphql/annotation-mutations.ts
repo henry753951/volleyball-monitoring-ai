@@ -16,6 +16,12 @@ import {
 } from '../services/processing-rally-cancellation.js'
 import { createMediaObjectRemoverFromEnv } from '../media/media-object-remover.js'
 import {
+  setRallyCut,
+  setRallyPoint,
+  type RallyPoint,
+  type ResolveFrame,
+} from '../services/rally-edit.js'
+import {
   deleteRallyAnalysisWithMedia,
   deleteRallyWithMedia,
   updateRallyDisplayPlacement,
@@ -25,6 +31,7 @@ import { UpdateRallyPlacementInputType } from './inputs.js'
 import { RallyDeleteReceiptType, RallyPlacementType, RallyType } from './types.js'
 
 let service: AnnotationCommandService | null = null
+let resolveFrame: ResolveFrame | null = null
 let notifyMatchChanged:
   | ((matchId: string, reason: 'rally_deleted' | 'rally_placement_updated') => void)
   | undefined
@@ -33,7 +40,9 @@ const mediaObjectRemover = createMediaObjectRemoverFromEnv()
 export function configureAnnotationGraphQL(
   commandService: AnnotationCommandService,
   matchChanged?: (matchId: string, reason: 'rally_deleted' | 'rally_placement_updated') => void,
+  frames?: ResolveFrame,
 ): void {
+  resolveFrame = frames ?? null
   service = commandService
   notifyMatchChanged = matchChanged
 }
@@ -225,6 +234,68 @@ builder.mutationField('deleteRallyAnalysis', t =>
       })
     },
     type: RallyDeleteReceiptType,
+  }),
+)
+
+builder.mutationField('setRallyPoint', t =>
+  t.field({
+    args: { rallyId: t.arg.id({ required: true }), point: t.arg.string({ required: true }) },
+    resolve: async (_root, args, context) => {
+      if (!context.user || !context.deviceSessionId || !service)
+        throw new GraphQLError('Authentication required', {
+          extensions: { code: 'UNAUTHENTICATED' },
+        })
+      if (!['left', 'right', 'none'].includes(args.point))
+        throw new GraphQLError('point must be left, right or none', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        })
+      const rally = await setRallyPoint(
+        db,
+        service,
+        {
+          deviceSessionId: context.deviceSessionId,
+          role: context.user.role,
+          userId: context.user.id,
+        },
+        { rallyId: args.rallyId, point: args.point as RallyPoint },
+      )
+      notifyMatchChanged?.(rally.matchId, 'rally_placement_updated')
+      return db.rally.findUniqueOrThrow({ where: { id: rally.id } })
+    },
+    type: RallyType,
+  }),
+)
+
+builder.mutationField('setRallyCut', t =>
+  t.field({
+    args: {
+      rallyId: t.arg.id({ required: true }),
+      edge: t.arg.string({ required: true }),
+      captureTimeUs: t.arg.string({ required: true }),
+    },
+    resolve: async (_root, args, context) => {
+      if (!context.user || !context.deviceSessionId || !service || !resolveFrame)
+        throw new GraphQLError('Authentication required', {
+          extensions: { code: 'UNAUTHENTICATED' },
+        })
+      if ((args.edge !== 'start' && args.edge !== 'end') || !/^\d{1,18}$/.test(args.captureTimeUs))
+        throw new GraphQLError('edge or captureTimeUs is invalid', {
+          extensions: { code: 'BAD_USER_INPUT' },
+        })
+      const rally = await setRallyCut(
+        db,
+        { annotation: service, resolveFrame },
+        {
+          deviceSessionId: context.deviceSessionId,
+          role: context.user.role,
+          userId: context.user.id,
+        },
+        { rallyId: args.rallyId, edge: args.edge, captureTimeUs: BigInt(args.captureTimeUs) },
+      )
+      notifyMatchChanged?.(rally.matchId, 'rally_placement_updated')
+      return db.rally.findUniqueOrThrow({ where: { id: rally.id } })
+    },
+    type: RallyType,
   }),
 )
 

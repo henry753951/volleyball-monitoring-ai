@@ -1,3 +1,4 @@
+import { CLIP_EDITION } from './clipEdition'
 import type {
   AnnotationRallyProcessingUpdate,
   BallEventValue,
@@ -570,6 +571,20 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
       )
       return result.deleteRallyAnalysis
     },
+    /** Gives the point of a rally to one side; `none` when nobody won it. */
+    async setRallyPoint(rallyId: string, point: 'left' | 'right' | 'none') {
+      await transport.request<{ setRallyPoint: { id: string } }>(
+        'mutation SetRallyPoint($rallyId: ID!, $point: String!) { setRallyPoint(rallyId: $rallyId, point: $point) { id } }',
+        { rallyId, point },
+      )
+    },
+    /** Moves the start or the end of a rally to a time of the recording. */
+    async setRallyCut(rallyId: string, edge: 'start' | 'end', captureTimeUs: string) {
+      await transport.request<{ setRallyCut: { id: string } }>(
+        'mutation SetRallyCut($rallyId: ID!, $edge: String!, $captureTimeUs: String!) { setRallyCut(rallyId: $rallyId, edge: $edge, captureTimeUs: $captureTimeUs) { id } }',
+        { rallyId, edge, captureTimeUs },
+      )
+    },
     async updateRallyPlacement(input: { rallyId: string; setNumber: number; ordinal: number }) {
       const result = await transport.request<{
         updateRallyPlacement: {
@@ -589,7 +604,14 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
         'query CoachRallyReplay($rallyId: ID!) { coachRallyReplay(rallyId: $rallyId) }',
         { rallyId },
       )
-      return result.coachRallyReplay
+      const replay = result.coachRallyReplay
+      // The same address as in the lists, so that a clip is loaded only once.
+      return replay?.clip
+        ? {
+            ...replay,
+            clip: { ...replay.clip, url: replay.clip.url.replace(/&r=\d+$/, `&r=${CLIP_EDITION}`) },
+          }
+        : replay
     },
     analytics(
       matchId: string,

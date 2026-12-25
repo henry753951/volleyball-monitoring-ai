@@ -173,6 +173,8 @@ const workstationActions = createWorkstationActionManager({ feedback: workstatio
 const workstationConfirmation = createWorkstationConfirmationService({
   feedback: workstationFeedback,
 })
+// Rallies the AI finds and changes from other people arrive here.
+useCoachSocket()
 const coach = useCoachMatchState(matchId, {
   refreshIntervalMs: 0,
   profile: 'annotation',
@@ -1493,6 +1495,11 @@ const liveTarget = computed(() =>
     ? clampLiveEdgeTarget(timelineEndTarget.value, timeline.value?.availableRanges ?? [])
     : null,
 )
+function moveCut(edge: 'start' | 'end') {
+  const rally = selectedSubmittedRally.value
+  if (rally && visualPlayhead.value)
+    void segmentManagement.setCut(rally.id, edge, String(visualPlayhead.value))
+}
 const visualPlayhead = computed(() => {
   if (omeDirectPlaybackActive.value && omeObservedCaptureTimeUs.value)
     return omeObservedCaptureTimeUs.value
@@ -3545,6 +3552,7 @@ onBeforeUnmount(() => {
           nextSegment: formatBindingForDisplay(shiftedHotkeyBinding(bindings.key_point_next)),
         }"
         @focus-cursor="focusTimelineCursor"
+        @set-cut="moveCut"
       />
       <DvrTimelineDock
         ref="timelineDock"

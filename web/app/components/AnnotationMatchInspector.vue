@@ -290,6 +290,29 @@ function segmentTeams(item: SegmentListItem) {
 function teamLabel(team: CoachTeam | null, fallback: string) {
   return team?.shortName || team?.name || fallback
 }
+function pointChoices(item: SegmentListItem) {
+  if (item.kind !== 'rally') return []
+  const side = item.rally.submission.scoring_court_side
+  const teams = segmentTeams(item)
+  return (['left', 'right', 'none'] as const).map(point => {
+    const team =
+      point === 'none' ? null : teamLabel(teams[point], point === 'left' ? '左隊' : '右隊')
+    return {
+      point,
+      chosen: point === (side ?? 'none'),
+      label: team ? `${team} 得分` : '沒人',
+      spoken: team ? `${team}得分` : '這球沒人得分',
+    }
+  })
+}
+const pointSource = (rally: CoachRally) =>
+  !rally.submission.scoring_court_side
+    ? ''
+    : !rally.scoring_basis
+      ? '人工'
+      : rally.scoring_basis === 'team_activity'
+        ? 'AI 推測'
+        : 'AI'
 function segmentOutcomeLabel(item: SegmentListItem) {
   if (item.id === props.displayedRallyId) return props.displayedOutcomeLabel
   const source = item.kind === 'draft' ? item.draft : item.rally.submission
@@ -491,7 +514,7 @@ defineExpose({
                       次擊球</small
                     >
                     <span
-                      v-if="segmentOutcomeLabel(item)"
+                      v-if="item.kind === 'draft' && segmentOutcomeLabel(item)"
                       class="outcome-badge"
                       :class="{ unknown: segmentOutcomeLabel(item) === '得分未知' }"
                       ><CircleHelp
@@ -501,6 +524,27 @@ defineExpose({
                     >
                   </span>
                 </button>
+                <div
+                  v-if="item.kind === 'rally'"
+                  class="segment-point"
+                  role="group"
+                  :aria-label="`第 ${item.setNumber} 局回合 ${item.ordinal} 誰得分`"
+                >
+                  <button
+                    v-for="choice in pointChoices(item)"
+                    :key="choice.point"
+                    type="button"
+                    :aria-pressed="choice.chosen"
+                    :aria-label="choice.spoken"
+                    :disabled="
+                      segments.pointPending.value !== null || correctionDraftIds.has(item.id)
+                    "
+                    @click="segments.setPoint(item.id, choice.point)"
+                  >
+                    {{ choice.label }}
+                  </button>
+                  <small>{{ pointSource(item.rally) }}</small>
+                </div>
                 <div class="segment-actions">
                   <UiTooltip
                     v-if="item.kind === 'rally'"
@@ -522,6 +566,16 @@ defineExpose({
                       aria-label="編輯局與回合"
                       @click="openPlacement(item)"
                       ><Pencil :size="13" /></UiButton
+                  ></UiTooltip>
+                  <UiTooltip v-if="item.kind === 'rally'" content="刪除這個回合"
+                    ><UiButton
+                      variant="ghost"
+                      size="icon-sm"
+                      class="row-action row-action-danger"
+                      :aria-label="`刪除第 ${item.setNumber} 局回合 ${item.ordinal}`"
+                      :disabled="segments.deletePending.value"
+                      @click.stop="segments.requestDelete(item.id, item.rally.submission.id)"
+                      ><Trash2 :size="13" /></UiButton
                   ></UiTooltip>
                   <UiTooltip
                     v-if="
@@ -1093,7 +1147,44 @@ defineExpose({
   border-style: dashed;
   color: #c5cbd1;
 }
+.segment-point {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px 8px;
+}
+.segment-point button {
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid #353c44;
+  border-radius: 5px;
+  background: transparent;
+  color: #aab2bb;
+  font-size: 0.66rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.segment-point button:hover:not(:disabled, [aria-pressed='true']) {
+  border-color: #6b7682;
+  color: #fff;
+}
+.segment-point button[aria-pressed='true'] {
+  border-color: #dfe4ea;
+  background: #dfe4ea;
+  color: #14181c;
+}
+.segment-point button:disabled {
+  opacity: 0.55;
+}
+.segment-point small {
+  margin-left: auto;
+  color: #8f98a2;
+  font-size: 0.6rem;
+}
 .segment-actions {
+  grid-row: 1 / 3;
+  grid-column: 2;
   align-self: stretch;
   display: flex;
   flex-direction: column;

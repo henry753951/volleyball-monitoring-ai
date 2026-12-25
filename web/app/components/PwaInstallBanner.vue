@@ -1,5 +1,11 @@
 <script setup lang="ts">
 const { $pwa } = useNuxtApp()
+/** A page that somebody works on is left alone; everywhere else the next step brings the news. */
+const BUSY = /^\/(stage|director|annotate)\//
+useRouter().afterEach((to, from) => {
+  if (!$pwa?.needRefresh || BUSY.test(to.path) || BUSY.test(from.path)) return
+  void $pwa.updateServiceWorker(true)
+})
 </script>
 
 <template>
