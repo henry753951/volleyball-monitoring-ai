@@ -1,6 +1,6 @@
 # ADR 0060: Smaller coach reads that can answer "unchanged"
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-24
 - Extends: ADR 0004 and ADR 0008
 

@@ -102,7 +102,7 @@ a86ba46e05e68a39ece4e423670c84d829b607138101a84798f2de0fc2ad8d36  ./docs/adr/005
 b085a447073ba9982e7481ec5b9f7528b3d6d432cab24a489b7118e8724b7c6d  ./docs/adr/0057-hybrid-live-dvr-archive-playback.md
 915c0b519d4a4d8deddad4825e80fa7096dc724906902c818c2d60e041877683  ./docs/adr/0058-canonical-rally-court-side-boundaries.md
 6dc5a7cb306ebbd72021cff85996cdb1af49b6485033af4b17f80053a2405270  ./docs/adr/0059-reviewable-ai-rally-proposals.md
-aee487465d378394f3630edf320823866f9d2f1054a9d7df261c214cd4640d39  ./docs/adr/0060-slim-and-unchanged-coach-reads.md
+4b0231e2497f51654db9691d4a6bab915eda2ff202bd98615c4aabc6ab8a21ac  ./docs/adr/0060-slim-and-unchanged-coach-reads.md
 f8dc2ea1b2de118e39e8dfbb04daa5383e9a5fda28b6c9eccc21f9e5d6c4865f  ./docs/adr/0061-automatic-rally-results.md
 e258c35a5eada4ac615ae74e4bfb26102601c4b68e8cca07cda38e43c573b2ef  ./docs/adr/0062-ai-follows-incoming-media.md
 1471a871f7a25b384d246420a5ce8b2c3fcb45c3691e40e1807be5dd8a276dd9  ./docs/open-decisions.md
