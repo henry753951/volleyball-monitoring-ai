@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.4.1](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.4.0...v2.4.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* keep a decided team through later corrections ([84274b1](https://github.com/henry753951/volleyball-monitoring-ai/commit/84274b13425d70f825037e834e5b8e7f0c8f6d67))
+* keep deliberate unknowns and never credit a doubtful side ([b3110cc](https://github.com/henry753951/volleyball-monitoring-ai/commit/b3110cc83285bbba3a8e793ed06e996bba871add))
+* rebuild automatic set ends as a whole and hand them over to people ([d74a47c](https://github.com/henry753951/volleyball-monitoring-ai/commit/d74a47cdd2064cf651838c9d0229491891a4b1f3))
+* rebuild automatic set ends as a whole and hand them over to people ([e12d77f](https://github.com/henry753951/volleyball-monitoring-ai/commit/e12d77fdf03b747747d6e31dfa14c96adc338f09))
+
 ## [2.4.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.3.1...v2.4.0) (2026-12-25)
 
 
