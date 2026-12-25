@@ -99,7 +99,12 @@ async function requireEditableMatch(
 export async function startRallyScan(
   database: PrismaClient,
   identity: RallyScanIdentity,
-  input: { matchId: string; captureSessionId: string },
+  input: {
+    matchId: string
+    captureSessionId: string
+    /** Set for a fully automatic run: every rally found is marked and submitted in this session. */
+    automaticDeviceSessionId?: string | null
+  },
 ) {
   await requireEditableMatch(database, input.matchId, identity)
   const program = await database.dvrProgram.findFirst({
@@ -148,6 +153,8 @@ export async function startRallyScan(
           matchId: input.matchId,
           dvrProgramId: program.id,
           requestedByUserId: identity.id,
+          automaticDeviceSessionId: input.automaticDeviceSessionId ?? null,
+          automaticRole: input.automaticDeviceSessionId ? identity.role : null,
           recipeNamespace: RALLY_SCAN_RECIPE,
           startUs: chunks[0]!.coreStartUs,
           endUs: chunks.at(-1)!.coreEndUs,
@@ -320,6 +327,7 @@ export async function getRallyScan(
     status: run.status,
     progress: run.chunks.length ? done / run.chunks.length : 0,
     error_message: run.errorMessage,
+    automatic: run.automaticDeviceSessionId !== null,
     start_us: run.startUs.toString(),
     end_us: run.endUs.toString(),
     created_at: run.createdAt.toISOString(),

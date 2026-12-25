@@ -53,6 +53,9 @@ import {
   rotateAiWorkerToken,
   setAiWorkerTokenEnabled,
 } from './services/ai-worker-access.js'
+import { createAnalysisDomainReader } from './media/analysis-domain-reader.js'
+import { createMatchAutomation } from './services/match-automation.js'
+import type { AcceptRallyProposalDependencies } from './services/rally-scan.js'
 import { createMatchCleanupCoordinator } from './services/match-cleanup-coordinator.js'
 import { configureMediaTimelineCache } from './services/media-timeline.js'
 
@@ -128,7 +131,7 @@ configureAnnotationGraphQL(annotationCommands, (matchId, reason) =>
   coachMatchEvents.publish(matchId, reason),
 )
 const resolvePlaybackSample = createPersistedSampleSnapResolver(db, mediaObjectReader)
-configureRallyScanGraphQL({
+const rallyScanDependencies: AcceptRallyProposalDependencies = {
   annotation: annotationCommands,
   createPlaybackWindow: (captureSessionId, captureTimeUs, identity) =>
     createPlaybackWindow(
@@ -141,6 +144,14 @@ configureRallyScanGraphQL({
       identity,
       { resolveSample: resolvePlaybackSample },
     ),
+}
+configureRallyScanGraphQL(rallyScanDependencies)
+const matchAutomation = createMatchAutomation({
+  ...rallyScanDependencies,
+  database: db,
+  readAnalysisDomain: createAnalysisDomainReader(),
+  publish: matchId => coachMatchEvents.publish(matchId, 'analysis_state_updated'),
+  onError: (error, matchId) => app.log.warn({ error, matchId }, 'match automation failed'),
 })
 
 redis?.on('error', error => app.log.warn({ error }, 'Redis readiness connection error'))
@@ -318,6 +329,7 @@ app.get('/health/ready', async (_req, reply) => {
 
 const port = Number(process.env.PORT ?? 4000)
 app.addHook('onClose', async () => {
+  await matchAutomation.stop()
   await matchCleanupCoordinator.stop()
   annotationEvents?.close()
   annotationPresence?.close()
@@ -327,3 +339,4 @@ app.addHook('onClose', async () => {
 })
 await app.listen({ port, host: '0.0.0.0' })
 matchCleanupCoordinator.start()
+matchAutomation.start()

@@ -150,6 +150,14 @@ export const COURT_LINE_PATHS: ReadonlyArray<readonly number[]> = [
   [3, 6],
 ]
 
+/**
+ * The points the perception model reports itself: ten line crossings and six line midpoints. The
+ * other ids are filled in between them and only shape the lines, so they get no dot.
+ */
+export const COURT_REPORTED_POINT_IDS: ReadonlySet<number> = new Set([
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 27, 32, 37, 52, 57,
+])
+
 export function resolveVideoContentRect(
   viewport: OverlayRect,
   videoWidth: number,
@@ -524,7 +532,8 @@ function drawCourtKeypoints(
     }
     if (drawing) context.stroke()
   }
-  for (const point of points.values()) {
+  for (const [id, point] of points) {
+    if (!COURT_REPORTED_POINT_IDS.has(id)) continue
     context.globalAlpha = 0.58
     context.beginPath()
     context.arc(point.x, point.y, 1.9, 0, Math.PI * 2)

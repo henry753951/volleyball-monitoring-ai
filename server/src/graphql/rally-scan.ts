@@ -42,9 +42,20 @@ builder.mutationFields(t => ({
     args: {
       matchId: t.arg.id({ required: true }),
       captureSessionId: t.arg.id({ required: true }),
+      automatic: t.arg.boolean({ required: false }),
     },
     type: 'ID',
-    resolve: (_root, args, context) => startRallyScan(db, requireIdentity(context), args),
+    resolve: (_root, { automatic, ...args }, context) => {
+      const identity = requireIdentity(context)
+      if (automatic && !context.deviceSessionId)
+        throw new GraphQLError('Authentication required', {
+          extensions: { code: 'UNAUTHENTICATED' },
+        })
+      return startRallyScan(db, identity, {
+        ...args,
+        automaticDeviceSessionId: automatic ? context.deviceSessionId! : null,
+      })
+    },
   }),
   cancelRallyScan: t.field({
     args: { scanRunId: t.arg.id({ required: true }) },

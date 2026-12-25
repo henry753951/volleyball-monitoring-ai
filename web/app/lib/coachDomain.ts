@@ -81,6 +81,8 @@ export interface CoachRally {
   left_score_after: number
   right_score_after: number
   winner_side: 'left' | 'right' | null
+  /** How the system knew the winner; null when a person decided it. */
+  scoring_basis?: string | null
   submission: {
     id: string
     supersedes_submission_id: string | null
@@ -282,6 +284,8 @@ export interface CoachRallyReplay {
     set: { id: string; number: number }
     outcome: {
       score_resolution: string
+      /** How the system knew the winner; null when a person decided it. */
+      scoring_basis?: string | null
       scoring_court_side: string | null
       scoring_team: CoachTeam | null
     }

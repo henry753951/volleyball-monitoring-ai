@@ -18,6 +18,9 @@ export interface CanonicalMatchSegmentInput {
   scoreResolutionState?: string | null
   scoringCourtSide?: string | null
   scoringTeamId?: string | null
+  /** The side the system worked out by itself; used only while no human decided the rally. */
+  autoScoringCourtSide?: string | null
+  autoScoringBasis?: string | null
   baseLeftTeamId?: string | null
   baseRightTeamId?: string | null
   sideAssignmentReversed?: boolean
@@ -39,6 +42,8 @@ export interface CanonicalSegmentProjection {
   rightTeamId: string | null
   scoringCourtSide: 'left' | 'right' | null
   scoringTeamId: string | null
+  /** How the system knew the winner; null for a human decision and for an unknown result. */
+  scoringBasis: string | null
   leftScoreBefore: number
   rightScoreBefore: number
   leftScoreAfter: number
@@ -116,7 +121,17 @@ function scoringProjection(
   sides: { leftTeamId: string | null; rightTeamId: string | null },
 ) {
   const resolved = normalized(segment.scoreResolutionState) === 'RESOLVED'
-  if (!resolved) return { scoringCourtSide: null, scoringTeamId: null }
+  if (!resolved) {
+    const side = normalized(segment.autoScoringCourtSide)
+    const automaticTeamId =
+      side === 'LEFT' ? sides.leftTeamId : side === 'RIGHT' ? sides.rightTeamId : null
+    if (!automaticTeamId) return { scoringCourtSide: null, scoringTeamId: null, scoringBasis: null }
+    return {
+      scoringCourtSide: side === 'LEFT' ? ('left' as const) : ('right' as const),
+      scoringTeamId: automaticTeamId,
+      scoringBasis: segment.autoScoringBasis ?? null,
+    }
+  }
 
   let scoringTeamId = segment.scoringTeamId ?? null
   if (scoringTeamId !== sides.leftTeamId && scoringTeamId !== sides.rightTeamId) {
@@ -136,6 +151,7 @@ function scoringProjection(
           ? ('right' as const)
           : null,
     scoringTeamId,
+    scoringBasis: null,
   }
 }
 
@@ -263,6 +279,7 @@ export function projectCanonicalMatch(input: {
       rightTeamId: sides.rightTeamId,
       scoringCourtSide: scoring.scoringCourtSide,
       scoringTeamId: scoring.scoringTeamId,
+      scoringBasis: scoring.scoringBasis,
       leftScoreBefore,
       rightScoreBefore,
       leftScoreAfter: scoreFor(previewTeamScores, sides.leftTeamId),
@@ -384,6 +401,8 @@ export async function loadCanonicalMatchProjection(database: PrismaClient, match
             scoreResolutionState: true,
             scoringCourtSide: true,
             scoringTeamId: true,
+            autoScoringCourtSide: true,
+            autoScoringBasis: true,
             leftTeamId: true,
             rightTeamId: true,
             boundaries: { select: { kind: true, captureTimeUs: true } },
@@ -426,6 +445,8 @@ export async function loadCanonicalMatchProjection(database: PrismaClient, match
           scoreResolutionState: rally.scoreResolutionState ?? submission.scoreResolutionState,
           scoringCourtSide: rally.scoringCourtSide ?? submission.scoringCourtSide,
           scoringTeamId: rally.scoringTeamId ?? submission.scoringTeamId,
+          autoScoringCourtSide: submission.autoScoringCourtSide,
+          autoScoringBasis: submission.autoScoringBasis,
           baseLeftTeamId: rally.sideAssignment?.leftTeamId ?? submission.leftTeamId,
           baseRightTeamId: rally.sideAssignment?.rightTeamId ?? submission.rightTeamId,
           sideAssignmentReversed: rally.sideAssignment ? rally.sideAssignmentReversed : false,

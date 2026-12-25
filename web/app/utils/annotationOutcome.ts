@@ -11,6 +11,8 @@ export function annotationOutcomeLabel(input: {
   teams?: readonly OutcomeTeam[]
   leftLabel?: string | null
   rightLabel?: string | null
+  /** Set when the system worked out the winner by itself. */
+  scoringBasis?: string | null
 }) {
   if (!input.scoreResolution || input.scoreResolution === 'pending') return null
   if (input.scoreResolution === 'unknown') return '得分未知'
@@ -27,7 +29,12 @@ export function annotationOutcomeLabel(input: {
         : null
   const sidePrefix =
     input.scoringCourtSide === 'left' ? '左側' : input.scoringCourtSide === 'right' ? '右側' : null
+  const note = !input.scoringBasis
+    ? ''
+    : input.scoringBasis === 'team_activity'
+      ? '（推測）'
+      : '（自動）'
   return sidePrefix
-    ? `${sidePrefix} ${teamLabel || sideLabel || '隊伍'} 得分`
-    : `${teamLabel || sideLabel || '得分隊'} 得分`
+    ? `${sidePrefix} ${teamLabel || sideLabel || '隊伍'} 得分${note}`
+    : `${teamLabel || sideLabel || '得分隊'} 得分${note}`
 }

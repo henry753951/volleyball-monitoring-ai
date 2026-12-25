@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { DialogDescription } from 'reka-ui'
-import { Check, Play, ScanSearch, X } from 'lucide-vue-next'
+import { Check, Play, ScanSearch, WandSparkles, X } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import UiButton from '~/components/ui/Button.vue'
 import {
@@ -74,9 +74,10 @@ async function perform(work: () => Promise<void>) {
   await load()
 }
 
-const start = () =>
+const start = (automatic: boolean) =>
   perform(async () => {
-    if (props.captureSessionId) await props.client.start(props.matchId, props.captureSessionId)
+    if (props.captureSessionId)
+      await props.client.start(props.matchId, props.captureSessionId, automatic)
   })
 const cancel = () =>
   perform(async () => {
@@ -113,17 +114,21 @@ onBeforeUnmount(() => {
   <UiAnimatedModal :open="open" title="AI 回合" @close="emit('close')">
     <div class="scan-dialog">
       <DialogDescription>
-        AI
-        會找出整場影片中的回合起訖。接受後只會建立草稿，得分方與擊球仍由你確認並送出；已標記的回合不會重複出現。
+        「全自動」會找出整場的回合、直接送出分析，並自動判斷得分、換局與換邊。「只找回合」則先列出來由你決定。你標過的回合和得分都不會被改掉。
       </DialogDescription>
       <p v-if="error" class="message error" role="alert">{{ error }}</p>
       <p v-if="notice" class="message" role="status">{{ notice }}</p>
-      <p v-if="scan?.status === 'FAILED'" class="message error" role="alert">
-        部分影片掃描失敗：{{ scan.error_message ?? '原因不明' }}。已找到的回合仍可使用。
+      <p
+        v-if="scan && (scan.status === 'FAILED' || scan.error_message)"
+        class="message error"
+        role="alert"
+      >
+        {{ scan.status === 'FAILED' ? '部分影片掃描失敗：' : ''
+        }}{{ scan.error_message ?? '原因不明' }}。已找到的回合仍可使用。
       </p>
       <div v-if="active" class="progress" role="status">
         <progress :value="percent" max="100" aria-label="掃描進度" />
-        <span>掃描中 {{ percent }}%</span>
+        <span>{{ scan?.automatic ? '全自動處理中' : '掃描中' }} {{ percent }}%</span>
       </div>
       <ul v-if="proposals.length" class="proposals">
         <li v-for="item in proposals" :key="item.proposal_id">
@@ -159,7 +164,7 @@ onBeforeUnmount(() => {
         {{
           scan?.status === 'COMPLETED'
             ? '沒有待處理的回合建議。'
-            : '尚未掃描這段影片。掃描會在背景進行，可以關閉視窗繼續標記。'
+            : '還沒處理這段影片。處理會在背景進行，可以關閉視窗。'
         }}
       </p>
     </div>
@@ -171,12 +176,21 @@ onBeforeUnmount(() => {
         v-else
         variant="ghost"
         :disabled="pending || !loaded || !captureSessionId"
-        @click="start"
+        @click="start(false)"
       >
-        <ScanSearch :size="15" />{{ scan ? '重新掃描' : '開始掃描' }}
+        <ScanSearch :size="15" />只找回合
       </UiButton>
       <UiButton
-        :disabled="pending || confident.length === 0"
+        v-if="!active"
+        :disabled="pending || !loaded || !captureSessionId"
+        @click="start(true)"
+      >
+        <WandSparkles :size="15" />全自動
+      </UiButton>
+      <UiButton
+        v-if="confident.length"
+        variant="ghost"
+        :disabled="pending"
         @click="accept(confident.map(item => item.proposal_id))"
       >
         <Check :size="15" />接受信心高的 {{ confident.length }} 個

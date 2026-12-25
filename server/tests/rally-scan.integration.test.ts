@@ -6,6 +6,12 @@ import { JobStatus, MediaAssetKind, UserRole } from '@volleyball-monitoring/db/c
 import Ajv2020 from 'ajv/dist/2020.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createAnnotationCommandService } from '../src/services/annotation-command.js'
+import { loadCanonicalMatchProjection } from '../src/services/canonical-match-projection.js'
+import {
+  advanceAutomaticScans,
+  automateMatch,
+  type MatchAutomationDependencies,
+} from '../src/services/match-automation.js'
 import { providerRequestSha256 } from '../src/services/provider-jobs.js'
 import {
   acceptRallyProposals,
@@ -144,6 +150,13 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  const submission = { rally: { matchId: id.match } }
+  await db.rally.updateMany({ where: { matchId: id.match }, data: { activeSubmissionId: null } })
+  await db.analysisRun.deleteMany({ where: { submission } })
+  await db.aiJob.deleteMany({ where: { submission } })
+  await db.clipJob.deleteMany({ where: { submission } })
+  await db.rallySubmissionBoundary.deleteMany({ where: { submission } })
+  await db.rallySubmission.deleteMany({ where: submission })
   await db.rally.deleteMany({ where: { matchId: id.match } })
   await db.providerJob.deleteMany({
     where: { rallyScanChunk: { is: { scanRun: { matchId: id.match } } } },
@@ -303,5 +316,157 @@ describe('rally scan lifecycle', () => {
     )
     expect((await getRallyScan(db, operator, target))!.status).toBe('CANCELLED')
     expect(await startRallyScan(db, operator, target)).not.toBe(runId)
+  })
+
+  it('marks, submits and scores a whole match by itself, and yields to people', async () => {
+    const problems: unknown[] = []
+    const deps: MatchAutomationDependencies = {
+      database: db,
+      annotation,
+      createPlaybackWindow,
+      readAnalysisDomain: async () => null,
+      publish: () => undefined,
+      onError: error => problems.push(error),
+    }
+    await db.rally.updateMany({ where: { matchId: id.match }, data: { voidedAt: new Date() } })
+    await db.rallyScanRun.updateMany({
+      where: { matchId: id.match },
+      data: { status: JobStatus.CANCELLED },
+    })
+    const runId = await startRallyScan(db, operator, {
+      ...target,
+      automaticDeviceSessionId: id.device,
+    })
+    expect(await getRallyScan(db, operator, target)).toMatchObject({ automatic: true })
+    for (let index = 0n; index < 5n; index += 1n)
+      await db.rallyProposal.create({
+        data: {
+          scanRunId: runId,
+          startUs: 100_000_000n + index * 30_000_000n,
+          endUs: 110_000_000n + index * 30_000_000n,
+          confidencePermille: 900,
+        },
+      })
+    expect(await advanceAutomaticScans(deps)).toBe(true)
+    expect(await advanceAutomaticScans(deps)).toBe(false)
+    expect(problems).toEqual([])
+
+    const order = async () => {
+      const projection = await loadCanonicalMatchProjection(db, id.match)
+      return projection.orderedSegmentIds.map(rally => projection.segmentById.get(rally)!)
+    }
+    const rallies = await order()
+    expect(rallies).toHaveLength(5)
+    expect(rallies.every(rally => rally.scoringTeamId === null)).toBe(true)
+
+    // Left serves rallies 1, 3 and 4; right serves 2 and 5.
+    for (const [index, courtX] of [-0.05, 1.04, -0.02, 0.05, 0.97].entries()) {
+      const submission = await db.rallySubmission.findFirstOrThrow({
+        where: { rallyId: rallies[index]!.id },
+      })
+      const job = await db.aiJob.create({
+        data: {
+          submissionId: submission.id,
+          clipJobId: (await db.clipJob.findFirstOrThrow({ where: { submissionId: submission.id } }))
+            .id,
+          status: 'COMPLETED',
+          idempotencyKey: randomUUID(),
+          requestPayload: {},
+          requestPayloadHash: 'a'.repeat(64),
+          callbackTokenHash: 'b'.repeat(64),
+          callbackTokenExpiresAt: new Date(),
+        },
+      })
+      const run = await db.analysisRun.create({
+        data: {
+          aiJobId: job.id,
+          submissionId: submission.id,
+          analysisId: randomUUID(),
+          analysisVersion: 'test',
+          analysisDataSchemaVersion: '1.0.0',
+          inputClipSha256: 'a'.repeat(64),
+          producerName: 'test',
+          producerBuildId: 'test',
+          status: 'COMPLETED',
+          activatedAt: new Date(),
+          tracks: { create: { trackId: 1, firstFrame: 0n, lastFrame: 100n } },
+        },
+      })
+      await db.contactEvent.create({
+        data: {
+          analysisRunId: run.id,
+          keyPointId: randomUUID(),
+          sequenceIndex: 0,
+          anchorFrameIndex: 10n,
+          anchorTimeUs: 1n,
+          markerKind: 'CONTACT',
+          isTerminal: false,
+          associationState: 'RESOLVED_SINGLE',
+          ballState: 'OBSERVED',
+          qualityFlags: [],
+          anchorOrigin: 'ai_detected',
+          actors: {
+            create: {
+              trackId: 1,
+              observationFrameIndex: 10n,
+              courtX,
+              courtY: 0.5,
+              action: { label: 'serving' },
+            },
+          },
+        },
+      })
+    }
+    expect(await automateMatch(deps, id.match)).toBe(true)
+    expect(await automateMatch(deps, id.match)).toBe(false)
+    expect((await order()).map(rally => [rally.scoringCourtSide, rally.scoringBasis])).toEqual([
+      ['right', 'next_serve'],
+      ['left', 'next_serve'],
+      ['left', 'next_serve'],
+      ['right', 'next_serve'],
+      [null, null],
+    ])
+
+    // A person decides the first rally differently: that stays, and is not called automatic.
+    await db.rally.update({
+      where: { id: rallies[0]!.id },
+      data: { scoreResolutionState: 'RESOLVED', scoringCourtSide: 'LEFT' },
+    })
+    await automateMatch(deps, id.match)
+    const after = await order()
+    expect(after[0]).toMatchObject({ scoringCourtSide: 'left', scoringBasis: null })
+    expect(after.at(-1)).toMatchObject({ officialLeftScoreAfter: 3, officialRightScoreAfter: 1 })
+  })
+
+  it('stops an automatic run whose session was signed out, and says so', async () => {
+    const run = await db.rallyScanRun.findFirstOrThrow({
+      where: { matchId: id.match, automaticDeviceSessionId: { not: null } },
+    })
+    await db.rallyProposal.create({
+      data: {
+        scanRunId: run.id,
+        startUs: 400n * 1_000_000n,
+        endUs: 409n * 1_000_000n,
+        confidencePermille: 900,
+      },
+    })
+    await db.deviceSession.update({ where: { id: id.device }, data: { revokedAt: new Date() } })
+    const proposalId = (
+      await db.rallyProposal.findFirstOrThrow({ where: { scanRunId: run.id, status: 'PENDING' } })
+    ).id
+    await advanceAutomaticScans({
+      database: db,
+      annotation,
+      createPlaybackWindow,
+      readAnalysisDomain: async () => null,
+      publish: () => undefined,
+      onError: () => undefined,
+    })
+    const state = await getRallyScan(db, operator, target)
+    expect(state).toMatchObject({
+      automatic: false,
+      error_message: expect.stringContaining('已登出'),
+      proposals: [{ proposal_id: proposalId }],
+    })
   })
 })
