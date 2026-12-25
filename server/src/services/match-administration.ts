@@ -327,6 +327,9 @@ export async function finalizeMatchDeletion(
     }
     await tx.match.delete({ where: { id: matchId } })
     if (removableAssets.length) {
+      await tx.providerJobArtifact.deleteMany({
+        where: { mediaAssetId: { in: removableAssets.map(asset => asset.id) } },
+      })
       const removed = await tx.mediaAsset.deleteMany({
         where: {
           id: { in: removableAssets.map(asset => asset.id) },

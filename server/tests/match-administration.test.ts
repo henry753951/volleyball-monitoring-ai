@@ -19,6 +19,7 @@ function deletionTransaction() {
     analysisRun: { deleteMany: remove(), findMany: vi.fn().mockResolvedValue([]) },
     annotationCommandReceipt: { deleteMany: remove() },
     annotationOperation: { deleteMany: remove() },
+    providerJobArtifact: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     livePresentationAnchor: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     captureEpoch: { deleteMany: remove() },
     captureSession: { deleteMany: remove() },

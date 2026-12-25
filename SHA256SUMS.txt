@@ -496,7 +496,7 @@ c4a31b153adf64e37256067b29cd65fcbe98fd958c9c5fef05a87747cedee470  ./server/src/s
 13d54b2d5fb999b10bd02e18a3bb43217392ba7f763031a6de42106a1bd53c33  ./server/src/services/effective-contact-actor.ts
 71765f8b7c5cfa77ba9f694ddd9923cae4b6ab7b2a50bb84e80693a40f17480e  ./server/src/services/effective-contact-frame.ts
 c50c566608719858bf1578db230c7e9771bd75f50d699a5cf6808d59fd6ed8a6  ./server/src/services/jersey-names.ts
-a6ef06b34454587d0a9721ad5be61434795de4fbf0b43266ad4b2ba19e0f029e  ./server/src/services/match-administration.ts
+29ea577d1ce75c9d5f9d7f47cbd9f4f905a1a9822b9276f4aa401bb3bca9ee4d  ./server/src/services/match-administration.ts
 135ddaa2819ed693e687d26431c9ae7059bc0cf35fcc95cc6fbcd1cacdb49234  ./server/src/services/match-automation.ts
 6b7479ad485856f1192ff4e866b9372b9b3912058f74da1125ad5cd3586469c0  ./server/src/services/match-cleanup-coordinator.ts
 380b7d01283c5beb56e304fb2021222f31e11ab75d9721dc6300f90426ed4d30  ./server/src/services/match-set-projection.ts
@@ -542,7 +542,7 @@ e3e36f10d5f720b767c57462d131167b3d9e07493441e69b816a67ef5c80630c  ./server/tests
 f618477ca33524e805b7757715898d8d9dc2d769f19f79f9b76aae867faf0f5f  ./server/tests/host-storage.test.ts
 8924ea85bfd07d8f5b86f0b92f70fa659149963442745b52c616652edf9d4da5  ./server/tests/jersey-names.test.ts
 d7cc2126a4e17ff0c2f3396b6a9b6559936557186f7f5066d97f21e43cadd7f3  ./server/tests/kubernetes-deployments.test.ts
-8d590ec8bc2416a033c771dda8836cc7aa78259f9026e9104e815d2d854b8583  ./server/tests/match-administration.test.ts
+945dec86e7f16af4c675e392ad530a1d1e0e0163f80d03543976cc0e94a1702c  ./server/tests/match-administration.test.ts
 00b3957e93d587360fbf421969318ec9bebd79286ee28d6297c7ad1d72485477  ./server/tests/media-cursor.integration.test.ts
 ee59818fca1cb0a934cf7dcfd8e90d3e8639b1daf82330d482e77c9bff951d13  ./server/tests/media-cursor.unit.test.ts
 34cc1d884ceaaadbb782701e392330c8c012f891b849600ce3ace5804401d822  ./server/tests/media-playback.integration.test.ts
@@ -650,12 +650,12 @@ b5c339c4475d959048391d498665fccd44471a77c90c0cefb0b233fbf4082573  ./web/app/comp
 70d532b2e962507f9d98554e7a7e9ab5afafc9b03709c144b1a57c4c099c2526  ./web/app/components/control/MediaDvrMonitorDialog.vue
 3d5992e955e8c434bb5fa99245be6c6a18d9cb0bb4d9292bd668e1964e9d8b70  ./web/app/components/control/StorageMeter.component.test.ts
 5934bc8e3c916252084c98ec3931e6597dc5b1753295b0d288957acaee23e5f8  ./web/app/components/control/StorageMeter.vue
-d6b5a78f902d0a10025aabfde6fb936b2f7594e31c45b98d022e3f5d4b933004  ./web/app/components/director/DirectorAir.vue
+6aea3f9625e32701bd45d97de8e5a92872b1992de2bec6046f070792babee04c  ./web/app/components/director/DirectorAir.vue
 5c850dd22834c5202749709864280c5b055216ac9f6242c8c795cf802c15a38a  ./web/app/components/director/DirectorBar.vue
 9bf4b98adc4f6a9795ac27473ccb5433800c514c762eb19fe04cfb568283f5bf  ./web/app/components/director/DirectorBoards.vue
 cd0f5d54cc4a713df6c2c32360f02edcdcdab7f9d3c1d2aa34419ba61767833e  ./web/app/components/director/DirectorLibrary.vue
 241a036eaae30b107933bcc9b700eb8a55b049ccb4953321b1af9cf03e74a839  ./web/app/components/director/DirectorNext.vue
-127d6db5f617b8953bb8a03a849fc461160e9086727ddd9f31912e8e9f2e2358  ./web/app/components/director/DirectorOverlays.vue
+5b88eb978834c20780ed0e03713780dd07f73cbe964b008df5c3c7536e527e73  ./web/app/components/director/DirectorOverlays.vue
 4856163949fc87e426018bcfea3cf4a200b62340b2be3bce2b3b5e2588e18cfc  ./web/app/components/director/DirectorPanel.vue
 0a9c6d015544d7d919919a647623662f07024c4642e54cd507f4618cda35b686  ./web/app/components/director/DirectorPlayers.vue
 5959c38907ed770689bdf414889a778921451e53e6e34dd41402d21e5fdaea9b  ./web/app/components/director/DirectorStatusBar.vue
@@ -729,7 +729,7 @@ d8bd8627a6972c4ef73cd696a9fb58092809c63cca78400f976dd7e0b910167b  ./web/app/comp
 36e6fb2fd5801c21128b2ff48476628449b6bf6827ca75308770f3b99ef03b7d  ./web/app/composables/useAuthoritativeDvrWindow.integration.test.ts
 a82964c364cc869e977f70ca59b468cbe71dd336eb839893f00dc1425f1b478a  ./web/app/composables/useAuthoritativeDvrWindow.test.ts
 caa91475bf4364e4100d8a4fea54c80813902939b72a0ab2c301ad1b4b543176  ./web/app/composables/useAuthoritativeDvrWindow.ts
-05455a6e49d27f1d0dfcc25951a51b8e167a9f4ad6a46fed57a8f0e8ce0e278c  ./web/app/composables/useBallFlights.ts
+d8e7e4fc0be68e33006a783cc497a6f9d98a4d977ed4dd0e4b3c89455cfffe9b  ./web/app/composables/useBallFlights.ts
 a54a1ce1f4aee316e77efa946c45c475774bc5f72444c97784e1f4d965a70843  ./web/app/composables/useClipSource.test.ts
 6c4255370b52f08f0c2df5c7fd19875affc206e5fdfef9ea042423c1bda5d20e  ./web/app/composables/useClipStore.ts
 0fdd908b501a5e9e8cf3c05b44341cd03705d0375785a636cc1d3b18b2ce9039  ./web/app/composables/useCoachAnalytics.test.ts

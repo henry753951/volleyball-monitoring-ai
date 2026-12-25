@@ -4,10 +4,13 @@ import { createGraphQLTransport } from '~/lib/coreDomain'
 import { matchFlights, type RawFlight } from '~/utils/flights'
 
 const AGAIN_MS = 20_000
+/** Right after a restart of the server the first answer takes long. */
+const RETRY_MS = 4_000
+const TRIES = 6
 const answers = shallowReactive(new Map<string, RawFlight[]>())
 const asked = new Map<string, { at: number; hits: number }>()
 
-async function ask(matchId: string, hits: number) {
+async function ask(matchId: string, hits: number, left = TRIES) {
   const last = asked.get(matchId)
   if (last && (last.hits === hits || Date.now() - last.at < AGAIN_MS)) return
   asked.set(matchId, { at: Date.now(), hits })
@@ -18,7 +21,10 @@ async function ask(matchId: string, hits: number) {
     )
     .catch(() => null)
   if (answer?.coachBallFlights) answers.set(matchId, answer.coachBallFlights)
-  else asked.delete(matchId)
+  else {
+    asked.delete(matchId)
+    if (left > 1) setTimeout(() => void ask(matchId, hits, left - 1), RETRY_MS)
+  }
 }
 
 /** Every serve and attack of a match through the air. Asked for once somebody wants to see them. */

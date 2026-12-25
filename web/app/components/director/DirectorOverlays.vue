@@ -30,30 +30,34 @@ const SPEED_PLACES = [
 
 <template>
   <div class="over">
-    <label
-      ><span>AI 圖層</span><UiSwitch v-model="on" aria-label="AI 圖層" aria-keyshortcuts="a"
-    /></label>
-    <fieldset :disabled="!on">
+    <section>
+      <label
+        ><b>AI 圖層</b><UiSwitch v-model="on" aria-label="AI 圖層" aria-keyshortcuts="a"
+      /></label>
       <label
         ><span>3D 小球場</span
         ><UiSwitch v-model="court" :disabled="!on" aria-label="3D 小球場" aria-keyshortcuts="c"
       /></label>
-      <div v-if="on && court" class="in">
+      <div :inert="!on || !court" class="in">
         <UiTabs v-model="courtSize" as="filter" :options="SIZES" aria-label="小球場大小" />
         <UiTabs v-model="courtPlace" as="filter" :options="COURT_PLACES" aria-label="小球場位置" />
       </div>
-      <label
-        ><span>球速</span
-        ><UiSwitch v-model="speed" :disabled="!on" aria-label="球速" aria-keyshortcuts="v"
-      /></label>
-      <div v-if="on && speed" class="in">
-        <span>發球大字的位置</span>
-        <UiTabs v-model="speedPlace" as="filter" :options="SPEED_PLACES" aria-label="球速位置" />
-      </div>
+    </section>
+    <section>
       <label
         ><span>場地追蹤線</span
         ><UiSwitch v-model="lines" :disabled="!on" aria-label="場地追蹤線" aria-keyshortcuts="f"
       /></label>
+      <label
+        ><span>球速</span
+        ><UiSwitch v-model="speed" :disabled="!on" aria-label="球速" aria-keyshortcuts="v"
+      /></label>
+      <div :inert="!on || !speed" class="in">
+        <span>發球大字</span>
+        <UiTabs v-model="speedPlace" as="filter" :options="SPEED_PLACES" aria-label="球速位置" />
+      </div>
+    </section>
+    <section>
       <label
         ><span>球的軌跡</span
         ><UiSwitch v-model="ball" :disabled="!on" aria-label="球的軌跡" aria-keyshortcuts="b"
@@ -66,60 +70,69 @@ const SPEED_PLACES = [
         ><span>框出全部球員</span
         ><UiSwitch v-model="boxes" :disabled="!on" aria-label="框出全部球員" aria-keyshortcuts="p"
       /></label>
-      <div v-if="on" class="over__line">
+    </section>
+    <footer>
+      <div :inert="!on">
         <span>精華標示</span>
         <UiTabs v-model="reelHits" as="filter" :options="REEL_HITS" aria-label="精華標示" />
       </div>
-    </fieldset>
-    <div class="over__row">
-      <span>角落比分</span
-      ><UiTabs
-        :model-value="corner"
-        as="filter"
-        :options="corners"
-        aria-label="角落比分"
-        @update:model-value="emit('update:corner', $event as string)"
-      />
-    </div>
-    <slot />
+      <div>
+        <span>角落比分</span
+        ><UiTabs
+          :model-value="corner"
+          as="filter"
+          :options="corners"
+          aria-label="角落比分"
+          @update:model-value="emit('update:corner', $event as string)"
+        />
+      </div>
+      <slot />
+    </footer>
   </div>
 </template>
 
 <style scoped>
+/* Wide and low: it opens below the picture that is being changed, not over it. */
 .over {
-  width: 300px;
+  width: min(800px, 92vw);
   display: grid;
-  gap: 2px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0 var(--s6);
   font-size: var(--text-sm);
 }
-fieldset {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
 .over :deep(label),
-.over__row,
-.over__line,
-.in {
+.over section > div,
+.over footer > div {
   min-height: 40px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--s3);
 }
+.over :deep(.ui-tabs__trigger) {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: var(--text-sm);
+}
 /* Belongs to the switch above it. */
 .in {
-  padding-left: var(--s4);
   color: var(--text-2);
 }
-fieldset:disabled {
-  color: var(--text-2);
+[inert] {
+  opacity: 0.4;
 }
-.over__row {
+.over footer {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s6);
   margin-top: var(--s2);
   padding-top: var(--s2);
   border-top: 1px solid var(--line);
+}
+@media (max-width: 900px) {
+  .over {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

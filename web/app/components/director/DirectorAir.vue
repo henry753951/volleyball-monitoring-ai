@@ -246,7 +246,7 @@ const more = ref(false)
           :options="AFTER"
           aria-label="播完後"
       /></label>
-      <UiPopover v-model:open="more" side="top" align="end" aria-label="疊在畫面上的東西">
+      <UiPopover v-model:open="more" side="bottom" align="end" aria-label="疊在畫面上的東西">
         <template #trigger
           ><UiIconButton label="疊在畫面上的東西"><SlidersHorizontal :size="18" /></UiIconButton
         ></template>
