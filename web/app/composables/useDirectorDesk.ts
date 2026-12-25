@@ -1,10 +1,14 @@
 import { useEventListener } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { parseStageScene, sameScene, type StageScene, type TeamColors } from '~/lib/stageLink'
+import {
+  parseStageScene,
+  sameScene,
+  type StagePlayback,
+  type StageScene,
+  type TeamColors,
+} from '~/lib/stageLink'
 import { useStageLink } from './useStageLink'
 
-export type DirectorTab = 'boards' | 'players' | 'rallies' | 'reels'
-const TABS = new Set<string>(['boards', 'players', 'rallies', 'reels'])
 /** A double click by mistake must not go on air. */
 const SECOND_PRESS_MS = 350
 /** Stepping through rallies with the arrow keys loads only the one where it stops. */
@@ -16,7 +20,6 @@ export function useDirectorDesk(matchId: string) {
   const storageKey = `vollyai-desk:${matchId}`
   const next = shallowRef<StageScene>({ kind: 'card' })
   const pickedAt = ref(0)
-  const tab = ref<DirectorTab>('boards')
   const setNumber = ref<number | null>(null)
   const reelSet = ref<number | null>(null)
   let prepareTimer: ReturnType<typeof setTimeout> | undefined
@@ -52,6 +55,14 @@ export function useDirectorDesk(matchId: string) {
   function setAutoReplay(autoReplay: boolean) {
     link.send({ ...link.cue.value, autoReplay })
   }
+  function setPlayback(change: Partial<StagePlayback>) {
+    const { cue } = link
+    link.send({ ...cue.value, playback: { ...cue.value.playback, ...change } })
+  }
+  /** The match that is played back goes on from this rally. */
+  function startFrom(rallyId: string) {
+    link.send({ ...link.cue.value, start: { rallyId, id: crypto.randomUUID() } })
+  }
   function setCorner(corner: 'left' | 'right' | 'off') {
     const { cue } = link
     link.send({
@@ -77,20 +88,18 @@ export function useDirectorDesk(matchId: string) {
     try {
       const stored = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null')
       next.value = parseStageScene(stored?.next) ?? next.value
-      if (TABS.has(stored?.tab)) tab.value = stored.tab
       if (typeof stored?.setNumber === 'number') setNumber.value = stored.setNumber
       if (typeof stored?.reelSet === 'number') reelSet.value = stored.reelSet
     } catch {
       // Without storage the desk only starts from the beginning.
     }
     prepare()
-    watch([next, tab, setNumber, reelSet], () => {
+    watch([next, setNumber, reelSet], () => {
       try {
         sessionStorage.setItem(
           storageKey,
           JSON.stringify({
             next: next.value,
-            tab: tab.value,
             setNumber: setNumber.value,
             reelSet: reelSet.value,
           }),
@@ -107,7 +116,6 @@ export function useDirectorDesk(matchId: string) {
     next,
     pickedAt,
     air,
-    tab,
     setNumber,
     reelSet,
     choose,
@@ -115,6 +123,8 @@ export function useDirectorDesk(matchId: string) {
     take,
     setAutoReplay,
     setCorner,
+    setPlayback,
+    startFrom,
     setColor,
     cueState,
   }
@@ -162,7 +172,7 @@ export function useDirectorKeys(keys: DirectorKeys) {
     } else if (key === 'escape') {
       done()
       if (!keys.close()) keys.live()
-    } else if (key >= '1' && key <= '6') {
+    } else if (key >= '1' && key <= '7') {
       done()
       keys.board(Number(key) - 1)
     } else if (key in LAYER_KEYS) {

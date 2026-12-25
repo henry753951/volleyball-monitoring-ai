@@ -20,9 +20,9 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 <template>
   <Transition name="rally-title">
-    <div v-if="shown && rally" :key="rally.id" class="rally-title" role="status">
-      <small>第 {{ rally.display_set_number }} 局</small>
-      <strong>第 {{ rally.display_ordinal }} 球</strong>
+    <div v-if="shown && rally" :key="rally.id" class="rally-title" role="status" data-copy="box">
+      <small data-copy>第 {{ rally.display_set_number }} 局</small>
+      <strong data-copy>第 {{ rally.display_ordinal }} 球</strong>
     </div>
   </Transition>
 </template>

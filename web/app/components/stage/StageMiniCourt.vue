@@ -63,15 +63,15 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
 </script>
 
 <template>
-  <figure v-if="route" class="mini">
+  <figure v-if="route" class="mini" data-copy="box">
     <figcaption>
-      <strong>{{ route.kind === 'space' ? '3D 球路' : '俯視球路' }}</strong
-      ><span>{{ route.kind === 'space' ? 'AI 估算' : '依擊球者位置' }}</span>
+      <strong data-copy>{{ route.kind === 'space' ? '3D 球路' : '俯視球路' }}</strong
+      ><span data-copy>{{ route.kind === 'space' ? 'AI 估算' : '依擊球者位置' }}</span>
     </figcaption>
     <canvas ref="canvas" :width="WIDTH" :height="HEIGHT" aria-hidden="true" />
     <p>
-      <span>{{ names.left }}</span
-      ><span>{{ names.right }}</span>
+      <span data-copy>{{ names.left }}</span
+      ><span data-copy>{{ names.right }}</span>
     </p>
   </figure>
 </template>

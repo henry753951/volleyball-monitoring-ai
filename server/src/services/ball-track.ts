@@ -1,0 +1,53 @@
+import type { PrismaClient } from '@volleyball-monitoring/db'
+
+/** Seconds from the start of the clip, then metres along, across and above the court. */
+export type BallTrackPoint = [number, number, number, number]
+const STEP_S = 1 / 32
+const KEPT = 200
+
+/** The measured way of the ball, thinned out for drawing. */
+export function parseBallTrack(domain: unknown, fps: number): BallTrackPoint[] | null {
+  const track = (
+    domain as { extensions?: { ball_trajectory_3d?: { axes?: unknown; frames?: unknown } } } | null
+  )?.extensions?.ball_trajectory_3d
+  if (
+    !Array.isArray(track?.frames) ||
+    JSON.stringify(track.axes) !== '["frame_index","along_court_m","across_court_m","height_m"]' ||
+    !(fps > 0)
+  )
+    return null
+  const points: BallTrackPoint[] = []
+  let last = -1
+  for (const row of track.frames as unknown[]) {
+    if (!Array.isArray(row) || row.length !== 4 || !row.every(Number.isFinite)) continue
+    const [frame, along, across, height] = row as BallTrackPoint
+    const at = frame / fps
+    if (at - last < STEP_S - 0.001) continue
+    last = at
+    points.push([Math.round(at * 1_000) / 1_000, along, across, height])
+  }
+  return points.length > 1 ? points : null
+}
+
+export function createBallTrackReader(
+  database: PrismaClient,
+  read: (asset: { bucket: string; objectKey: string }) => Promise<unknown>,
+) {
+  const known = new Map<string, BallTrackPoint[] | null>()
+  return async (analysisRunId: string): Promise<BallTrackPoint[] | null> => {
+    if (known.has(analysisRunId)) return known.get(analysisRunId)!
+    const run = await database.analysisRun.findUnique({
+      where: { id: analysisRunId },
+      select: {
+        rawAnalysisDataAsset: { select: { bucket: true, objectKey: true } },
+        analysisDataManifest: { select: { fpsNum: true, fpsDen: true } },
+      },
+    })
+    if (!run?.rawAnalysisDataAsset || !run.analysisDataManifest) return null
+    const { fpsNum, fpsDen } = run.analysisDataManifest
+    const track = parseBallTrack(await read(run.rawAnalysisDataAsset), fpsNum / fpsDen)
+    known.set(analysisRunId, track)
+    if (known.size > KEPT) known.delete(known.keys().next().value!)
+    return track
+  }
+}

@@ -325,6 +325,8 @@ export interface CoachRallyReplay {
     }>
     contact_events: ReplayContactEvent[]
     paths: ReplayPath[]
+    /** Seconds, then metres along, across and above the court. */
+    ball_track?: Array<[number, number, number, number]> | null
   } | null
 }
 

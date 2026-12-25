@@ -69,12 +69,10 @@ describe('useDirectorDesk', () => {
   it('keeps what was next after a reload', async () => {
     const desk = openDesk()
     desk.choose(rally)
-    desk.tab.value = 'rallies'
     await Promise.resolve()
     unmount()
     const again = openDesk()
     expect(again.next.value).toEqual(rally)
-    expect(again.tab.value).toBe('rallies')
   })
 })
 

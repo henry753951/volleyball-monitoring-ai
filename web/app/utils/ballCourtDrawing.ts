@@ -7,7 +7,7 @@ import {
   type CourtCamera,
   type Spot,
 } from '~/lib/courtCamera'
-import { ballSpot, type BallRoute } from './stageBallRoute'
+import { ballSpot, flownUntil, type BallRoute } from './stageBallRoute'
 
 const TRAIL_S = 0.5
 
@@ -107,34 +107,37 @@ export function drawBallCourt(
   }
   const lift = (spot: Required<Spot>) => (space ? spot : { ...spot, z: 0 })
   // Every flight up to now, the newest the brightest.
-  const now = path.stops.findLastIndex(stop => stop.at <= at)
-  for (let index = 0; index <= now; index += 1) {
-    const from = path.stops[index]!
-    const to = path.stops[index + 1]
-    const age = now - index
-    if (to) {
-      const spots: Spot[] = []
-      for (let step = 0; step <= 20; step += 1) {
-        const time = from.at + ((to.at - from.at) * step) / 20
-        if (time > at) break
-        const spot = ballSpot(path, Math.min(time, to.at - 0.0001))
-        if (spot) spots.push(lift(spot))
-      }
-      line(spots)
+  const flights = flownUntil(path, at)
+  flights.forEach((spots, index) => {
+    const age = flights.length - 1 - index
+    if (spots.length > 1) {
+      line(spots.map(lift))
       context.strokeStyle = '#f7cf47'
       context.globalAlpha = Math.max(0.18, 0.9 - age * 0.28)
       context.lineWidth = (age ? 2.5 : 4) * size
       context.stroke()
       context.globalAlpha = 1
     }
-    const place = project(lift(from))
-    if (!place) continue
+    const place = project(lift(spots[0]!))
+    if (!place) return
     context.beginPath()
     context.arc(place.x, place.y, (age ? 4 : 6) * size, 0, 7)
     context.fillStyle = '#ffffff'
     context.globalAlpha = Math.max(0.3, 1 - age * 0.2)
     context.fill()
     context.globalAlpha = 1
+  })
+  const down = path.landing && at >= path.landing.at ? project({ ...path.landing, z: 0 }) : null
+  if (down) {
+    context.beginPath()
+    context.ellipse(down.x, down.y, 13 * size, 7 * size, 0, 0, 7)
+    context.strokeStyle = '#f7cf47'
+    context.lineWidth = 3 * size
+    context.stroke()
+    context.fillStyle = '#ffffff'
+    context.font = `600 ${20 * size}px system-ui, sans-serif`
+    context.textAlign = 'center'
+    context.fillText('落點', down.x, down.y + 28 * size)
   }
   const ball = ballSpot(path, at)
   if (!ball) return

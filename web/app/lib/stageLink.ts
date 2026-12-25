@@ -3,7 +3,25 @@ import type { InjectionKey, Ref } from 'vue'
 
 export type StageReelKind = 'best' | 'spikes' | 'aces' | 'long'
 
+/** One half of a split screen. */
+export type StagePane =
+  | { kind: 'live' }
+  | { kind: 'rally'; rallyId: string }
+  | { kind: 'sets' }
+  | { kind: 'teams' }
+  | { kind: 'leaders' }
+/** How replays run. It changes at once, also for what is on air. */
+export interface StagePlayback {
+  /** After the last rally of a match that is played back. */
+  matchEnd: 'loop' | 'stop'
+  /** After a single rally or a reel. */
+  after: 'match' | 'hold'
+  rate: 1 | 0.5 | 0.25
+}
+export const DEFAULT_PLAYBACK: StagePlayback = { matchEnd: 'loop', after: 'match', rate: 1 }
+
 export type StageScene =
+  | { kind: 'split'; left: StagePane; right: StagePane }
   | { kind: 'live' }
   | { kind: 'card' }
   | { kind: 'sets' }
@@ -41,6 +59,9 @@ export interface StageCue {
   /** The colour of each kit; it marks a team everywhere on the big screen. */
   colors: TeamColors
   layers: StageLayers
+  playback: StagePlayback
+  /** The match that is played back goes on from this rally; a new id asks for it again. */
+  start: { rallyId: string; id: string } | null
   /** When the scene was put on air, so a replay is not played again long after it. */
   takenAt: number
 }
@@ -124,10 +145,13 @@ export const DEFAULT_CUE: StageCue = {
   autoReplay: true,
   colors: DEFAULT_COLORS,
   layers: DEFAULT_LAYERS,
+  playback: DEFAULT_PLAYBACK,
+  start: null,
   takenAt: 0,
 }
 
 const SCENE_KINDS = new Set([
+  'split',
   'live',
   'card',
   'sets',
@@ -157,9 +181,30 @@ export function parseStageLayers(value: unknown): StageLayers {
   return { on: pick('on'), ball: pick('ball'), boxes: pick('boxes'), names: pick('names') }
 }
 
+function parsePane(value: unknown): StagePane | null {
+  const pane = value as Partial<{ kind: string; rallyId: string }> | null
+  if (pane?.kind === 'rally')
+    return typeof pane.rallyId === 'string' ? { kind: 'rally', rallyId: pane.rallyId } : null
+  return pane?.kind === 'live' ||
+    pane?.kind === 'sets' ||
+    pane?.kind === 'teams' ||
+    pane?.kind === 'leaders'
+    ? { kind: pane.kind }
+    : null
+}
+function parsePlayback(value: unknown): StagePlayback {
+  const playback = (value ?? {}) as Partial<StagePlayback>
+  return {
+    matchEnd: playback.matchEnd === 'stop' ? 'stop' : 'loop',
+    after: playback.after === 'hold' ? 'hold' : 'match',
+    rate: playback.rate === 0.5 || playback.rate === 0.25 ? playback.rate : 1,
+  }
+}
+
 export function parseStageScene(value: unknown): StageScene | null {
   const scene = value as Record<string, unknown> | null | undefined
   if (!scene || typeof scene !== 'object' || !SCENE_KINDS.has(String(scene.kind))) return null
+  if (scene.kind === 'split' && !(parsePane(scene.left) && parsePane(scene.right))) return null
   if (scene.kind === 'player' && typeof scene.rosterEntryId !== 'string') return null
   if (scene.kind === 'rally' && typeof scene.rallyId !== 'string') return null
   if (scene.kind === 'flow' && !isNumberOrNull(scene.setNumber)) return null
@@ -190,6 +235,11 @@ export function parseStageCue(value: unknown): StageCue | null {
       away: parseColor(cue.colors?.away, DEFAULT_COLORS.away),
     },
     layers: parseStageLayers(cue.layers),
+    playback: parsePlayback(cue.playback),
+    start:
+      typeof cue.start?.rallyId === 'string' && typeof cue.start.id === 'string'
+        ? { rallyId: cue.start.rallyId, id: cue.start.id }
+        : null,
     takenAt: typeof cue.takenAt === 'number' ? cue.takenAt : 0,
   }
 }

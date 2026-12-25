@@ -10,6 +10,9 @@ const props = defineProps<{
   paused?: boolean
   /** The audience sees the match now. */
   onAir?: boolean
+  /** Stays on the last picture of the match instead of starting over. */
+  stops?: boolean
+  rate?: number
   /** For the AI layers of a match that is played back. */
   overlay?: {
     match: CoachMatchState['match']
@@ -98,7 +101,7 @@ watch(
   { immediate: true },
 )
 
-const clips = new Map<string, { restart: () => void }>()
+const clips = new Map<string, { restart: () => void; goOn: () => void }>()
 const ready = new Set<string>()
 /** Asked for again under a new key. */
 const attempts = reactive(new Map<string, number>())
@@ -133,9 +136,18 @@ function over(url: string) {
     clips.get(url)?.restart()
     return
   }
+  if (props.stops && at.value === reel.value.length - 1) return
   ready.delete(url)
   position.value = (at.value + 1) % reel.value.length
 }
+watch(
+  () => props.stops,
+  stops => {
+    // It stood on the last picture; now it may go on.
+    if (!stops && wanted.value && at.value === reel.value.length - 1)
+      clips.get(wanted.value.url)?.goOn()
+  },
+)
 
 /**
  * A bad line must not race through the match: a clip that cannot be read is asked for again, more
@@ -201,6 +213,7 @@ onBeforeUnmount(() => {
         :class="{ waiting: item.url !== shown?.url }"
         :playing="item.url === shown?.url && !paused"
         :early="shown !== null"
+        :rate="rate"
         @ready="onReady(item.url)"
         @failed="onFailed(item.url)"
         :overlay="

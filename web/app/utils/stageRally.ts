@@ -11,6 +11,8 @@ export interface RallyHit {
   name: string | null
   teamId: string | null
   kmh: number | null
+  /** Where the ball was in the picture, in shares of it. */
+  ball: { x: number; y: number } | null
 }
 
 /** Every touch of a rally with what the audience can read about it. */
@@ -33,6 +35,7 @@ export function rallyHits(
         id: event.key_point_id,
         at: Number(event.anchor_time_us) / 1_000_000,
         label,
+        ball: event.ball?.frame_pos ?? null,
         jersey: identity?.jersey_number ?? null,
         name: identity?.name ?? null,
         // Without a name the side of the court still tells the team.

@@ -37,6 +37,7 @@ const { level } = useStageHealth(
 useStageCopy(
   {
     video: () => program.value?.videoOnScreen() ?? null,
+    host: () => program.value?.copyHost() ?? null,
     facts: () => program.value?.facts() ?? { rallyId: null, decided: false, live: false },
     busy: () => level.value >= STAGE_LEVEL.calm,
     watched: link.watched,

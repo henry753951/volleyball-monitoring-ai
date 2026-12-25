@@ -75,7 +75,6 @@ const layers = useAiLayers()
 const panelOpen = ref(false)
 const helpOpen = ref(false)
 function stepRally(step: -1 | 1) {
-  if (desk.tab.value !== 'rallies') return false
   const list = playable.value
   const scene = desk.next.value
   const at = scene.kind === 'rally' ? list.findIndex(rally => rally.id === scene.rallyId) : -1
@@ -90,7 +89,6 @@ function stepRally(step: -1 | 1) {
 function chooseLatest() {
   const latest = playable.value.at(-1)
   if (!latest) return
-  desk.tab.value = 'rallies'
   desk.setNumber.value = latest.display_set_number
   desk.choose({ kind: 'rally', rallyId: latest.id })
 }
@@ -163,7 +161,14 @@ useDirectorKeys({
           :can-open="canOpen"
           :live="match ? liveCaptureId(match) !== null : false"
           @take="take"
-        />
+        >
+          <DirectorSettings
+            :desk="desk"
+            :playable="playable"
+            :sheets="sheets"
+            :live="liveCaptureId(match) !== null"
+          />
+        </DirectorControls>
       </DirectorMonitors>
       <div class="director__work">
         <DirectorLibrary
@@ -173,7 +178,6 @@ useDirectorKeys({
           :failed="Boolean(analytics.error.value)"
           :boards="boards"
           :sheets="sheets"
-          :set-number="setNumber"
           :playable="playable"
           :moments="moments"
           :leaders="leaders"
@@ -212,11 +216,11 @@ useDirectorKeys({
 .director {
   --gap: var(--s3);
   --side: max(var(--gap), env(safe-area-inset-left), env(safe-area-inset-right));
-  --middle: clamp(224px, 17vw, 248px);
+  --middle: clamp(248px, 21vw, 300px);
   /* Four rows of controls stand between the monitors. */
   --monitor: max(
     192px,
-    min(calc((100vw - var(--side) * 2 - var(--gap) * 2 - var(--middle)) / 2 * 9 / 16), 43dvh)
+    min(calc((100vw - var(--side) * 2 - var(--gap) * 2 - var(--middle)) / 2 * 9 / 16), 41dvh)
   );
   height: 100dvh;
   box-sizing: border-box;

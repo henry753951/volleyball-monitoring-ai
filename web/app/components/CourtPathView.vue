@@ -5,10 +5,10 @@ import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from
 import type { ReplayPath } from '~/lib/coachDomain'
 import type { ReplayClock } from '~/utils/replayClock'
 import { useLocalStorage } from '@vueuse/core'
-import { courtSpot, type CourtCamera } from '~/lib/courtCamera'
+import { courtSpot, HALF_LENGTH, HALF_WIDTH, type CourtCamera } from '~/lib/courtCamera'
 import { drawBallCourt } from '~/utils/ballCourtDrawing'
 import { courtFloorPoint, courtFloorViewBox } from '~/utils/courtFloor'
-import type { BallRoute } from '~/utils/stageBallRoute'
+import { ballSpot, flownUntil, type BallRoute } from '~/utils/stageBallRoute'
 import { hitVar } from '~/utils/hitColors'
 import { courtPlayersAt, drawPlate, touchNow } from '~/utils/replayOverlay'
 import {
@@ -97,10 +97,12 @@ const measured = computed(() => props.route?.kind === 'space')
 const inSpace = computed(() => chosen.value === 'space' && measured.value)
 const source = computed(() => {
   if (chosen.value === 'space' && !measured.value && !props.loading)
-    return '這球沒有 3D 資料，先看俯視'
+    return '這球沒有 3D 資料，先看俯視（連接擊球的球員位置）'
   return inSpace.value
     ? '球的高度和位置由 AI 從影片估算'
-    : '連接每次擊球的球員腳下位置，不是球的實際軌跡'
+    : measured.value
+      ? 'AI 估算的 3D 球路，從正上方看'
+      : '這球沒有 3D 資料：連接每次擊球的球員腳下位置'
 })
 const SPACE_WIDTH = 420
 /** Seen from behind the left team, which is at the bottom like on the map. */
@@ -201,6 +203,17 @@ function draw() {
   }
   context.globalAlpha = 1
   context.textAlign = 'left'
+  if (measured.value && props.route) {
+    drawFromAbove(context, props.route, spot =>
+      at(
+        courtFloorPoint(
+          { x: spot.x / (HALF_LENGTH * 2) + 0.5, y: 0.5 - spot.y / (HALF_WIDTH * 2) },
+          'upright',
+        ),
+      ),
+    )
+    return
+  }
   if (!route) return
 
   if (props.showNames)
@@ -249,6 +262,54 @@ function draw() {
     context.fill()
   }
   context.globalAlpha = 1
+}
+
+/** The measured way of the ball without its height. Every flight has the colour of its hit. */
+function drawFromAbove(
+  context: CanvasRenderingContext2D,
+  route: BallRoute,
+  place: (spot: { x: number; y: number }) => { x: number; y: number },
+) {
+  const seconds = props.clock.seconds.value
+  const flights = flownUntil(route, seconds)
+  flights.forEach((spots, index) => {
+    const age = flights.length - 1 - index
+    const hit = props.touches.findLast(item => item.seconds <= route.stops[index]!.at + 0.02)
+    context.beginPath()
+    for (const spot of spots) {
+      const { x, y } = place(spot)
+      context.lineTo(x, y)
+    }
+    context.strokeStyle = hitColor(hit?.group)
+    context.globalAlpha = age ? Math.max(0.16, 0.5 - age * 0.12) : 1
+    context.lineWidth = age ? 2 : 3
+    context.stroke()
+    const { x, y } = place(spots[0]!)
+    context.beginPath()
+    context.arc(x, y, 4, 0, Math.PI * 2)
+    context.fillStyle = hitColor(hit?.group)
+    context.fill()
+  })
+  context.globalAlpha = 1
+  const down = route.landing && seconds >= route.landing.at ? place(route.landing) : null
+  if (down) {
+    context.beginPath()
+    context.arc(down.x, down.y, 9, 0, Math.PI * 2)
+    context.strokeStyle = '#f7cf47'
+    context.lineWidth = 2
+    context.stroke()
+    context.fillStyle = '#ffffff'
+    context.font = "600 12px 'Noto Sans TC Variable', system-ui, sans-serif"
+    context.fillText('落點', down.x + 13, down.y)
+  }
+  const ball = ballSpot(route, seconds)
+  if (!ball) return
+  const { x, y } = place(ball)
+  context.beginPath()
+  // A little larger while it is high, as it would be from above.
+  context.arc(x, y, 5.5 + Math.min(4, ball.z * 0.7), 0, Math.PI * 2)
+  context.fillStyle = '#f7cf47'
+  context.fill()
 }
 
 let observer: ResizeObserver | null = null
@@ -322,7 +383,7 @@ onBeforeUnmount(() => observer?.disconnect())
       :right-color="colors.right"
       label="球路，左隊在下方"
     >
-      <template #default="{ px }">
+      <template v-if="!measured" #default="{ px }">
         <g
           v-for="{ route, index } in shown"
           :key="route.id"
@@ -359,7 +420,9 @@ onBeforeUnmount(() => observer?.disconnect())
       </template>
       <template #over>
         <canvas ref="canvas" class="court-view__canvas" aria-hidden="true" />
-        <p v-if="!routes.length && !loading" class="court-view__empty">這個回合還沒有球路</p>
+        <p v-if="!routes.length && !loading && !measured" class="court-view__empty">
+          只有一次擊球，連不成線
+        </p>
       </template>
     </CourtFloor>
   </section>

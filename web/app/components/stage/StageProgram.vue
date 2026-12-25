@@ -87,6 +87,7 @@ const level = computed(() => props.level ?? 0)
 /* Every scene is either a picture or a place above the court. */
 const VIEWS: Partial<Record<StageScene['kind'], CourtViewName>> = {
   card: 'intro',
+  split: 'board',
   sets: 'board',
   teams: 'board',
   leaders: 'board',
@@ -358,6 +359,14 @@ onMounted(() => {
 })
 
 const reelPosition = ref(0)
+watch(
+  () => props.cue.start,
+  (start, before) => {
+    if (!start || start.id === before?.id || small.value) return
+    const place = playableRallies(props.match).findIndex(rally => rally.id === start.rallyId)
+    if (place >= 0) reelPosition.value = place
+  },
+)
 const matchRally = shallowRef<CoachRally | null>(null)
 /** The replays whose point has been decided; in a reel, the point of the clip on screen. */
 const decided = reactive(new Set<number>())
@@ -427,6 +436,7 @@ const pose = computed<TeamsPose>(() => {
     case 'teams':
     case 'flow':
     case 'leaders':
+    case 'split':
       return 'board'
     default:
       return props.cue.scorebug ? 'corner' : 'hidden'
@@ -490,8 +500,20 @@ watch(
 
 /** The live scene comes back by itself. Something that is still loading goes on air later. */
 function ended(id: number) {
-  if (!props.still && shownId.value === id) void go({ kind: 'live' }, null)
+  if (props.still || shownId.value !== id) return
+  if (props.cue.playback.after === 'hold') held.value = id
+  else void go({ kind: 'live' }, null)
 }
+/** A replay that stands on its last picture. */
+const held = ref<number | null>(null)
+watch(
+  () => props.cue.playback.after,
+  after => {
+    if (after === 'match' && held.value !== null && held.value === shownId.value)
+      void go({ kind: 'live' }, null)
+    held.value = null
+  },
+)
 
 const label = computed(() => {
   const current = scene.value
@@ -509,6 +531,7 @@ const label = computed(() => {
     default:
       return {
         card: '對戰卡',
+        split: '分割畫面',
         sets: '局數比分',
         teams: '兩隊比較',
         flow: '本局走勢',
@@ -536,8 +559,11 @@ function arena() {
   const videos = [...(curtain?.root?.querySelectorAll('video') ?? [])]
   return videos.findLast(video => video.readyState >= 2 && !video.closest('.waiting')) ?? null
 }
+const split = useTemplateRef<{ root: HTMLElement | null }>('split')
 defineExpose({
   videoOnScreen,
+  /** Holds everything that moves, when that is more than one video. */
+  copyHost: () => (onAir.value.kind === 'split' ? (split.value?.root ?? null) : null),
   size: () => ({ width: Math.round(width.value), height: Math.round(height.value) }),
   /** Loading of the scene that was taken, or else of the one that is prepared. */
   clip: () => {
@@ -597,6 +623,21 @@ defineExpose({
           :style="{ '--kit': cue.colors[pose === 'away' ? 'away' : 'home'] }"
           @court="playerOnCourt = $event"
         />
+        <StageSplit
+          v-else-if="look.kind === 'split'"
+          ref="split"
+          :key="JSON.stringify(look)"
+          :match="match"
+          :analytics="analytics"
+          :scene="look"
+          :layers="layers"
+          :colors="cue.colors"
+          :level="level"
+          :playback="cue.playback"
+          :still="still"
+          :mirror="mirror"
+          :picture="picture"
+        />
         <StageBoards
           v-else-if="!isPictureScene(look)"
           :key="JSON.stringify(look)"
@@ -613,6 +654,8 @@ defineExpose({
           :match="match"
           :paused="!holdLive && onAir.kind !== 'live' && !moving"
           :on-air="onAir.kind === 'live'"
+          :stops="cue.playback.matchEnd === 'stop'"
+          :rate="cue.playback.rate"
           :overlay="{ match, analytics, layers, colors: cue.colors, level }"
           @live="live = $event"
           @rally="matchRally = $event"
@@ -634,6 +677,7 @@ defineExpose({
           :match="match"
           :analytics="analytics"
           :rally-id="overlay.scene.rallyId"
+          :rate="cue.playback.rate"
           :playing="played.has(overlay.id) && !still"
           :stored="overlay.stored"
           :wait="wait"

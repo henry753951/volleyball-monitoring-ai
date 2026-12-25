@@ -8,6 +8,8 @@ import {
   boxesAt,
   coverRect,
   drawBox,
+  drawHitLabel,
+  drawSpeed,
   drawTag,
   drawTrail,
   overlayPlayers,
@@ -31,12 +33,14 @@ const props = defineProps<{
   level: number
   /** The clip itself has loaded: only then may this data use the line. */
   wanted: boolean
-  /** Another title stands in the corner, or tells who played the ball. */
+  /** Another title stands in the corner. */
   titled?: boolean
   /** The point is over. */
   over?: boolean
 }>()
 
+/** How long a label stays at the place of the hit. */
+const LABEL_S = 1.1
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const saver = useDataSaver()
 const showBoxes = computed(
@@ -122,7 +126,7 @@ function draw() {
   const size = data.manifest.value?.chunk_frame_count
   const frame = size && video ? frameAt(mediaTime) : -1
   // Switched off, the last drawing fades out.
-  if (!showBoxes.value && !showTrail.value) return
+  if (!showBoxes.value && !showTrail.value && !props.layers.on) return
   if (frame < 0 || !size || !video) return clear(context)
   block.value = Math.floor(frame / size) * size
   clear(context)
@@ -153,7 +157,29 @@ function draw() {
         drawTag(context, box, player, props.colors[player.side], tags)
       }
   }
-  if (showTrail.value) drawTrail(context, trailAt(chunks, frame, rect), frame)
+  const trail = trailAt(chunks, frame, rect)
+  if (showTrail.value) drawTrail(context, trail, frame)
+  const hit = props.over ? null : current.value
+  if (hit) {
+    const ball = trail.at(-1)?.at(-1)
+    const age = mediaTime - hit.at
+    if (hit.kmh && ball && frame - ball.frame < 4) drawSpeed(context, ball, hit.kmh)
+    const spot = hit.ball && {
+      x: rect.x + hit.ball.x * rect.width,
+      y: rect.y + hit.ball.y * rect.height,
+    }
+    if (spot && age < LABEL_S) {
+      const side = currentSide.value
+      const who =
+        props.layers.names && hit.name
+          ? [hit.jersey, hit.name].filter(Boolean).join(' ')
+          : side && teams.value
+            ? teams.value[side].name
+            : null
+      const strength = Math.min(1, (LABEL_S - age) / 0.25)
+      drawHitLabel(context, spot, hit.label, who, side ? props.colors[side] : '#98a2ae', strength)
+    }
+  }
   lastFrame = frame
 }
 
@@ -203,7 +229,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
   <canvas
     ref="canvas"
     class="overlay"
-    :class="{ off: !showBoxes && !showTrail, animated }"
+    :class="{ off: !layers.on, animated }"
     :width="pixels.width"
     :height="pixels.height"
     aria-hidden="true"
@@ -217,21 +243,6 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :names="courtNames"
     :class="{ left: corner === 'right', below: titled }"
   />
-  <Transition name="touch">
-    <div
-      v-if="layers.on && current && !titled && !over"
-      :key="current.id"
-      class="touch"
-      :style="currentSide ? { borderColor: colors[currentSide] } : undefined"
-    >
-      <strong>{{ current.label }}</strong
-      ><span v-if="layers.names && current.name"
-        ><b>{{ current.jersey }}</b
-        >{{ current.name }}</span
-      ><span v-else-if="currentSide && teams">{{ teams[currentSide].name }}</span
-      ><em v-if="current.kmh">約 {{ current.kmh }} km/h</em>
-    </div>
-  </Transition>
 </template>
 
 <style scoped>
@@ -243,43 +254,6 @@ const animated = computed(() => !import.meta.client || !prefersStill())
 }
 .overlay.animated {
   transition: opacity var(--layer);
-}
-.touch {
-  position: absolute;
-  z-index: 2;
-  bottom: 5%;
-  left: 2.9%;
-  display: flex;
-  align-items: center;
-  gap: 1em;
-  padding: 0.5em 0.9em;
-  border-left: 0.2em solid #ffffff80;
-  border-radius: 3px;
-  background: #14171cf2;
-  color: var(--chalk);
-  font-size: var(--touch-size, 31px);
-  font-weight: 600;
-  white-space: nowrap;
-}
-.touch span {
-  color: #dfe4ea;
-  font-weight: 500;
-}
-.touch b {
-  margin-right: 0.4em;
-}
-.touch em {
-  color: var(--ball);
-  font-style: normal;
-}
-.touch-enter-active {
-  transition: opacity 0.12s linear;
-}
-.touch-leave-active {
-  display: none;
-}
-.touch-enter-from {
-  opacity: 0;
 }
 .overlay.off {
   opacity: 0;

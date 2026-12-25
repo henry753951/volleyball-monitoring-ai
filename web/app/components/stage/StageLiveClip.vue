@@ -8,6 +8,7 @@ const props = defineProps<{
   playing: boolean
   /** Another clip plays meanwhile, so this one is stored first. */
   early: boolean
+  rate?: number
   overlay?: {
     rallyId: string
     match: CoachMatchState['match']
@@ -37,6 +38,11 @@ watch(
   },
   { flush: 'post' },
 )
+watch(
+  [() => props.rate, video, clip.state],
+  () => video.value && (video.value.playbackRate = props.rate ?? 1),
+  { flush: 'post' },
+)
 let done = false
 function over() {
   if (done) return
@@ -53,6 +59,8 @@ useStalledVideo(() => video.value, {
   onStalled: over,
 })
 defineExpose({
+  /** Says once more that it is over, when it has already ended. */
+  goOn: () => done && emit('over'),
   /** The only clip of a match starts again. */
   restart: () => {
     done = false

@@ -18,6 +18,7 @@ const props = defineProps<{
   /** The big screen is loading this clip already. */
   wait?: boolean
   still?: boolean
+  rate?: number
 }>()
 const emit = defineEmits<{
   state: [value: Exclude<StageClipState, 'none'>]
@@ -39,6 +40,11 @@ const HOLD_MS = 3_400
 let holdTimer: ReturnType<typeof setTimeout> | undefined
 
 watch(clip.state, value => emit('state', value), { immediate: true })
+watch(
+  [() => props.rate, video, clip.state],
+  () => video.value && (video.value.playbackRate = props.rate ?? 1),
+  { flush: 'post' },
+)
 watch(clip.progress, value => emit('progress', value))
 watch(
   [() => props.playing, video],

@@ -1,7 +1,14 @@
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageScene } from '~/lib/stageLink'
 import { REEL_LABELS, type StageLeader, type StageSheet } from './stageHighlights'
-import { stagePlayer, stageScore, stageSets, stageTeamRows, stageTeams } from './stagePresentation'
+import {
+  liveCaptureId,
+  stagePlayer,
+  stageScore,
+  stageSets,
+  stageTeamRows,
+  stageTeams,
+} from './stagePresentation'
 
 type Match = CoachMatchState['match']
 
@@ -34,7 +41,16 @@ export function directorBoards(
   )[0]
   const set = results.find(item => item.number === setNumber)
   return [
-    { scene: { kind: 'live' }, label: '比賽畫面', detail: '直播或整場回放' },
+    {
+      scene: { kind: 'live' },
+      label: '比賽畫面',
+      detail: liveCaptureId(match) ? '直播' : '整場一球接一球回放',
+    },
+    {
+      scene: { kind: 'split', left: { kind: 'live' }, right: { kind: 'teams' } },
+      label: '左右分割',
+      detail: '兩個畫面各一半',
+    },
     {
       scene: { kind: 'card' },
       label: '對戰卡',
@@ -69,6 +85,7 @@ export function directorBoards(
 
 const BOARD_LABELS = {
   live: '比賽畫面',
+  split: '左右分割',
   card: '對戰卡',
   sets: '局數比分',
   flow: '本局走勢',
@@ -85,7 +102,7 @@ export function sceneLabel(
   if (scene.kind === 'rally') {
     const rally = match.rallies.find(item => item.id === scene.rallyId)
     return rally
-      ? `第 ${rally.display_set_number} 局 第 ${rally.display_ordinal} 回合`
+      ? `第 ${rally.display_set_number} 局 第 ${rally.display_ordinal} 球`
       : '找不到這個回合'
   }
   if (scene.kind === 'player' || (scene.kind === 'reel' && scene.rosterEntryId)) {

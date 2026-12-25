@@ -250,7 +250,6 @@ useKeptScroll(`live:${matchId.value}`, side)
 /* The whole picture is always visible; what is left of the height belongs to the list below. */
 .watch__video {
   --feed-fit: contain;
-  --touch-size: 15px;
   --title-size: 34px;
   position: relative;
   width: 100%;

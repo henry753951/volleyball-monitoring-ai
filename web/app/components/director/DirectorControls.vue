@@ -60,7 +60,13 @@ const off = computed(() => !link.connected.value && (!props.asked || !props.canO
 /** Layers are drawn from the analysis, which a live picture does not have yet. */
 const onReplay = computed(() => {
   const kind = props.desk.air.value?.kind
-  return kind === 'rally' || kind === 'reel' || props.desk.air.value === null || !props.live
+  return (
+    kind === 'rally' ||
+    kind === 'reel' ||
+    kind === 'split' ||
+    props.desk.air.value === null ||
+    !props.live
+  )
 })
 </script>
 
@@ -81,19 +87,11 @@ const onReplay = computed(() => {
         aria-hidden="true"
       />
     </button>
-    <div class="options">
-      <label class="switch"
-        ><span>AI 圖層<small v-if="!onReplay">直播畫面沒有</small></span
-        ><UiSwitch v-model="layers.on.value" aria-label="AI 圖層" aria-keyshortcuts="a"
-      /></label>
-      <label class="switch"
-        ><span>自動回放</span
-        ><UiSwitch
-          :model-value="link.cue.value.autoReplay"
-          aria-label="自動回放"
-          @update:model-value="desk.setAutoReplay($event)"
-      /></label>
-    </div>
+    <slot />
+    <label class="switch"
+      ><span>AI 圖層<small v-if="!onReplay">直播畫面沒有</small></span
+      ><UiSwitch v-model="layers.on.value" aria-label="AI 圖層" aria-keyshortcuts="a"
+    /></label>
     <div class="layers" :class="{ dim: !layers.on.value }" role="group" aria-label="圖層內容">
       <button
         v-for="item in LAYERS"
@@ -134,8 +132,8 @@ const onReplay = computed(() => {
 }
 .take {
   position: relative;
-  height: clamp(52px, 8dvh, 72px);
-  min-height: 52px;
+  height: clamp(48px, 7dvh, 64px);
+  min-height: 48px;
   flex: 0 1 auto;
   display: flex;
   flex-direction: column;
@@ -197,7 +195,7 @@ const onReplay = computed(() => {
 }
 .switch {
   min-width: 0;
-  min-height: var(--tap);
+  min-height: 34px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -218,7 +216,7 @@ const onReplay = computed(() => {
   gap: 2px;
 }
 .layers button {
-  min-height: var(--tap);
+  min-height: 34px;
   padding: 0 var(--s1);
   border: 0;
   background: var(--surface);
@@ -247,11 +245,6 @@ const onReplay = computed(() => {
 .layers.dim button {
   opacity: 0.42;
   cursor: default;
-}
-.options {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--s3);
 }
 .corner {
   display: grid;

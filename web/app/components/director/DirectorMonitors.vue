@@ -20,8 +20,8 @@ const { link, next, air } = props.desk
 const { clip, health } = props.status
 
 function cueFor(scene: StageScene, id: string): StageCue {
-  const { scorebug, corner, colors } = link.cue.value as StageCue
-  return { ...DEFAULT_CUE, scorebug, corner, colors, id, sceneId: id, scene }
+  const { scorebug, corner, colors, playback } = link.cue.value as StageCue
+  return { ...DEFAULT_CUE, scorebug, corner, colors, playback, id, sceneId: id, scene }
 }
 const nextCue = computed(() => cueFor(next.value, JSON.stringify(next.value)))
 /** A replay ends without a new cue, so the time belongs to the name of the scene. */
