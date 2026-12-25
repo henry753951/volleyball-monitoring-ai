@@ -762,6 +762,13 @@ describe('following a capture', () => {
     await expect(setAutoScan(db, outsider, { ...target, enabled: true })).rejects.toThrow()
     await setAutoScan(db, operator, { ...target, enabled: true })
 
+    // Nobody is signed in to mark for, so it waits.
+    await db.deviceSession.updateMany({
+      where: { userId: id.user },
+      data: { revokedAt: new Date() },
+    })
+    expect(await follow()).toBe(0)
+    await db.deviceSession.update({ where: { id: id.device }, data: { revokedAt: null } })
     expect(await follow()).toBe(1)
     const run = await db.rallyScanRun.findFirstOrThrow({
       where: { dvrProgramId: id.program, live: true },
