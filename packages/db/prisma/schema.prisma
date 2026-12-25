@@ -555,6 +555,8 @@ model CaptureSession {
   endedAt                    DateTime?
   completionExpectedSegments Int?
   completionRequestedAt      DateTime?
+  /// Rallies are found, marked and submitted while the media arrives. People can switch it off.
+  autoScan                   Boolean                  @default(true)
   createdAt                  DateTime                 @default(now())
   updatedAt                  DateTime                 @updatedAt
   match                      Match                    @relation(fields: [matchId], references: [id], onDelete: Cascade)
@@ -2363,6 +2365,12 @@ model RallyScanRun {
   endUs                    BigInt
   status                   JobStatus        @default(QUEUED)
   errorMessage             String?
+  /// Follows the media of a capture as it arrives. endUs is how far it has looked.
+  live                     Boolean          @default(false)
+  /// Everything before this time is decided.
+  cursorUs                 BigInt           @default(0)
+  /// Start of a rally that is still being played at endUs.
+  openStartUs              BigInt?
   createdAt                DateTime         @default(now())
   completedAt              DateTime?
   match                    Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
@@ -2382,6 +2390,10 @@ model RallyScanChunk {
   coreStartUs    BigInt
   coreEndUs      BigInt
   providerJobId  String       @unique @db.Uuid
+  /// Nothing follows, or the range is as long as it may get: rallies at its end count too.
+  closed         Boolean      @default(true)
+  /// The last range of a finished capture.
+  final          Boolean      @default(false)
   materializedAt DateTime?
   scanRun        RallyScanRun @relation(fields: [scanRunId], references: [id], onDelete: Cascade)
   providerJob    ProviderJob  @relation(fields: [providerJobId], references: [id], onDelete: Cascade)

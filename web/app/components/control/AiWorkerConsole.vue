@@ -97,7 +97,7 @@ function relativeTime(value: string | null) {
       <header class="engine-header">
         <h2 id="engine-title">連線與存取</h2>
         <button type="button" class="primary-button" @click="emit('createToken')">
-          <Plus :size="15" />建立 Token
+          <Plus :size="15" />加入運算端
         </button>
       </header>
 
@@ -206,7 +206,7 @@ function relativeTime(value: string | null) {
       <div v-if="!workers.length" class="fleet-empty">
         <Cpu :size="22" />
         <strong>尚無 Worker 連線</strong>
-        <span>使用上方 WebSocket 位址與 Token 啟動 volleyball-analysis-engine</span>
+        <span>按「加入運算端」取得一行指令，貼到有 NVIDIA 顯示卡的電腦</span>
       </div>
       <div v-else class="fleet-list">
         <article v-for="worker in workers" :key="worker.id">

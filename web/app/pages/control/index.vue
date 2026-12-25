@@ -74,6 +74,8 @@ const workerDeletePending = ref(false)
 const workerDeleteError = shallowRef<Error | null>(null)
 const mediaMonitorMatch = shallowRef<DeepReadonly<Match> | null>(null)
 
+const JOIN_SCRIPT =
+  'https://raw.githubusercontent.com/henry753951/volleyball-analysis-engine/main/scripts/join.sh'
 const tokenDialogOpen = ref(false)
 const tokenName = ref('')
 const tokenPending = ref(false)
@@ -422,11 +424,21 @@ async function copy(value: string) {
   await navigator.clipboard.writeText(value)
   toast.success('已複製到剪貼簿')
 }
+/** One line that turns another computer with an NVIDIA card into a worker of this site. */
+function joinCommand(token: string) {
+  const models = runtimeConfig.public.workerModelsFrom
+  return [
+    `curl -fsSL ${JOIN_SCRIPT} | bash -s --`,
+    `--server ${location.origin}`,
+    `--token ${token}`,
+    ...(models ? [`--models-from ${models}`] : []),
+  ].join(' ')
+}
 function websocketEndpoint() {
-  if (!import.meta.client) return '/api/v1/ai/providers/ws'
+  if (!import.meta.client) return '/api/v2/ai/providers/ws'
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
   const authority = location.protocol === 'https:' ? location.host : `${location.hostname}:4000`
-  return `${protocol}//${authority}/api/v1/ai/providers/ws`
+  return `${protocol}//${authority}/api/v2/ai/providers/ws`
 }
 
 onMounted(async () => {
@@ -701,7 +713,7 @@ onBeforeUnmount(() => {
       :description="
         revealedToken
           ? '請立即複製；關閉後無法再次查看。'
-          : '供 volleyball-analysis-engine 連入中央系統。'
+          : '建立後會給你一行指令，貼到另一台電腦就能一起運算。'
       "
       @close="tokenDialogOpen = false"
     >
@@ -711,6 +723,13 @@ onBeforeUnmount(() => {
           <div class="revealed-token">
             <code>{{ revealedToken }}</code
             ><button type="button" @click="copy(revealedToken)"><Copy :size="15" />複製</button>
+          </div>
+          <label>在要加入的電腦貼上這一行（需要 Linux、NVIDIA 顯示卡和 Docker）</label>
+          <div class="revealed-token">
+            <code>{{ joinCommand(revealedToken) }}</code
+            ><button type="button" @click="copy(joinCommand(revealedToken))">
+              <Copy :size="15" />複製
+            </button>
           </div>
           <p><ShieldCheck :size="14" />伺服器只保存 SHA-256 hash。</p>
           <button type="button" class="dialog-primary" @click="tokenDialogOpen = false">

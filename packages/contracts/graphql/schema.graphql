@@ -153,6 +153,7 @@ type Mutation {
   requestReidFeatureRebuild(analysisRunId: ID!, reason: String, requestId: ID!): JSON!
   requestReidJerseySuggestions(analysisRunId: ID!, runId: ID!): JSON!
   retryProcessing(input: RetryProcessingInput!): ProcessingState!
+  setAutoScan(captureSessionId: ID!, enabled: Boolean!, matchId: ID!): Boolean!
   startCapture(input: StartCaptureInput!): CaptureSession!
   startNextSet(input: StartNextSetInput!): MatchSet!
   startRallyScan(automatic: Boolean, captureSessionId: ID!, matchId: ID!): ID!

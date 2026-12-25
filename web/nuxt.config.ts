@@ -35,6 +35,8 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     public: {
+      /** Where a joining worker copies the private models from: user@host:/directory. */
+      workerModelsFrom: '',
       // Browser-facing APIs are same-origin behind Traefik. Do not hard-code localhost,
       // because an iPad reaches the host by LAN IP or DNS name.
       graphqlPath: process.env.NUXT_PUBLIC_GRAPHQL_PATH ?? '/graphql',

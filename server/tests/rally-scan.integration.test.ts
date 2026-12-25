@@ -21,7 +21,9 @@ import {
   acceptRallyProposals,
   cancelRallyScan,
   dismissRallyProposals,
+  followCaptures,
   getRallyScan,
+  setAutoScan,
   startRallyScan,
 } from '../src/services/rally-scan.js'
 
@@ -96,6 +98,7 @@ beforeAll(async () => {
       id: id.capture,
       matchId: id.match,
       sourceKind: 'fixture',
+      autoScan: false,
       ingestPath: id.capture,
       status: 'FINISHED',
       health: 'OFFLINE',
@@ -745,5 +748,57 @@ describe('rally scan lifecycle', () => {
       error_message: expect.stringContaining('已登出'),
       proposals: [{ proposal_id: proposalId }],
     })
+  })
+})
+
+describe('following a capture', () => {
+  it('looks at stored media step by step until the capture has ended', async () => {
+    const fail = (error: unknown) => {
+      throw error
+    }
+    const follow = async () =>
+      (await followCaptures(db, fail)).filter(matchId => matchId === id.match).length
+    expect(await follow()).toBe(0)
+    await expect(setAutoScan(db, outsider, { ...target, enabled: true })).rejects.toThrow()
+    await setAutoScan(db, operator, { ...target, enabled: true })
+
+    expect(await follow()).toBe(1)
+    const run = await db.rallyScanRun.findFirstOrThrow({
+      where: { dvrProgramId: id.program, live: true },
+    })
+    expect(run.requestedByUserId).toBe(id.user)
+    expect(await follow()).toBe(0)
+
+    const look = async (cursorUs: bigint) => {
+      const chunk = await db.rallyScanChunk.findFirstOrThrow({
+        where: { scanRunId: run.id },
+        orderBy: { ordinal: 'desc' },
+      })
+      await db.rallyScanChunk.update({
+        where: { id: chunk.id },
+        data: { materializedAt: new Date() },
+      })
+      await db.rallyScanRun.update({
+        where: { id: run.id },
+        data: {
+          cursorUs,
+          endUs: chunk.coreEndUs,
+          ...(chunk.final ? { status: JobStatus.COMPLETED } : {}),
+        },
+      })
+      return chunk
+    }
+    expect(await look(5n * MINUTE)).toMatchObject({ coreEndUs: 5n * MINUTE, final: false })
+    expect(await follow()).toBe(1)
+    expect(await look(7n * MINUTE)).toMatchObject({
+      coreStartUs: 5n * MINUTE,
+      coreEndUs: 7n * MINUTE,
+      final: true,
+    })
+    expect(await follow()).toBe(0)
+    const jobs = await db.rallyScanChunk.findMany({ where: { scanRunId: run.id } })
+    await db.rallyScanRun.delete({ where: { id: run.id } })
+    await db.providerJob.deleteMany({ where: { id: { in: jobs.map(job => job.providerJobId) } } })
+    await setAutoScan(db, operator, { ...target, enabled: false })
   })
 })

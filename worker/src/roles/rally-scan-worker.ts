@@ -81,6 +81,37 @@ export function withoutOverlap(
   )
 }
 
+/** A rally must be over for this long before its end is believed while media still arrives. */
+const SETTLE_US = 4_000_000n
+
+/**
+ * Splits what one look at arriving media found into finished rallies and the one still being
+ * played. The next look starts at `cursorUs`.
+ */
+export function settleFollow(
+  proposals: readonly ScanProposal[],
+  range: { startUs: bigint; endUs: bigint; closed: boolean; decidedUs: bigint },
+) {
+  const believedUs = range.closed ? range.endUs : range.endUs - SETTLE_US
+  const finished: ScanProposal[] = []
+  let openStartUs: bigint | null = null
+  let decidedUs = range.decidedUs
+  for (const item of proposals) {
+    if (item.endUs > believedUs) {
+      openStartUs ??= item.startUs
+      continue
+    }
+    const startUs = item.startUs > decidedUs ? item.startUs : decidedUs
+    if (item.endUs <= startUs) continue
+    finished.push({ ...item, startUs })
+    decidedUs = item.endUs
+  }
+  let cursorUs = openStartUs !== null && openStartUs < believedUs ? openStartUs : believedUs
+  for (const minimum of [range.startUs, finished.at(-1)?.endUs ?? 0n])
+    if (cursorUs < minimum) cursorUs = minimum
+  return { finished, openStartUs, cursorUs }
+}
+
 async function settleRun(tx: Prisma.TransactionClient, scanRunId: string) {
   const open = await tx.rallyScanChunk.count({
     where: { scanRunId, materializedAt: null },
@@ -121,8 +152,20 @@ export async function materializeRallyScan(
         where: { scanRunId: chunk.scanRunId },
         select: { startUs: true, endUs: true },
       })
+      const run = await tx.rallyScanRun.findUniqueOrThrow({
+        where: { id: chunk.scanRunId },
+        select: { live: true },
+      })
+      const follow = run.live
+        ? settleFollow(proposals, {
+            startUs: current.coreStartUs,
+            endUs: current.coreEndUs,
+            closed: current.closed,
+            decidedUs: existing.reduce((end, item) => (item.endUs > end ? item.endUs : end), 0n),
+          })
+        : null
       await tx.rallyProposal.createMany({
-        data: withoutOverlap(proposals, existing).map(item => ({
+        data: withoutOverlap(follow?.finished ?? proposals, existing).map(item => ({
           scanRunId: chunk.scanRunId,
           ...item,
         })),
@@ -131,11 +174,23 @@ export async function materializeRallyScan(
         where: { id: chunk.id },
         data: { materializedAt: new Date() },
       })
-      await tx.rallyScanRun.updateMany({
-        where: { id: chunk.scanRunId, status: JobStatus.QUEUED },
-        data: { status: JobStatus.RUNNING },
-      })
-      await settleRun(tx, chunk.scanRunId)
+      if (follow)
+        await tx.rallyScanRun.update({
+          where: { id: chunk.scanRunId },
+          data: {
+            cursorUs: follow.cursorUs,
+            openStartUs: follow.openStartUs,
+            endUs: current.coreEndUs,
+            ...(current.final ? { status: JobStatus.COMPLETED, completedAt: new Date() } : {}),
+          },
+        })
+      else {
+        await tx.rallyScanRun.updateMany({
+          where: { id: chunk.scanRunId, status: JobStatus.QUEUED },
+          data: { status: JobStatus.RUNNING },
+        })
+        await settleRun(tx, chunk.scanRunId)
+      }
     }
     await tx.providerJob.update({
       where: { id: providerJob.id },
@@ -159,6 +214,7 @@ export function createRallyScanWorker(
   async function failBrokenRun(): Promise<boolean> {
     const broken = await database.rallyScanRun.findFirst({
       where: {
+        live: false,
         status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] },
         chunks: { some: { materializedAt: null, providerJob: { status: JobStatus.FAILED } } },
         NOT: {

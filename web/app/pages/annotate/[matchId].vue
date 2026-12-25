@@ -9,7 +9,12 @@ import {
 } from '@volleyball-monitoring/contracts'
 import { isSupersededSourceSubmission } from '~/lib/annotationKeyPointNavigation'
 import { createMediaClient } from '~/lib/mediaClient'
-import { createRallyScanClient } from '~/lib/rallyScan'
+import {
+  createRallyScanClient,
+  followSummary,
+  isScanActive,
+  type RallyScanState,
+} from '~/lib/rallyScan'
 import { useAuthoritativeDvrWindow } from '~/composables/useAuthoritativeDvrWindow'
 import { createFrameNavigationGestureRouter } from '~/utils/frameNavigationGestureRouter'
 import {
@@ -360,6 +365,36 @@ const rosterDialogOpen = ref(false)
 const downloadDialogOpen = ref(false)
 const rallyScanDialogOpen = ref(false)
 const rallyScanClient = createRallyScanClient(createGraphQLTransport('/graphql'))
+const aiScan = ref<RallyScanState | null>(null)
+const aiFollow = computed(() =>
+  aiScan.value?.live && isScanActive(aiScan.value)
+    ? {
+        startUs: aiScan.value.start_us ?? '0',
+        seenUs: aiScan.value.end_us ?? '0',
+        openStartUs: aiScan.value.open_start_us ?? null,
+      }
+    : null,
+)
+let aiScanTimer: ReturnType<typeof setTimeout> | null = null
+let aiScanStopped = false
+/** The AI marks rallies while the video arrives; show each one without a reload of the page. */
+async function refreshAiScan() {
+  const captureId = selectedCaptureId.value
+  if (captureId && document.visibilityState === 'visible')
+    try {
+      const next = await rallyScanClient.load(matchId, captureId)
+      if (captureId === selectedCaptureId.value) {
+        const marked = aiScan.value?.accepted_count
+        aiScan.value = next
+        if (marked !== undefined && next && next.accepted_count !== marked)
+          void loadMatch({ silent: true })
+      }
+    } catch {
+      // The next round tries again.
+    }
+  if (aiScanStopped) return
+  aiScanTimer = setTimeout(refreshAiScan, aiScan.value?.status === 'COMPLETED' ? 30_000 : 4_000)
+}
 const correctionFlow = createCorrectionFlowService({
   room: annotation,
   feedback: workstationFeedback,
@@ -3229,6 +3264,7 @@ function handleWorkstationVisibilityChange() {
   else resumeTimelineRefresh()
 }
 onMounted(() => {
+  void refreshAiScan()
   annotationScope.value?.focus({ preventScroll: true })
   window.addEventListener('blur', releaseFrameNavigationGestures)
   window.addEventListener('online', resumeTimelineRefresh)
@@ -3237,6 +3273,8 @@ onMounted(() => {
   scheduleTimelineRefresh(2_500)
 })
 onBeforeUnmount(() => {
+  aiScanStopped = true
+  if (aiScanTimer) clearTimeout(aiScanTimer)
   gapTransition = null
   annotation.setPlaybackCursor(null, null)
   annotationWorkstationService.dispose()
@@ -3281,6 +3319,8 @@ onBeforeUnmount(() => {
       "
       :connection-title="`${annotation.connection.value} · ${annotation.latencyMs.value ?? '—'} ms · ${selectedCapture?.health ?? 'unknown'}`"
       :resync-visible="syncNeedsAttention"
+      :ai-status="followSummary(aiScan)"
+      :ai-active="Boolean(aiFollow && aiScan?.following)"
       @media="captureDialogOpen = true"
       @connection="connectionDialogOpen = true"
       @roster="rosterDialogOpen = true"
@@ -3509,6 +3549,7 @@ onBeforeUnmount(() => {
       <DvrTimelineDock
         ref="timelineDock"
         :timeline="timeline"
+        :ai-follow="aiFollow"
         :playhead="visualPlayhead"
         :remote-cursors="annotation.remoteCursors.value"
         :playback-mode="playbackMode"

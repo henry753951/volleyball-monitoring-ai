@@ -3,8 +3,10 @@ import { DialogDescription } from 'reka-ui'
 import { Check, Play, ScanSearch, WandSparkles, X } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import UiButton from '~/components/ui/Button.vue'
+import UiSwitch from '~/components/ui/Switch.vue'
 import {
   CONFIDENT_PROPOSAL,
+  followSummary,
   formatCaptureTime,
   isScanActive,
   proposalSeconds,
@@ -28,7 +30,8 @@ const notice = ref<string | null>(null)
 let timer: ReturnType<typeof setTimeout> | null = null
 let generation = 0
 
-const active = computed(() => isScanActive(scan.value))
+const following = computed(() => Boolean(scan.value?.live) && isScanActive(scan.value))
+const active = computed(() => isScanActive(scan.value) && !scan.value?.live)
 const proposals = computed(() => scan.value?.proposals ?? [])
 const confident = computed(() =>
   proposals.value.filter(item => item.confidence >= CONFIDENT_PROPOSAL),
@@ -56,7 +59,7 @@ async function load() {
     if (current !== generation) return
     error.value = messageOf(cause)
   }
-  if (active.value) timer = setTimeout(load, 5_000)
+  if (active.value || following.value) timer = setTimeout(load, 5_000)
 }
 
 async function perform(work: () => Promise<void>) {
@@ -82,6 +85,11 @@ const start = (automatic: boolean) =>
 const cancel = () =>
   perform(async () => {
     if (scan.value) await props.client.cancel(scan.value.scan_run_id)
+  })
+const follow = (enabled: boolean) =>
+  perform(async () => {
+    if (props.captureSessionId)
+      await props.client.follow(props.matchId, props.captureSessionId, enabled)
   })
 const accept = (ids: string[]) =>
   perform(async () => {
@@ -114,7 +122,8 @@ onBeforeUnmount(() => {
   <UiAnimatedModal :open="open" title="AI 回合" @close="emit('close')">
     <div class="scan-dialog">
       <DialogDescription>
-        「全自動」會找出整場的回合、直接送出分析，並自動判斷得分、換局與換邊。「只找回合」則先列出來由你決定。你標過的回合和得分都不會被改掉。
+        新影片一進來，AI
+        就會自己找回合、送出分析並判斷得分，上傳和直播都一樣。「全自動」會把目前的影片重新找一次：找出整場的回合、直接送出分析，並自動判斷得分、換局與換邊。「只找回合」則先列出來由你決定。你標過的回合和得分都不會被改掉。
       </DialogDescription>
       <p v-if="error" class="message error" role="alert">{{ error }}</p>
       <p v-if="notice" class="message" role="status">{{ notice }}</p>
@@ -126,6 +135,15 @@ onBeforeUnmount(() => {
         {{ scan.status === 'FAILED' ? '部分影片掃描失敗：' : ''
         }}{{ scan.error_message ?? '原因不明' }}。已找到的回合仍可使用。
       </p>
+      <div v-if="following" class="progress" role="status">
+        <UiSwitch
+          :model-value="scan?.following ?? false"
+          :disabled="pending"
+          aria-label="邊收影片邊找回合"
+          @update:model-value="follow"
+        />
+        <span>{{ followSummary(scan) }}</span>
+      </div>
       <div v-if="active" class="progress" role="status">
         <progress :value="percent" max="100" aria-label="掃描進度" />
         <span>{{ scan?.automatic ? '全自動處理中' : '掃描中' }} {{ percent }}%</span>
@@ -160,7 +178,7 @@ onBeforeUnmount(() => {
           </button>
         </li>
       </ul>
-      <p v-else-if="loaded && !active" class="empty">
+      <p v-else-if="loaded && !active && !following" class="empty">
         {{
           scan?.status === 'COMPLETED'
             ? '沒有待處理的回合建議。'
@@ -173,7 +191,7 @@ onBeforeUnmount(() => {
         取消掃描
       </UiButton>
       <UiButton
-        v-else
+        v-else-if="!following"
         variant="ghost"
         :disabled="pending || !loaded || !captureSessionId"
         @click="start(false)"
@@ -181,7 +199,7 @@ onBeforeUnmount(() => {
         <ScanSearch :size="15" />只找回合
       </UiButton>
       <UiButton
-        v-if="!active"
+        v-if="!active && !following"
         :disabled="pending || !loaded || !captureSessionId"
         @click="start(true)"
       >

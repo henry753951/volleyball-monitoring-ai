@@ -84,6 +84,8 @@ const props = defineProps<{
   currentMaskOutcomeTeamLabel?: string | null
   maskRange?: { startCaptureTimeUs: string; endCaptureTimeUs: string } | null
   restoredView?: TimelineViewport | null
+  /** What the AI has looked at, and the rally it sees being played. */
+  aiFollow?: { startUs: string; seenUs: string; openStartUs: string | null } | null
 }>()
 
 const emit = defineEmits<{
@@ -179,6 +181,22 @@ const gaps = computed(() => {
       ) === index,
   )
 })
+const aiSeenRail = computed(() =>
+  props.aiFollow && BigInt(props.aiFollow.seenUs) > BigInt(props.aiFollow.startUs)
+    ? {
+        startCaptureTimeUs: props.aiFollow.startUs,
+        endCaptureTimeUs: props.aiFollow.seenUs,
+      }
+    : null,
+)
+const aiOpenRail = computed(() =>
+  props.aiFollow?.openStartUs
+    ? {
+        startCaptureTimeUs: props.aiFollow.openStartUs,
+        endCaptureTimeUs: props.aiFollow.seenUs,
+      }
+    : null,
+)
 const annotationPoints = computed(() => props.annotation?.snapshot.key_points ?? [])
 const immutable = computed(() => props.annotation?.snapshot.annotation_status === 'submitted')
 const currentMaskTone = computed(() =>
@@ -1042,10 +1060,29 @@ defineExpose({ focusCursor, focusRange, resetView })
         :style="{ left: `${segmentLeft(gap)}%`, width: `${segmentWidth(gap)}%` }"
         title="媒體中斷"
       />
+      <i
+        v-if="aiSeenRail"
+        v-show="segmentVisible(aiSeenRail)"
+        class="ai-seen"
+        :style="{ left: `${segmentLeft(aiSeenRail)}%`, width: `${segmentWidth(aiSeenRail)}%` }"
+        title="AI 已看過"
+      />
     </div>
     <div class="lane-row clip-lane">
       <span class="lane-label">片段</span>
       <div class="lane-content" @click="timelineSelection.clear()">
+        <div
+          v-if="aiOpenRail"
+          v-show="segmentVisible(aiOpenRail)"
+          class="ai-open"
+          :style="{
+            left: `${segmentLeft(aiOpenRail)}%`,
+            top: `${maskTop()}px`,
+            width: `${segmentWidth(aiOpenRail)}%`,
+          }"
+        >
+          AI：這球進行中
+        </div>
         <button
           v-for="segment in visibleDisplaySegments"
           :key="segment.id"
@@ -1350,6 +1387,25 @@ defineExpose({ focusCursor, focusRange, resetView })
 .buffer-status .gap-range {
   z-index: 5;
   background: repeating-linear-gradient(135deg, #292d32 0 3px, #111316 3px 6px);
+}
+.buffer-status .ai-seen {
+  top: auto;
+  bottom: 0;
+  height: 2px;
+  background: #8fd3a8;
+}
+.ai-open {
+  position: absolute;
+  height: 28px;
+  overflow: hidden;
+  padding: 0 8px;
+  border: 1px dashed #5f9c78;
+  border-radius: 6px;
+  color: #8fd3a8;
+  font-size: 0.65rem;
+  line-height: 26px;
+  white-space: nowrap;
+  pointer-events: none;
 }
 .lane-row {
   position: absolute;

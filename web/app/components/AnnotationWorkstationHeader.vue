@@ -10,6 +10,8 @@ defineProps<{
   error: boolean
   connectionTitle: string
   resyncVisible: boolean
+  aiStatus?: string | null
+  aiActive?: boolean
 }>()
 
 defineEmits<{
@@ -33,7 +35,11 @@ const resyncState = workstation.actions.state('sync.resync')
     <nav class="window-menu" aria-label="場次工具">
       <button type="button" @click="$emit('media')"><RadioTower :size="13" />媒體資訊</button>
       <button type="button" @click="$emit('roster')"><UsersRound :size="13" />球員編輯</button>
-      <button type="button" @click="$emit('rallyScan')"><ScanSearch :size="13" />AI 回合</button>
+      <button type="button" @click="$emit('rallyScan')">
+        <ScanSearch :size="13" /><span class="ai-status" :class="{ active: aiActive }">{{
+          aiStatus ?? 'AI 回合'
+        }}</span>
+      </button>
     </nav>
     <div class="app-actions">
       <button
@@ -128,6 +134,13 @@ const resyncState = workstation.actions.state('sync.resync')
   color: #9da6af;
   font-size: 0.65rem;
   cursor: pointer;
+}
+.ai-status {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ai-status.active {
+  color: #8fd3a8;
 }
 .window-menu button:hover {
   background: #20262c;

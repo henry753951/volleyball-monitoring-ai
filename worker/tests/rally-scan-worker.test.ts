@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { parseRallyScanResult, withoutOverlap } from '../src/roles/rally-scan-worker.js'
+import {
+  parseRallyScanResult,
+  settleFollow,
+  withoutOverlap,
+} from '../src/roles/rally-scan-worker.js'
 import { canonicalJson, sha256Hex } from '../src/services/reid-artifacts.js'
 
 const request = {
@@ -56,5 +60,36 @@ describe('rally scan results', () => {
     expect(
       withoutOverlap([kept!, dropped!], [{ startUs: 345_000_000n, endUs: 360_000_000n }]),
     ).toEqual([kept])
+  })
+})
+
+describe('following media while it arrives', () => {
+  const seconds = (value: number) => BigInt(value * 1_000_000)
+  const rally = (start: number, end: number) => ({
+    startUs: seconds(start),
+    endUs: seconds(end),
+    confidencePermille: 900,
+  })
+  const range = { startUs: 0n, endUs: seconds(60), closed: false, decidedUs: 0n }
+
+  it('believes finished rallies and looks again at the one being played', () => {
+    const result = settleFollow([rally(5, 20), rally(45, 60)], range)
+    expect(result.finished).toEqual([rally(5, 20)])
+    expect(result.openStartUs).toBe(seconds(45))
+    expect(result.cursorUs).toBe(seconds(45))
+  })
+  it('waits for the quiet after a rally, but not when nothing follows', () => {
+    expect(settleFollow([rally(40, 58)], range).finished).toEqual([])
+    const last = settleFollow([rally(40, 58)], { ...range, closed: true })
+    expect(last.finished).toEqual([rally(40, 58)])
+    expect(last.cursorUs).toBe(seconds(60))
+  })
+  it('cuts a start that reaches into the rally before it', () => {
+    const result = settleFollow([rally(19, 40)], { ...range, decidedUs: seconds(20) })
+    expect(result.finished).toEqual([rally(20, 40)])
+  })
+  it('never goes back', () => {
+    const late = { ...range, startUs: seconds(58) }
+    expect(settleFollow([], late).cursorUs).toBe(seconds(58))
   })
 })
