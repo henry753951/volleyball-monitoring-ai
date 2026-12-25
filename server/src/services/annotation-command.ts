@@ -1547,6 +1547,7 @@ async function acceptClose(
         annotationRevision: revision,
         annotationStatus: 'READY',
         scoreResolutionState: resolution,
+        scoringTeamId: null,
         scoringCourtSide:
           command.payload.scoring_court_side === null
             ? null

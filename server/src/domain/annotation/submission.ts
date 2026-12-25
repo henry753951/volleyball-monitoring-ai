@@ -86,7 +86,8 @@ function immutableSubmissionAnnotationRange(submission: {
   }
 }
 
-async function automaticSidesAt(
+/** The teams at a rally as every page shows them: the latest side change before it decides. */
+async function markedSidesAt(
   tx: Tx,
   rally: { matchId: string; boundaries: Array<{ kind: string; captureTimeUs: bigint }> },
 ) {
@@ -95,7 +96,6 @@ async function automaticSidesAt(
   const markers = await tx.courtSideSwapMarker.findMany({
     where: { matchId: rally.matchId },
     select: {
-      automatic: true,
       leftTeamId: true,
       rightTeamId: true,
       effectiveRally: {
@@ -111,9 +111,7 @@ async function automaticSidesAt(
       return time !== undefined && time <= start ? [{ ...marker, time }] : []
     })
     .toSorted((left, right) => (left.time > right.time ? -1 : 1))[0]
-  return latest?.automatic
-    ? { leftTeamId: latest.leftTeamId, rightTeamId: latest.rightTeamId }
-    : null
+  return latest ? { leftTeamId: latest.leftTeamId, rightTeamId: latest.rightTeamId } : null
 }
 
 export async function submitRally(
@@ -362,18 +360,18 @@ export async function submitRally(
 
   const resolution = rally.scoreResolutionState
   const side = rally.scoringCourtSide
-  // Rallies submitted before the system found a side change still carry the old sides.
-  const automaticSides = await automaticSidesAt(tx, rally)
-  const effectiveAssignment = automaticSides
-    ? automaticSides
+  // A rally submitted before its side change was marked still carries the old sides.
+  const markedSides = await markedSidesAt(tx, rally)
+  const effectiveAssignment = markedSides
+    ? markedSides
     : rally.sideAssignmentReversed
       ? { leftTeamId: assignment.rightTeamId, rightTeamId: assignment.leftTeamId }
       : { leftTeamId: assignment.leftTeamId, rightTeamId: assignment.rightTeamId }
   const scoringTeamId =
     resolution === 'RESOLVED'
-      ? side === 'LEFT'
-        ? effectiveAssignment.leftTeamId
-        : effectiveAssignment.rightTeamId
+      ? // Correcting contacts keeps the team; choosing a side again clears it first.
+        (rally.scoringTeamId ??
+        (side === 'LEFT' ? effectiveAssignment.leftTeamId : effectiveAssignment.rightTeamId))
       : null
 
   const set = await tx.matchSet.findUnique({

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import type { ResolvedMediaAnchor } from '@volleyball-monitoring/contracts'
+import { parseAnnotationCommand, type ResolvedMediaAnchor } from '@volleyball-monitoring/contracts'
 import { db } from '@volleyball-monitoring/db'
 import { JobStatus, MediaAssetKind, UserRole } from '@volleyball-monitoring/db/client'
 import Ajv2020 from 'ajv/dist/2020.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createAnnotationCommandService } from '../src/services/annotation-command.js'
+import { createCorrectionDraft } from '../src/services/correction-draft.js'
 import { reopenLastSet, startNextSet, swapCourtSides } from '../src/services/core-domain.js'
 import { loadCanonicalMatchProjection } from '../src/services/canonical-match-projection.js'
 import {
@@ -155,9 +156,19 @@ beforeAll(async () => {
 afterAll(async () => {
   const submission = { rally: { matchId: id.match } }
   await db.rally.updateMany({ where: { matchId: id.match }, data: { activeSubmissionId: null } })
+  await db.rallySubmission.updateMany({
+    where: submission,
+    data: { analysisSourceRunId: null },
+  })
   await db.analysisRun.deleteMany({ where: { submission } })
   await db.aiJob.deleteMany({ where: { submission } })
   await db.clipJob.deleteMany({ where: { submission } })
+  await db.pointAward.deleteMany({ where: { submission } })
+  await db.scoreLedgerEntry.deleteMany({ where: { setId: id.set } })
+  await db.rallySubmission.updateMany({
+    where: submission,
+    data: { supersedesSubmissionId: null },
+  })
   await db.rallySubmissionBoundary.deleteMany({ where: { submission } })
   await db.rallySubmission.deleteMany({ where: submission })
   await db.rally.deleteMany({ where: { matchId: id.match } })
@@ -566,6 +577,88 @@ describe('rally scan lifecycle', () => {
     expect(published).toBe(1)
     await automation.tick()
     expect(published).toBe(1)
+  })
+
+  it('credits a corrected rally to the team that stands there after a side change', async () => {
+    const ids = (await loadCanonicalMatchProjection(db, id.match)).orderedSegmentIds
+    await swapCourtSides(operator, {
+      setId: id.set,
+      effectiveFromRallyId: ids[1]!,
+      effectiveFromRallyOrdinal: 1,
+      expectedLeftTeamId: id.left,
+      expectedRightTeamId: id.right,
+    })
+    const target = ids[3]!
+    const before = await db.rallySubmission.findFirstOrThrow({
+      where: { rallyId: target, status: 'ACTIVE' },
+    })
+    const draft = await createCorrectionDraft(db, before.id, identity)
+    const room = `match:${id.match}:capture:${id.capture}`
+    const send = (kind: string, base: string, payload: object) =>
+      annotation.apply(
+        parseAnnotationCommand({
+          schema_version: kind === 'SET_RALLY_OUTCOME' ? '3.0.0' : '2.0.0',
+          command_id: randomUUID(),
+          room_id: room,
+          base_revision: base,
+          rally_id: target,
+          kind,
+          payload,
+        }),
+        identity,
+      )
+    const revision = BigInt(draft.revision)
+    expect(
+      await send('SET_RALLY_OUTCOME', revision.toString(), {
+        score_resolution: 'resolved',
+        scoring_court_side: 'left',
+      }),
+    ).toMatchObject({ type: 'command_ack' })
+    expect(await send('SUBMIT_RALLY', (revision + 1n).toString(), {})).toMatchObject({
+      type: 'command_ack',
+    })
+    const projected = (await loadCanonicalMatchProjection(db, id.match)).segmentById.get(target)
+    expect(projected).toMatchObject({ scoringCourtSide: 'left', scoringTeamId: id.right })
+
+    // A result that came in after the layout was worked out stops the write.
+    await db.courtSideSwapMarker.deleteMany({ where: { matchId: id.match } })
+    await db.match.update({ where: { id: id.match }, data: { layoutByHumanAt: null } })
+    const wanted = [{ rallyId: ids[1]!, leftTeamId: id.right, rightTeamId: id.left, ended: null }]
+    expect(await writeLayout(db, id.match, wanted, 'older results')).toBe(false)
+  })
+
+  it('does not overrule a deliberate unknown', async () => {
+    const ids = (await loadCanonicalMatchProjection(db, id.match)).orderedSegmentIds
+    const rally = await db.rally.findFirstOrThrow({
+      where: { id: ids[1]! },
+      select: { id: true, annotationRevision: true },
+    })
+    await db.annotationOperation.create({
+      data: {
+        rallyId: rally.id,
+        userId: id.user,
+        deviceSessionId: id.device,
+        clientMutationId: randomUUID(),
+        baseRevision: rally.annotationRevision,
+        resultRevision: rally.annotationRevision + 1n,
+        operationKind: 'SET_RALLY_OUTCOME',
+        payload: { score_resolution: 'unknown', scoring_court_side: null },
+        payloadHash: 'c'.repeat(64),
+      },
+    })
+    await automateMatch(
+      {
+        database: db,
+        annotation,
+        createPlaybackWindow,
+        readAnalysisDomain: async () => null,
+        publish: () => undefined,
+        onError: () => undefined,
+      },
+      id.match,
+    )
+    const projected = (await loadCanonicalMatchProjection(db, id.match)).segmentById.get(rally.id)
+    expect(projected).toMatchObject({ scoringTeamId: null, scoringBasis: null })
   })
 
   it('keeps a run going after a passing failure', async () => {

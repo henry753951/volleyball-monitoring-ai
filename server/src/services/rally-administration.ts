@@ -561,7 +561,30 @@ async function purgeRallyWithMedia(
       }
       await tx.annotationOperation.deleteMany({ where: { rallyId: rally.id } })
       await tx.annotationCommandReceipt.deleteMany({ where: { rallyId: rally.id } })
+      const sideChange = await tx.courtSideSwapMarker.findUnique({
+        where: { effectiveRallyId: rally.id },
+      })
       await tx.rally.delete({ where: { id: rally.id } })
+      // The teams still changed sides there: the change goes on with the next rally.
+      if (sideChange && !preserveAsDraft) {
+        const start = rally.boundaries.find(boundary => boundary.kind === 'START')?.captureTimeUs
+        const next =
+          start === undefined
+            ? null
+            : await tx.rallyBoundary.findFirst({
+                where: {
+                  kind: 'START',
+                  captureTimeUs: { gt: start },
+                  rally: { matchId: rally.matchId, voidedAt: null },
+                },
+                orderBy: { captureTimeUs: 'asc' },
+                select: { rallyId: true, rally: { select: { courtSideSwapMarker: true } } },
+              })
+        if (next && !next.rally.courtSideSwapMarker)
+          await tx.courtSideSwapMarker.create({
+            data: { ...sideChange, effectiveRallyId: next.rallyId },
+          })
+      }
 
       const leftDelta = ledgerEntries.reduce((sum, entry) => sum + entry.leftDelta, 0)
       const rightDelta = ledgerEntries.reduce((sum, entry) => sum + entry.rightDelta, 0)
@@ -645,6 +668,7 @@ async function purgeRallyWithMedia(
             },
           },
         })
+        if (sideChange) await tx.courtSideSwapMarker.create({ data: sideChange })
       }
       if (assets.length) {
         const assetIds = assets.map(asset => asset.id)

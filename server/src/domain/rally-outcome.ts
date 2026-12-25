@@ -46,6 +46,10 @@ export interface OutcomeRally {
   startUs: bigint
   endUs: bigint
   human: Side | null
+  /** A person said that nobody, or nobody known, got this point. */
+  noPoint?: boolean
+  /** The side of the team a person named as winner of the set that ends here. */
+  setWinner?: Side | null
   firstContact: FirstContact | null
   /** Teams stand on other sides than in the rally before. */
   sidesChanged: boolean
@@ -72,8 +76,9 @@ export function inferOutcomes(rallies: readonly OutcomeRally[], ended: boolean) 
       next && (next.setNumber !== rally.setNumber || next.sidesChanged) && rally.setNumber < 5,
     )
     let result: { side: Side; basis: OutcomeBasis } | null = null
-    if (rally.human === null) {
-      if (setEnds || (next && next.setNumber !== rally.setNumber)) {
+    if (rally.human === null && !rally.noPoint) {
+      if (rally.setWinner) result = { side: rally.setWinner, basis: 'set_point' }
+      else if (setEnds || (next && next.setNumber !== rally.setNumber)) {
         const side = closingSide(rally.setNumber, left, right)
         if (side) result = { side, basis: 'set_point' }
       } else if (

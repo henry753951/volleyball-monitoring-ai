@@ -58,6 +58,13 @@ function loadRallies(database: PrismaClient, matchId: string) {
       id: true,
       dvrProgramId: true,
       scoreResolutionState: true,
+      scoringTeamId: true,
+      operations: {
+        where: { operationKind: { in: ['SET_RALLY_OUTCOME', 'CLOSE_RALLY'] } },
+        orderBy: { resultRevision: 'desc' },
+        take: 1,
+        select: { payload: true },
+      },
       program: { select: { captureSession: { select: { status: true } } } },
       activeSubmission: {
         select: {
@@ -134,6 +141,23 @@ function humanSide(rally: LoadedRally, projection: CanonicalMatchProjection): Si
   return resolved && side ? (side === 'left' ? 'LEFT' : 'RIGHT') : null
 }
 
+/** A person pressed "?" on purpose, for example for a replayed point. */
+function saidUnknown(rally: LoadedRally) {
+  return (
+    rally.scoreResolutionState === 'UNKNOWN' &&
+    record(rally.operations[0]?.payload)?.score_resolution === 'unknown'
+  )
+}
+
+const humanResults = (
+  rallies: readonly { id: string; scoreResolutionState: string; scoringTeamId: string | null }[],
+) =>
+  rallies
+    .filter(rally => rally.scoreResolutionState === 'RESOLVED')
+    .map(rally => `${rally.id}:${rally.scoringTeamId}`)
+    .toSorted()
+    .join()
+
 /** Set ends and side changes belong to automation until a person places or removes one. */
 async function layoutIsAutomatic(
   database: PrismaClient | Prisma.TransactionClient,
@@ -161,12 +185,27 @@ export interface LayoutChange {
  * Makes the stored automatic set ends and side changes equal to `wanted`. They are replaced as a
  * whole: analyses finish in any order, so an earlier guess may lie at the wrong rally.
  */
-export async function writeLayout(database: PrismaClient, matchId: string, wanted: LayoutChange[]) {
+export async function writeLayout(
+  database: PrismaClient,
+  matchId: string,
+  wanted: LayoutChange[],
+  /** The human results `wanted` was made with; newer ones stop the write. */
+  knownResults?: string,
+) {
   return database.$transaction(async tx => {
     await tx.$queryRaw<Array<{ locked: string }>>`
       SELECT pg_advisory_xact_lock(hashtextextended(${`match-set:${matchId}`}, 0))::text AS locked
     `
+    // Submitting a rally takes this lock too, so no result can slip in between.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${matchId}))`
     if (!(await layoutIsAutomatic(tx, matchId))) return false
+    if (knownResults !== undefined) {
+      const results = await tx.rally.findMany({
+        where: { matchId, activeSubmissionId: { not: null }, voidedAt: null },
+        select: { id: true, scoreResolutionState: true, scoringTeamId: true },
+      })
+      if (humanResults(results) !== knownResults) return false
+    }
     const [markers, sets] = await Promise.all([
       tx.courtSideSwapMarker.findMany({ where: { matchId } }),
       tx.matchSet.findMany({ where: { matchId }, orderBy: { setNumber: 'asc' } }),
@@ -254,6 +293,17 @@ export async function writeLayout(database: PrismaClient, matchId: string, wante
   })
 }
 
+function namedSetWinner(
+  rally: ReturnType<CanonicalMatchProjection['segmentById']['get']>,
+): Side | null {
+  if (!rally?.winningTeamId) return null
+  return rally.winningTeamId === rally.leftTeamId
+    ? 'LEFT'
+    : rally.winningTeamId === rally.rightTeamId
+      ? 'RIGHT'
+      : null
+}
+
 /** What the model saw in analyses already read; they never change. */
 export type TeamActivityMemory = Map<string, Side | null>
 
@@ -274,7 +324,8 @@ export async function automateMatch(
   const byId = new Map(loaded.map(rally => [rally.id, rally]))
   const rallies = projection.orderedSegmentIds.flatMap(id => byId.get(id) ?? [])
   const human = new Map(rallies.map(rally => [rally.id, humanSide(rally, projection)]))
-  if (rallies.every(rally => human.get(rally.id) !== null))
+  const noPoint = new Set(rallies.filter(saidUnknown).map(rally => rally.id))
+  if (rallies.every(rally => human.get(rally.id) !== null || noPoint.has(rally.id)))
     return { changed: false, complete: true }
 
   const analyses = new Map(
@@ -292,6 +343,8 @@ export async function automateMatch(
     }
   })
   let layout = stored
+  /** Rallies whose teams stand elsewhere than recorded: no point is better than a wrong one. */
+  const doubtful = new Set<string>()
   let automatic = await layoutIsAutomatic(database, matchId)
   if (automatic) {
     const looks = await loadLooks(
@@ -309,12 +362,20 @@ export async function automateMatch(
         ),
       ),
     )
-    // Moving a side change would give points a person already awarded to the other team.
+    // Moving a side change would give points a person already awarded to the other team. That match
+    // then needs the person's side change; until then nothing is claimed where the two disagree.
     const first = wanted.findIndex(
       (item, index) => item.sidesChanged !== stored[index]!.sidesChanged,
     )
     automatic = first < 0 || rallies.slice(first).every(rally => human.get(rally.id) === null)
     if (automatic) layout = wanted
+    else {
+      let disagree = false
+      for (const [index, item] of wanted.entries()) {
+        if (item.sidesChanged !== stored[index]!.sidesChanged) disagree = !disagree
+        if (disagree) doubtful.add(item.id)
+      }
+    }
   }
 
   const outcomeRallies = rallies.map((rally, index): OutcomeRally => {
@@ -328,6 +389,8 @@ export async function automateMatch(
       startUs: times.length ? times.reduce((a, b) => (a < b ? a : b)) : 0n,
       endUs: times.length ? times.reduce((a, b) => (a > b ? a : b)) : 0n,
       human: human.get(rally.id) ?? null,
+      noPoint: noPoint.has(rally.id) || doubtful.has(rally.id),
+      setWinner: automatic ? null : namedSetWinner(projected(rally)),
       firstContact: actor
         ? {
             courtX: actor.courtX,
@@ -342,7 +405,7 @@ export async function automateMatch(
   let results = inferOutcomes(outcomeRallies, ended)
   const unread = new Set<string>()
   for (const [index, rally] of outcomeRallies.entries()) {
-    if (rally.human !== null || results.has(rally.id)) continue
+    if (rally.human !== null || rally.noPoint || results.has(rally.id)) continue
     if (index === outcomeRallies.length - 1 && !ended) continue
     const analysis = analyses.get(rally.id)
     const asset = analysis?.rawAnalysisDataAsset
@@ -407,7 +470,7 @@ export async function automateMatch(
       ;[left, right] = [right, left]
       return [{ rallyId: item.id, leftTeamId: left, rightTeamId: right, ended: end }]
     })
-    if (await writeLayout(database, matchId, wanted)) changed = true
+    if (await writeLayout(database, matchId, wanted, humanResults(rallies))) changed = true
   }
   return { changed, complete: unread.size === 0 }
 }

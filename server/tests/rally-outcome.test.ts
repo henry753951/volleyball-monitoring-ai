@@ -71,6 +71,13 @@ describe('who won', () => {
     expect(closingSide(1, 24, 24)).toBeNull()
     expect(closingSide(5, 14, 10)).toBe('LEFT')
   })
+  it('leaves a rally alone when a person said there is no point', () => {
+    expect(inferOutcomes([rally(0, { noPoint: true }), rally(1)], true).has('r0')).toBe(false)
+  })
+  it('follows the set winner a person named, whatever the count says', () => {
+    const results = inferOutcomes([rally(0, { setWinner: 'LEFT' }), rally(1)], true)
+    expect(results.get('r0')).toEqual({ side: 'LEFT', basis: 'set_point' })
+  })
   it('names the side before the change when teams swap inside the fifth set', () => {
     const results = inferOutcomes(
       [rally(0, { setNumber: 5 }), rally(1, { setNumber: 5, sidesChanged: true })],
