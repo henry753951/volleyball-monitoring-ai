@@ -5,6 +5,7 @@ export function reviewReason(rally: CoachRally, isNewest = false): string | null
   const { analysis, scoring_court_side: side } = rally.submission
   if (rally.processing_status === 'failed') return '處理失敗'
   if (analysis?.status !== 'completed') return null
+  if (rally.not_played) return '像是練習或空檔，不算分'
   if (!analysis.contact_count) return '沒抓到擊球'
   if (rally.scoring_basis === 'team_activity') return '得分是推測的'
   // The newest rally waits for the next serve; that is not a fault.
@@ -12,8 +13,16 @@ export function reviewReason(rally: CoachRally, isNewest = false): string | null
   return null
 }
 
+/** How a rally is called; a piece that does not count has no number. */
+export const rallyName = (rally: CoachRally) =>
+  rally.not_played ? '不算分的片段' : `第 ${rally.display_ordinal} 球`
+
+const startOf = (rally: CoachRally) =>
+  Number(rally.submission.clip?.start_capture_time_us ?? rally.submission.end_capture_time_us ?? 0)
 const byPlace = (left: CoachRally, right: CoachRally) =>
-  left.display_set_number - right.display_set_number || left.display_ordinal - right.display_ordinal
+  left.display_set_number - right.display_set_number ||
+  left.display_ordinal - right.display_ordinal ||
+  startOf(left) - startOf(right)
 
 export function reviewReasons(rallies: readonly CoachRally[]) {
   const ordered = rallies.toSorted(byPlace)

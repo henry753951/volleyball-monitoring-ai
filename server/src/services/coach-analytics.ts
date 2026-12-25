@@ -529,6 +529,8 @@ export async function getCoachMatchAnalytics(
   const displayRallyOrdinalById = new Map(
     [...matchProjection.segmentById].map(([id, projection]) => [id, projection.ordinal]),
   )
+  /** Warming up between the sets is in nobody's statistics. */
+  const played = rallies.filter(rally => !matchProjection.segmentById.get(rally.id)?.notPlayed)
   const analyzed = rallies.flatMap(rally => {
     const activeRun = rally.submission.analysisRuns[0] ?? null
     const run = activeRun ?? rally.submission.analysisSourceRun
@@ -705,7 +707,7 @@ export async function getCoachMatchAnalytics(
   }
   const eventBySequence = firstBy(events, event => `${event.rallyId}:${event.sequenceIndex}`)
   const analyzedByRally = firstBy(analyzed, entry => entry.rally.id)
-  const humanBallEvents = rallies.flatMap(rally => {
+  const humanBallEvents = played.flatMap(rally => {
     const effectiveEvents = eventsByRally.get(rally.id) ?? []
     if (!effectiveEvents.length)
       return (rally.submission.ballEvents ?? []).map(event => ({
@@ -866,7 +868,7 @@ export async function getCoachMatchAnalytics(
       outcome: event.result === 'SUCCESS' ? 'won' : event.result === 'FAILURE' ? 'lost' : 'unknown',
     }
   })
-  const scoredEvents = rallies.flatMap(rally => {
+  const scoredEvents = played.flatMap(rally => {
     const hits = actionEvents.filter(event => event.rally_id === rally.id)
     const winnerId = matchProjection.segmentById.get(rally.id)?.scoringTeamId ?? null
     const times = (rally.submission.boundaries ?? []).map(boundary => boundary.captureTimeUs)
@@ -936,8 +938,8 @@ export async function getCoachMatchAnalytics(
     scoringTeamIdForRally(rally.id)
       ? 'resolved'
       : (rally.scoreResolutionState ?? rally.submission.scoreResolutionState).toLowerCase()
-  const resolvedRallies = rallies.filter(rally => scoringTeamIdForRally(rally.id) !== null)
-  const unknownRallies = rallies.length - resolvedRallies.length
+  const resolvedRallies = played.filter(rally => scoringTeamIdForRally(rally.id) !== null)
+  const unknownRallies = played.length - resolvedRallies.length
   const courtSamples = events.reduce(
     (sum, event) =>
       sum +

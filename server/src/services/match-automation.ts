@@ -11,6 +11,8 @@ import {
   celebratingSide,
   detectSideChanges,
   inferOutcomes,
+  piecesNotPlayed,
+  playedRallies,
   layoutFromChanges,
   setWinnerSide,
   type OutcomeRally,
@@ -19,6 +21,7 @@ import {
 } from '../domain/rally-outcome.js'
 import {
   loadCanonicalMatchProjection,
+  NOT_PLAYED,
   POINT_BY_HAND,
   type CanonicalMatchProjection,
 } from './canonical-match-projection.js'
@@ -429,6 +432,7 @@ export async function automateMatch(
         ? {
             courtX: actor.courtX,
             isServe: label === 'serving' || rally.activeSubmission!.ballEvents[0]?.kind === 'SERVE',
+            isReception: label === 'digging',
           }
         : null,
       sidesChanged: layout[index]!.sidesChanged,
@@ -436,10 +440,28 @@ export async function automateMatch(
     }
   })
   const ended = ['FINISHED', 'FAILED'].includes(rallies.at(-1)!.program.captureSession.status)
-  let results = inferOutcomes(outcomeRallies, ended)
+  const notPlayed = piecesNotPlayed(
+    outcomeRallies.map((rally, index) => {
+      const analysis = analyses.get(rally.id)
+      // What a person decided is a rally, whatever the analysis saw.
+      const decided = rally.human !== null || rally.noPoint
+      return {
+        id: rally.id,
+        startUs: rally.startUs,
+        endUs: rally.endUs,
+        startsSet: layout[index]!.startsSet,
+        touched: decided || !analysis ? null : analysis.contactEvents.length > 0,
+      }
+    }),
+  )
+  for (const rally of outcomeRallies)
+    if (rally.human !== null || rally.noPoint) notPlayed.delete(rally.id)
+  const infer = () => inferOutcomes(playedRallies(outcomeRallies, notPlayed), ended)
+  let results = infer()
   const unread = new Set<string>()
   for (const [index, rally] of outcomeRallies.entries()) {
     if (rally.human !== null || rally.noPoint || results.has(rally.id)) continue
+    if (notPlayed.has(rally.id)) continue
     if (index === outcomeRallies.length - 1 && !ended) continue
     const analysis = analyses.get(rally.id)
     const asset = analysis?.rawAnalysisDataAsset
@@ -460,13 +482,15 @@ export async function automateMatch(
       }
     rally.teamActivity = memory.get(key) ?? null
   }
-  results = inferOutcomes(outcomeRallies, ended)
+  results = infer()
 
   let changed = false
   for (const rally of rallies) {
     const submission = rally.activeSubmission!
     if (submission.autoScoringBasis === POINT_BY_HAND) continue
-    const result = results.get(rally.id) ?? null
+    const result = notPlayed.has(rally.id)
+      ? { side: null, basis: NOT_PLAYED }
+      : (results.get(rally.id) ?? null)
     // What could not be read this time, or waits for a new analysis, must not erase what was known.
     if (!result && (unread.has(rally.id) || !analyses.get(rally.id))) continue
     if (

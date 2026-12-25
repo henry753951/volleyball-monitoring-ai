@@ -88,6 +88,8 @@ export interface CoachRally {
   scoring_basis?: string | null
   /** A person chose the team, or that nobody got it. */
   point_by_hand?: boolean
+  /** The AI takes it for a pause or for warming up: it does not count. */
+  not_played?: boolean
   submission: {
     id: string
     supersedes_submission_id: string | null

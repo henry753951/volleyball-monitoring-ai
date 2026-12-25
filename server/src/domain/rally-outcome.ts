@@ -9,6 +9,9 @@ export type OutcomeBasis = 'next_serve' | 'set_point' | 'team_activity'
 const SERVE_ZONE = 0.12
 /** A deep receiver can stand in the serve zone too; without a serve label only outside counts. */
 const OUTSIDE = 0.02
+const NET = 0.5
+/** Nobody receives a serve this close to the net. */
+const NEAR_NET = 0.1
 /** After a longer pause a rally may be missing in between. */
 export const MAX_GAP_US = 150_000_000n
 const DECIDING_SET = 5
@@ -17,14 +20,72 @@ export interface FirstContact {
   courtX: number | null
   /** Marked as a serve by a person, or seen as serving by the model. */
   isServe: boolean
+  /** The serve was not seen and this is its reception: the other side served. */
+  isReception?: boolean
 }
 
 export function servingSide(contact: FirstContact | null): Side | null {
   if (!contact || contact.courtX === null) return null
+  if (contact.isReception && !contact.isServe)
+    return contact.courtX < NET - NEAR_NET
+      ? 'RIGHT'
+      : contact.courtX > NET + NEAR_NET
+        ? 'LEFT'
+        : null
   const margin = contact.isServe ? SERVE_ZONE : -OUTSIDE
   if (contact.courtX < margin) return 'LEFT'
   if (contact.courtX > 1 - margin) return 'RIGHT'
   return null
+}
+
+/** Between two sets the players warm up; what was cut out before a pause this long is not played. */
+const BREAK_US = 100_000_000n
+/** Only right after the start of a set: later a pause this long is a time-out. */
+const WARM_UP_PIECES = 3
+
+/**
+ * Pieces of the recording that are no rally: nobody touched the ball, or a set had not begun yet.
+ * Checked on 114 played rallies and 13 other pieces of one match: all 13 found, and one rally in
+ * which no touch was seen. Another match with 128 rallies loses none.
+ */
+export function piecesNotPlayed(
+  pieces: readonly {
+    id: string
+    startUs: bigint
+    endUs: bigint
+    startsSet: boolean
+    /** Null while the analysis is not there yet. */
+    touched: boolean | null
+  }[],
+) {
+  const result = new Set<string>()
+  pieces.forEach((piece, index) => {
+    if (piece.touched === false) result.add(piece.id)
+    if (index > 0 && !piece.startsSet) return
+    for (let step = Math.min(WARM_UP_PIECES, pieces.length - index - 1); step > 0; step -= 1) {
+      const [last, next] = [pieces[index + step - 1]!, pieces[index + step]!]
+      const inside = pieces.slice(index + 1, index + step).every(item => !item.startsSet)
+      if (!inside || next.startsSet || next.startUs - last.endUs < BREAK_US) continue
+      for (const item of pieces.slice(index, index + step)) result.add(item.id)
+      break
+    }
+  })
+  return result
+}
+
+/** The rallies that count. A side change that fell on a piece in between moves to the next rally. */
+export function playedRallies(
+  rallies: readonly OutcomeRally[],
+  notPlayed: ReadonlySet<string>,
+): OutcomeRally[] {
+  let changed = false
+  return rallies.flatMap(rally => {
+    if (rally.sidesChanged) changed = !changed
+    if (notPlayed.has(rally.id)) return []
+    const sidesChanged = changed
+    changed = false
+    return [{ ...rally, sidesChanged }]
+  })
 }
 
 const other = (side: Side): Side => (side === 'LEFT' ? 'RIGHT' : 'LEFT')

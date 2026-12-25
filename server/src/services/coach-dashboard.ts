@@ -568,6 +568,8 @@ export async function getCoachMatchState(
         rally.activeSubmission
           ? (() => {
               const projection = officialProjection.segmentById.get(rally.id)
+              // Only the marking page shows what does not count, so that a person can correct it.
+              if (projection?.notPlayed && input.profile !== 'annotation') return []
               return [
                 {
                   id: rally.id,
@@ -579,6 +581,7 @@ export async function getCoachMatchState(
                   scoring_court_side: projection?.scoringCourtSide ?? null,
                   scoring_team_id: projection?.scoringTeamId ?? null,
                   scoring_basis: projection?.scoringBasis ?? null,
+                  not_played: projection?.notPlayed ?? false,
                   point_by_hand: rally.activeSubmission.autoScoringBasis === POINT_BY_HAND,
                   set_id: rally.set.id,
                   set_number: projection?.setNumber ?? 1,

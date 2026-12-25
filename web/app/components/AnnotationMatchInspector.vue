@@ -11,7 +11,7 @@ import {
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import type { CoachDraft, CoachRally, CoachTeam } from '~/lib/coachDomain'
 import { annotationOutcomeLabel } from '~/utils/annotationOutcome'
-import { pointSource, reviewReasons } from '~/utils/rallyReview'
+import { pointSource, rallyName, reviewReasons } from '~/utils/rallyReview'
 import { segmentStartCaptureTimeUs } from '~/utils/rallyDisplayOrder'
 import { useAnnotationWorkstationService } from '~/services/annotation-workstation/annotation-workstation.service'
 
@@ -340,6 +340,7 @@ const winnerSide = (item: SegmentListItem) =>
 function winnerLabel(item: SegmentListItem) {
   const side = winnerSide(item)
   if (side === 'left' || side === 'right') return teamLabel(segmentTeams(item)[side], '—')
+  if (item.kind === 'rally' && item.rally.not_played) return '不算'
   return item.kind === 'rally' && item.rally.point_by_hand ? '沒人' : '未知'
 }
 const moreOpen = ref(false)
@@ -547,7 +548,9 @@ defineExpose({
                                 mapped: item.rally.submission.analysis?.identity_mapping_completed,
                               }
                         "
-                      />第 {{ item.ordinal }} 球</strong
+                      />{{
+                        item.kind === 'rally' ? rallyName(item.rally) : `第 ${item.ordinal} 球`
+                      }}</strong
                     >
                     <span class="score-at-rally"
                       >{{ segmentScores.get(item.id)?.left ?? 0 }} :

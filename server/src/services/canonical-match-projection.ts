@@ -44,6 +44,8 @@ export interface CanonicalSegmentProjection {
   scoringTeamId: string | null
   /** How the system knew the winner; null for a human decision and for an unknown result. */
   scoringBasis: string | null
+  /** Does not count: it has no number of its own and no point. */
+  notPlayed: boolean
   leftScoreBefore: number
   rightScoreBefore: number
   leftScoreAfter: number
@@ -109,6 +111,8 @@ function compareSegments(left: CanonicalMatchSegmentInput, right: CanonicalMatch
 
 /** The basis of a point somebody gave by hand where the system would otherwise work it out. */
 export const POINT_BY_HAND = 'manual'
+/** A piece of the recording that is no rally, such as warming up between the sets. */
+export const NOT_PLAYED = 'not_play'
 
 function effectiveSides(segment: CanonicalMatchSegmentInput) {
   const leftTeamId = segment.baseLeftTeamId ?? null
@@ -242,7 +246,10 @@ export function projectCanonicalMatch(input: {
   let activeCourtSides: { leftTeamId: string | null; rightTeamId: string | null } | null = null
 
   ordered.forEach((segment, globalIndex) => {
-    ordinal += 1
+    const notPlayed =
+      segment.autoScoringBasis === NOT_PLAYED &&
+      normalized(segment.scoreResolutionState) !== 'RESOLVED'
+    if (!notPlayed) ordinal += 1
     const courtSideBoundary = courtSideBoundaryByRallyId.get(segment.id)
     if (courtSideBoundary) {
       activeCourtSides = {
@@ -277,6 +284,7 @@ export function projectCanonicalMatch(input: {
     const winner = winnerByRallyId.get(segment.id) ?? null
     const projected: CanonicalSegmentProjection = {
       id: segment.id,
+      notPlayed,
       setNumber,
       ordinal,
       globalOrdinal: globalIndex + 1,

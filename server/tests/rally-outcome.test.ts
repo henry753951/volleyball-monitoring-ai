@@ -4,6 +4,8 @@ import {
   closingSide,
   detectSideChanges,
   inferOutcomes,
+  piecesNotPlayed,
+  playedRallies,
   layoutFromChanges,
   MAX_GAP_US,
   servingSide,
@@ -203,5 +205,70 @@ describe('hits nobody judged', () => {
     expect(sideOfPosition(0.7)).toBe('right')
     expect(sideOfPosition(0.5)).toBeNull()
     expect(sideOfPosition(null)).toBeNull()
+  })
+})
+
+it('knows the server from who received when the serve was not seen', () => {
+  const received = (courtX: number) => servingSide({ courtX, isServe: false, isReception: true })
+  expect([received(0.2), received(0.85), received(0.52)]).toEqual(['RIGHT', 'LEFT', null])
+})
+
+describe('pieces that are no rally', () => {
+  const piece = (id: string, start: number, end: number, more = {}) => ({
+    id,
+    startUs: BigInt(start * 1_000_000),
+    endUs: BigInt(end * 1_000_000),
+    startsSet: false,
+    touched: true as boolean | null,
+    ...more,
+  })
+  const found = (...pieces: ReturnType<typeof piece>[]) => [...piecesNotPlayed(pieces)]
+  it('leaves out what nobody touched, but not what still waits for its analysis', () => {
+    expect(
+      found(
+        piece('a', 0, 10),
+        piece('b', 30, 40, { touched: false }),
+        piece('c', 60, 70, { touched: null }),
+      ),
+    ).toEqual(['b'])
+  })
+  it('leaves out the balls between two sets, not those before a time-out', () => {
+    expect(
+      found(
+        piece('a', 0, 10),
+        piece('b', 150, 160),
+        piece('warm1', 200, 210, { startsSet: true }),
+        piece('warm2', 250, 270),
+        piece('c', 440, 450),
+        piece('d', 470, 480),
+        piece('e', 500, 510),
+        piece('f', 640, 650),
+      ).toSorted(),
+    ).toEqual(['a', 'warm1', 'warm2'])
+  })
+  it('gives the point by the next real serve and keeps the side change', () => {
+    const rally = (id: string, courtX: number, sidesChanged = false) => ({
+      id,
+      programId: 'p',
+      setNumber: 1,
+      startUs: 0n,
+      endUs: 0n,
+      human: null,
+      firstContact: { courtX, isServe: true },
+      sidesChanged,
+      teamActivity: null,
+    })
+    const all = [rally('a', 0), rally('practice', 0, true), rally('b', 1)]
+    const played = playedRallies(all, new Set(['practice']))
+    expect(played.map(item => [item.id, item.sidesChanged])).toEqual([
+      ['a', false],
+      ['b', true],
+    ])
+    // The ball that was only practised came from the left; the next real serve from the right.
+    const straight = [rally('a', 0), rally('practice', 0), rally('b', 1)]
+    const point = (left: string[]) =>
+      inferOutcomes(playedRallies(straight, new Set(left)), false).get('a')?.side
+    expect(point([])).toBe('LEFT')
+    expect(point(['practice'])).toBe('RIGHT')
   })
 })

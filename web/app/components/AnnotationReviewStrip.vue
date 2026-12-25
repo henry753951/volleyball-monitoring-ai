@@ -10,7 +10,7 @@ import {
 } from 'lucide-vue-next'
 import type { CoachRally, CoachTeam } from '~/lib/coachDomain'
 import { useAnnotationWorkstationService } from '~/services/annotation-workstation/annotation-workstation.service'
-import { nextToReview, pointSource, reviewReasons } from '~/utils/rallyReview'
+import { nextToReview, pointSource, rallyName, reviewReasons } from '~/utils/rallyReview'
 
 /**
  * What a person can do with a rally the AI made. The AI cuts, judges and names by itself; marking by
@@ -48,7 +48,7 @@ const points = computed(() => {
       label: teamName(submission.right_team_id),
       chosen: side === 'right',
     },
-    { point: 'none' as const, label: '沒人', chosen: !side },
+    { point: 'none' as const, label: '沒人', chosen: !side && !props.rally?.not_played },
   ]
 })
 const correction = workstation.actions.state('correction.create')
@@ -64,14 +64,14 @@ function act(what: () => unknown) {
   <div class="review" aria-label="檢查這一球">
     <template v-if="rally">
       <p class="review__what">
-        <b>第 {{ rally.display_set_number }} 局 第 {{ rally.display_ordinal }} 球</b>
+        <b>第 {{ rally.display_set_number }} 局 {{ rallyName(rally) }}</b>
         <small
           >{{ rally.submission.analysis?.contact_count ?? rally.submission.contact_count }} 次擊球 ·
           {{ duration }}</small
         >
       </p>
       <div class="review__group" role="group" aria-label="誰得分">
-        <span>誰得分</span>
+        <span>{{ rally.not_played ? '其實是比賽？' : '誰得分' }}</span>
         <div class="choices">
           <button
             v-for="choice in points"
