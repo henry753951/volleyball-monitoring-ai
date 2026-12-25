@@ -717,7 +717,10 @@ export async function getCoachRallyReplay(
       processing_status: rally.processingStatus.toLowerCase(),
       set: { id: rally.set.id, number: projection?.setNumber ?? rally.set.setNumber },
       outcome: {
-        score_resolution: submission.scoreResolutionState.toLowerCase(),
+        score_resolution: scoringTeamId
+          ? 'resolved'
+          : submission.scoreResolutionState.toLowerCase(),
+        scoring_basis: projection?.scoringBasis ?? null,
         scoring_court_side: effectiveScoringCourtSide,
         scoring_team: effectiveScoringTeam,
       },

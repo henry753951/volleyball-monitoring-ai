@@ -155,7 +155,7 @@ type Mutation {
   retryProcessing(input: RetryProcessingInput!): ProcessingState!
   startCapture(input: StartCaptureInput!): CaptureSession!
   startNextSet(input: StartNextSetInput!): MatchSet!
-  startRallyScan(captureSessionId: ID!, matchId: ID!): ID!
+  startRallyScan(automatic: Boolean, captureSessionId: ID!, matchId: ID!): ID!
   stopCapture(captureSessionId: ID!): CaptureSession!
   swapCourtSides(input: SwapCourtSidesInput!): MatchSet!
   swapTrackGidRosterBindings(analysisRunId: ID!, reason: String, targetPersonClusterId: ID!, trackId: Int!): JSON!

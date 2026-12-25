@@ -122,6 +122,11 @@ const teamName = (side: 'left' | 'right') => {
   const team = side === 'left' ? rally?.left_team : rally?.right_team
   return team?.name || team?.shortName || ''
 }
+/** Says so when no person decided the point; the weaker source is called a guess. */
+function scoringNote(basis: string | null | undefined) {
+  if (!basis) return ''
+  return basis === 'team_activity' ? '（推測）' : '（自動）'
+}
 const result = computed(() => {
   const outcome = replay.value?.rally.outcome
   if (!outcome) return null
@@ -132,7 +137,7 @@ const result = computed(() => {
   const score = match.value ? coachRallyScore(match.value, rallyId.value) : null
   const scoredLeft = replay.value?.rally.left_team.id === outcome.scoring_team?.id
   return {
-    text: `${team} 得分`,
+    text: `${team} 得分${scoringNote(outcome.scoring_basis)}`,
     score: score ? `${score.home} : ${score.away}` : null,
     edge: colors.value[scoredLeft || side === 'left' ? 'left' : 'right'],
   }

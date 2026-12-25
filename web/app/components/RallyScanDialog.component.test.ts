@@ -73,10 +73,20 @@ describe('RallyScanDialog', () => {
   })
   it('starts the first scan on request only', async () => {
     const { api, wrapper } = await setup(null)
-    expect(wrapper.text()).toContain('尚未掃描')
+    expect(wrapper.text()).toContain('還沒處理')
     expect(api.start).not.toHaveBeenCalled()
-    await button(wrapper, '開始掃描').trigger('click')
+    await button(wrapper, '只找回合').trigger('click')
     await flushPromises()
-    expect(api.start).toHaveBeenCalledWith('match', 'capture')
+    expect(api.start).toHaveBeenCalledWith('match', 'capture', false)
+  })
+  it('runs the whole match by itself when asked to', async () => {
+    const { api, wrapper } = await setup(null)
+    await button(wrapper, '全自動').trigger('click')
+    await flushPromises()
+    expect(api.start).toHaveBeenCalledWith('match', 'capture', true)
+  })
+  it('says why an automatic run stopped', async () => {
+    const { wrapper } = await setup({ ...completed, error_message: '自動處理已停止：已登出' })
+    expect(wrapper.text()).toContain('自動處理已停止：已登出')
   })
 })

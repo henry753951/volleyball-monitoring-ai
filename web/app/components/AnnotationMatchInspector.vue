@@ -301,6 +301,7 @@ function segmentOutcomeLabel(item: SegmentListItem) {
     teams: props.teams,
     leftLabel: teamLabel(sides.left, '左隊'),
     rightLabel: teamLabel(sides.right, '右隊'),
+    scoringBasis: item.kind === 'rally' ? item.rally.scoring_basis : null,
   })
 }
 defineExpose({

@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest'
 import {
   continuousBallTrailLinks,
   COURT_LINE_PATHS,
+  COURT_REPORTED_POINT_IDS,
   overlayTrackIdentityLabel,
 } from './volleyballOverlayRenderer'
 
 describe('Court60 overlay topology', () => {
   it('uses the provider edge order instead of the retired Court36 paths', () => {
+    // Only what the model reports gets a dot; the ids in between just bend the lines.
+    expect(COURT_REPORTED_POINT_IDS.size).toBe(16)
+    for (const id of COURT_REPORTED_POINT_IDS)
+      expect(COURT_LINE_PATHS.some(path => path.includes(id))).toBe(true)
     expect(COURT_LINE_PATHS).toHaveLength(13)
     expect(COURT_LINE_PATHS[0]).toEqual([0, 10, 11, 12, 13, 14, 1])
     expect(COURT_LINE_PATHS[9]).toEqual([9, 55, 56, 57, 58, 59, 0])

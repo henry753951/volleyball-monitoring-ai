@@ -131,6 +131,37 @@ export function hitterActionKey(action: unknown): string | null {
   return typeof label === 'string' ? (HITTER_ACTION_KEYS[label.toLowerCase()] ?? null) : null
 }
 
+/** Players near the net are often tracked without a side; clear of it, their position tells. */
+export function sideOfPosition(courtX: number | null | undefined): 'left' | 'right' | null {
+  if (courtX === null || courtX === undefined) return null
+  return courtX < 0.47 ? 'left' : courtX > 0.53 ? 'right' : null
+}
+
+type ScoredHit = { action_key: string; team_id: string | null; outcome: string }
+
+/**
+ * Results of hits nobody judged, read from who won the rally: the last attack or serve decides it.
+ * `hits` are the hits of one rally in order. Judged hits are left alone.
+ */
+export function inferHitOutcomes<T extends ScoredHit>(
+  hits: readonly T[],
+  winnerId: string | null,
+): T[] {
+  if (!winnerId) return [...hits]
+  const decisive = hits.findLastIndex(
+    hit => hit.action_key === 'spike' || hit.action_key === 'serve',
+  )
+  return hits.map((hit, index) => {
+    if (hit.outcome !== 'unknown' || !hit.team_id) return hit
+    const next = hits[index + 1]
+    if (index === decisive && hit.team_id === winnerId) return { ...hit, outcome: 'won' }
+    if (index === decisive && !next) return { ...hit, outcome: 'lost' }
+    if (hit.action_key !== 'receive') return hit
+    if (next?.team_id === hit.team_id) return { ...hit, outcome: 'won' }
+    return !next && hit.team_id !== winnerId ? { ...hit, outcome: 'lost' } : hit
+  })
+}
+
 /** Speed and height of the ball the engine measured at a contact, when it could. */
 export function contactBall3d(evidence: unknown) {
   const root = evidence && typeof evidence === 'object' ? (evidence as Record<string, unknown>) : {}
@@ -366,6 +397,8 @@ export async function getCoachMatchAnalytics(
               scoreResolutionState: true,
               scoringCourtSide: true,
               scoringTeamId: true,
+              autoScoringCourtSide: true,
+              autoScoringBasis: true,
               leftTeamId: true,
               rightTeamId: true,
               analysisSourceRunId: true,
@@ -444,10 +477,20 @@ export async function getCoachMatchAnalytics(
       scoreResolutionState: rally.scoreResolutionState ?? rally.submission.scoreResolutionState,
       scoringCourtSide: rally.scoringCourtSide ?? rally.submission.scoringCourtSide,
       scoringTeamId: rally.scoringTeamId ?? rally.submission.scoringTeamId,
+      autoScoringCourtSide: rally.submission.autoScoringCourtSide,
+      autoScoringBasis: rally.submission.autoScoringBasis,
       baseLeftTeamId: rally.submission.leftTeamId,
       baseRightTeamId: rally.submission.rightTeamId,
     })),
   })
+  /** Teams change sides during a match, so the stored submission alone is not enough. */
+  const sidesForRally = (rally: (typeof rallies)[number]) => {
+    const projected = matchProjection.segmentById.get(rally.id)
+    return {
+      left: projected?.leftTeamId ?? rally.submission.leftTeamId,
+      right: projected?.rightTeamId ?? rally.submission.rightTeamId,
+    }
+  }
   const setNumberForRally = (rallyId: string) =>
     matchProjection.segmentById.get(rallyId)?.setNumber ?? 1
   const displayRallyOrdinalById = new Map(
@@ -749,17 +792,23 @@ export async function getCoachMatchAnalytics(
       (event.kind === 'CONTACT'
         ? (hitterActionKey(sourceEvent?.actors[0]?.action) ?? 'hit')
         : event.kind.toLowerCase())
-    const courtSide =
+    const trackSide =
       analysis && trackId !== null
-        ? (analysis.run.tracks.find(track => track.trackId === trackId)?.courtSide.toLowerCase() ??
-          providerSemantic?.courtSide ??
-          null)
-        : (providerSemantic?.courtSide ?? null)
+        ? analysis.run.tracks.find(track => track.trackId === trackId)?.courtSide.toLowerCase()
+        : undefined
+    const courtSide =
+      trackSide === 'left' || trackSide === 'right'
+        ? trackSide
+        : (providerSemantic?.courtSide ?? sideOfPosition(sourceEvent?.actors[0]?.courtX))
     const teamId =
       courtSide === 'left'
-        ? (rally?.submission.leftTeamId ?? null)
+        ? rally
+          ? sidesForRally(rally).left
+          : null
         : courtSide === 'right'
-          ? (rally?.submission.rightTeamId ?? null)
+          ? rally
+            ? sidesForRally(rally).right
+            : null
           : null
     const sourceAnchorTimeUs =
       sourceEvent && 'anchorTimeUs' in sourceEvent ? sourceEvent.anchorTimeUs : null
@@ -785,6 +834,15 @@ export async function getCoachMatchAnalytics(
       outcome: event.result === 'SUCCESS' ? 'won' : event.result === 'FAILURE' ? 'lost' : 'unknown',
     }
   })
+  const scoredEvents = rallies.flatMap(rally =>
+    inferHitOutcomes(
+      actionEvents.filter(event => event.rally_id === rally.id),
+      // Hits a person judged keep their own statistics; only untouched rallies are filled in.
+      rally.submission.ballEvents.some(event => event.result !== null)
+        ? null
+        : (matchProjection.segmentById.get(rally.id)?.scoringTeamId ?? null),
+    ),
+  )
   const playerContacts = new Map<string, number>()
   const playerRallies = new Map<string, Set<string>>()
   const playerActions = new Map<string, Record<string, number>>()
@@ -815,7 +873,9 @@ export async function getCoachMatchAnalytics(
         : sourceEvent?.representativePositions[0]
     if (position) {
       const roster = rosterById.get(rosterId)
-      const flip = roster?.teamId === event.submission.rightTeamId
+      const played = rallyById.get(event.rallyId)
+      const flip =
+        roster?.teamId === (played ? sidesForRally(played).right : event.submission.rightTeamId)
       const samples = playerHeatmaps.get(rosterId) ?? []
       samples.push({
         x: flip ? 1 - position.courtX : position.courtX,
@@ -1014,9 +1074,9 @@ export async function getCoachMatchAnalytics(
           track_id: track.trackId,
           team_id:
             track.courtSide === 'LEFT'
-              ? entry.rally.submission.leftTeamId
+              ? sidesForRally(entry.rally).left
               : track.courtSide === 'RIGHT'
-                ? entry.rally.submission.rightTeamId
+                ? sidesForRally(entry.rally).right
                 : null,
           court_side: track.courtSide.toLowerCase(),
           first_frame_index: track.firstFrame.toString(),
@@ -1052,7 +1112,7 @@ export async function getCoachMatchAnalytics(
       }),
     ),
     unassigned_tracks: (input.profile ?? 'full') === 'full' ? unassignedTracks : [],
-    action_events: actionEvents,
+    action_events: scoredEvents,
   }
 }
 

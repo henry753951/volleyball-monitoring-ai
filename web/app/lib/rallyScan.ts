@@ -12,6 +12,8 @@ export interface RallyScanState {
   status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'SUPERSEDED'
   progress: number
   error_message: string | null
+  /** Every rally found is marked and submitted without asking. */
+  automatic?: boolean
   accepted_count: number
   dismissed_count: number
   proposals: RallyScanProposal[]
@@ -53,12 +55,16 @@ export function createRallyScanClient(transport: ReturnType<typeof createGraphQL
       )
       return result.rallyScan
     },
-    async start(matchId: string, captureSessionId: string) {
+    async start(matchId: string, captureSessionId: string, automatic = false) {
       await transport.request(
-        `mutation StartRallyScan($matchId: ID!, $captureSessionId: ID!) {
-          startRallyScan(matchId: $matchId, captureSessionId: $captureSessionId)
+        `mutation StartRallyScan($matchId: ID!, $captureSessionId: ID!, $automatic: Boolean) {
+          startRallyScan(
+            matchId: $matchId
+            captureSessionId: $captureSessionId
+            automatic: $automatic
+          )
         }`,
-        { matchId, captureSessionId },
+        { matchId, captureSessionId, automatic },
       )
     },
     async cancel(scanRunId: string) {

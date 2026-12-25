@@ -46,16 +46,25 @@ const exportClips = computed(
 const setChoice = useMatchChoice('set', value => /^\d+$/.test(value))
 /** A link to a player shows that player, not the list or kind of hit that was open before. */
 const linked = { recall: !('player' in route.query) }
-const viewChoice = useMatchChoice('view', value => value === 'unnamed' || value === 'teams', linked)
+const viewChoice = useMatchChoice(
+  'view',
+  value => value === 'players' || value === 'unnamed' || value === 'teams',
+  linked,
+)
 const playerChoice = useMatchChoice('player')
 const teamChoice = useMatchChoice('team')
 const personChoice = useMatchChoice('person')
 const whoChoice = useMatchChoice('who', value => value === 'named')
 const actionChoice = useMatchChoice('action', undefined, linked)
 
+/** Until somebody is named, the team view is the one that has something to show. */
+const firstView = computed(() => {
+  const all = analytics.value?.action_events ?? []
+  return all.length && !all.some(hit => hit.roster_entry_id) ? 'teams' : 'players'
+})
 const view = computed({
-  get: () => viewChoice.value ?? 'players',
-  set: value => (viewChoice.value = value === 'players' ? null : value),
+  get: () => viewChoice.value ?? firstView.value,
+  set: value => (viewChoice.value = value === firstView.value ? null : value),
 })
 const action = computed({
   get: () => actionChoice.value ?? 'all',
