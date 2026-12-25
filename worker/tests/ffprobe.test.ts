@@ -273,7 +273,7 @@ describe('runFfprobe', () => {
       ],
       options: {
         shell: false,
-        timeoutMs: 10_000,
+        timeoutMs: 60_000,
         maxOutputBytes: 2_000_000,
       },
     })

@@ -118,15 +118,15 @@ describe('stage highlights', () => {
     }
   })
 
-  it('builds reels in playing order, only with named hitters', () => {
+  it('builds reels in playing order, also without named hitters', () => {
     const all = { setNumber: null, rosterEntryId: null }
     const ids = (reel: 'best' | 'spikes' | 'aces' | 'long', scope = {}) =>
       stageReel(moments, { reel, ...all, ...scope }).map(moment => moment.rallyId)
-    expect(ids('best')).toEqual(['r1-1', 'r1-3'])
-    expect(ids('spikes')).toEqual(['r1-3'])
+    expect(ids('best')).toEqual(['r1-1', 'r1-3', 'r2-1'])
+    expect(ids('spikes')).toEqual(['r1-3', 'r2-1'])
     expect(ids('aces')).toEqual(['r1-1'])
     expect(ids('long')).toEqual(['r1-3'])
-    expect(ids('best', { setNumber: 2 })).toEqual([])
+    expect(ids('best', { setNumber: 2 })).toEqual(['r2-1'])
     expect(ids('best', { rosterEntryId: 'a2' })).toEqual([])
     expect(reelSeconds([])).toBe(0)
   })

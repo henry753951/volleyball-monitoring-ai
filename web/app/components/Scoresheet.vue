@@ -2,8 +2,8 @@
 import { isLongRally, type StagePoint } from '~/utils/stageHighlights'
 
 /**
- * A set as the scorer writes it: one box per rally, holding the new score of the side that won
- * it. Home points sit high and away points low, so runs show up as steps.
+ * A set as a row of boxes, one per rally: the score after it and which rally it was. The winner's
+ * number is bright and the bar has the winner's colour, on top for home and below for away.
  */
 const props = defineProps<{
   points: readonly StagePoint[]
@@ -84,9 +84,13 @@ function move(event: KeyboardEvent) {
         @focus="visited = point.rallyId"
         @click="emit('pick', point.rallyId)"
       >
-        <b>{{ point.winner ? point[point.winner] : '?' }}</b>
-        <small>{{ point.ordinal }}</small>
-        <i v-if="isLongRally(point)" />
+        <b v-if="point.winner"
+          ><span class="h">{{ point.home }}</span
+          >:<span class="a">{{ point.away }}</span></b
+        >
+        <b v-else class="open">未知</b>
+        <small>第 {{ point.ordinal }} 球</small>
+        <small v-if="isLongRally(point)" class="long">長回合</small>
       </button>
     </li>
   </ol>
@@ -95,7 +99,7 @@ function move(event: KeyboardEvent) {
 <style scoped>
 .sheet {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--sheet-box, 46px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--sheet-box, 68px), 1fr));
   gap: 6px 3px;
   margin: 0;
   padding: 0;
@@ -169,55 +173,34 @@ function move(event: KeyboardEvent) {
   outline-offset: -2px;
 }
 .sheet b {
-  position: absolute;
-  right: 0;
-  left: 0;
+  display: block;
+  color: var(--text-3, var(--text-2));
   font-family: var(--figures);
   font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
   font-weight: var(--weight-figure);
-  line-height: 1;
+  line-height: 1.15;
   text-align: center;
 }
-.sheet .home b {
-  top: 12px;
+.sheet .home .h,
+.sheet .away .a {
+  color: var(--text);
 }
-.sheet .away b {
-  bottom: 12px;
-}
-.sheet .open b {
-  top: 23px;
+.sheet b.open {
+  font-family: inherit;
+  font-size: var(--text-md);
+  font-weight: 500;
 }
 .sheet small {
-  position: absolute;
-  right: 0;
-  left: 0;
+  display: block;
   color: var(--text-2);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: 1.3;
   text-align: center;
+  white-space: nowrap;
 }
-.sheet .home small,
-.sheet .open small {
-  bottom: 9px;
-}
-.sheet .away small {
-  top: 9px;
-}
-.sheet i {
-  position: absolute;
-  right: 6px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ball);
-  box-shadow: 0 0 0 1px #0b0d1040;
-}
-.sheet .home i {
-  bottom: 11px;
-}
-.sheet .away i {
-  top: 11px;
+.sheet .long {
+  color: var(--ball);
 }
 </style>

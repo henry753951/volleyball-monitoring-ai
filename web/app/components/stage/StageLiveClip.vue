@@ -1,10 +1,21 @@
 <script setup lang="ts">
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import type { StageLayers, TeamColors } from '~/lib/stageLink'
+
 /** One rally of a match that is played back as if it were live. */
 const props = defineProps<{
   url: string
   playing: boolean
   /** Another clip plays meanwhile, so this one is stored first. */
   early: boolean
+  overlay?: {
+    rallyId: string
+    match: CoachMatchState['match']
+    analytics: CoachMatchAnalytics | null
+    layers: StageLayers
+    colors: TeamColors
+    level: number
+  } | null
 }>()
 const emit = defineEmits<{ ready: []; failed: []; over: [] }>()
 
@@ -52,14 +63,35 @@ defineExpose({
 </script>
 
 <template>
-  <video
-    v-if="clip.src.value"
-    ref="video"
-    :src="clip.src.value"
-    preload="auto"
-    muted
-    playsinline
-    @ended="over"
-    @error="broken"
-  />
+  <div class="live-clip">
+    <video
+      v-if="clip.src.value"
+      ref="video"
+      :src="clip.src.value"
+      preload="auto"
+      muted
+      playsinline
+      @ended="over"
+      @error="broken"
+    />
+    <StageOverlay
+      v-if="overlay"
+      v-bind="overlay"
+      :video="video"
+      :wanted="clip.state.value === 'ready'"
+    />
+  </div>
 </template>
+
+<style scoped>
+.live-clip,
+.live-clip video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.live-clip video {
+  object-fit: var(--feed-fit, cover);
+}
+</style>

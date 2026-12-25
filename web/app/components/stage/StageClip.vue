@@ -135,6 +135,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame))
     <StageOverlay
       v-if="overlay"
       v-bind="overlay"
+      titled
       :video="video"
       :wanted="clip.state.value === 'ready'"
     />

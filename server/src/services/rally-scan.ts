@@ -112,6 +112,8 @@ const readySegments = (dvrProgramId: string) =>
     dvrProgramId,
     isGap: false,
     readyAt: { not: null },
+    // Fresh media is playable from the recorder's disk a little before it is in the storage.
+    OR: [{ mediaExtent: { is: null } }, { mediaExtent: { is: { status: 'ARCHIVE_VERIFIED' } } }],
     mediaAsset: {
       is: {
         state: ArtifactState.READY,
@@ -589,6 +591,7 @@ const FOLLOW_MAX_US = 300_000_000n
 const HOLE_US = 500_000n
 /** Uploads are stored in parallel; a missing piece gets this long to arrive. */
 const HOLE_PATIENCE_MS = 120_000
+const LAST_PIECE_MS = 180_000
 
 /**
  * The next range of a capture that is still arriving, or null while there is nothing new. Ranges
@@ -734,7 +737,7 @@ async function followCapture(
       coreEndUs: true,
       final: true,
       materializedAt: true,
-      providerJob: { select: { status: true, errorMessage: true } },
+      providerJob: { select: { status: true } },
     },
   })
   if (last && !last.materializedAt) {
@@ -751,11 +754,7 @@ async function followCapture(
           cursorUs: last.coreEndUs,
           endUs: last.coreEndUs,
           openStartUs: null,
-          errorMessage:
-            `有一段影片無法辨識，請人工補標：${last.providerJob.errorMessage ?? '原因不明'}`.slice(
-              0,
-              1_000,
-            ),
+          errorMessage: '有一段影片無法辨識，請人工補標',
           ...(last.final ? { status: JobStatus.COMPLETED, completedAt: new Date() } : {}),
         },
       }),
@@ -775,7 +774,12 @@ async function followCapture(
   const chunk = planFollow(segments, {
     cursorUs: current.cursorUs,
     seenUs: last ? current.endUs : -1n,
-    ended: capture.status === CaptureStatus.FINISHED || capture.status === CaptureStatus.FAILED,
+    ended:
+      capture.status === CaptureStatus.FINISHED ||
+      capture.status === CaptureStatus.FAILED ||
+      // A piece that cannot be stored keeps the capture from finishing. Do not wait for it forever.
+      (capture.status === CaptureStatus.STOPPING &&
+        Date.now() - (segments.at(-1)?.readyAt?.getTime() ?? Date.now()) > LAST_PIECE_MS),
   })
   if (!chunk) return false
   await database.$transaction(tx =>

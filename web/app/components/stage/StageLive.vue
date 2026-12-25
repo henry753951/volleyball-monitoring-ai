@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { CoachMatchState, CoachRally } from '~/lib/coachDomain'
+import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
+import type { StageLayers, TeamColors } from '~/lib/stageLink'
 import { omeLiveManifestUrl } from '~/lib/omeLivePlayback'
 import { liveCaptureId, playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
 
@@ -9,6 +10,14 @@ const props = defineProps<{
   paused?: boolean
   /** The audience sees the match now. */
   onAir?: boolean
+  /** For the AI layers of a match that is played back. */
+  overlay?: {
+    match: CoachMatchState['match']
+    analytics: CoachMatchAnalytics | null
+    layers: StageLayers
+    colors: TeamColors
+    level: number
+  } | null
 }>()
 /** Kept by the parent, so the match goes on where another scene interrupted it. */
 const position = defineModel<number>('position', { default: 0 })
@@ -194,8 +203,12 @@ onBeforeUnmount(() => {
         :early="shown !== null"
         @ready="onReady(item.url)"
         @failed="onFailed(item.url)"
+        :overlay="
+          overlay && item.url === shown?.url ? { ...overlay, rallyId: item.rally.id } : null
+        "
         @over="over(item.url)"
       />
+      <StageRallyTitle :rally="shown?.rally ?? null" :playing="!paused" />
       <p v-if="!shown">載入比賽畫面</p>
     </template>
     <p v-else>等待比賽畫面</p>
@@ -213,7 +226,7 @@ onBeforeUnmount(() => {
 .live video {
   object-fit: cover;
 }
-.live video.waiting {
+.live .waiting {
   visibility: hidden;
 }
 .live p {

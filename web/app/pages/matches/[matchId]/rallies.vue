@@ -163,7 +163,6 @@ useKeptScroll(`rallies:${matchId.value}`, sheets)
   box-shadow: 0 0 0 1px #0b0d1040;
 }
 .rally-page__sets {
-  --sheet-box: 54px;
   min-height: 0;
   flex: 1;
   overflow: hidden auto;

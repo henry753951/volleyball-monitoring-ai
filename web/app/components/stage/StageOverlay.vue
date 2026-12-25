@@ -16,6 +16,9 @@ import {
   type StageBox,
 } from '~/utils/stageOverlay'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
+import { rallyHits } from '~/utils/stageRally'
+import { stageTeams } from '~/utils/stagePresentation'
+import { STAGE_CORNER } from '~/lib/stageLink'
 
 /** The way of the ball and the players, drawn on the frame of the video that is on screen. */
 const props = defineProps<{
@@ -28,6 +31,10 @@ const props = defineProps<{
   level: number
   /** The clip itself has loaded: only then may this data use the line. */
   wanted: boolean
+  /** Another title stands in the corner, or tells who played the ball. */
+  titled?: boolean
+  /** The point is over. */
+  over?: boolean
 }>()
 
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
@@ -42,7 +49,8 @@ const showTrail = computed(
 const needsData = computed(
   () => props.wanted && (showBoxes.value || (showTrail.value && !saver.active.value)),
 )
-const replay = useStageReplay(() => (needsData.value ? props.rallyId : null))
+const showCourt = computed(() => props.layers.on && props.layers.ball)
+const replay = useStageReplay(() => (props.wanted && props.layers.on ? props.rallyId : null))
 /** Only the start of a block, so nothing is worked out again on every frame. */
 const block = ref(0)
 const data = useAnalysisFrameChunks(() => replay.value?.analysis?.id ?? null, block, needsData)
@@ -58,6 +66,27 @@ const players = computed(() =>
     props.match.teams[0]?.id ?? '',
     new Map((props.analytics?.players ?? []).map(item => [item.roster_entry_id, item.team_id])),
   ),
+)
+const corner = inject(STAGE_CORNER, ref('left'))
+const teams = computed(() => stageTeams(props.match))
+const leftIsAway = computed(
+  () => replay.value !== null && replay.value.rally.left_team.id === teams.value?.away.id,
+)
+const courtNames = computed(() => ({
+  left: replay.value?.rally.left_team.name ?? '',
+  right: replay.value?.rally.right_team.name ?? '',
+}))
+const hits = computed(() =>
+  rallyHits(
+    replay.value,
+    new Map((props.analytics?.players ?? []).map(item => [item.roster_entry_id, item.team_id])),
+  ),
+)
+/** The number of touches so far. */
+const count = ref(0)
+const current = computed(() => hits.value[count.value - 1] ?? null)
+const currentSide = computed(() =>
+  current.value?.teamId ? (current.value.teamId === teams.value?.home.id ? 'home' : 'away') : null,
 )
 const pixels = computed(() =>
   props.level >= STAGE_LEVEL.smallCanvas
@@ -85,6 +114,8 @@ function clear(context: CanvasRenderingContext2D) {
   context.clearRect(0, 0, context.canvas.width, context.canvas.height)
 }
 function draw() {
+  const touches = hits.value.filter(hit => hit.at <= mediaTime + 0.04).length
+  if (touches !== count.value) count.value = touches
   const context = canvas.value?.getContext('2d')
   const { video } = props
   if (!context) return
@@ -160,7 +191,7 @@ function follow(video: HTMLVideoElement | null) {
 watch(() => props.video, follow, { immediate: true, flush: 'post' })
 // A switch has to work at once, also on a picture that stands still.
 watch(
-  [showBoxes, showTrail, () => props.layers.names, () => props.colors, players, pixels],
+  [showBoxes, showTrail, () => props.layers.names, () => props.colors, players, pixels, hits],
   () => draw(),
   { flush: 'post' },
 )
@@ -177,6 +208,30 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :height="pixels.height"
     aria-hidden="true"
   />
+  <StageMiniCourt
+    v-if="showCourt && replay"
+    :replay="replay"
+    :video="video"
+    :colors="colors"
+    :turned="leftIsAway"
+    :names="courtNames"
+    :class="{ left: corner === 'right', below: titled }"
+  />
+  <Transition name="touch">
+    <div
+      v-if="layers.on && current && !titled && !over"
+      :key="current.id"
+      class="touch"
+      :style="currentSide ? { borderColor: colors[currentSide] } : undefined"
+    >
+      <strong>{{ current.label }}</strong
+      ><span v-if="layers.names && current.name"
+        ><b>{{ current.jersey }}</b
+        >{{ current.name }}</span
+      ><span v-else-if="currentSide && teams">{{ teams[currentSide].name }}</span
+      ><em v-if="current.kmh">約 {{ current.kmh }} km/h</em>
+    </div>
+  </Transition>
 </template>
 
 <style scoped>
@@ -188,6 +243,43 @@ const animated = computed(() => !import.meta.client || !prefersStill())
 }
 .overlay.animated {
   transition: opacity var(--layer);
+}
+.touch {
+  position: absolute;
+  z-index: 2;
+  bottom: 5%;
+  left: 2.9%;
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  padding: 0.5em 0.9em;
+  border-left: 0.2em solid #ffffff80;
+  border-radius: 3px;
+  background: #14171cf2;
+  color: var(--chalk);
+  font-size: var(--touch-size, 31px);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.touch span {
+  color: #dfe4ea;
+  font-weight: 500;
+}
+.touch b {
+  margin-right: 0.4em;
+}
+.touch em {
+  color: var(--ball);
+  font-style: normal;
+}
+.touch-enter-active {
+  transition: opacity 0.12s linear;
+}
+.touch-leave-active {
+  display: none;
+}
+.touch-enter-from {
+  opacity: 0;
 }
 .overlay.off {
   opacity: 0;

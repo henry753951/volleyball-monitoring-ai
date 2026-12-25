@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Play } from 'lucide-vue-next'
 import type { CoachRally } from '~/lib/coachDomain'
+import { DEFAULT_COLORS } from '~/lib/stageLink'
 import { MOMENT_LABELS, stageMoments, stageSheets } from '~/utils/stageHighlights'
 import { liveCaptureId, stageScore, stageSets } from '~/utils/stagePresentation'
 
@@ -27,6 +28,7 @@ const note = computed(() => (isLive.value ? '直播' : onAir.value ? '連接中'
 const position = useState(`coach-live-position:${String(route.params.matchId)}`, () => 0)
 /** With the data saver no picture plays by itself, except what is on air. */
 const saver = useDataSaver()
+const layers = useAiLayers()
 const wanted = ref(false)
 const shows = computed(() => onAir.value || wanted.value || !saver.active.value)
 watch(playing, rally => {
@@ -90,10 +92,7 @@ onBeforeUnmount(() => clearTimeout(announcedTimer))
 const RECENT = 6
 const recent = computed(() =>
   match.value && analytics.data.value
-    ? stageMoments(match.value, analytics.data.value)
-        .filter(moment => moment.player)
-        .slice(-RECENT)
-        .toReversed()
+    ? stageMoments(match.value, analytics.data.value).slice(-RECENT).toReversed()
     : [],
 )
 const replay = (rallyId: string) => ({
@@ -124,6 +123,13 @@ useKeptScroll(`live:${matchId.value}`, side)
               v-if="shows"
               v-model:position="position"
               :match="match"
+              :overlay="{
+                match,
+                analytics: analytics.data.value,
+                layers: layers.layers.value,
+                colors: DEFAULT_COLORS,
+                level: 0,
+              }"
               @live="isLive = $event"
               @rally="playing = $event"
             />
@@ -135,10 +141,14 @@ useKeptScroll(`live:${matchId.value}`, side)
             <UiButton v-if="announced" role="status" :to="replay(announced.id)"
               >第 {{ announced.display_ordinal }} 回合分析完成，看回放</UiButton
             >
-            <p v-else-if="playing && replayed">
-              回放<b>第 {{ playing.display_set_number }} 局 第 {{ playing.display_ordinal }} 回合</b
+            <p v-else-if="playing && replayed" class="watch__which">
+              回放<b>第 {{ playing.display_set_number }} 局 第 {{ playing.display_ordinal }} 球</b
               ><em>{{ replayed.home.points }}:{{ replayed.away.points }}</em>
             </p>
+            <label class="watch__ai"
+              >AI 圖層<UiSwitch v-model="layers.on.value" aria-label="AI 圖層"
+            /></label>
+            <AiExplain />
           </div>
           <UiSkeleton
             v-if="analytics.pending.value"
@@ -153,7 +163,7 @@ useKeptScroll(`live:${matchId.value}`, side)
                 <UiRow
                   :to="replay(moment.rallyId)"
                   :number="moment.player?.jersey"
-                  :title="moment.player?.name"
+                  :title="moment.player?.name ?? match.teams[moment.side === 'home' ? 0 : 1]?.name"
                   :sub="`第 ${moment.setNumber} 局 · ${MOMENT_LABELS[moment.kind]}`"
                   :edge="`var(--${moment.side})`"
                   :chevron="false"
@@ -240,6 +250,8 @@ useKeptScroll(`live:${matchId.value}`, side)
 /* The whole picture is always visible; what is left of the height belongs to the list below. */
 .watch__video {
   --feed-fit: contain;
+  --touch-size: 15px;
+  --title-size: 34px;
   position: relative;
   width: 100%;
   min-height: 0;
@@ -249,6 +261,7 @@ useKeptScroll(`live:${matchId.value}`, side)
   aspect-ratio: 16 / 9;
   background: var(--ink);
 }
+.watch__video :deep(.overlay),
 .watch__video :deep(video) {
   object-fit: contain;
 }
@@ -285,6 +298,14 @@ useKeptScroll(`live:${matchId.value}`, side)
   display: flex;
   align-items: center;
   padding: 0 var(--s4);
+}
+.watch__ai {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0 var(--s3) 0 auto;
+  color: var(--text-2);
+  font-size: var(--text-sm);
 }
 .watch__under p {
   display: flex;

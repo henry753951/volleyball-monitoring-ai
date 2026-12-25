@@ -26,7 +26,7 @@ export interface StageSpot {
 }
 
 const MOST = 65_535
-const TRAIL_FRAMES = 22
+const TRAIL_FRAMES = 40
 /** Farther than this in one frame is another ball, or a wrong one. */
 const LONGEST_STEP = 0.07 * Math.hypot(STAGE_WIDTH, STAGE_HEIGHT)
 const BALL = '#f7cf47'
@@ -171,8 +171,8 @@ export function drawTrail(
     for (let index = 1; index < stretch.length; index += 1) {
       const [from, to] = [stretch[index - 1]!, stretch[index]!]
       const fresh = 1 - (frame - to.frame) / (TRAIL_FRAMES + 1)
-      context.globalAlpha = fresh * 0.8
-      context.lineWidth = 1.5 + fresh * 6
+      context.globalAlpha = 0.15 + fresh * 0.85
+      context.lineWidth = 3 + fresh * 9
       context.beginPath()
       context.moveTo(from.x, from.y)
       context.lineTo(to.x, to.y)

@@ -3,6 +3,7 @@ import { useElementSize } from '@vueuse/core'
 import '@fontsource-variable/noto-sans-tc/wght.css'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import {
+  STAGE_CORNER,
   DEFAULT_LAYERS,
   isPictureScene,
   sameScene,
@@ -77,6 +78,10 @@ const scale = computed(
   () => Math.min(width.value / STAGE_WIDTH, height.value / STAGE_HEIGHT) || 0.0001,
 )
 const layers = computed(() => props.layers ?? DEFAULT_LAYERS)
+provide(
+  STAGE_CORNER,
+  computed(() => (props.cue.scorebug ? props.cue.corner : 'left')),
+)
 const level = computed(() => props.level ?? 0)
 
 /* Every scene is either a picture or a place above the court. */
@@ -608,6 +613,7 @@ defineExpose({
           :match="match"
           :paused="!holdLive && onAir.kind !== 'live' && !moving"
           :on-air="onAir.kind === 'live'"
+          :overlay="{ match, analytics, layers, colors: cue.colors, level }"
           @live="live = $event"
           @rally="matchRally = $event"
           @picture="livePicture = $event"

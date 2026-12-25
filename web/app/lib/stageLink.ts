@@ -1,3 +1,4 @@
+import type { InjectionKey, Ref } from 'vue'
 /** What the big screen shows, and how the director's window tells it. */
 
 export type StageReelKind = 'best' | 'spikes' | 'aces' | 'long'
@@ -23,6 +24,9 @@ export interface TeamColors {
   away: string
 }
 export const DEFAULT_COLORS: TeamColors = { home: '#3d8bff', away: '#ff6242' }
+
+/** Which corner the score has; graphics keep out of its way. */
+export const STAGE_CORNER: InjectionKey<Ref<string>> = Symbol('stage-corner')
 
 export interface StageCue {
   id: string

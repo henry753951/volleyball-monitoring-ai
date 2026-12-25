@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { liveCaptureId } from '~/utils/stagePresentation'
 import { useMediaQuery } from '@vueuse/core'
 import { readState } from '~/lib/readState'
 import { openStageWindow, raiseStageWindow } from '~/lib/stageWindow'
@@ -160,6 +161,7 @@ useDirectorKeys({
           :next-label="nextLabel"
           :asked="asked"
           :can-open="canOpen"
+          :live="match ? liveCaptureId(match) !== null : false"
           @take="take"
         />
       </DirectorMonitors>

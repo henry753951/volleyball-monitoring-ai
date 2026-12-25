@@ -190,9 +190,7 @@ export function stageReel(moments: readonly StageMoment[], choice: ReelChoice): 
       moment =>
         kinds[choice.reel].includes(moment.kind) &&
         (choice.setNumber === null || moment.setNumber === choice.setNumber) &&
-        (choice.rosterEntryId === null || moment.player?.id === choice.rosterEntryId) &&
-        // A named hitter makes a caption; without one the clip only fits the longest rallies.
-        (moment.kind === 'long' || moment.player !== null),
+        (choice.rosterEntryId === null || moment.player?.id === choice.rosterEntryId),
     )
     .toSorted((left, right) => excitement(right) - excitement(left))
     .slice(0, REEL_LENGTH[choice.reel])

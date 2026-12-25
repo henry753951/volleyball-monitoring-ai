@@ -275,6 +275,10 @@ export function buildCanonicalClipFfmpegArgs(
     'yuv420p',
     '-fps_mode',
     'passthrough',
+    // Keep the clock of the recording: rounding it to the frame rate can put two frames of a live
+    // stream with uneven times on the same moment.
+    '-enc_time_base:v',
+    'demux',
     '-c:a',
     'aac',
     '-movflags',

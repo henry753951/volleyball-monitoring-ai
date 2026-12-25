@@ -35,7 +35,14 @@ export function rallyHits(
         label,
         jersey: identity?.jersey_number ?? null,
         name: identity?.name ?? null,
-        teamId: identity ? (teamOfPlayer.get(identity.roster_entry_id) ?? null) : null,
+        // Without a name the side of the court still tells the team.
+        teamId:
+          (identity && teamOfPlayer.get(identity.roster_entry_id)) ??
+          (track?.court_side?.toLowerCase() === 'left'
+            ? replay.rally.left_team.id
+            : track?.court_side?.toLowerCase() === 'right'
+              ? replay.rally.right_team.id
+              : null),
         // Spikes are measured far too slow, so only serves show a speed.
         kmh:
           label === '發球'

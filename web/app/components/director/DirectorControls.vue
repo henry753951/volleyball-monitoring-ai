@@ -10,6 +10,8 @@ const props = defineProps<{
   nextLabel: string
   asked: boolean
   canOpen: boolean
+  /** A live source is on, not the match played back. */
+  live?: boolean
 }>()
 const emit = defineEmits<{ take: [] }>()
 const { link } = props.desk
@@ -58,7 +60,7 @@ const off = computed(() => !link.connected.value && (!props.asked || !props.canO
 /** Layers are drawn from the analysis, which a live picture does not have yet. */
 const onReplay = computed(() => {
   const kind = props.desk.air.value?.kind
-  return kind === 'rally' || kind === 'reel'
+  return kind === 'rally' || kind === 'reel' || props.desk.air.value === null || !props.live
 })
 </script>
 
@@ -81,7 +83,7 @@ const onReplay = computed(() => {
     </button>
     <div class="options">
       <label class="switch"
-        ><span>AI 圖層<small v-if="!onReplay">回放時顯示</small></span
+        ><span>AI 圖層<small v-if="!onReplay">直播畫面沒有</small></span
         ><UiSwitch v-model="layers.on.value" aria-label="AI 圖層" aria-keyshortcuts="a"
       /></label>
       <label class="switch"

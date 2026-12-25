@@ -64,6 +64,7 @@ function raise() {
       <template v-else-if="link.connected.value">播出中：{{ link.showing.value }}</template>
       <template v-else>{{ asked ? '大螢幕未開啟' : '確認大螢幕中' }}</template>
     </p>
+    <AiExplain />
     <UiPopover
       :open="help"
       side="bottom"

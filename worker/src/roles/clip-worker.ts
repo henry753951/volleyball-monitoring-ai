@@ -232,7 +232,14 @@ export function createClipWorker(
       }
       await writeFile(
         sourceListPath,
-        `${sourceSegmentPaths.map(filePath => `file '${filePath}'`).join('\n')}\n`,
+        // The container's own duration can miss the last frame, which would put two frames on the
+        // same moment at every join.
+        `${sourceSegmentPaths
+          .map((filePath, index) => {
+            const { captureStartUs, captureEndUs } = segments[index]!
+            return `file '${filePath}'\nduration ${Number(captureEndUs - captureStartUs)}us`
+          })
+          .join('\n')}\n`,
         'utf8',
       )
       await ensureActive()
