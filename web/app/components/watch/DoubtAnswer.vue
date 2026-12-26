@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Check } from 'lucide-vue-next'
 import { createCoachDomainClient, type CoachRally, type RallyPoint } from '~/lib/coachDomain'
 import { createGraphQLTransport } from '~/lib/coreDomain'
 import { doubtAnswers, type Doubt } from '~/utils/rallyReview'
@@ -49,7 +50,7 @@ async function answer(point: RallyPoint) {
         :disabled="pending !== null"
         @click="answer(item.point)"
       >
-        {{ item.label }}<small v-if="item.yes">沒錯，就是這樣</small>
+        {{ item.label }}<Check v-if="item.yes" :size="17" aria-hidden="true" />
       </button>
       <p v-if="failed" role="alert">沒有存成，請再試一次</p>
     </div>

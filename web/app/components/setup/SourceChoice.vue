@@ -63,14 +63,12 @@ defineExpose({ open: () => picker.value?.click() })
         @drop.prevent="take($event.dataTransfer?.files)"
       >
         <strong>{{ over ? '放開就好' : '把整場影片拖到這裡' }}</strong>
-        <span>或按一下選檔案，要 MP4</span>
+        <span>或按一下選 MP4</span>
       </button>
       <p v-if="refused" class="source__refused" role="alert">{{ refused }}</p>
     </template>
     <template v-else>
-      <p v-if="kind === 'rtmp'" class="source__word">
-        按下面的按鈕後，會給你推流網址和金鑰。開始推流後，每一球都會自己找出來。
-      </p>
+      <p v-if="kind === 'rtmp'" class="source__word">建立後會給你推流網址和金鑰。</p>
       <label v-else class="source__url">
         <span>影片或直播的網址</span>
         <input

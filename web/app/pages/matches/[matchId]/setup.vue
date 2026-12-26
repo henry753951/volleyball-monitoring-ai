@@ -377,9 +377,9 @@ const by = computed(() => kitsBy(matchId.value))
 const kitWord = computed(() => {
   if (by.value === 'person') return '這是你選的顏色。'
   if (shirts.reading.value) return '正在看球衣的顏色。'
-  if (by.value === 'shirts' || !isDefaultKit(matchKits.value)) return '這是從球衣看出來的顏色。'
+  if (by.value === 'shirts' || !isDefaultKit(matchKits.value)) return '從球衣看出來的顏色。'
   if (shirts.unclear.value) return '球衣看不清楚，請自己選。'
-  return '分析好第一球後，會自己看球衣換上顏色。'
+  return '分析第一球後自動認色。'
 })
 const canRead = computed(() => ready.value > 0 && (by.value !== null || !shirts.reading.value))
 async function recolor(side: 'home' | 'away', color: string) {
@@ -629,9 +629,7 @@ async function remove() {
               <UiButton variant="secondary" @click="copy(name!, value!)">複製</UiButton>
             </div>
           </dl>
-          <p v-if="credentials" class="hint">
-            多數程式要分開填前兩個；只有一格可以填的，用完整網址。金鑰不要給別人。
-          </p>
+          <p v-if="credentials" class="hint">金鑰不要給別人。</p>
           <p v-else-if="credentialsFailed" class="bad">
             推流網址讀不到。<UiButton variant="link" @click="loadCredentials">再試一次</UiButton>
           </p>
@@ -644,7 +642,6 @@ async function remove() {
             <UiButton variant="danger" :loading="working === 'stop'" @click="stopping = true"
               >比賽結束，停止錄影</UiButton
             >
-            <p class="hint">最後一球要等停止錄影後才會收好。</p>
           </div>
         </div>
       </section>
@@ -697,14 +694,13 @@ async function remove() {
             {{ kitWord }}
             <UiButton v-if="canRead" variant="link" @click="readAgain">重新讀球衣</UiButton>
           </p>
-          <p class="hint">換場時 AI 會看球衣自己跟著換；錯了可以在標記頁從那一球對調。</p>
         </div>
       </section>
 
       <section class="part">
         <h2>名單</h2>
         <div class="part__body">
-          <p class="hint">有背號的話，AI 會自己寫上是誰打的。</p>
+          <p class="hint">有背號才能自動標人名。</p>
           <div v-if="sides" class="rosters">
             <div v-for="side in [sides.left, sides.right]" :key="side.id">
               <h3>{{ side.name }}</h3>
@@ -738,15 +734,11 @@ async function remove() {
               :model-value="following"
               :disabled="working === 'follow'"
               @update:model-value="follow"
-            /><span>影片進來就自動找每一球</span></label
+            /><span>自動找每一球</span></label
           >
           <template v-if="searchable && rallies.length">
             <p class="hint">
-              {{
-                scan
-                  ? 'AI 沒有看完整場，可能漏了幾球。'
-                  : 'AI 沒有看過這個影片，現在的球都是人標的。'
-              }}重新找只會加上漏掉的，已經有的球不會變。
+              {{ scan ? '沒有找完整場。' : '還沒用 AI 找過。' }}
             </p>
             <div class="acts">
               <UiButton variant="secondary" :loading="working === 'search'" @click="search"
@@ -818,7 +810,7 @@ async function remove() {
     <ConfirmActionDialog
       :open="stopping"
       title="比賽結束了嗎？"
-      message="停止後不能再接著錄。如果還有球要打，請先不要停。"
+      message="停止後不能再接著錄。"
       confirm-label="停止錄影"
       danger
       @close="stopping = false"

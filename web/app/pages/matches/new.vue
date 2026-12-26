@@ -133,14 +133,11 @@ async function create() {
               ><ArrowLeftRight :size="20"
             /></UiIconButton>
           </div>
-          <p v-if="kind !== 'local_mp4' || !file" class="new__later">
-            不確定誰站哪邊也沒關係，看到畫面後還能對調。
-          </p>
         </div>
 
         <section class="new__rosters" aria-labelledby="roster-title">
           <h2 id="roster-title">名單</h2>
-          <p>可以不填。有背號的話，AI 會自己寫上是誰打的。</p>
+          <p>有背號才能自動標人名。</p>
           <div>
             <SetupRosterBox
               v-for="(team, index) in teams"

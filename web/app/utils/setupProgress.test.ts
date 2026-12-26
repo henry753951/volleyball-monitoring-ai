@@ -61,7 +61,7 @@ describe('what happens with the film', () => {
     const cut = sourceStep(null, capture('local_mp4', 'STOPPING', since(7)))
     expect(analysisStep(cut, 2, 2)).toMatchObject({
       title: '分析完了',
-      line: '影片最後一段讀不到，前面的都在。',
+      line: '影片最後一段讀不到。',
     })
     expect(analysisStep(cut, 0, 0).title).toBe('讀影片停住了')
     // The same for a source that broke: at first it is a fault, days later the match is just over.

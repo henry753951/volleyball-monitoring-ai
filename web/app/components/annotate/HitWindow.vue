@@ -57,7 +57,7 @@ const person = computed(() => {
 const playerId = computed(() => person.value?.player?.id ?? hit.value?.player?.id ?? null)
 const at = computed(() => {
   const open = target.value
-  return open?.about === 'new' ? open.frame : (hit.value?.frame ?? props.frame)
+  return open?.about === 'hit' ? (hit.value?.frame ?? props.frame) : props.frame
 })
 const seen = computed(
   () =>
@@ -92,12 +92,10 @@ const nearNumber = computed(() => hits.value.findIndex(item => item.id === nearH
 function chooseKind(next: HitKind) {
   const open = target.value
   if (open?.about === 'hit') void editor.setKind(next)
-  else if (open?.about === 'new') void editor.add(open.frame, next, open.trackId)
   else if (open) void editor.add(props.frame, next, open.trackId)
 }
 const title = computed(() => {
   const open = target.value
-  if (open?.about === 'new') return '在這裡新增擊球'
   if (open?.about === 'person')
     return person.value?.player ? `${person.value.player.jersey} 號` : '這是誰？'
   return `第 ${number.value} 次擊球`
@@ -105,12 +103,10 @@ const title = computed(() => {
 const who = computed(() => {
   const player = person.value?.player ?? hit.value?.player
   if (player) return `${player.jersey} 號 ${player.name}`
-  return person.value ? '還不知道是誰' : '還沒選是誰打的'
+  return '誰打的？'
 })
 const hint = computed(() => {
-  if (target.value?.about === 'person') return '選背號，其他球裡同一位也會自動標上'
-  if (target.value?.about === 'new') return '選種類就會加上；也可以先點畫面上打球的人'
-  return pointedAt.value === null ? '不是他？直接點畫面上打球的人' : '背號不對？選正確的背號'
+  return target.value?.about === 'hit' && pointedAt.value === null ? '點畫面可換人' : ''
 })
 
 const typed = ref('')
@@ -264,7 +260,7 @@ useEventListener('keydown', onKey, { capture: true })
         第 {{ nearNumber }} 次擊球是他打的
       </button>
 
-      <template v-if="target.about !== 'new'">
+      <template v-if="target">
         <p class="who">
           <b>{{ who }}</b
           ><small>{{ hint }}</small>
@@ -290,14 +286,11 @@ useEventListener('keydown', onKey, { capture: true })
             maxlength="2"
             placeholder="其他"
             :aria-label="`${group.team.name} 其他背號`"
-            title="名單裡沒有的背號，打完按 Enter"
+            title="打完按 Enter"
             @keydown.enter.prevent="addNumber(group.team)"
           />
         </div>
       </template>
-      <p v-else class="who">
-        <small>{{ hint }}</small>
-      </p>
       <i class="tip" aria-hidden="true" />
     </section>
   </Teleport>

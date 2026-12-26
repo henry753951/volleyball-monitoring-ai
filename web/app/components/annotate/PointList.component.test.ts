@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { computed, ref } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import { annotationWorkstationServiceKey } from '~/services/annotation-workstation/annotation-workstation.service'
-import PointRoute from './PointRoute.vue'
+import PointList from './PointList.vue'
 
 const teams = [
   { id: 'iri', name: 'Iran', shortName: 'IRI' },
@@ -40,7 +40,7 @@ function show() {
   const execute = vi.fn()
   const setPoint = vi.fn()
   const selectRally = vi.fn()
-  const wrapper = mount(PointRoute, {
+  const wrapper = mount(PointList, {
     global: {
       provide: {
         [annotationWorkstationServiceKey as symbol]: {
@@ -82,32 +82,42 @@ function show() {
       sets: [{ set_number: 1, winning_team_id: null, winning_rally_id: null }],
       selectedRallyId: 'r2',
       unnamed: new Map([['r1', '500']]),
+      stories: new Map([
+        ['r1', { kind: 'spike', player: { id: 'p', jersey: '19', name: '十九' } }],
+      ]),
       reasons: new Map([
         ['r2', { who: '下一球由 ALG 發球', how: null, short: '下一球由 ALG 發球' }],
       ]),
-      checks: new Map([['r2', { state: 'conflict', text: '落點不一致：像是 IRI 得分' }]]),
+      checks: new Map([['r2', { state: 'conflict', text: '球落在 ALG 場內' }]]),
     } as never,
   })
   return { wrapper, execute, selectRally, setPoint }
 }
 
-describe('the route of the points', () => {
-  it('keeps each team on its side of the route after they changed sides', () => {
+describe('the score sheet', () => {
+  it('keeps each team in its column after they changed sides', () => {
     const { wrapper } = show()
     expect(wrapper.findAll('.row').map(row => row.classes()[1])).toEqual(['home', 'away', 'nobody'])
-    expect(wrapper.findAll('.point strong').map(score => score.text())).toEqual([
-      '1:0',
-      '1:1',
-      '1:1',
+    expect(wrapper.findAll('.main').map(row => row.findAll('b').map(cell => cell.text()))).toEqual([
+      ['1', '0'],
+      ['1', '1'],
+      ['1', '1'],
     ])
-    expect(wrapper.get('.swap').text()).toContain('左邊是 ALG')
+    expect(
+      wrapper
+        .findAll('.main span')
+        .map(cell => cell.text())
+        .slice(0, 2),
+    ).toEqual(['殺球 19 號', '球落在 ALG 場內'])
+    expect(wrapper.findAll('.swap')).toHaveLength(1)
   })
 
-  it('shows which points do not fit the landing, and only them when asked', async () => {
+  it('shows only the doubts when asked, and confirms one with a press', async () => {
     const { wrapper, selectRally, setPoint } = show()
-    expect(wrapper.findAll('.conflict')).toHaveLength(1)
-    expect(wrapper.get('.more').text()).toContain('像是 IRI 得分')
-    await wrapper.findAll('.bar [aria-pressed]')[1]!.trigger('click')
+    await wrapper
+      .findAll('.bar [aria-pressed]')
+      .find(item => item.text().includes('不確定'))!
+      .trigger('click')
     expect(wrapper.findAll('.row')).toHaveLength(1)
     await wrapper.get('.main').trigger('click')
     expect(selectRally).toHaveBeenCalledWith(expect.objectContaining({ id: 'r2' }))

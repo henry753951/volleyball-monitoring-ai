@@ -2,11 +2,15 @@
 import type { AnnotationRallyProcessingUpdate } from '@volleyball-monitoring/contracts'
 import { usePreferredReducedMotion, useResizeObserver } from '@vueuse/core'
 import {
+  ArrowLeftToLine,
+  ArrowRightToLine,
   ChevronLeft,
   ChevronRight,
   Gauge,
   Pause,
+  Pencil,
   Play,
+  Plus,
   RotateCcw,
   Send,
   SkipBack,
@@ -30,10 +34,7 @@ withDefaults(
     timecode: string
     liveActive: boolean
     liveAvailable: boolean
-    terminalLabel?: string | null
     contextTitle: string
-    contextHits: number
-    contextDuration: string
     contextState: string
     processing?: AnnotationRallyProcessingUpdate | null
     correctionActive: boolean
@@ -45,6 +46,10 @@ withDefaults(
     playbackRate?: number
     timelineScale: number
     cursorAvailable: boolean
+    /** The hits of the open rally can be changed. */
+    hitsAvailable: boolean
+    /** The rally can get another start or end. */
+    cutAvailable: boolean
     shortcuts: {
       play: string
       previousFrame: string
@@ -63,6 +68,9 @@ withDefaults(
 
 const emit = defineEmits<{
   'focus-cursor': []
+  'add-hit': []
+  'edit-hits': []
+  'set-cut': [edge: 'start' | 'end']
 }>()
 
 const workstation = useAnnotationWorkstationService()
@@ -192,15 +200,12 @@ const clipTransition = computed(() =>
         :class="{ active: liveActive }"
         @click="workstation.actions.execute('media.go-live')"
       >
-        LIVE</button
-      ><span v-else-if="terminalLabel" class="terminal-badge">{{ terminalLabel }}</span>
+        LIVE
+      </button>
     </div>
     <i class="transport-separator" />
     <div class="transport-context">
-      <div class="transport-context__copy">
-        <strong>{{ contextTitle }}</strong
-        ><small>{{ contextHits }} 次擊球 · {{ contextDuration }}</small>
-      </div>
+      <strong>{{ contextTitle }}</strong>
       <div class="segment-navigation" role="group" aria-label="前後球">
         <UiTooltip :content="`上一球 · ${shortcuts.previousSegment}`"
           ><button
@@ -226,11 +231,51 @@ const clipTransition = computed(() =>
         ></UiTooltip>
       </div>
       <AnnotationProcessingBadge
+        v-if="contextState !== '分析完成'"
         :label="contextState"
         :processing="processing"
         :retrying="action('processing.retry').pending"
         @retry="workstation.actions.execute('processing.retry')"
       />
+    </div>
+    <div
+      v-if="!draftSelected && submittedSelected"
+      class="rally-tools"
+      role="group"
+      aria-label="改這球"
+    >
+      <button
+        type="button"
+        class="tool"
+        :disabled="!hitsAvailable"
+        title="在目前畫面加一次擊球（N）"
+        aria-keyshortcuts="n"
+        @click="emit('add-hit')"
+      >
+        <Plus :size="16" />新增擊球
+      </button>
+      <button type="button" class="tool" :disabled="!hitsAvailable" @click="emit('edit-hits')">
+        <Pencil :size="15" />改擊球
+      </button>
+      <i class="transport-separator" />
+      <button
+        type="button"
+        class="tool"
+        :disabled="!cutAvailable"
+        title="這球從目前畫面開始"
+        @click="emit('set-cut', 'start')"
+      >
+        <ArrowRightToLine :size="16" />從這裡開始
+      </button>
+      <button
+        type="button"
+        class="tool"
+        :disabled="!cutAvailable"
+        title="這球到目前畫面結束"
+        @click="emit('set-cut', 'end')"
+      >
+        <ArrowLeftToLine :size="16" />到這裡結束
+      </button>
     </div>
     <AnimatePresence :initial="false">
       <Motion
@@ -732,5 +777,42 @@ const clipTransition = computed(() =>
 .tool-button.pending {
   color: #f8d18a;
   opacity: 1 !important;
+}
+.rally-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+}
+.transport-bar .tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #dfe4e9;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.transport-bar .tool:hover:not(:disabled) {
+  background: #262c33;
+  color: #fff;
+}
+.transport-bar .tool:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.transport-context {
+  flex: none;
+  min-width: 0;
+  max-width: none;
+  display: flex;
+  gap: 8px;
+}
+.transport-context strong {
+  font-size: 14px;
 }
 </style>

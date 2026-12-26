@@ -67,8 +67,6 @@ const props = defineProps<{
       ballEvent?: BallEventValue | null
       hit?: TimelineHit
     }>
-    /** A click in it is a place for a new hit. */
-    takesHits?: boolean
     analysis?: {
       startCaptureTimeUs: string
       endCaptureTimeUs: string
@@ -98,7 +96,6 @@ const emit = defineEmits<{
   viewChange: [viewport: TimelineViewport]
   /** The screen place is the dot, so a window can point at it. */
   openHit: [value: { rallyId: string; id: string; captureTimeUs: string; x: number; y: number }]
-  openTime: [value: { captureTimeUs: string; x: number; y: number }]
 }>()
 /** What the AI and the person say about a hit, for its dot. */
 interface TimelineHit {
@@ -109,9 +106,6 @@ interface TimelineHit {
   open: boolean
 }
 
-function outcomeSideBadge(side?: 'left' | 'right' | null) {
-  return side === 'left' ? 'L' : side === 'right' ? 'R' : '?'
-}
 const workstation = useAnnotationWorkstationService()
 if (!workstation.timeline || !workstation.annotation.keyPoints)
   throw new Error('Timeline dock requires timeline and key-point workstation services')
@@ -887,23 +881,24 @@ async function openPoint(point: TimelinePointItem) {
   })
 }
 type Segment = NonNullable<typeof props.segments>[number]
-/** The first click opens a rally; the next one, in the open rally, is a place in time. */
-function clickSegment(segment: Segment, event: MouseEvent) {
-  if (props.selectedSegmentId !== segment.id || !segment.takesHits || !viewBounds.value) {
-    void timelineSelection.selectHistorical(segment.id, segment.startCaptureTimeUs)
-    return
-  }
+/** A click goes to that moment, whatever lies there. By the keyboard there is no place. */
+function seekToClick(event: MouseEvent) {
   const lane = surface.value?.querySelector('.lane-content')?.getBoundingClientRect()
-  // By the keyboard there is no place: the moment that is on screen.
-  const captureTimeUs =
-    lane && event.detail > 0 ? pointerTarget(event.clientX, lane, viewBounds.value) : props.playhead
-  if (!captureTimeUs) return
-  const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  emit('openTime', {
-    captureTimeUs,
-    x: event.detail > 0 ? event.clientX : box.left + box.width / 2,
-    y: box.top,
-  })
+  if (!lane || !viewBounds.value || !props.timeline || event.detail === 0) return false
+  const captureTimeUs = pointerTarget(event.clientX, lane, viewBounds.value)
+  if (!readyAt(captureTimeUs, props.timeline.availableRanges)) return false
+  requestSeek(captureTimeUs)
+  return true
+}
+function clickLane(event: MouseEvent) {
+  timelineSelection.clear()
+  seekToClick(event)
+}
+async function clickSegment(segment: Segment, event: MouseEvent) {
+  const moved = seekToClick(event)
+  if (props.selectedSegmentId === segment.id) return
+  await timelineSelection.selectHistorical(segment.id, segment.startCaptureTimeUs)
+  if (!moved) requestSeek(segment.startCaptureTimeUs)
 }
 function pointLabel(point: TimelinePointItem) {
   if (point.hit)
@@ -1140,7 +1135,7 @@ defineExpose({ focusCursor, focusRange, resetView, placeOfPoint })
     </div>
     <div class="lane-row clip-lane">
       <span class="lane-label">每一球</span>
-      <div class="lane-content" @click="timelineSelection.clear()">
+      <div class="lane-content" @click="clickLane">
         <div
           v-if="aiOpenRail"
           v-show="segmentVisible(aiOpenRail)"
@@ -1175,11 +1170,6 @@ defineExpose({ focusCursor, focusRange, resetView, placeOfPoint })
           }"
           :aria-label="`${segment.label} · ${segment.outcomeLabel ? `${segment.outcomeLabel} · ` : ''}${segment.stateLabel || segmentStatusLabel(segment.status)}`"
           :aria-pressed="selectedSegmentId === segment.id"
-          :title="
-            selectedSegmentId === segment.id && segment.takesHits
-              ? '點空白處，在那裡新增擊球'
-              : undefined
-          "
           @click.stop="clickSegment(segment, $event)"
           @dblclick.stop="focusHistoricalSegment(segment)"
         >
@@ -1192,14 +1182,9 @@ defineExpose({ focusCursor, focusRange, resetView, placeOfPoint })
             ><Trophy :size="15" :stroke-width="2.3" aria-hidden="true" /><span
               class="outcome-team"
               >{{ segment.outcomeTeamLabel ?? '未知' }}</span
-            ><span
-              class="outcome-side"
-              :class="segment.outcomeSide ?? 'unknown'"
-              aria-hidden="true"
-              >{{ outcomeSideBadge(segment.outcomeSide) }}</span
             ></strong
           >
-          <small>{{ segment.stateLabel || segmentStatusLabel(segment.status) }}</small>
+          <small>{{ segment.stateLabel ?? segmentStatusLabel(segment.status) }}</small>
         </button>
         <button
           v-if="currentMaskGeometry"
@@ -1227,11 +1212,6 @@ defineExpose({ focusCursor, focusRange, resetView, placeOfPoint })
             ><Trophy :size="15" :stroke-width="2.3" aria-hidden="true" /><span
               class="outcome-team"
               >{{ currentMaskOutcomeTeamLabel ?? '未知' }}</span
-            ><span
-              class="outcome-side"
-              :class="currentMaskOutcomeSide ?? 'unknown'"
-              aria-hidden="true"
-              >{{ outcomeSideBadge(currentMaskOutcomeSide) }}</span
             ></strong
           >
           <small>{{ currentMaskStateLabel }}</small>
@@ -1840,30 +1820,6 @@ defineExpose({ focusCursor, focusRange, resetView, placeOfPoint })
   color: #f4c95d;
   filter: drop-shadow(0 1px 2px rgb(0 0 0 / 60%));
 }
-.outcome-side {
-  width: 13px;
-  height: 13px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgb(255 255 255 / 24%);
-  border-radius: 3px;
-  background: rgb(8 11 14 / 48%);
-  color: #e6eaf0;
-  font-size: 0.42rem;
-  font-weight: 800;
-  line-height: 1;
-}
-.outcome-side.left {
-  border-color: #63b3ff66;
-  background: rgb(21 52 78 / 72%);
-  color: #dceeff;
-}
-.outcome-side.right {
-  border-color: #a78bfa66;
-  background: rgb(48 38 75 / 72%);
-  color: #eee6ff;
-}
 .outcome-team {
   min-width: 0;
   overflow: hidden;
@@ -1877,10 +1833,6 @@ defineExpose({ focusCursor, focusRange, resetView, placeOfPoint })
 }
 .mask-outcome.unknown > svg {
   color: #aeb6bf;
-}
-.outcome-side.unknown {
-  border-style: dashed;
-  color: #c5ccd3;
 }
 .analysis-rail {
   box-sizing: border-box;

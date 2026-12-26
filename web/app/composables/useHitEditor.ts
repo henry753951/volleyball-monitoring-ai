@@ -14,7 +14,6 @@ import {
 /** What the small window is about, and where on the screen it points to. */
 export type HitWindowTarget = { x: number; y: number } & (
   | { about: 'hit'; hitId: string }
-  | { about: 'new'; frame: number; trackId: number | null }
   | { about: 'person'; trackId: number }
 )
 type Step = { what: string; undo: () => Promise<unknown> }
@@ -158,7 +157,7 @@ export function useHitEditor(options: {
       options.coach.assignTrackIdentity({ ...person, rosterEntryId: id })
     return save(async () => {
       await assign(rosterEntryId)
-      options.notify({ level: 'success', title: '記住了，其他球裡同一位也會自動標上' })
+      options.notify({ level: 'success', title: '已標上' })
       return {
         what: '改了他是誰',
         undo: () => (before ? assign(before) : options.coach.clearTrackIdentity(person)),
@@ -173,19 +172,19 @@ export function useHitEditor(options: {
     if (!now) return
     const meaning = meaningOfPlayer(people.value, now, rosterEntryId, pointedAt.value)
     if (!meaning) {
-      options.notify({ level: 'info', title: '先在畫面上點打球的那個人，再選背號' })
+      options.notify({ level: 'info', title: '先點畫面上打球的人' })
       return
     }
     return 'hitter' in meaning ? setHitter(meaning.hitter) : namePerson(meaning.name, rosterEntryId)
   }
 
-  function add(frame: number, kind: HitKind, trackId: number | null) {
-    const open = target.value
+  /** Returns the new hit, or null when it could not be saved. */
+  async function add(frame: number, kind: HitKind, trackId: number | null) {
     const analysis = run()
-    if (!open || !analysis) return
+    if (!analysis) return null
     const id = crypto.randomUUID()
     const hitter = trackId ?? options.guessHitter?.(frame) ?? null
-    return save(async () => {
+    const saved = await save(async () => {
       await patch({
         op: 'add_contact',
         contact_id: id,
@@ -193,13 +192,15 @@ export function useHitEditor(options: {
         track_id: hitter,
       })
       await options.coach.setHitKind({ analysisRunId: analysis.id, contactId: id, kind })
-      if (target.value?.about === open.about)
-        target.value = { about: 'hit', hitId: id, x: open.x, y: open.y }
       return {
         what: `新增${kindName(kind)}`,
         undo: () => patch({ op: 'delete_contact', contact_id: id }),
       }
     })
+    if (!saved) return null
+    const open = target.value
+    if (open) target.value = { about: 'hit', hitId: id, x: open.x, y: open.y }
+    return id
   }
 
   function remove() {
@@ -221,7 +222,7 @@ export function useHitEditor(options: {
     if (!now?.movable || frame < 0 || frame === now.frame) return
     const at = hits.value.findIndex(item => item.id === now.id)
     if (frame <= (hits.value[at - 1]?.frame ?? -1) || frame >= (hits.value[at + 1]?.frame ?? 1e9)) {
-      options.notify({ level: 'info', title: '不能移到前一次或後一次擊球的另一邊' })
+      options.notify({ level: 'info', title: '不能越過前後的擊球' })
       return
     }
     const place = (to: number): AnalysisReviewOperation[] => {
@@ -276,7 +277,6 @@ export function useHitEditor(options: {
     const now = target.value
     pointedAt.value = trackId
     if (now?.about === 'hit') return setHitter(trackId)
-    if (now?.about === 'new') target.value = { ...now, trackId }
     if (now?.about === 'person') target.value = { ...now, trackId }
   }
 

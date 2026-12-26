@@ -37,7 +37,7 @@ describe('what a person should look at', () => {
   it('names the reason, but not for the newest rally or for what a person decided', () => {
     expect([...reviewReasons(rallies)]).toEqual([
       ['r2', '不知道誰得分'],
-      ['r3', '看不到誰發下一球，是看球員慶祝判的'],
+      ['r3', '靠慶祝判斷'],
       ['r5', '沒抓到擊球'],
     ])
   })
@@ -45,7 +45,6 @@ describe('what a person should look at', () => {
     const checks = new Map([['r1', { state: 'conflict' as const, text: '落點不一致' }]])
     expect(doubtsOf([rally(1), rally(2)], checks).get('r1')).toEqual({
       text: '落點不一致',
-      short: '落點不一致',
       yes: 'left',
     })
     expect(doubtsOf([rally(1, { point_by_hand: true }), rally(2)], checks).size).toBe(0)

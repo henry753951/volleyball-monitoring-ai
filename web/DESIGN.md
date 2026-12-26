@@ -124,9 +124,10 @@ Coach screens use one top bar with the match title and the three sections, and g
 
 The marking page is the picture, the route of the points beside it, the timeline and one strip of answers below. No nested card grid is used inside the editor.
 
-- **A thing is changed where it is.** A hit is changed in a small window beside its dot (`AnnotateHitWindow`): kind, player, time, delete. A click into the open rally on the timeline is a place for a new hit; a click on somebody in the still picture asks who that is. There is no second way to any of it, no mode to enter and nothing to apply: every choice is saved at once and can be taken back.
+- **A thing is changed where it is.** A hit is changed in a small window beside its dot (`AnnotateHitWindow`): kind, player, time, delete. The timeline only jumps to the moment that was clicked; a new hit is added with the button above it, at the picture on screen, with the kind that most often comes next. A click on somebody in the still picture asks who that is. There is no second way to any of it, no mode to enter and nothing to apply: every choice is saved at once and can be taken back.
 - The window never asks back. What a person said wins, the rest is worked out (shirt numbers, order of serve).
-- `AnnotatePointRoute` keeps each team on its own side of the route, wherever it stands on the court.
+- `AnnotatePointList` is a score sheet: one column for each team, and the number that went up stands on the colour of its team. Beside it only how the point was made and by whom.
+- **Say it plainly.** No text that explains itself, calms down or says what will not happen. A label is a word or two, a reason is one fact (「下一球由 IRI 發球」), and where the thing itself shows it there is no text.
 - What the system is not sure of is a `Doubt` (`utils/rallyReview.ts`), the same everywhere: amber, one sentence, and the answer that holds now as the first button. An answer is given by hand for good, and the next doubt comes by itself. Whatever does not count (a pause) is no doubt.
 - The picture is drawn like the big screen: the way of the ball and whoever plays it. Everything else is a switch.
 

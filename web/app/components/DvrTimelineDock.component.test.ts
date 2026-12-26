@@ -100,15 +100,15 @@ describe('DvrTimelineDock mounted interactions', () => {
     expect(timelineSelection.clear).not.toHaveBeenCalled()
     expect(playback.seek).toHaveBeenCalledWith('1750')
   })
-  it('clears a pinned segment from empty lane space without seeking', async () => {
+  it('jumps to a clicked moment of the empty lane and lets go of the segment', async () => {
     const w = mount(DvrTimelineDock, { props: { timeline, playhead: null } })
     const lane = w.find('.lane-content')
     Object.defineProperty(lane.element, 'getBoundingClientRect', {
       value: () => ({ left: 0, width: 100 }),
     })
-    await lane.trigger('click', { clientX: 25 })
+    lane.element.dispatchEvent(new MouseEvent('click', { clientX: 25, detail: 1 }))
     expect(timelineSelection.clear).toHaveBeenCalledTimes(1)
-    expect(playback.seek).not.toHaveBeenCalled()
+    expect(playback.seek).toHaveBeenCalledTimes(1)
   })
   it('uses Shift+wheel for zoom, plain wheel for pan, and reset restores the 0.1x default', async () => {
     const zoomTimeline = {
@@ -390,7 +390,7 @@ describe('DvrTimelineDock mounted interactions', () => {
       expect(w.get('.timeline-mask.current').classes()).not.toContain('density-micro')
     })
   })
-  it('keeps compact side-and-team outcomes visible while the selection ring stays explicit', async () => {
+  it('keeps compact outcomes visible while the selection ring stays explicit', async () => {
     const readyAnnotation: AnnotationRallySnapshot = {
       ...annotation,
       snapshot: {
@@ -434,14 +434,11 @@ describe('DvrTimelineDock mounted interactions', () => {
     })
 
     expect(w.findAll('.mask-outcome')).toHaveLength(2)
-    expect(w.get('.timeline-mask.current .outcome-side').text()).toBe('R')
     expect(w.get('.timeline-mask.current .outcome-team').text()).toBe('R')
     const currentOutcome = w.get('.timeline-mask.current .mask-outcome')
     expect(currentOutcome.get('svg').attributes('width')).toBe('15')
     expect(currentOutcome.element.children[0]?.tagName).toBe('svg')
     expect(currentOutcome.element.children[1]?.classList.contains('outcome-team')).toBe(true)
-    expect(currentOutcome.element.children[2]?.classList.contains('outcome-side')).toBe(true)
-    expect(w.get('.timeline-mask.historical .outcome-side').text()).toBe('L')
     expect(w.get('.timeline-mask.historical .outcome-team').text()).toBe('L')
     expect(w.get('.timeline-mask.current').classes()).not.toContain('selected')
     expect(w.get('.timeline-mask.current').attributes('aria-pressed')).toBe('false')
@@ -724,14 +721,13 @@ describe('DvrTimelineDock mounted interactions', () => {
       { rallyId: 'historical-point-segment', id: 'historical-point', captureTimeUs: '3500' },
     ])
   })
-  it('takes a click in the open rally as the place for a new hit', async () => {
+  it('only jumps when the open rally is clicked', async () => {
     const open = {
       id: 'open',
       label: '第 1 局 · 回合 2',
       startCaptureTimeUs: '3000',
       endCaptureTimeUs: '3900',
       status: 'analyzed' as const,
-      takesHits: true,
       points: [],
     }
     const w = mount(DvrTimelineDock, {
@@ -743,8 +739,14 @@ describe('DvrTimelineDock mounted interactions', () => {
         selectedSegmentId: 'open',
       },
     })
-    await w.get('.timeline-mask.historical').trigger('click')
-    expect(w.emitted('openTime')?.[0]).toMatchObject([{ captureTimeUs: '3400' }])
+    Object.defineProperty(w.get('.lane-content').element, 'getBoundingClientRect', {
+      value: () => ({ left: 0, width: 100 }),
+    })
+    w.get('.timeline-mask.historical').element.dispatchEvent(
+      new MouseEvent('click', { clientX: 75, detail: 1 }),
+    )
+    expect(playback.seek).toHaveBeenCalledTimes(1)
+    expect(timelineSelection.selectHistorical).not.toHaveBeenCalled()
   })
   it('previews a marker drag and emits a ready-range target with a non-blocking edit hint', async () => {
     const w = mount(DvrTimelineDock, {

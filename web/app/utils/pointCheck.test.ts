@@ -19,9 +19,8 @@ const landing = (rally_id: string) =>
 
 it('tells whether the landing of the ball fits the point', () => {
   const checks = pointChecks(match, [landing('same'), landing('other')])
-  expect(checks.get('same')).toEqual({ state: 'agree', text: '落點一致：球落在 ALG 場內' })
+  expect(checks.get('same')).toEqual({ state: 'agree', text: '球落在 ALG 場內' })
   expect(checks.get('other')?.state).toBe('conflict')
-  expect(checks.get('other')?.text).toContain('像是 IRI 得分')
-  expect(checks.get('unseen')?.state).toBe('none')
+  expect(checks.has('unseen')).toBe(false)
   expect(checks.has('pause')).toBe(false)
 })

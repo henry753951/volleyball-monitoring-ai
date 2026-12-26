@@ -271,10 +271,7 @@ function savePresenceNickname() {
 
             <div v-else-if="page === 'overlay'" class="settings-child">
               <section class="buffer-settings">
-                <div class="buffer-settings__heading">
-                  <strong>AI 圖層</strong
-                  ><small>平常只畫球和正在打球的人；其他的要看再打開。</small>
-                </div>
+                <div class="buffer-settings__heading"><strong>AI 圖層</strong><small></small></div>
                 <div class="settings-toggle-row">
                   <span><strong>顯示 AI 圖層</strong><small>只影響此瀏覽器</small></span>
                   <UiSwitch

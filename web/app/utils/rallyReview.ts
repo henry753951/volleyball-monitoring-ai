@@ -4,8 +4,6 @@ import type { PointCheck } from './pointCheck'
 /** Something about a rally the system is not sure of. A person answers it once and for all. */
 export interface Doubt {
   text: string
-  /** For one narrow line. */
-  short: string
   /** What holds now: to say yes gives this point by hand, so nothing works it out again. */
   yes: RallyPoint | null
 }
@@ -14,17 +12,14 @@ export function doubtOf(rally: CoachRally, isNewest = false, check?: PointCheck)
   const { analysis, scoring_court_side } = rally.submission
   const side =
     scoring_court_side === 'left' || scoring_court_side === 'right' ? scoring_court_side : null
-  if (rally.processing_status === 'failed')
-    return { text: '處理失敗', short: '處理失敗', yes: null }
+  if (rally.processing_status === 'failed') return { text: '處理失敗', yes: null }
   if (analysis?.status !== 'completed' || rally.point_by_hand) return null
-  if (rally.not_played) return { text: '像是練習或空檔，不算分', short: '練習或空檔', yes: 'pause' }
-  if (!analysis.contact_count)
-    return { text: '沒抓到擊球', short: '沒抓到擊球', yes: side ?? 'pause' }
-  if (check?.state === 'conflict') return { text: check.text, short: '落點不一致', yes: side }
-  if (rally.scoring_basis === 'team_activity')
-    return { text: '看不到誰發下一球，是看球員慶祝判的', short: '看慶祝判的', yes: side }
+  if (rally.not_played) return { text: '練習或空檔', yes: 'pause' }
+  if (!analysis.contact_count) return { text: '沒抓到擊球', yes: side ?? 'pause' }
+  if (check?.state === 'conflict') return { text: check.text, yes: side }
+  if (rally.scoring_basis === 'team_activity') return { text: '靠慶祝判斷', yes: side }
   // The newest rally waits for the next serve; that is not a fault.
-  if (!side && !isNewest) return { text: '不知道誰得分', short: '不知道誰得分', yes: 'none' }
+  if (!side && !isNewest) return { text: check?.text ?? '不知道誰得分', yes: 'none' }
   return null
 }
 

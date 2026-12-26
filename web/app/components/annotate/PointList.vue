@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { ArrowLeftRight, Check, Ellipsis, Pencil, Trash2, TriangleAlert } from 'lucide-vue-next'
+import { ArrowLeftRight, Check, Ellipsis, Pencil, Trash2 } from 'lucide-vue-next'
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import type { CoachDraft, CoachRally, CoachTeam } from '~/lib/coachDomain'
 import type { TeamColors } from '~/lib/stageLink'
 import { useAnnotationWorkstationService } from '~/services/annotation-workstation/annotation-workstation.service'
 import type { PointCheck } from '~/utils/pointCheck'
 import type { PointReason } from '~/utils/pointReason'
+import type { PointKind, RallyStory } from '~/utils/rallyStory'
+import { inkOn } from '~/lib/shirtColors'
 import { segmentStartCaptureTimeUs } from '~/utils/rallyDisplayOrder'
-import { doubtOf, doubtsOf, pointSource, rallyName } from '~/utils/rallyReview'
+import { doubtOf, doubtsOf } from '~/utils/rallyReview'
 
 /**
- * The way of the points, rally by rally: the line runs to the side of the team that scored. The
- * first team is always on the left, wherever it stands on the court.
+ * The score sheet: one line for each rally, and the number of the team that scored stands on its
+ * colour. The first team is always the first column, wherever it stands on the court.
  */
 const props = defineProps<{
   teams: CoachTeam[]
@@ -24,6 +26,8 @@ const props = defineProps<{
     winning_rally_id: string | null
   }>
   selectedRallyId: string | null
+  /** How each point was made and by whom. */
+  stories: ReadonlyMap<string, RallyStory>
   reasons: ReadonlyMap<string, PointReason>
   checks: ReadonlyMap<string, PointCheck>
   /** How far the score has been worked out, while the match is on. */
@@ -48,7 +52,7 @@ interface Row {
 
 const workstation = useAnnotationWorkstationService()
 if (!workstation.segments || !workstation.timeline)
-  throw new Error('The point route needs the segment and timeline services')
+  throw new Error('The score sheet needs the segment and timeline services')
 const { segments, timeline, actions } = workstation
 const nextSet = actions.state('segment.start-next-set')
 const reopenSet = actions.state('segment.reopen-last-set')
@@ -124,30 +128,18 @@ const pauses = computed(
     ),
 )
 const openDoubt = (id: string) => doubts.value.get(id) ?? pauses.value.get(id) ?? null
-const conflicts = computed(
-  () => new Set(rows.value.flatMap(row => (check(row)?.state === 'conflict' ? [row.id] : []))),
-)
-const check = (row: Row) => (row.rally ? props.checks.get(row.id) : undefined)
 type Filter = 'all' | 'doubt' | 'scorer' | 'pause'
 const filter = ref<Filter>('all')
-const filters = computed(() => [
-  { key: 'all' as const, label: '全部', hint: undefined, count: rows.value.length },
-  { key: 'doubt' as const, label: '不確定', hint: 'AI 不確定誰得分的球', count: doubts.value.size },
-  {
-    key: 'scorer' as const,
-    label: '缺人名',
-    hint: '得分的那一下還不知道是誰打的',
-    count: props.unnamed.size,
-  },
-  {
-    key: 'pause' as const,
-    label: '不算分',
-    hint: '像是練習或空檔的片段',
-    count: pauses.value.size,
-  },
-])
+const filters = computed(() =>
+  [
+    { key: 'all' as const, label: '全部', count: null },
+    { key: 'doubt' as const, label: '不確定', count: doubts.value.size },
+    { key: 'scorer' as const, label: '缺人名', count: props.unnamed.size },
+    { key: 'pause' as const, label: '不算分', count: pauses.value.size },
+  ].filter(item => item.count !== 0),
+)
 watch(filters, next => {
-  if (!next.find(item => item.key === filter.value)?.count) filter.value = 'all'
+  if (!next.some(item => item.key === filter.value)) filter.value = 'all'
 })
 const groups = computed(() => {
   const shown = rows.value.filter(
@@ -164,9 +156,7 @@ const groups = computed(() => {
       set,
       rows: own,
       last,
-      winner: result?.winning_team_id
-        ? { name: teamName(result.winning_team_id), rallyId: result.winning_rally_id }
-        : null,
+      won: result?.winning_team_id ?? null,
     }
   })
 })
@@ -174,15 +164,6 @@ const lastWonSet = computed(() =>
   Math.max(0, ...props.sets.filter(set => set.winning_team_id).map(set => set.set_number)),
 )
 
-const WAY = { home: 10, middle: 23, away: 36 }
-const x = (row: Row | undefined) => WAY[row?.who ?? 'middle']
-/** Each row draws its part of the way: half to the one before, half to the one after. */
-function way(list: Row[], index: number) {
-  const here = x(list[index])
-  const [before, after] = [list[index - 1], list[index + 1]]
-  const up = before ? `M ${(x(before) + here) / 2} 0 L ${here} 50` : `M ${here} 50`
-  return after ? `${up} L ${(here + x(after)) / 2} 100` : up
-}
 function state(row: Row) {
   if (row.draft)
     return row.draft.active_submission_id
@@ -204,19 +185,29 @@ function state(row: Row) {
     ? null
     : (running[rally.processing_status] ?? '處理中')
 }
-/** There is room for the short names only. */
-const brief = (text: string | undefined) =>
-  props.teams.reduce((all, team) => all?.replaceAll(team.name, nameOf(team)), text)
-function why(row: Row) {
-  return (
-    state(row) ??
-    openDoubt(row.id)?.short ??
-    (pauses.value.has(row.id) ? '人確認過，不算分' : undefined) ??
-    brief(props.reasons.get(row.id)?.short) ??
-    pointSource(row.rally!)
-  )
+const HOW: Record<PointKind, string> = {
+  spike: '殺球',
+  ace: '發球得分',
+  serve_error: '對方發球失誤',
+  spike_error: '對方殺球失誤',
+  point: '',
+  unknown: '',
 }
-const nameFor = (row: Row) => (row.rally ? rallyName(row.rally) : `第 ${row.ordinal} 球`)
+function what(row: Row) {
+  const now = state(row) ?? openDoubt(row.id)?.text
+  if (now) return now
+  if (pauses.value.has(row.id)) return '練習或空檔'
+  const story = props.stories.get(row.id)
+  if (!story) return ''
+  return [HOW[story.kind], story.player && `${story.player.jersey} 號`].filter(Boolean).join(' ')
+}
+const nameFor = (row: Row) => (pauses.value.has(row.id) ? '不算分的片段' : `第 ${row.ordinal} 球`)
+/** The row the menu speaks of. */
+const chosen = computed(() => rows.value.find(row => row.id === props.selectedRallyId) ?? null)
+function act(what: () => unknown) {
+  more.value = false
+  void what()
+}
 
 function choose(row: Row) {
   const scorerAt = props.unnamed.get(row.id)
@@ -262,9 +253,8 @@ defineExpose({ closePlacement: () => (placing.value = null) })
 const more = ref(false)
 /** The menu speaks of the sides of the court, because that is how a set ends for the server. */
 function endSet(who: Who) {
-  more.value = false
   const team = who === 'home' ? home.value : away.value
-  void actions.execute(
+  return actions.execute(
     'segment.start-next-set',
     current.value?.leftTeamId === team?.id ? 'left' : 'right',
   )
@@ -273,23 +263,22 @@ function endSet(who: Who) {
 
 <template>
   <aside
-    class="route"
-    aria-label="每一球誰得分"
-    :style="{ '--home': colors.home, '--away': colors.away }"
+    class="sheet"
+    aria-label="每一球的比分"
+    :style="{
+      '--home': colors.home,
+      '--away': colors.away,
+      '--home-ink': inkOn(colors.home),
+      '--away-ink': inkOn(colors.away),
+    }"
   >
     <header class="score">
-      <span class="team home">{{ nameOf(home) }}</span>
-      <p>
-        <b>{{ current?.home ?? 0 }}</b
-        ><i>:</i><b>{{ current?.away ?? 0 }}</b>
+      <p v-for="team in ['home', 'away'] as const" :key="team" :class="team">
+        <span>{{ nameOf(team === 'home' ? home : away) }}</span>
+        <small :aria-label="`贏 ${wins[team]} 局`">{{ wins[team] }}</small>
+        <b>{{ current?.[team] ?? 0 }}</b>
       </p>
-      <span class="team away">{{ nameOf(away) }}</span>
-      <small>第 {{ current?.set ?? 1 }} 局 · 局數 {{ wins.home }} : {{ wins.away }}</small>
       <small v-if="scoreNote" class="note">{{ scoreNote }}</small>
-      <small v-if="doubts.size" class="note"
-        >有 {{ doubts.size }} 球 AI 不確定，確認後比分才算準</small
-      >
-      <small v-else-if="rallies.length">比分沒有疑問</small>
     </header>
 
     <div class="bar">
@@ -299,34 +288,54 @@ function endSet(who: Who) {
           :key="item.key"
           type="button"
           :aria-pressed="filter === item.key"
-          :title="item.hint"
-          :disabled="!item.count"
           @click="filter = item.key"
         >
-          {{ item.label }} {{ item.count }}
+          {{ item.label }}<sup v-if="item.count">{{ item.count }}</sup>
         </button>
       </div>
-      <UiPopover v-model:open="more" side="bottom" align="end" aria-label="這一局">
+      <UiPopover v-model:open="more" side="bottom" align="end" aria-label="這一球和這一局">
         <template #trigger
-          ><UiIconButton label="這一局"><Ellipsis :size="18" /></UiIconButton
+          ><UiIconButton label="更多"><Ellipsis :size="18" /></UiIconButton
         ></template>
         <div class="menu">
+          <template v-if="chosen">
+            <UiRow
+              v-if="chosen.rally"
+              button
+              :title="`從${nameFor(chosen)}起左右對調`"
+              :disabled="!swapSides.enabled"
+              @click="act(() => actions.execute('segment.swap-rally-sides', chosen!.rally!))"
+              ><template #trail><ArrowLeftRight :size="16" aria-hidden="true" /></template
+            ></UiRow>
+            <UiRow
+              button
+              :title="`${nameFor(chosen)}改到別局`"
+              @click="act(() => (placing = { row: chosen!, set: chosen!.set }))"
+              ><template #trail><Pencil :size="16" aria-hidden="true" /></template
+            ></UiRow>
+            <UiRow
+              v-if="chosen.draft && !chosen.draft.active_submission_id"
+              button
+              title="刪除這份草稿"
+              :disabled="segments.deletePending.value"
+              @click="act(() => segments.requestDelete(chosen!.id, null))"
+              ><template #trail><Trash2 :size="16" aria-hidden="true" /></template
+            ></UiRow>
+          </template>
           <UiRow
             v-for="who in ['home', 'away'] as const"
             :key="who"
             button
-            :title="`這局到這球結束，${nameOf(who === 'home' ? home : away)} 贏`"
-            sub="下一球從 0:0 開始"
+            :title="`到這球結束，${nameOf(who === 'home' ? home : away)} 贏這局`"
             :disabled="!nextSet.enabled"
-            @click="endSet(who)"
+            @click="act(() => endSet(who))"
           />
           <UiRow
             v-if="lastWonSet"
             button
             :title="`第 ${lastWonSet} 局還沒結束`"
-            sub="拿掉這局的結束，後面的球接回同一局"
             :disabled="!reopenSet.enabled"
-            @click="((more = false), actions.execute('segment.reopen-last-set'))"
+            @click="act(() => actions.execute('segment.reopen-last-set'))"
           />
         </div>
       </UiPopover>
@@ -336,117 +345,70 @@ function endSet(who: Who) {
       <div ref="list">
         <section v-for="group in groups" :key="group.set">
           <h3>
+            <b :class="{ won: group.won && group.won === home?.id }">{{ group.last.home }}</b>
+            <b :class="{ won: group.won && group.won === away?.id }">{{ group.last.away }}</b>
             <span>第 {{ group.set }} 局</span>
-            <b>{{ group.last.home }} : {{ group.last.away }}</b>
-            <span>{{ group.winner ? `${group.winner.name} 贏` : '' }}</span>
           </h3>
-          <template v-for="(row, index) in group.rows" :key="row.id">
+          <template v-for="row in group.rows" :key="row.id">
             <p v-if="swapped.has(row.id)" class="swap" role="separator">
-              <ArrowLeftRight :size="13" aria-hidden="true" />換場，左邊是
-              {{ teamName(row.leftTeamId) }}
+              <ArrowLeftRight :size="13" aria-hidden="true" />換場
             </p>
             <div
               class="row"
               :class="[
                 row.who ?? 'nobody',
-                { conflict: conflicts.has(row.id), chosen: row.id === selectedRallyId },
+                { doubt: doubts.has(row.id), pause: pauses.has(row.id) },
               ]"
             >
               <button
                 type="button"
                 class="main"
                 :aria-current="row.id === selectedRallyId || undefined"
+                :title="reasons.get(row.id)?.who"
                 @click="choose(row)"
               >
-                <span class="point">
-                  <strong
-                    ><b :class="{ up: row.who === 'home' }">{{ row.home }}</b
-                    ><i>:</i><b :class="{ up: row.who === 'away' }">{{ row.away }}</b></strong
-                  >
-                  <small :class="{ needs: doubts.has(row.id) }">{{ why(row) }}</small>
-                </span>
-                <span class="way" aria-hidden="true">
-                  <svg viewBox="0 0 46 100" preserveAspectRatio="none">
-                    <path :d="way(group.rows, index)" />
-                  </svg>
-                  <i :style="{ left: `${x(row)}px` }" />
-                </span>
-                <span class="other">
-                  <span>{{ nameFor(row) }}</span>
-                  <small v-if="check(row)?.state === 'conflict'" class="needs"
-                    ><TriangleAlert :size="12" aria-hidden="true" />落點不一致</small
-                  >
-                  <small v-else-if="check(row)?.state === 'agree'"
-                    ><Check :size="12" aria-hidden="true" />落點一致</small
-                  >
-                </span>
+                <template v-if="!pauses.has(row.id)"
+                  ><b class="home">{{ row.home }}</b
+                  ><b class="away">{{ row.away }}</b></template
+                >
+                <span>{{ what(row) }}</span>
+                <small v-if="!pauses.has(row.id)" :aria-label="nameFor(row)">{{
+                  row.ordinal
+                }}</small>
               </button>
               <UiIconButton
-                v-if="row.rally && openDoubt(row.id)?.yes"
+                v-if="doubts.get(row.id)?.yes"
                 class="yes"
-                :label="`${nameFor(row)}：沒錯，就是這樣`"
+                :label="`${nameFor(row)}：對`"
                 :disabled="segments.pointPending.value !== null"
-                @click="segments.setPoint(row.id, openDoubt(row.id)!.yes!)"
+                @click="segments.setPoint(row.id, doubts.get(row.id)!.yes!)"
                 ><Check :size="16"
               /></UiIconButton>
-              <div v-if="row.id === selectedRallyId" class="more">
-                <template v-if="row.rally">
-                  <p v-if="reasons.get(row.id)">{{ reasons.get(row.id)!.who }}</p>
-                  <p v-if="reasons.get(row.id)?.how">{{ reasons.get(row.id)!.how }}</p>
-                  <p v-if="check(row)" :class="{ needs: check(row)!.state === 'conflict' }">
-                    {{ check(row)!.text }}
-                  </p>
-                </template>
-                <div>
-                  <UiButton
-                    v-if="row.rally"
-                    variant="ghost"
-                    size="sm"
-                    :disabled="!swapSides.enabled"
-                    @click="actions.execute('segment.swap-rally-sides', row.rally)"
-                    ><ArrowLeftRight :size="14" />從這球起左右對調</UiButton
-                  >
-                  <UiButton variant="ghost" size="sm" @click="placing = { row, set: row.set }"
-                    ><Pencil :size="13" />改到別局</UiButton
-                  >
-                  <UiButton
-                    v-if="row.draft && !row.draft.active_submission_id"
-                    variant="ghost"
-                    size="sm"
-                    aria-label="刪除還沒送出的球"
-                    :disabled="segments.deletePending.value"
-                    @click="segments.requestDelete(row.id, null)"
-                    ><Trash2 :size="13" />刪除</UiButton
-                  >
-                </div>
-              </div>
             </div>
           </template>
         </section>
-        <p v-if="!rows.length" class="empty">還沒有球。影片進來後，AI 找到的球會排在這裡。</p>
+        <p v-if="!rows.length" class="empty">還沒有球</p>
       </div>
     </UiScrollArea>
 
     <UiAnimatedModal
       :open="placing !== null"
       title="這球是第幾局"
-      description="選好局數，第幾球會自動重算。"
       width="compact"
       @close="placing = null"
     >
       <form v-if="placing" class="placing" @submit.prevent="savePlace">
-        <label
-          >局數<select
-            :value="placing.set"
-            @change="
-              placing = { ...placing, set: Number(($event.target as HTMLSelectElement).value) }
-            "
-          >
-            <option v-for="number in setNumbers" :key="number" :value="number">
-              第 {{ number }} 局
-            </option>
-          </select></label
-        ><output aria-live="polite">會變成第 {{ placedOrdinal }} 球</output>
+        <select
+          aria-label="局數"
+          :value="placing.set"
+          @change="
+            placing = { ...placing, set: Number(($event.target as HTMLSelectElement).value) }
+          "
+        >
+          <option v-for="number in setNumbers" :key="number" :value="number">
+            第 {{ number }} 局
+          </option></select
+        ><output aria-live="polite">第 {{ placedOrdinal }} 球</output>
       </form>
       <template #footer
         ><UiButton variant="ghost" @click="placing = null">取消</UiButton
@@ -459,7 +421,8 @@ function endSet(who: Who) {
 </template>
 
 <style scoped>
-.route {
+.sheet {
+  --cells: 42px 42px minmax(0, 1fr);
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   height: 100%;
@@ -467,90 +430,96 @@ function endSet(who: Who) {
   border-left: 1px solid var(--line);
   background: #121519;
   color: #edf1f4;
-  font-size: 13px;
-}
-small {
-  color: #a3acb6;
-  font-size: 12px;
-}
-.needs {
-  color: #f0b95a;
+  font-size: 14px;
 }
 .score {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 2px 14px;
-  padding: 12px 12px 10px;
+  padding: 10px 12px 8px;
 }
 .score p {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px 48px;
+  align-items: center;
+  height: 36px;
   margin: 0;
-  font:
-    700 30px/1 var(--figures),
-    sans-serif;
-  font-variant-numeric: tabular-nums;
+  padding-left: 10px;
+  border-left: 4px solid var(--home);
 }
-.score p i {
-  margin: 0 8px;
-  color: #69737d;
-  font-style: normal;
+.score p + p {
+  margin-top: 3px;
 }
-.score small {
-  grid-column: 1 / -1;
-  text-align: center;
+.score .away {
+  border-color: var(--away);
 }
-.team {
+.score span {
   overflow: hidden;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.team.home {
-  padding-right: 8px;
-  border-right: 4px solid var(--home);
+.score p small,
+.score b,
+.row b,
+h3 b {
+  font-family: var(--figures);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.score p small {
+  color: #a3acb6;
+  font-size: 16px;
+}
+.score b {
+  font-size: 28px;
+  font-weight: 720;
+  line-height: 1;
   text-align: right;
 }
-.team.away {
-  padding-left: 8px;
-  border-left: 4px solid var(--away);
-}
-.score .note {
-  color: #f0b95a;
+.note {
+  display: block;
+  margin-top: 6px;
+  color: #a3acb6;
+  font-size: 12px;
 }
 .bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 8px;
+  padding: 0 6px;
   border-block: 1px solid #242a30;
 }
 .bar > div {
   display: flex;
   min-width: 0;
 }
-.route .bar button {
-  min-height: 32px;
-  padding: 0 6px;
+.sheet .bar [aria-pressed] {
+  min-height: 40px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
   background: transparent;
-  color: #aab2bb;
+  color: #a3acb6;
   font-size: 13px;
   white-space: nowrap;
   cursor: pointer;
 }
-.route .bar button[aria-pressed='true'] {
-  background: #2c3239;
+.sheet .bar [aria-pressed]:hover {
+  color: #fff;
+}
+.sheet .bar [aria-pressed='true'] {
+  border-color: #fff;
   color: #fff;
   font-weight: 650;
 }
-.route .bar button:disabled {
-  opacity: 0.45;
-  cursor: default;
+.bar sup {
+  margin-left: 3px;
+  font:
+    600 11px var(--figures),
+    sans-serif;
 }
 .menu {
-  width: 290px;
+  width: 270px;
 }
 .scroll {
   height: 100%;
@@ -561,197 +530,121 @@ h3 {
   z-index: 2;
   top: 0;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: var(--cells);
+  align-items: center;
+  height: 34px;
   margin: 0;
-  padding: 7px 12px;
-  background: #1a1e23;
+  padding: 0 12px;
+  background: #1d2127;
+  color: #a3acb6;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
 }
 h3 b {
-  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 550;
 }
-h3 span:last-child {
-  color: #a3acb6;
-  text-align: right;
+h3 b.won {
+  color: #fff;
+  font-weight: 750;
+}
+h3 span {
+  padding-left: 12px;
 }
 .swap {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
   margin: 0;
-  padding: 5px;
-  background: #1a1e23;
-  color: #a3acb6;
+  padding: 5px 12px 5px 108px;
+  color: #8a949f;
   font-size: 12px;
 }
 .row {
-  --side: #7d8794;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
 }
-.route .yes {
-  align-self: center;
-  width: 34px;
-  min-width: 34px;
-  height: 34px;
-  margin-right: 6px;
-  border: 1px solid #f0b95a80;
-  border-radius: 6px;
-  background: transparent;
-  color: #f0b95a;
-}
-.route .yes:hover {
-  background: #f0b95a;
-  color: #17130a;
-}
-.more {
-  grid-column: 1 / -1;
-}
-.row.home {
-  --side: var(--home);
-}
-.row.away {
-  --side: var(--away);
-}
-.row.chosen {
-  background: #242a31;
-}
-.route .main {
+.sheet .main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 46px minmax(0, 1fr);
+  grid-template-columns: var(--cells) auto;
+  align-items: center;
   width: 100%;
-  min-height: 48px;
-  padding: 0 10px;
+  min-height: 38px;
+  padding: 0 12px;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: inherit;
+  text-align: left;
   cursor: pointer;
 }
-.route .main:hover {
-  background: #1d2228;
+.sheet .main:hover {
+  background: #1a1e23;
 }
-.route .main:focus-visible {
+.sheet .main[aria-current] {
+  background: #2a3038;
+}
+.sheet .main:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-.point,
-.other {
-  display: grid;
-  align-content: center;
-  grid-row: 1;
-  min-width: 0;
-  padding: 5px 4px;
+.row b {
+  color: #7d8792;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 30px;
 }
-/* What happened stands on the side of the team that scored. */
-.point {
-  grid-column: 1;
-  text-align: right;
+/* The number that went up stands on the colour of its team. */
+.row.home b.home {
+  background: var(--home);
+  color: var(--home-ink);
+  font-weight: 750;
 }
-.other {
-  grid-column: 3;
-  color: #a3acb6;
-  text-align: left;
+.row.away b.away {
+  background: var(--away);
+  color: var(--away-ink);
+  font-weight: 750;
 }
-.away .point {
-  grid-column: 3;
-  text-align: left;
-}
-.away .other {
-  grid-column: 1;
-  text-align: right;
-}
-.point small,
-.other > * {
+.main span {
   overflow: hidden;
+  padding-left: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.other small {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-}
-.other small svg {
-  flex: none;
-}
-.away .other small {
-  justify-content: flex-end;
-}
-.point strong {
+.main small {
+  padding-left: 8px;
+  color: #6f7a85;
   font:
-    500 16px/1.25 var(--figures),
+    500 12px var(--figures),
     sans-serif;
-  font-variant-numeric: tabular-nums;
 }
-.point strong i {
-  margin: 0 3px;
-  color: #69737d;
-  font-style: normal;
-}
-.point strong b {
-  color: #98a2ad;
-  font-weight: 500;
-}
-.point strong b.up {
-  color: #fff;
-  font-weight: 750;
-}
-.way {
-  position: relative;
-  grid-row: 1;
-  grid-column: 2;
-}
-.way svg {
-  position: absolute;
-  inset: 0;
-  width: 46px;
-  height: 100%;
-}
-.way path {
-  fill: none;
-  stroke: #56606b;
-  stroke-width: 2;
-  vector-effect: non-scaling-stroke;
-}
-.way i {
-  position: absolute;
-  top: 50%;
-  width: 13px;
-  height: 13px;
-  border: 2px solid #121519;
-  border-radius: 50%;
-  background: var(--side);
-  box-shadow: 0 0 0 1px #ffffff40;
-  transform: translate(-50%, -50%);
-}
-.nobody .way i {
-  background: #121519;
-  box-shadow: 0 0 0 2px #7d8794;
-}
-.conflict .way i {
-  box-shadow: 0 0 0 3px #f0b95a;
-}
-.more {
-  display: grid;
-  gap: 3px;
-  padding: 2px 14px 8px;
-  color: #cdd4db;
-  line-height: 1.5;
-}
-.more p {
-  margin: 0;
-}
-.more .needs {
+.doubt .main span {
   color: #f0b95a;
 }
-.more div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin-left: -10px;
+.pause .main {
+  min-height: 28px;
+  color: #6f7a85;
+  font-size: 12px;
+}
+.pause .main span {
+  grid-column: 3;
+}
+.sheet .yes {
+  align-self: center;
+  width: 32px;
+  min-width: 32px;
+  height: 30px;
+  min-height: 0;
+  margin-right: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: #f0b95a24;
+  color: #f0b95a;
+}
+.sheet .yes:hover {
+  background: #f0b95a;
+  color: #17130a;
 }
 .empty {
   padding: 28px 20px;
@@ -759,13 +652,10 @@ h3 span:last-child {
   text-align: center;
 }
 .placing {
-  display: grid;
-  gap: 12px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
   padding: 18px;
-}
-.placing label {
-  display: grid;
-  gap: 6px;
 }
 .placing select {
   height: 40px;

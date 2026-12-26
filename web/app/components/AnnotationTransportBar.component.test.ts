@@ -24,8 +24,8 @@ const baseProps = {
   liveActive: false,
   liveAvailable: false,
   contextTitle: '第 1 局 · 回合 1',
-  contextHits: 2,
-  contextDuration: '3000000',
+  hitsAvailable: true,
+  cutAvailable: true,
   contextState: '分析完成',
   correctionActive: false,
   submittedSelected: true,
@@ -85,6 +85,14 @@ describe('AnnotationTransportBar', () => {
     expect(wrapper.find('[aria-label="片段工具"]').exists()).toBe(false)
     await wrapper.setProps({ draftSelected: true, submittedSelected: false })
     expect(wrapper.find('[aria-label="片段工具"]').exists()).toBe(true)
+  })
+
+  it('offers what changes an analysed rally', async () => {
+    const { wrapper } = mountBar({ props: { draftSelected: false, submittedSelected: true } })
+    for (const button of wrapper.findAll('.tool')) await button.trigger('click')
+    expect(wrapper.emitted('add-hit')).toHaveLength(1)
+    expect(wrapper.emitted('edit-hits')).toHaveLength(1)
+    expect(wrapper.emitted('set-cut')).toEqual([['start'], ['end']])
   })
 
   it('keeps key-point deletion separate from clip deletion', async () => {

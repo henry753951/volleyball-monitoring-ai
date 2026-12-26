@@ -1,26 +1,11 @@
 <script setup lang="ts">
-import {
-  ArrowLeftToLine,
-  ArrowRightToLine,
-  Check,
-  Download,
-  Ellipsis,
-  Pencil,
-  Plus,
-  Trash2,
-} from 'lucide-vue-next'
+import { Check, Download, Ellipsis, Pencil, Plus, Trash2 } from 'lucide-vue-next'
 import type { CoachRally, CoachTeam, RallyPoint } from '~/lib/coachDomain'
 import { useAnnotationWorkstationService } from '~/services/annotation-workstation/annotation-workstation.service'
 import { useEventListener } from '@vueuse/core'
 import type { PointCheck } from '~/utils/pointCheck'
-import {
-  doubtAnswers,
-  doubtOf,
-  doubtsOf,
-  nextToReview,
-  pointSource,
-  rallyName,
-} from '~/utils/rallyReview'
+import type { PointReason } from '~/utils/pointReason'
+import { doubtAnswers, doubtOf, doubtsOf, nextToReview } from '~/utils/rallyReview'
 
 /**
  * What a person can do with a rally the AI made. The AI cuts, judges and names by itself; marking by
@@ -30,18 +15,12 @@ const props = defineProps<{
   rally: CoachRally | null
   rallies: readonly CoachRally[]
   teams: readonly CoachTeam[]
-  duration: string
-  /** The picture stands at a known time, so a cut can be moved there. */
-  cursorAvailable: boolean
-  /** The hits can be corrected. */
-  hitsAvailable: boolean
   /** Whether the landing of the ball fits the point. */
   checks: ReadonlyMap<string, PointCheck>
+  reasons: ReadonlyMap<string, PointReason>
 }>()
 const emit = defineEmits<{
-  'set-cut': [edge: 'start' | 'end']
   manual: []
-  hits: []
   look: [rally: CoachRally]
 }>()
 const workstation = useAnnotationWorkstationService()
@@ -59,6 +38,13 @@ const teamName = (id: string) => {
   const team = props.teams.find(item => item.id === id)
   return team?.shortName || team?.name || '—'
 }
+/** With the names that the buttons beside it have. */
+const why = computed(() =>
+  props.teams.reduce(
+    (text, team) => text.replaceAll(team.name, teamName(team.id)),
+    props.reasons.get(props.rally?.id ?? '')?.short ?? '',
+  ),
+)
 const answers = computed(() => {
   const { rally } = props
   if (!rally) return []
@@ -71,7 +57,7 @@ const answers = computed(() => {
     return team === props.teams[0]?.id ? 0 : 1
   }
   // Always in the same places, whichever is right and whoever stands on the left.
-  return doubtAnswers(rally, doubt.value ?? { text: '', short: '', yes }, teamName).toSorted(
+  return doubtAnswers(rally, doubt.value ?? { text: '', yes }, teamName).toSorted(
     (left, right) => placeOf(left.point) - placeOf(right.point),
   )
 })
@@ -110,13 +96,6 @@ function act(what: () => unknown) {
 <template>
   <div class="review" aria-label="檢查這一球">
     <template v-if="rally">
-      <p class="review__what">
-        <b>第 {{ rally.display_set_number }} 局 {{ rallyName(rally) }}</b>
-        <small
-          >{{ rally.submission.analysis?.contact_count ?? rally.submission.contact_count }} 次擊球 ·
-          {{ duration }}</small
-        >
-      </p>
       <div class="review__group" :class="{ doubt }" role="group" aria-label="誰得分">
         <p v-if="doubt" class="review__doubt" role="status">{{ doubt.text }}</p>
         <div class="choices">
@@ -133,27 +112,8 @@ function act(what: () => unknown) {
             <Check v-if="item.yes && doubt" :size="15" aria-hidden="true" />{{ item.label }}
           </button>
         </div>
-        <small v-if="!doubt">{{ pointSource(rally) }}</small>
+        <small v-if="!doubt">{{ why }}</small>
       </div>
-      <div class="review__group" role="group" aria-label="切點">
-        <UiButton
-          variant="secondary"
-          :disabled="!cursorAvailable || segments.cutPending.value"
-          title="把這球的開頭改到播放位置，會重新分析"
-          @click="emit('set-cut', 'start')"
-          ><ArrowRightToLine :size="16" />開頭改到這裡</UiButton
-        >
-        <UiButton
-          variant="secondary"
-          :disabled="!cursorAvailable || segments.cutPending.value"
-          title="把這球的結尾改到播放位置，會重新分析"
-          @click="emit('set-cut', 'end')"
-          ><ArrowLeftToLine :size="16" />結尾改到這裡</UiButton
-        >
-      </div>
-      <UiButton variant="secondary" :disabled="!hitsAvailable" @click="emit('hits')"
-        ><Pencil :size="16" />改擊球</UiButton
-      >
       <UiButton
         variant="ghost"
         class="review__delete"
@@ -163,8 +123,7 @@ function act(what: () => unknown) {
       >
     </template>
     <p v-else class="review__what">
-      <b>AI 會自己切球、判斷得分和認球員</b>
-      <small>點一球就能檢查和修改</small>
+      <b>選一球</b>
     </p>
     <span class="review__space" />
     <UiButton v-if="next" @click="emit('look', next)"
@@ -176,18 +135,13 @@ function act(what: () => unknown) {
         ><UiIconButton label="更多"><Ellipsis :size="20" /></UiIconButton
       ></template>
       <div class="review__menu">
-        <UiRow
-          button
-          title="手動補一球"
-          sub="AI 漏掉的球，從頭自己標"
-          @click="act(() => emit('manual'))"
+        <UiRow button title="手動補一球" @click="act(() => emit('manual'))"
           ><template #trail><Plus :size="16" aria-hidden="true" /></template
         ></UiRow>
         <UiRow
           v-if="rally && correction.enabled"
           button
           title="整球重新標記"
-          sub="保留原本的，另外開一份來改"
           @click="act(() => workstation.actions.execute('correction.create'))"
           ><template #trail><Pencil :size="16" aria-hidden="true" /></template
         ></UiRow>

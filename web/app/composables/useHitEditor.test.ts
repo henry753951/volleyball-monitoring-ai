@@ -88,10 +88,10 @@ describe('one-step changes of a hit', () => {
 
   it('adds and deletes, and offers to take a deletion back', async () => {
     const it = editor()
-    it.open({ about: 'new', frame: 30, trackId: 2, ...place })
-    await it.add(30, 'set', 2)
+    it.open({ about: 'person', trackId: 2, ...place })
+    const added = await it.add(30, 'set', 2)
     expect(operations()[0]).toMatchObject([{ op: 'add_contact', frame_index: '30', track_id: 2 }])
-    expect(it.target.value).toMatchObject({ about: 'hit' })
+    expect(it.target.value).toMatchObject({ about: 'hit', hitId: added })
     it.open({ about: 'hit', hitId: 'b', ...place })
     await it.remove()
     expect(it.notify).toHaveBeenLastCalledWith(expect.objectContaining({ undo: true }))

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useRafFn, useThrottleFn } from '@vueuse/core'
+import { useEventListener, useRafFn, useThrottleFn } from '@vueuse/core'
 import { Eye, EyeOff, LoaderCircle } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import {
@@ -93,8 +93,9 @@ import { ballEventRepairNotice } from '~/utils/annotationBallEventRepairNotice'
 import { resolveAnnotationRouteRally } from '~/utils/annotationRouteSelection'
 import { inkOn } from '~/lib/shirtColors'
 import { hitColor } from '~/utils/hitColors'
-import { markedHits, seenPeople, type MarkedHit } from '~/utils/markedHits'
+import { markedHits, seenPeople, type HitKind, type MarkedHit } from '~/utils/markedHits'
 import { pointReasons } from '~/utils/pointReason'
+import { rallyStories } from '~/utils/rallyStory'
 import {
   captureTimeInTimelineRanges,
   liveMediaBackend,
@@ -1078,14 +1079,35 @@ function openWaiting() {
   else void goToHit(hit)
 }
 watch(rallyReplay, openWaiting, { flush: 'post' })
-function openTimelineTime(value: Place & { captureTimeUs: string }) {
-  if (!rallyReplay.value || !editorSelectedAnalysisRunId.value) return
-  pausePlayback()
-  const frame = frameAt(value.captureTimeUs)
-  if (frame === null) return
-  void seekTimeline(value.captureTimeUs)
-  hitEditor.open({ about: 'new', frame, trackId: null, x: value.x, y: value.y })
+/** What most often comes after what. */
+const FOLLOWS: Record<HitKind, HitKind> = {
+  serve: 'receive',
+  receive: 'set',
+  set: 'spike',
+  spike: 'receive',
+  block: 'receive',
 }
+const SAME_HIT_FRAMES = 3
+/** Adds a hit at the picture on screen; its window opens for whatever the guess got wrong. */
+async function addHit() {
+  const frame = frameNow.value
+  if (frame < 0 || !editorSelectedAnalysisRunId.value) return
+  pausePlayback()
+  const there = shownHits.value.find(hit => Math.abs(hit.frame - frame) < SAME_HIT_FRAMES)
+  if (there) return goToHit(there)
+  const before = shownHits.value.findLast(hit => hit.frame < frame)
+  const id = await hitEditor.add(frame, before ? FOLLOWS[before.kind ?? 'receive'] : 'serve', null)
+  const hit = shownHits.value.find(item => item.id === id)
+  if (hit) await goToHit(hit)
+}
+useEventListener('keydown', event => {
+  const typing =
+    event.target instanceof HTMLElement && event.target.closest('input, textarea, select')
+  if (event.key.toLowerCase() !== 'n' || typing || event.repeat || marksByHand.value) return
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  event.preventDefault()
+  void addHit()
+})
 /** Shows a hit and its window beside its dot. */
 async function goToHit(hit: MarkedHit) {
   pausePlayback()
@@ -1170,6 +1192,14 @@ watch(
 
 /* What every point is based on, and whether the landing of the ball tells the same. */
 const analytics = useCoachAnalytics(matchId, { profile: 'summary', refreshIntervalMs: 15_000 })
+const stories = computed(
+  () =>
+    new Map(
+      (coach.data.value ? rallyStories(coach.data.value.match, analytics.data.value) : []).map(
+        story => [story.rallyId, story],
+      ),
+    ),
+)
 const checks = usePointChecks(computed(() => coach.data.value?.match ?? null))
 const reasons = computed(() =>
   coach.data.value ? pointReasons(coach.data.value.match, analytics.data.value) : new Map(),
@@ -1242,7 +1272,7 @@ const displayedTimelineSegments = computed(() => {
       : []
   })
   return timelineSegments.value.map(segment =>
-    segment.id === rallyId ? { ...segment, points, takesHits: true } : segment,
+    segment.id === rallyId ? { ...segment, points } : segment,
   )
 })
 const timelineCurrentMaskSelected = computed(
@@ -3132,7 +3162,7 @@ onBeforeUnmount(() => {
       </UiResizablePanel>
       <UiResizableHandle id="annotation-inspector-handle" />
       <UiResizablePanel id="annotation-inspector" :default-size="22" :min-size="18" :max-size="45">
-        <AnnotatePointRoute
+        <AnnotatePointList
           ref="matchInspector"
           :teams="coach.data.value?.match.teams ?? []"
           :colors="matchKits"
@@ -3140,6 +3170,7 @@ onBeforeUnmount(() => {
           :drafts="annotationDrafts"
           :sets="coach.data.value?.match.sets ?? []"
           :selected-rally-id="selectedRallyId"
+          :stories="stories"
           :reasons="reasons"
           :checks="checks"
           :unnamed="unnamed"
@@ -3164,10 +3195,9 @@ onBeforeUnmount(() => {
             : playbackMode === 'active_live' && descriptor?.mode === 'live'
         "
         :live-available="Boolean(liveTarget || omeDirectPlaybackAvailable)"
-        :terminal-label="playbackMode === 'ended_live' ? 'END' : null"
         :context-title="activeContextTitle"
-        :context-hits="activeContextHits"
-        :context-duration="formatDuration(activeContextDuration)"
+        :hits-available="editorMappingAvailable && Boolean(rallyReplay)"
+        :cut-available="Boolean(visualPlayhead) && !segmentManagement.cutPending.value"
         :context-state="
           selectedSubmissionPending || correctionSubmitting
             ? '等待伺服器確認'
@@ -3196,6 +3226,9 @@ onBeforeUnmount(() => {
           nextSegment: formatBindingForDisplay(shiftedHotkeyBinding(bindings.key_point_next)),
         }"
         @focus-cursor="focusTimelineCursor"
+        @add-hit="addHit"
+        @edit-hits="editHits"
+        @set-cut="moveCut"
       />
       <DvrTimelineDock
         ref="timelineDock"
@@ -3231,7 +3264,6 @@ onBeforeUnmount(() => {
         @scale-change="timelineScale = $event"
         @view-change="rememberTimelineViewport"
         @open-hit="openTimelineHit"
-        @open-time="openTimelineTime"
       >
         <template #selected-point-editor>
           <AnnotationSelectedKeyPointEditor
@@ -3251,12 +3283,8 @@ onBeforeUnmount(() => {
         :rally="selectedCorrectionDraft ? null : (selectedSubmittedRally ?? null)"
         :rallies="visibleSubmittedRallies"
         :teams="coach.data.value?.match.teams ?? []"
-        :duration="formatDuration(activeContextDuration)"
-        :cursor-available="Boolean(visualPlayhead)"
-        :hits-available="editorMappingAvailable"
-        @set-cut="moveCut"
         :checks="checks"
-        @hits="editHits"
+        :reasons="reasons"
         @look="lookAt"
         @manual="manualMode = true"
       />

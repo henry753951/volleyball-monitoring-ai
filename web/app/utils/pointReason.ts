@@ -48,20 +48,19 @@ export function pointReasons(
   /** What the start of the next rally tells about who served it. */
   function nextServe(index: number) {
     const next = rallies[index + 1]
-    if (!next) return { text: '後面沒有下一球可以看', team: null }
+    if (!next) return { text: '最後一球', team: null }
     const newSet = next.display_set_number !== rallies[index]!.display_set_number
-    if (newSet) return { text: '這是這一局的最後一球，下一局的發球不能算', team: null }
+    if (newSet) return { text: '本局最後一球', team: null }
     if (next.submission.analysis?.status !== 'completed')
       return { text: '下一球還沒分析完', team: null }
-    if (start(next) - end(rallies[index]!) > MAX_GAP_US)
-      return { text: '下一球隔太久，中間可能漏了球', team: null }
+    if (start(next) - end(rallies[index]!) > MAX_GAP_US) return { text: '下一球隔太久', team: null }
     const first = hits.get(next.id)?.[0]
     if (!first) return { text: '下一球沒抓到擊球', team: null }
     const team = name(first.team_id)
-    if (!team) return { text: '下一球看不出是哪邊發球', team: null }
+    if (!team) return { text: '看不出誰發下一球', team: null }
     return first.action_key === 'serve'
       ? { text: `下一球由 ${team} 發球`, team }
-      : { text: `下一球是 ${team} 接發，發球的是對面`, team: null }
+      : { text: `下一球 ${team} 接發`, team: null }
   }
   function ending(rallyId: string, winner: string | null) {
     const own = hits.get(rallyId) ?? []
@@ -69,11 +68,11 @@ export function pointReasons(
     if (at >= 0) {
       const what = own[at]!.action_key === 'serve' ? '發球' : '殺球'
       const touched = own.slice(at + 1).some(hit => hit.team_id && hit.team_id !== own[at]!.team_id)
-      return `${winner ?? ''} ${what}後，${touched ? '對方碰到但沒接起來' : '對方沒碰到球'}`.trim()
+      return `${winner ?? ''} ${what}後，${touched ? '對方沒接起來' : '對方沒碰到球'}`.trim()
     }
     const last = own.findLast(hit => hit.team_id)
-    if (last?.outcome === 'lost' && last.action_key === 'serve') return '對方發球後沒有過去或出界'
-    if (last?.outcome === 'lost' && last.action_key === 'spike') return '對方殺球出界或掛網'
+    if (last?.outcome === 'lost' && last.action_key === 'serve') return '對方發球失誤'
+    if (last?.outcome === 'lost' && last.action_key === 'spike') return '對方殺球失誤'
     return null
   }
 
@@ -83,39 +82,22 @@ export function pointReasons(
       const how = ending(rally.id, winner)
       const reason = (who: string, short: string): PointReason => ({ who, how, short })
       if (rally.point_by_hand)
-        return [
-          rally.id,
-          winner
-            ? reason(`人工指定 ${winner} 得分`, '人工指定')
-            : reason('人工指定這球沒人得分', '人工指定沒人得分'),
-        ]
+        return [rally.id, winner ? reason('人工指定', '人工指定') : reason('人工指定', '人工指定')]
       const next = nextServe(index)
       if (!winner) {
         if (rally.submission.analysis?.status !== 'completed')
-          return [rally.id, reason('這球還沒分析完', '這球還沒分析完')]
+          return [rally.id, reason('還沒分析完', '還沒分析完')]
         return [rally.id, reason(`看不出誰得分：${next.text}`, next.text)]
       }
       switch (rally.scoring_basis) {
         case 'next_serve':
-          return [rally.id, reason(`${next.text}，得分的隊發下一球`, next.text)]
+          return [rally.id, reason(next.text, next.text)]
         case 'set_point':
-          return [
-            rally.id,
-            reason(
-              `打完這球就換邊，當時只有 ${winner} 再一分就贏這局`,
-              `局末，只有 ${winner} 差一分`,
-            ),
-          ]
+          return [rally.id, reason(`${winner} 局點，打完換邊`, `${winner} 局點，打完換邊`)]
         case 'team_activity':
-          return [
-            rally.id,
-            reason(
-              `${next.text}，所以改看球員反應：球落地後是 ${winner} 在慶祝`,
-              `${winner} 在慶祝（${next.text}）`,
-            ),
-          ]
+          return [rally.id, reason(`${winner} 在慶祝`, `${winner} 在慶祝`)]
         default:
-          return [rally.id, reason(`人工標記 ${winner} 得分`, '人工標記')]
+          return [rally.id, reason('人工標記', '人工標記')]
       }
     }),
   )
