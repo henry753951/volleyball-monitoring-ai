@@ -266,7 +266,8 @@ export function buildCanonicalClipFfmpegArgs(
     '-map',
     '0:a?',
     '-vf',
-    `trim=start_frame=${selection.sourceStartFrame}:end_frame=${selection.sourceEndFrameExclusive},setpts=PTS-STARTPTS${
+    // Equal or swapped times in the film are moved apart; the encoder would mix up the frames.
+    `trim=start_frame=${selection.sourceStartFrame}:end_frame=${selection.sourceEndFrameExclusive},setpts='if(isnan(PREV_OUTPTS),0,max(PTS-STARTPTS,PREV_OUTPTS+1))'${
       // Cameras of Sony label the same curve as xvYCC, and Safari then shows a black picture.
       transfer === 'iec61966-2-4' ? ',setparams=color_trc=bt709' : ''
     }`,
@@ -340,11 +341,14 @@ export function parseCanonicalClipProbe(
         throw new Error(`canonical output frame ${index} has invalid duration`)
       }
     }
-    const durationPts =
+    let durationPts =
       nextPts === undefined
         ? (packetDuration ??
           (parsed.streamEndPtsExclusive === undefined ? 0n : parsed.streamEndPtsExclusive - pts))
         : nextPts - pts
+    // With a variable frame rate the stream can end right where its last frame starts.
+    if (nextPts === undefined && packetDuration === undefined && durationPts <= 0n && index > 0)
+      durationPts = pts - framePts[index - 1]!
     if (durationPts <= 0n) throw new Error(`canonical output frame ${index} has invalid timing`)
     if (
       nextPts === undefined &&

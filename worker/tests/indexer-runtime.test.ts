@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { JobWithMetadata } from 'pg-boss'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { FfprobeError } from '../src/media/ffprobe.js'
 import { mediaIndexerConfig } from '../src/media/runtime-config.js'
 import {
   MediaIndexerRuntime,
@@ -292,6 +293,36 @@ describe('media indexer runtime kernel', () => {
       heartbeatSeconds: 60,
       notify: true,
     })
+  })
+
+  it('gives a piece up for its own faults only, never for an outage around it', async () => {
+    const named = (name: string, code: string) => Object.assign(new Error('failed'), { name, code })
+    for (const error of [
+      new FfprobeError('TIMEOUT', 'timeout'),
+      new FfprobeError('INVALID_PROBE', 'invalid probe'),
+      named('PrismaIngestRepositoryError', 'TIMELINE_CONFLICT'),
+    ]) {
+      const fail = async () => {
+        throw error
+      }
+      await expect(processMediaIngestJobs([job()], fail)).rejects.toBe(error)
+      await expect(
+        processMediaIngestJobs([job(envelope(), session, 5, 5)], fail),
+      ).resolves.toMatchObject([
+        { status: 'deadletter', output: { code: 'PERMANENT_FAILURE', causeCode: error.code } },
+      ])
+    }
+    for (const error of [
+      new FfprobeError('CANCELLED', 'cancelled'),
+      named('MinioObjectStoreError', 'TIMEOUT'),
+      named('PrismaIngestRepositoryError', 'DATABASE_FAILURE'),
+    ]) {
+      await expect(
+        processMediaIngestJobs([job(envelope(), session, 5, 5)], async () => {
+          throw error
+        }),
+      ).rejects.toBe(error)
+    }
   })
 
   it('only queues finalized files after their size and mtime are stable', async () => {

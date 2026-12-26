@@ -7,6 +7,7 @@ import {
 import {
   claimDrainingMediaSourceWork,
   claimMediaSourceWork,
+  finalizeMediaSourceIfDrained,
   listCompletedMediaSpoolCandidates,
   recordPermanentMediaIngestFailure,
   recordMediaSourceRelayError,
@@ -151,5 +152,91 @@ describe('recordMediaSourceRelayError', () => {
         where: { id: 'work-id', leaseOwner: 'worker-a', status: 'RUNNING' },
       },
     ])
+  })
+})
+
+describe('finalizeMediaSourceIfDrained', () => {
+  type Update = { data: Record<string, unknown> }
+
+  function draining(input: { expected: number; ready: number; pending?: number; codes: string[] }) {
+    const captures: Update[] = []
+    const works: Update[] = []
+    const programs: Update[] = []
+    const events: unknown[] = []
+    const program =
+      input.ready + (input.pending ?? 0) > 0
+        ? { id: 'program-1', liveEdgeUs: 60_477_000n, durationUs: 60_477_000n }
+        : null
+    const record = (list: Update[]) => async (update: Update) => {
+      list.push(update)
+      return {}
+    }
+    const tx = {
+      $queryRaw: async () => [],
+      captureEpoch: { updateMany: async () => ({ count: 1 }) },
+      captureSession: {
+        findUnique: async () => ({
+          id: 'capture-1',
+          completionExpectedSegments: input.expected,
+          programs: program ? [program] : [],
+          sourceDurationUs: 75_017_000n,
+          sourceKind: 'local_mp4',
+          status: 'STOPPING',
+        }),
+        update: record(captures),
+      },
+      dvrProgram: { update: record(programs), updateMany: record(programs) },
+      dvrSegment: {
+        count: async ({ where }: { where: { readyAt: unknown } }) =>
+          where.readyAt === null ? (input.pending ?? 0) : input.ready,
+      },
+      mediaIngestFailure: {
+        count: async () => input.codes.length,
+        findFirst: async () => (input.codes[0] ? { code: input.codes[0] } : null),
+      },
+      mediaSourceWork: {
+        findUnique: async () => ({ id: 'work-1', captureSessionId: 'capture-1' }),
+        update: record(works),
+      },
+      outboxEvent: {
+        upsert: async (event: unknown) => {
+          events.push(event)
+        },
+      },
+    }
+    const database = { $transaction: (run: (client: unknown) => unknown) => run(tx) }
+    return {
+      captures,
+      events,
+      finalize: () => finalizeMediaSourceIfDrained(database as never, 'work-1'),
+      programs,
+      works,
+    }
+  }
+
+  it('finishes the film without the piece that failed for good', async () => {
+    const film = draining({ expected: 5, ready: 4, codes: ['INVALID_SAMPLE_TIMING'] })
+    await expect(film.finalize()).resolves.toBe(true)
+    expect(film.captures).toMatchObject([{ data: { status: 'FINISHED' } }])
+    expect(film.works).toMatchObject([{ data: { status: 'COMPLETED' } }])
+    expect(film.events).toHaveLength(1)
+  })
+
+  it('waits for pieces that are neither ready nor given up', async () => {
+    const missing = draining({ expected: 5, ready: 3, codes: ['INVALID_SAMPLE_TIMING'] })
+    await expect(missing.finalize()).resolves.toBe(false)
+    const uploading = draining({ expected: 2, ready: 1, pending: 1, codes: ['TIMEOUT'] })
+    await expect(uploading.finalize()).resolves.toBe(false)
+    expect([...missing.captures, ...uploading.captures]).toEqual([])
+  })
+
+  it('fails the film with the reason when no piece could be read', async () => {
+    const film = draining({ expected: 2, ready: 0, codes: ['NO_VIDEO_SAMPLES', 'TIMEOUT'] })
+    await expect(film.finalize()).resolves.toBe(true)
+    expect(film.captures).toMatchObject([{ data: { status: 'FAILED', health: 'OFFLINE' } }])
+    expect(film.works).toMatchObject([
+      { data: { status: 'FAILED', lastErrorCode: 'NO_VIDEO_SAMPLES' } },
+    ])
+    expect(film.events).toEqual([])
   })
 })

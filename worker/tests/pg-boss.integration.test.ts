@@ -101,7 +101,7 @@ integration('pg-boss media runtime integration', () => {
     }
   })
 
-  it('dead-letters permanent failures and preserves the failed source sentinel', async () => {
+  it('dead-letters permanent failures and settles the job so that it holds up nothing', async () => {
     const runtime = createPgBossMediaRuntime(isolatedDatabaseUrl, async () => {
       throw new PermanentMediaIngestError('PERMANENT_FAILURE')
     })
@@ -120,17 +120,19 @@ integration('pg-boss media runtime integration', () => {
         code: 'PERMANENT_FAILURE',
       })
       expect((deadLetter.data as { sourceQueue?: string }).sourceQueue).toBe(MEDIA_INGEST_QUEUE)
-      expect((await runtime.boss.getJobById(MEDIA_INGEST_QUEUE, sourceId))?.state).toBe('failed')
+      expect((await runtime.boss.getJobById(MEDIA_INGEST_QUEUE, sourceId))?.state).not.toBe(
+        'failed',
+      )
     } finally {
       await runtime.stop()
     }
   })
 
-  it('quarantines failed-key successors without starving an independent capture', async () => {
+  it('goes on with the later pieces of a film and with other films after a piece failed', async () => {
     const failedCapture = '00000000-0000-4000-8000-0000000000d1'
     const independentCapture = '00000000-0000-4000-8000-0000000000d2'
     const runtime = createPgBossMediaRuntime(isolatedDatabaseUrl, async item => {
-      if (item.captureSessionId === failedCapture) {
+      if (item.captureSessionId === failedCapture && item.sourceOrder === '1') {
         throw new PermanentMediaIngestError('PERMANENT_FAILURE')
       }
     })
@@ -153,8 +155,8 @@ integration('pg-boss media runtime integration', () => {
           runtime.boss.getJobById(MEDIA_INGEST_QUEUE, successorId),
           runtime.boss.getJobById(MEDIA_INGEST_QUEUE, independentId),
         ])
-        return failed?.state === 'failed' &&
-          successor?.state === 'cancelled' &&
+        return failed?.state === 'completed' &&
+          successor?.state === 'completed' &&
           independent?.state === 'completed'
           ? true
           : null
@@ -163,6 +165,38 @@ integration('pg-boss media runtime integration', () => {
       await runtime.stop()
     }
   })
+
+  it('does not let a piece that waits for its next try hold up other films', async () => {
+    const waitingCapture = '00000000-0000-4000-8000-0000000000e1'
+    const otherCapture = '00000000-0000-4000-8000-0000000000e2'
+    const seen: string[] = []
+    const runtime = createPgBossMediaRuntime(isolatedDatabaseUrl, async item => {
+      seen.push(`${item.captureSessionId}:${item.sourceOrder}`)
+      if (seen.length <= 2) throw new Error('storage unavailable')
+    })
+    await runtime.start()
+
+    try {
+      await runtime.send(envelope(waitingCapture, '1'))
+      await runtime.send(envelope(waitingCapture, '2', '00000000-0000-4000-8000-0000000000e3'))
+      // The second try has failed as well: the next one is some four seconds away.
+      await eventually(async () => (seen.length === 2 ? true : null))
+      await runtime.send(envelope(waitingCapture, '3', '00000000-0000-4000-8000-0000000000e4'))
+      await runtime.send(envelope(otherCapture, '1', '00000000-0000-4000-8000-0000000000e5'))
+
+      await eventually(async () => (seen.length === 6 ? true : null), 20_000)
+      expect(seen).toEqual([
+        `${waitingCapture}:1`,
+        `${waitingCapture}:1`,
+        `${otherCapture}:1`,
+        `${waitingCapture}:1`,
+        `${waitingCapture}:2`,
+        `${waitingCapture}:3`,
+      ])
+    } finally {
+      await runtime.stop()
+    }
+  }, 30_000)
 
   it('keeps same-capture jobs FIFO while accepting an independent capture', async () => {
     const order: string[] = []

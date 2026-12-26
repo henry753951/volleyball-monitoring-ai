@@ -19,6 +19,11 @@ export type FinalizedRecordingInput = {
 
 const RECORDING_EXTENSIONS = new Set(['.mp4', '.m4s', '.fmp4'])
 
+/** Tried again within the retries of the job, then given up for good. */
+function unreadableRecording(code: 'RECORDING_MISSING' | 'RECORDING_EMPTY', message: string) {
+  return Object.assign(new Error(message), { code, permanent: true, retryable: true })
+}
+
 export function validateCaptureSessionId(captureSessionId: string): string {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(captureSessionId)) {
     throw new Error('invalid capture session id')
@@ -64,7 +69,11 @@ export async function parseFinalizedRecording(
   }
 
   const trustedRoot = await realpath(input.spoolRoot)
-  const trustedPath = await realpath(resolve(trustedRoot, input.candidate))
+  const trustedPath = await realpath(resolve(trustedRoot, input.candidate)).catch(error => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+      throw unreadableRecording('RECORDING_MISSING', 'recording is missing')
+    throw error
+  })
   const relativePath = relative(trustedRoot, trustedPath)
   if (
     !relativePath ||
@@ -81,7 +90,7 @@ export async function parseFinalizedRecording(
 
   const metadata = await stat(trustedPath, { bigint: true })
   if (!metadata.isFile()) throw new Error('recording is not a file')
-  if (metadata.size <= 0n) throw new Error('recording is empty')
+  if (metadata.size <= 0n) throw unreadableRecording('RECORDING_EMPTY', 'recording is empty')
 
   return {
     captureSessionId: input.captureSessionId,

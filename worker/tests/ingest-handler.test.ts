@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   ingestEnvelope,
   probeSamples,
+  probeTimeoutMs,
   projectPlaybackFragmentRanges,
   projectPlaybackFragments,
   type HandlerDeps,
@@ -90,18 +91,82 @@ it('rejects extra ranges after the scanner has grouped audio tails by video GOP'
     ),
   ).toBeUndefined()
 })
-it('rejects malformed adjacent PTS before deriving duration', () => {
-  expect(() =>
-    probeSamples([
-      { media_type: 'video', pts: '1890', pkt_duration: '3000' },
-      { media_type: 'video', pkt_duration: '3000' },
-    ]),
-  ).toThrow()
-})
-it('rejects malformed final packet duration deterministically', () => {
+it('refuses media whose frames have no time at all', () => {
+  expect(() => probeSamples([{ media_type: 'video', pkt_duration: '3000' }], 3000n)).toThrow(
+    'Finalized media sample timing is invalid.',
+  )
   expect(() =>
     probeSamples([{ media_type: 'video', pts: '1890', pkt_duration: 'not-a-duration' }]),
   ).toThrow('Finalized media sample timing is invalid.')
+})
+it('gives the last frame its usual length when the stream ends where that frame starts', () => {
+  // The end of a phone film with a variable frame rate, as uploaded on 2026-12-25.
+  const samples = probeSamples(
+    [1307070, 1307790, 1308510, 1310040].map(pts => ({ media_type: 'video', pts: String(pts) })),
+    1310040n,
+    { num: 1n, den: 90_000n },
+  )
+  expect(samples.map(sample => sample.durationPts)).toEqual([720n, 720n, 1530n, 720n])
+})
+it('puts equal, swapped and missing times in order without losing a frame', () => {
+  const timeBase = { num: 1n, den: 90_000n }
+  const read = (times: (string | undefined)[]) =>
+    probeSamples(
+      times.map((pts, index) => ({
+        media_type: 'video',
+        ...(pts === undefined ? {} : { pts }),
+        key_frame: index === 0 ? 1 : 0,
+      })),
+      18000n,
+      timeBase,
+    )
+  const pts = (times: (string | undefined)[]) => read(times).map(sample => sample.sourcePts)
+  expect(pts(['0', '3000', '3000', '9000', '12000', '15000'])).toEqual([
+    0n,
+    3000n,
+    3001n,
+    9000n,
+    12000n,
+    15000n,
+  ])
+  expect(pts(['0', '6000', '3000', '9000', '12000', '15000'])).toEqual([
+    0n,
+    3000n,
+    6000n,
+    9000n,
+    12000n,
+    15000n,
+  ])
+  expect(pts([undefined, '3000', undefined, '9000', '12000', '15000'])).toEqual([
+    0n,
+    3000n,
+    6000n,
+    9000n,
+    12000n,
+    15000n,
+  ])
+  const repaired = read(['0', '3000', '3000', '2000', '12000', '15000'])
+  expect(repaired.map(sample => sample.keyframe)).toEqual([true, false, false, false, false, false])
+  for (const [index, sample] of repaired.entries()) {
+    expect(sample.durationPts).toBeGreaterThan(0n)
+    if (index > 0) {
+      const previous = repaired[index - 1]!
+      expect(sample.sourcePts).toBe(previous.sourcePts + previous.durationPts)
+    }
+  }
+})
+it('keeps two frames a whole microsecond apart on a finer clock', () => {
+  const samples = probeSamples(
+    ['0', '0', '400000'].map(pts => ({ media_type: 'video', pts })),
+    800000n,
+    { num: 1n, den: 10_000_000n },
+  )
+  expect(samples.map(sample => sample.sourcePts)).toEqual([0n, 10n, 400000n])
+})
+it('gives a big piece more time to be probed, within the time of the job', () => {
+  expect(probeTimeoutMs(38_557_575n)).toBe(60_000)
+  expect(probeTimeoutMs(160_247_978n)).toBe(160_247)
+  expect(probeTimeoutMs(8_000_000_000n)).toBe(240_000)
 })
 it('derives a missing finalized fMP4 tail duration from the video stream end', () => {
   expect(
@@ -117,10 +182,10 @@ it('derives a missing finalized fMP4 tail duration from the video stream end', (
     { sourcePts: 1500n, durationPts: 1503n, keyframe: false },
   ])
 })
-it('fails closed when packet duration conflicts with the video stream end', () => {
-  expect(() =>
+it('takes the length the last frame gives itself when the stream end differs by a tick', () => {
+  expect(
     probeSamples([{ media_type: 'video', pts: '0', pkt_duration: '1000', key_frame: 1 }], 1001n),
-  ).toThrow('Finalized media sample timing is invalid.')
+  ).toEqual([{ sourcePts: 0n, durationPts: 1000n, keyframe: true }])
 })
 
 afterEach(async () => {
@@ -330,5 +395,22 @@ describe('repository-native finalized ingest handler', () => {
     await expect(ingestEnvelope(envelope, deps)).rejects.toThrow('sample timing is invalid')
     expect(reserved).toBe(false)
     expect(readSource).toBe(false)
+  })
+
+  it('names a recording that is gone or empty, so that it can be given up', async () => {
+    const { spoolRoot, envelope } = await fixture()
+    const path = join(spoolRoot, envelope.candidate)
+    await writeFile(path, '')
+    await expect(ingestEnvelope(envelope, { spoolRoot } as HandlerDeps)).rejects.toMatchObject({
+      code: 'RECORDING_EMPTY',
+      permanent: true,
+      retryable: true,
+    })
+    await rm(path)
+    await expect(ingestEnvelope(envelope, { spoolRoot } as HandlerDeps)).rejects.toMatchObject({
+      code: 'RECORDING_MISSING',
+      permanent: true,
+      retryable: true,
+    })
   })
 })

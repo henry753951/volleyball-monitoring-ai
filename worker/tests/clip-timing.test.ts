@@ -270,7 +270,10 @@ describe('canonical clip timing', () => {
       sourceStartOffsetUs: 100_000n,
       durationUs: 200_000n,
     })
-    expect(args).toContain('trim=start_frame=3:end_frame=9,setpts=PTS-STARTPTS')
+    // Equal times in the film stay apart in the clip.
+    expect(args).toContain(
+      "trim=start_frame=3:end_frame=9,setpts='if(isnan(PREV_OUTPTS),0,max(PTS-STARTPTS,PREV_OUTPTS+1))'",
+    )
     expect(args).toContain('passthrough')
     expect(args).not.toContain('-r')
     expect(args).not.toContain('-ss')
@@ -319,6 +322,28 @@ describe('canonical clip timing', () => {
     expect(() => parseCanonicalClipProbe(payload, 4, { fpsNum: 30, fpsDen: 1 })).toThrow(
       'frame count mismatch',
     )
+  })
+
+  it('accepts a clip whose stream ends where its last frame starts', () => {
+    const video = parseCanonicalClipProbe(
+      {
+        streams: [
+          {
+            codec_type: 'video',
+            width: 1920,
+            height: 1080,
+            avg_frame_rate: '120/1',
+            time_base: '1/90000',
+            start_pts: '0',
+            duration_ts: '2250',
+          },
+        ],
+        frames: ['0', '720', '2250'].map(pts => ({ media_type: 'video', pts })),
+      },
+      3,
+      { fpsNum: 120, fpsDen: 1 },
+    )
+    expect(video.frames.map(frame => frame.durationPts)).toEqual([720n, 1530n, 1530n])
   })
 
   it('derives a missing final packet duration from the exact stream end', () => {

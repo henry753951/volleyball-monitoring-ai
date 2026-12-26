@@ -25,6 +25,13 @@ import type {
 
 const SIGNED_DECIMAL = /^(?:0|-[1-9][0-9]*|[1-9][0-9]*)$/
 const POSITIVE_DECIMAL = /^[1-9][0-9]*$/
+/** A film with few keyframes comes in long pieces; their frame list is long as well. */
+const PROBE_MAX_OUTPUT_BYTES = 32_000_000
+
+/** Every frame gets decoded: a big piece needs longer, within the 300 s the job may take. */
+export function probeTimeoutMs(byteLength: bigint): number {
+  return Math.min(240_000, Math.max(60_000, Number(byteLength / 1_000n)))
+}
 
 export type ProbeResult = {
   frames: FfprobeFrame[]
@@ -78,61 +85,110 @@ function deterministicProbeError(
   })
 }
 
-export function probeSamples(frames: readonly FfprobeFrame[], streamEndPtsExclusive?: bigint) {
+function invalidSampleTiming(): Error {
+  return deterministicProbeError(
+    'INVALID_SAMPLE_TIMING',
+    'Finalized media sample timing is invalid.',
+  )
+}
+
+/** Shortest step two samples may be apart: later steps tell them apart by whole microseconds. */
+function shortestStepPts(timeBase: Rational): bigint {
+  const ticksPerSecond = timeBase.den
+  const microseconds = timeBase.num * 1_000_000n
+  return (ticksPerSecond + microseconds - 1n) / microseconds
+}
+
+/** The usual distance between two frames, for the places where the file does not tell it. */
+function usualFrameDurationPts(
+  times: readonly (bigint | null)[],
+  packetDurations: readonly (bigint | null)[],
+): bigint | null {
+  const known = times.filter(time => time !== null).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  const steps = known
+    .slice(1)
+    .map((time, index) => time - known[index]!)
+    .filter(step => step > 0n)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  return steps[steps.length >> 1] ?? packetDurations.find(duration => duration !== null) ?? null
+}
+
+/**
+ * Films joined from several clips or with a variable frame rate carry missing, equal or swapped
+ * times. Every frame keeps its place, because clips count decoded frames; only the times are
+ * filled in, put in order and moved apart. Healthy times come back unchanged.
+ */
+function increasingSampleTimes(
+  times: readonly (bigint | null)[],
+  usualDuration: bigint | null,
+  shortestStep: bigint,
+): bigint[] {
+  const firstKnown = times.findIndex(time => time !== null)
+  if (firstKnown < 0) throw invalidSampleTiming()
+  const filled: bigint[] = []
+  for (const [index, time] of times.entries()) {
+    if (time !== null) {
+      filled.push(time)
+      continue
+    }
+    if (usualDuration === null) throw invalidSampleTiming()
+    filled.push(
+      index < firstKnown
+        ? times[firstKnown]! - usualDuration * BigInt(firstKnown - index)
+        : filled[index - 1]! + usualDuration,
+    )
+  }
+  const ordered = filled.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  for (let index = 1; index < ordered.length; index += 1) {
+    const earliest = ordered[index - 1]! + shortestStep
+    if (ordered[index]! < earliest) ordered[index] = earliest
+  }
+  return ordered
+}
+
+export function probeSamples(
+  frames: readonly FfprobeFrame[],
+  streamEndPtsExclusive?: bigint,
+  timeBase: Rational = { num: 1n, den: 1n },
+) {
   const videoFrames = frames.filter(frame => frame.media_type === 'video')
   if (videoFrames.length === 0) {
     throw deterministicProbeError('NO_VIDEO_SAMPLES', 'Finalized media has no video samples.')
   }
-  const normalized = videoFrames.map(frame => {
-    if (
-      frame.pts === undefined ||
-      !SIGNED_DECIMAL.test(frame.pts) ||
-      (frame.key_frame !== undefined && frame.key_frame !== 0 && frame.key_frame !== 1)
-    ) {
-      throw deterministicProbeError(
-        'INVALID_SAMPLE_TIMING',
-        'Finalized media sample timing is invalid.',
-      )
-    }
-    return {
-      sourcePts: BigInt(frame.pts),
-      keyframe: frame.key_frame === 1,
-      packetDuration: frame.pkt_duration,
-    }
-  })
-  return normalized.map((frame, index) => {
-    const next = normalized[index + 1]
-    const packetDuration =
-      frame.packetDuration !== undefined && POSITIVE_DECIMAL.test(frame.packetDuration)
-        ? BigInt(frame.packetDuration)
-        : null
-    const durationPts = next
-      ? next.sourcePts - frame.sourcePts
-      : (packetDuration ??
-        (streamEndPtsExclusive === undefined ? 0n : streamEndPtsExclusive - frame.sourcePts))
-    if (durationPts <= 0n) {
-      throw deterministicProbeError(
-        'INVALID_SAMPLE_TIMING',
-        'Finalized media sample timing is invalid.',
-      )
-    }
-    if (
-      !next &&
-      packetDuration !== null &&
-      streamEndPtsExclusive !== undefined &&
-      frame.sourcePts + packetDuration !== streamEndPtsExclusive
-    ) {
-      throw deterministicProbeError(
-        'INVALID_SAMPLE_TIMING',
-        'Finalized media sample timing is invalid.',
-      )
-    }
-    return {
-      sourcePts: frame.sourcePts,
-      durationPts,
-      keyframe: frame.keyframe,
-    }
-  })
+  if (
+    videoFrames.some(
+      frame => frame.key_frame !== undefined && frame.key_frame !== 0 && frame.key_frame !== 1,
+    )
+  )
+    throw invalidSampleTiming()
+
+  const shortestStep = shortestStepPts(timeBase)
+  const packetDurations = videoFrames.map(frame =>
+    frame.pkt_duration !== undefined && POSITIVE_DECIMAL.test(frame.pkt_duration)
+      ? BigInt(frame.pkt_duration)
+      : null,
+  )
+  const reportedTimes = videoFrames.map(frame =>
+    frame.pts !== undefined && SIGNED_DECIMAL.test(frame.pts) ? BigInt(frame.pts) : null,
+  )
+  const usualDuration = usualFrameDurationPts(reportedTimes, packetDurations)
+  const times = increasingSampleTimes(reportedTimes, usualDuration, shortestStep)
+
+  // The container's own end can lie at or before the start of the last frame when the distance
+  // between frames varies, so it only counts when it leaves that frame a real length.
+  const lastTime = times.at(-1)!
+  const lastDuration = [
+    packetDurations.at(-1)!,
+    streamEndPtsExclusive === undefined ? null : streamEndPtsExclusive - lastTime,
+    usualDuration,
+  ].find(duration => duration !== null && duration >= shortestStep)
+  if (lastDuration === undefined || lastDuration === null) throw invalidSampleTiming()
+
+  return videoFrames.map((frame, index) => ({
+    sourcePts: times[index]!,
+    durationPts: index + 1 < times.length ? times[index + 1]! - times[index]! : lastDuration,
+    keyframe: frame.key_frame === 1,
+  }))
 }
 
 /**
@@ -246,8 +302,16 @@ export async function ingestEnvelope(
     finalized: true,
   })
   const probe = deps.probe ?? runFfprobe
-  const probeResult = await probe(recording.trustedPath, signal ? { signal } : {})
-  const samples = probeSamples(probeResult.frames, probeResult.streamEndPtsExclusive)
+  const probeResult = await probe(recording.trustedPath, {
+    timeoutMs: probeTimeoutMs(recording.byteLength),
+    maxOutputBytes: PROBE_MAX_OUTPUT_BYTES,
+    ...(signal ? { signal } : {}),
+  })
+  const samples = probeSamples(
+    probeResult.frames,
+    probeResult.streamEndPtsExclusive,
+    probeResult.timeBase,
+  )
   const source = await deps.source.read(recording, signal ? { signal } : {})
   const playbackFragments = projectPlaybackFragments(source, samples, probeResult.timeBase)
 

@@ -16,6 +16,7 @@ export class FfprobeError extends Error {
     message: string,
   ) {
     super(message)
+    this.name = 'FfprobeError'
   }
 }
 
