@@ -11,7 +11,7 @@ import { isDefaultKit } from '~/lib/shirtColors'
 import { isLiveCaptureSource } from '~/lib/mediaTimeline'
 import { isYoutubeAddress, lastRosterOf, localDateTime } from '~/utils/matchSetup'
 import { reviewReasons } from '~/utils/rallyReview'
-import { cleanRoster, keepRosterIds, rosterProblem } from '~/utils/rosterText'
+import { cleanRoster, withAddedElsewhere, keepRosterIds, rosterProblem } from '~/utils/rosterText'
 import { analysisStep, canSearch, currentCapture, sourceStep } from '~/utils/setupProgress'
 import { playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
 import { stillFrame } from '~/utils/stillFrame'
@@ -385,7 +385,7 @@ const canRead = computed(() => ready.value > 0 && (by.value !== null || !shirts.
 async function recolor(side: 'home' | 'away', color: string) {
   kitProblem.value = ''
   try {
-    await saveKits(matchId.value, { ...matchKits.value, [side]: color })
+    await saveKits(matchId.value, { ...storedKits(matchId.value), [side]: color })
   } catch (cause) {
     kitProblem.value = words(cause, '顏色沒有存成功，請再試一次。')
   }
@@ -435,12 +435,15 @@ async function saveRosters() {
   rosterFailed.value = ''
   try {
     for (const teamId of changed.value) {
+      const known = entriesOf(core.value, teamId)
+      const now = (await domain.match(matchId.value)) ?? core.value
       const match = await domain.updateMatchRoster({
         matchId: matchId.value,
         teamId,
-        roster: keepRosterIds(
-          entriesOf(core.value, teamId),
-          cleanRoster(rosters.value[teamId] ?? []),
+        roster: withAddedElsewhere(
+          keepRosterIds(entriesOf(now, teamId), cleanRoster(rosters.value[teamId] ?? [])),
+          known,
+          entriesOf(now, teamId),
         ),
       })
       changed.value = changed.value.filter(id => id !== teamId)

@@ -1,5 +1,6 @@
 import { useEventListener } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import {
   DEFAULT_COLORS,
   DEFAULT_CUE,
@@ -112,19 +113,28 @@ export function useDirectorDesk(matchId: string) {
       corner: corner === 'off' ? cue.value.corner : corner,
     })
   }
+  let savingKits = 0
   function setColor(side: keyof TeamColors, color: string) {
     const colors = { ...kitsOf(matchId, link.cue.value.colors), [side]: color }
     link.send({ ...link.cue.value, colors })
     // The other devices; without the right to write they stay on this computer.
-    saveKits(matchId, colors).catch(cause => console.warn('[kits]', cause))
+    savingKits += 1
+    saveKits(matchId, colors)
+      .catch(cause => {
+        console.warn('[kits]', cause)
+        toast.error('顏色只存在這台電腦')
+      })
+      .finally(() => (savingKits -= 1))
   }
   // Somebody gave the colours back to the shirts: what was chosen here is over too.
   watch(
     () => kitsBy(matchId),
     (by, before) => {
-      if (before === 'person' && by !== 'person')
+      // A refused change is taken back too; that is not somebody giving them back.
+      if (!savingKits && before === 'person' && by !== 'person')
         link.send({ ...link.cue.value, colors: DEFAULT_COLORS })
     },
+    { flush: 'sync' },
   )
   const cueState = (scene: StageScene) => ({
     next: sameScene(scene, next.value),

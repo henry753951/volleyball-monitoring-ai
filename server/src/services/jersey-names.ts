@@ -106,6 +106,8 @@ export function numbersFromPeople(
 export interface JerseyNameMemory {
   /** What was read of each analysis; it never changes. */
   numbers: Map<string, JerseyNumber[]>
+  /** Too large to be read; its names stay as they are. */
+  unreadable: Set<string>
   /** The players and sides the names of a match were last made with. */
   matches: Map<string, string>
   /** Numbers that only people know, by match. */
@@ -113,6 +115,7 @@ export interface JerseyNameMemory {
 }
 export const newJerseyNameMemory = (): JerseyNameMemory => ({
   numbers: new Map(),
+  unreadable: new Set(),
   matches: new Map(),
   people: new Map(),
 })
@@ -178,14 +181,17 @@ export async function nameByNumbers(
     const run = rally.activeSubmission!.analysisRuns[0] ?? rally.activeSubmission!.analysisSourceRun
     if (!run) continue
     const asset = run.rawAnalysisDataAsset
-    if (!memory.numbers.has(run.id) && asset && read < READ_PER_ROUND) {
+    if (asset && Number(asset.byteLength ?? 0) > MAXIMUM_ANALYSIS_BYTES)
+      memory.unreadable.add(run.id)
+    if (
+      !memory.numbers.has(run.id) &&
+      !memory.unreadable.has(run.id) &&
+      asset &&
+      read < READ_PER_ROUND
+    ) {
       read += 1
       try {
-        const usable = Number(asset.byteLength ?? 0) <= MAXIMUM_ANALYSIS_BYTES
-        memory.numbers.set(
-          run.id,
-          usable ? readJerseyNumbers(await deps.readAnalysisDomain(asset)) : [],
-        )
+        memory.numbers.set(run.id, readJerseyNumbers(await deps.readAnalysisDomain(asset)))
         fresh.add(run.id)
       } catch (error) {
         deps.onError(error, rally.matchId)
@@ -225,12 +231,14 @@ export async function nameByNumbers(
       memory.people.set(matchId, people)
       for (const { rallyId, runId } of work)
         if (
-          await nameRun(database, {
+          // What has not been read yet says nothing against the names that are there.
+          memory.numbers.has(runId) &&
+          (await nameRun(database, {
             runId,
-            numbers: memory.numbers.get(runId) ?? [],
+            numbers: memory.numbers.get(runId)!,
             roster: [...roster, ...people],
             sides: projection.segmentById.get(rallyId) ?? null,
-          })
+          }))
         )
           written = true
       if (await nameServers(database, matchId)) written = true

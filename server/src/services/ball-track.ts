@@ -5,6 +5,9 @@ export type BallTrackPoint = [number, number, number, number]
 const STEP_S = 1 / 32
 /** A whole match, and some rallies of another one. */
 const KEPT = 400
+/** Every page that asks shares these: a whole match of analyses at once would fill the memory. */
+const READ_AT_ONCE = 3
+const MAXIMUM_BYTES = 128 * 1024 * 1024
 
 /** The measured way of the ball, thinned out for drawing. */
 export function parseBallTrack(domain: unknown, fps: number): BallTrackPoint[] | null {
@@ -36,12 +39,27 @@ export function createBallTrackReader(
 ) {
   const known = new Map<string, BallTrackPoint[] | null>()
   const reading = new Map<string, Promise<BallTrackPoint[] | null>>()
+  const waiting: Array<() => void> = []
+  let busy = 0
+  async function inTurn<T>(work: () => Promise<T>): Promise<T> {
+    if (busy >= READ_AT_ONCE) await new Promise<void>(resolve => waiting.push(resolve))
+    else busy += 1
+    try {
+      return await work()
+    } finally {
+      const next = waiting.shift()
+      if (next) next()
+      else busy -= 1
+    }
+  }
   return async (analysisRunId: string): Promise<BallTrackPoint[] | null> => {
     if (known.has(analysisRunId)) return known.get(analysisRunId)!
     // Several pages that ask at once share one reading.
     const running = reading.get(analysisRunId)
     if (running) return running
-    const started = readTrack(analysisRunId).finally(() => reading.delete(analysisRunId))
+    const started = inTurn(() => readTrack(analysisRunId)).finally(() =>
+      reading.delete(analysisRunId),
+    )
     reading.set(analysisRunId, started)
     return started
   }
@@ -49,11 +67,12 @@ export function createBallTrackReader(
     const run = await database.analysisRun.findUnique({
       where: { id: analysisRunId },
       select: {
-        rawAnalysisDataAsset: { select: { bucket: true, objectKey: true } },
+        rawAnalysisDataAsset: { select: { bucket: true, objectKey: true, byteLength: true } },
         analysisDataManifest: { select: { fpsNum: true, fpsDen: true } },
       },
     })
     if (!run?.rawAnalysisDataAsset || !run.analysisDataManifest) return null
+    if (Number(run.rawAnalysisDataAsset.byteLength ?? 0) > MAXIMUM_BYTES) return null
     const { fpsNum, fpsDen } = run.analysisDataManifest
     const track = parseBallTrack(await read(run.rawAnalysisDataAsset), fpsNum / fpsDen)
     known.set(analysisRunId, track)

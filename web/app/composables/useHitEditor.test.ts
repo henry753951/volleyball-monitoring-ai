@@ -155,4 +155,29 @@ describe('one-step changes of a hit', () => {
     expect(vi.mocked(fetch).mock.calls[0]?.[0]).toContain('/run/')
     expect(it.lastStep.value).toBeNull()
   })
+
+  it('takes the last of several quick presses, also when it goes back to what was there', async () => {
+    const shown = shallowRef<CoachRallyReplay | null>(replay)
+    const it = editor(shown)
+    // The server answers with what was saved last.
+    it.coach.setHitKind.mockImplementation(async (input: { kind: string }) => {
+      const events = replay.analysis!.contact_events.map(item =>
+        item.key_point_id === 'a'
+          ? { ...item, ball_event: { semantic_source: 'human_review', kind: input.kind } }
+          : item,
+      )
+      shown.value = {
+        ...replay,
+        analysis: { ...replay.analysis!, contact_events: events },
+      } as never
+    })
+    it.open({ about: 'hit', hitId: 'a', ...place })
+    await it.setKind('spike')
+    await Promise.all([it.setKind('set'), it.setKind('spike')])
+    expect(it.coach.setHitKind.mock.calls.map(call => call[0].kind)).toEqual([
+      'spike',
+      'set',
+      'spike',
+    ])
+  })
 })

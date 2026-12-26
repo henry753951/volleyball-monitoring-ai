@@ -131,8 +131,10 @@ export const matchKits = readonly(kits)
  * Puts them on the document, so that dialogs and menus under <body> have them too. The desk and
  * the big screen set their own.
  */
+let kitPages = 0
 export function useMatchKits(matchId: MaybeRefOrGetter<string>) {
   if (typeof window === 'undefined') return
+  kitPages += 1
   const { style } = document.documentElement
   function show(id: string) {
     const next = id ? storedKits(id) : DEFAULT_COLORS
@@ -151,7 +153,9 @@ export function useMatchKits(matchId: MaybeRefOrGetter<string>) {
   watch([() => toValue(matchId), seen, kept], ([id]) => show(id), { immediate: true })
   onScopeDispose(() => {
     window.removeEventListener('storage', onStorage)
-    show('')
+    kitPages -= 1
+    // The next page is set up before this one goes, and already shows its own.
+    if (!kitPages) show('')
   })
 }
 

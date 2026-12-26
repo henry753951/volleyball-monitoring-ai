@@ -1221,8 +1221,17 @@ function clickPicture() {
   else void workstationActions.execute('media.toggle-playback')
 }
 async function addNumber(value: { teamId: string; jersey: string }) {
-  const roster = (match.value?.rosterEntries ?? []).filter(entry => entry.teamId === value.teamId)
   try {
+    // The whole list is replaced, so it has to be the one of now: another tab may have changed it.
+    const now = await core.match(matchId)
+    if (!now) throw new Error('no match')
+    const roster = now.rosterEntries.filter(entry => entry.teamId === value.teamId)
+    const there = roster.find(entry => Number(entry.jerseyNumber) === Number(value.jersey))
+    if (there) {
+      if (match.value) match.value = { ...match.value, rosterEntries: now.rosterEntries }
+      await hitEditor.choosePlayer(there.id)
+      return
+    }
     const updated = await core.updateMatchRoster({
       matchId,
       teamId: value.teamId,

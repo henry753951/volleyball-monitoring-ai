@@ -103,7 +103,21 @@ export async function setRallyPoint(
   const rally = await loadEditable(database, identity, input.rallyId)
   // Marked by hand from the start: the point is part of the submission, so it gets a new one.
   if (rally.activeSubmission.scoreResolutionState === 'RESOLVED')
-    await resubmit(database, commands, identity, rally, input.point)
+    await resubmit(database, commands, identity, rally, input.point).then(async () => {
+      if (input.point !== 'none' && input.point !== 'pause') return
+      // The new submission is undecided. That a person said so has to stand with it.
+      const { activeSubmissionId } = await database.rally.findUniqueOrThrow({
+        where: { id: rally.id },
+        select: { activeSubmissionId: true },
+      })
+      await database.rallySubmission.update({
+        where: { id: activeSubmissionId! },
+        data: {
+          autoScoringCourtSide: null,
+          autoScoringBasis: input.point === 'pause' ? NOT_PLAYED_BY_HAND : POINT_BY_HAND,
+        },
+      })
+    })
   else
     await database.$transaction([
       database.rallySubmission.update({

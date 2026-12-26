@@ -9,6 +9,7 @@ import {
   meaningOfPlayer,
   seenPeople,
   type HitKind,
+  type MarkedHit,
 } from '~/utils/markedHits'
 
 /** What the small window is about, and where on the screen it points to. */
@@ -129,13 +130,19 @@ export function useHitEditor(options: {
 
   const kindName = (kind: HitKind | null) =>
     HIT_KINDS.find(item => item.key === kind)?.label ?? '擊球'
+  /** As it is when its turn comes: a change before it may have been saved meanwhile. */
+  const hitNow = (made: Run, before: MarkedHit) =>
+    (run()?.id === made.id && hits.value.find(item => item.id === before.id)) || before
+
   function setKind(kind: HitKind) {
-    const now = hit.value
+    const chosen = hit.value
     const analysis = run()
-    if (!now || !analysis || (now.kind === kind && now.kindByHand)) return
-    const before = now.kindByHand ? now.kind : null
-    const input = { analysisRunId: analysis.id, contactId: now.id }
+    if (!chosen || !analysis) return
+    const input = { analysisRunId: analysis.id, contactId: chosen.id }
     return save(async () => {
+      const now = hitNow(analysis, chosen)
+      if (now.kind === kind && now.kindByHand) return null
+      const before = now.kindByHand ? now.kind : null
       await options.coach.setHitKind({ ...input, kind })
       return {
         what: `改成${kindName(kind)}`,
@@ -147,10 +154,10 @@ export function useHitEditor(options: {
   /** The hit was made by somebody else in the picture; it stays the kind it is. */
   function setHitter(trackId: number, by = hit.value) {
     const analysis = run()
-    if (!by || !analysis || by.trackId === trackId) return
-    const before = by.trackId
-    const { id, kind, kindByHand } = by
+    if (!by || !analysis) return
     return save(async () => {
+      const { id, kind, kindByHand, trackId: before } = hitNow(analysis, by)
+      if (before === trackId) return null
       if (kind && !kindByHand)
         await options.coach.setHitKind({ analysisRunId: analysis.id, contactId: id, kind })
       await patch(analysis, { op: 'set_contact_actor', key_point_id: id, track_id: trackId })
@@ -173,12 +180,14 @@ export function useHitEditor(options: {
   function namePerson(trackId: number, rosterEntryId: string) {
     const analysis = run()
     if (!analysis) return
-    const before = people.value.find(person => person.trackId === trackId)?.player?.id ?? null
-    if (before === rosterEntryId) return
     const person = { analysisRunId: analysis.id, trackId }
+    const nameNow = () => people.value.find(item => item.trackId === trackId)?.player?.id ?? null
+    const known = nameNow()
     const assign = (id: string) =>
       options.coach.assignTrackIdentity({ ...person, rosterEntryId: id })
     return save(async () => {
+      const before = run()?.id === analysis.id ? nameNow() : known
+      if (before === rosterEntryId) return null
       await assign(rosterEntryId)
       options.notify({ level: 'success', title: '已標上' })
       return {
@@ -241,21 +250,29 @@ export function useHitEditor(options: {
     })
   }
 
-  function moveTo(frame: number) {
-    const now = hit.value
+  /** To a frame, or some frames from where it is when its turn comes. */
+  function moveTo(to: number | { by: number }) {
+    const chosen = hit.value
     const analysis = run()
-    if (!analysis || !now?.movable || frame < 0 || frame === now.frame) return
-    const at = hits.value.findIndex(item => item.id === now.id)
-    if (frame <= (hits.value[at - 1]?.frame ?? -1) || frame >= (hits.value[at + 1]?.frame ?? 1e9)) {
-      options.notify({ level: 'info', title: '不能越過前後的擊球' })
-      return
-    }
-    const place = (to: number): AnalysisReviewOperation[] => {
-      const them = people.value.find(person => person.trackId === now.trackId)
-      return [
-        { op: 'set_contact_time', key_point_id: now.id, frame_index: String(to) },
+    if (!analysis || !chosen?.movable) return
+    return save(async () => {
+      const now = hitNow(analysis, chosen)
+      const frame = typeof to === 'number' ? to : now.frame + to.by
+      if (frame < 0 || frame === now.frame) return null
+      const here = run()?.id === analysis.id
+      const at = here ? hits.value.findIndex(item => item.id === now.id) : -1
+      if (
+        at >= 0 &&
+        (frame <= (hits.value[at - 1]?.frame ?? -1) || frame >= (hits.value[at + 1]?.frame ?? 1e9))
+      ) {
+        options.notify({ level: 'info', title: '不能越過前後的擊球' })
+        return null
+      }
+      const them = here ? people.value.find(person => person.trackId === now.trackId) : undefined
+      const place = (target: number): AnalysisReviewOperation[] => [
+        { op: 'set_contact_time', key_point_id: now.id, frame_index: String(target) },
         // Moved by hand, it still belongs to the same person.
-        ...(them && isSeenAt(them, to)
+        ...(them && isSeenAt(them, target)
           ? [
               {
                 op: 'set_contact_actor' as const,
@@ -265,9 +282,7 @@ export function useHitEditor(options: {
             ]
           : []),
       ]
-    }
-    options.seekFrame(frame)
-    return save(async () => {
+      if (here) options.seekFrame(frame)
       await patch(analysis, ...place(frame))
       return { what: '移動擊球', undo: () => patch(analysis, ...place(now.frame)) }
     })

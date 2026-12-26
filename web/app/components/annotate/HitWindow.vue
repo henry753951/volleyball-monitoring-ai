@@ -173,7 +173,7 @@ function giveHit() {
   if (open?.about === 'person' && nearHit.value) void editor.setHitter(open.trackId, nearHit.value)
 }
 function move(by: number) {
-  if (hit.value) void editor.moveTo(hit.value.frame + by)
+  void editor.moveTo({ by })
 }
 
 /* While it is open its keys come before those of the page. */

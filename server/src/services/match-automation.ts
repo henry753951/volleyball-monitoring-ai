@@ -759,8 +759,8 @@ async function openMatches(database: PrismaClient) {
       (SELECT md5(string_agg(concat_ws(':', rally.id, rally."activeSubmissionId",
           rally."scoreResolutionState", rally."scoringCourtSide", rally."scoringTeamId", run.id,
           evidence.id, capture.status,
-          CASE WHEN submission."autoScoringBasis" = 'manual'
-            THEN concat('hand', submission."autoScoringCourtSide") END), ',' ORDER BY rally.id, run.id, evidence.id))
+          CASE WHEN submission."autoScoringBasis" IN ('manual', 'not_play_manual')
+            THEN concat(submission."autoScoringBasis", submission."autoScoringCourtSide") END), ',' ORDER BY rally.id, run.id, evidence.id))
         FROM "Rally" rally
         JOIN "RallySubmission" submission ON submission.id = rally."activeSubmissionId"
         JOIN "DvrProgram" program ON program.id = rally."dvrProgramId"

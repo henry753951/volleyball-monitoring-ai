@@ -592,6 +592,8 @@ const HOLE_US = 500_000n
 /** Uploads are stored in parallel; a missing piece gets this long to arrive. */
 const HOLE_PATIENCE_MS = 120_000
 const LAST_PIECE_MS = 180_000
+/** With pieces known to be missing: the worker tries for six hours and then gives them up. */
+const MISSING_PIECE_MS = 7 * 3_600_000
 
 /**
  * The next range of a capture that is still arriving, or null while there is nothing new. Ranges
@@ -684,6 +686,7 @@ export async function followCaptures(
       id: true,
       matchId: true,
       status: true,
+      completionExpectedSegments: true,
       programs: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { id: true } },
     },
   })
@@ -699,7 +702,13 @@ export async function followCaptures(
 
 async function followCapture(
   database: PrismaClient,
-  capture: { id: string; matchId: string; status: CaptureStatus; programs: Array<{ id: string }> },
+  capture: {
+    id: string
+    matchId: string
+    status: CaptureStatus
+    completionExpectedSegments: number | null
+    programs: Array<{ id: string }>
+  },
 ): Promise<boolean> {
   const dvrProgramId = capture.programs[0]!.id
   let run = await database.rallyScanRun.findFirst({ where: { dvrProgramId, live: true } })
@@ -779,7 +788,8 @@ async function followCapture(
       capture.status === CaptureStatus.FAILED ||
       // A piece that cannot be stored keeps the capture from finishing. Do not wait for it forever.
       (capture.status === CaptureStatus.STOPPING &&
-        Date.now() - (segments.at(-1)?.readyAt?.getTime() ?? Date.now()) > LAST_PIECE_MS),
+        Date.now() - (segments.at(-1)?.readyAt?.getTime() ?? Date.now()) >
+          (capture.completionExpectedSegments === null ? LAST_PIECE_MS : MISSING_PIECE_MS)),
   })
   if (!chunk) return false
   await database.$transaction(tx =>

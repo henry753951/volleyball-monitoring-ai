@@ -993,11 +993,15 @@ export function operationsRoutes(
         if (!identity) return reply.status(401).send({ error: 'Authentication required' })
         try {
           const result = await options.createAiWorkerToken(request.body?.name ?? '', identity)
-          return reply.status(201).header('cache-control', 'no-store').send({
-            schema_version: '1.0.0',
-            access_token: result.accessToken,
-            token: result.token,
-          })
+          return reply
+            .status(201)
+            .header('cache-control', 'no-store')
+            .send({
+              schema_version: '1.0.0',
+              access_token: result.accessToken,
+              token: result.token,
+              models_from: process.env.WORKER_MODELS_FROM ?? null,
+            })
         } catch (error) {
           if (error instanceof AiWorkerAccessError) {
             return reply
@@ -1021,9 +1025,12 @@ export function operationsRoutes(
             .send({ code: 'INVALID_AI_WORKER_TOKEN_ID', error: 'Invalid AI worker token id' })
         try {
           const result = await options.rotateAiWorkerToken(request.params.tokenId, identity)
-          return reply
-            .header('cache-control', 'no-store')
-            .send({ schema_version: '1.0.0', token_id: result.tokenId, token: result.token })
+          return reply.header('cache-control', 'no-store').send({
+            schema_version: '1.0.0',
+            token_id: result.tokenId,
+            token: result.token,
+            models_from: process.env.WORKER_MODELS_FROM ?? null,
+          })
         } catch (error) {
           if (error instanceof AiWorkerAccessError && error.code === 'NOT_FOUND')
             return reply.status(404).send({ code: error.code, error: error.message })

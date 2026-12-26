@@ -123,6 +123,21 @@ export function rosterProblem(rows: readonly RosterInput[]): string | null {
   return null
 }
 
+/** Players that another page has added since this one read the list stay in it. */
+export function withAddedElsewhere(
+  mine: RosterEditInput[],
+  known: readonly RosterEditInput[],
+  now: readonly RosterEditInput[],
+): RosterEditInput[] {
+  const numbers = new Set(mine.map(row => Number(row.jerseyNumber)))
+  return [
+    ...mine,
+    ...now.filter(
+      row => !known.some(item => item.id === row.id) && !numbers.has(Number(row.jerseyNumber)),
+    ),
+  ]
+}
+
 /** A new list for a team that has one: whoever is still there keeps the entry, with all the hits. */
 export function keepRosterIds(
   existing: readonly RosterEditInput[],

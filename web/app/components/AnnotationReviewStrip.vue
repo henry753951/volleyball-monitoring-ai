@@ -67,7 +67,9 @@ async function answer(point: RallyPoint) {
   if (!rally) return
   const wasDoubt = doubts.value.has(rally.id)
   const after = next.value
-  if ((await segments.setPoint(rally.id, point)) && wasDoubt && after && after.id !== rally.id)
+  const saved = await segments.setPoint(rally.id, point)
+  // Whoever has opened another rally meanwhile stays there.
+  if (saved && wasDoubt && after && after.id !== rally.id && props.rally?.id === rally.id)
     emit('look', after)
 }
 /* Before the shortcuts of the page, which have a use of their own for this key. */

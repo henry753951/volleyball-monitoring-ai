@@ -16,6 +16,8 @@ const JOIN_SCRIPT =
   'https://raw.githubusercontent.com/henry753951/volleyball-analysis-engine/main/scripts/join.sh'
 const name = ref('')
 const token = ref('')
+/** Where the models lie; only told to whoever may make a token. */
+const modelsFrom = ref('')
 const pending = ref(false)
 const failed = ref('')
 watch(
@@ -28,7 +30,7 @@ watch(
   { immediate: true },
 )
 const line = computed(() => {
-  const models = config.public.workerModelsFrom
+  const models = modelsFrom.value
   return [
     `curl -fsSL ${JOIN_SCRIPT} | bash -s --`,
     `--server ${location.origin}`,
@@ -46,6 +48,7 @@ async function make() {
       ? await rotateAiWorkerToken(base, props.again.id)
       : await createAiWorkerToken(base, name.value.trim())
     token.value = made.token
+    modelsFrom.value = made.models_from ?? ''
     emit('changed')
   } catch (cause) {
     console.warn('[join]', cause)

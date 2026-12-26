@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { cleanRoster, keepRosterIds, parseRosterText, rosterProblem } from './rosterText'
+import {
+  cleanRoster,
+  keepRosterIds,
+  parseRosterText,
+  rosterProblem,
+  withAddedElsewhere,
+} from './rosterText'
 
 const one = (line: string) => {
   const [row] = parseRosterText(line)
@@ -73,4 +79,15 @@ describe('checks before sending', () => {
       ]).map(entry => entry.id),
     ).toEqual(['a', 'b', 'c', undefined])
   })
+})
+
+it('keeps the players that another page has added meanwhile, but not those removed here', () => {
+  const row = (id: string, jerseyNumber: string) => ({
+    id,
+    jerseyNumber,
+    name: jerseyNumber,
+    position: 'UNSPECIFIED' as const,
+  })
+  const [one, two, three, again] = [row('a', '1'), row('b', '2'), row('c', '3'), row('d', '1')]
+  expect(withAddedElsewhere([one], [one, two], [one, two, three, again])).toEqual([one, three])
 })

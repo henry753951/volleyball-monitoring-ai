@@ -244,6 +244,7 @@ export function createAiWorkerToken(
     schema_version: '1.0.0'
     access_token: { id: string; name: string; tokenPrefix: string }
     token: string
+    models_from?: string | null
   }>(
     basePath,
     '/operations/ai-worker-tokens',
@@ -257,7 +258,12 @@ export function rotateAiWorkerToken(
   tokenId: string,
   fetchImpl: typeof fetch = fetch,
 ) {
-  return operationsWrite<{ schema_version: '1.0.0'; token_id: string; token: string }>(
+  return operationsWrite<{
+    schema_version: '1.0.0'
+    token_id: string
+    token: string
+    models_from?: string | null
+  }>(
     basePath,
     `/operations/ai-worker-tokens/${encodeURIComponent(tokenId)}/rotate`,
     { body: '{}', method: 'POST' },
