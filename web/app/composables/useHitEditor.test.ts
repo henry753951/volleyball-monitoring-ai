@@ -29,7 +29,7 @@ const replay = {
   },
 } as unknown as CoachRallyReplay
 
-function editor() {
+function editor(shown = shallowRef<CoachRallyReplay | null>(replay)) {
   const coach = {
     setHitKind: vi.fn().mockResolvedValue(undefined),
     assignTrackIdentity: vi.fn().mockResolvedValue({}),
@@ -40,7 +40,7 @@ function editor() {
   const made = scope.run(() =>
     useHitEditor({
       coach: coach as never,
-      replay: shallowRef(replay),
+      replay: shown,
       refresh: vi.fn().mockResolvedValue(undefined),
       seekFrame: vi.fn(),
       notify,
@@ -91,7 +91,7 @@ describe('one-step changes of a hit', () => {
     it.open({ about: 'person', trackId: 2, ...place })
     const added = await it.add(30, 'set', 2)
     expect(operations()[0]).toMatchObject([{ op: 'add_contact', frame_index: '30', track_id: 2 }])
-    expect(it.target.value).toMatchObject({ about: 'hit', hitId: added })
+    expect(added).toEqual(expect.any(String))
     it.open({ about: 'hit', hitId: 'b', ...place })
     await it.remove()
     expect(it.notify).toHaveBeenLastCalledWith(expect.objectContaining({ undo: true }))
@@ -118,6 +118,41 @@ describe('one-step changes of a hit', () => {
     it.open({ about: 'hit', hitId: 'a', ...place })
     await it.setKind('set')
     expect(it.notify).toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }))
+    expect(it.lastStep.value).toBeNull()
+  })
+
+  it('closes when its rally or its hit is gone, and forgets the steps in another rally only', async () => {
+    const shown = shallowRef<CoachRallyReplay | null>(replay)
+    const it = editor(shown)
+    it.open({ about: 'hit', hitId: 'a', ...place })
+    await it.setKind('block')
+    shown.value = null
+    expect(it.target.value).toBeNull()
+    shown.value = replay
+    expect(it.lastStep.value).not.toBeNull()
+    it.open({ about: 'hit', hitId: 'a', ...place })
+    shown.value = {
+      ...replay,
+      analysis: { ...replay.analysis!, contact_events: replay.analysis!.contact_events.slice(1) },
+    }
+    expect(it.target.value).toBeNull()
+    shown.value = null
+    shown.value = { ...replay, rally: { ...replay.rally, id: 'other' } }
+    expect(it.lastStep.value).toBeNull()
+  })
+
+  it('saves in the rally it was made in, even when another one is opened meanwhile', async () => {
+    const shown = shallowRef<CoachRallyReplay | null>(replay)
+    const it = editor(shown)
+    it.open({ about: 'hit', hitId: 'a', ...place })
+    const saved = it.remove()
+    shown.value = {
+      ...replay,
+      rally: { ...replay.rally, id: 'other' },
+      analysis: { ...replay.analysis!, id: 'other-run' },
+    }
+    await saved
+    expect(vi.mocked(fetch).mock.calls[0]?.[0]).toContain('/run/')
     expect(it.lastStep.value).toBeNull()
   })
 })

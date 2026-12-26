@@ -18,6 +18,10 @@ withDefaults(
     sticky?: 'partial' | 'always'
     contentClass?: string
     ariaLabel?: string
+    /** Points at this instead of a trigger, and follows it. */
+    reference?: { getBoundingClientRect: () => DOMRect }
+    /** Leaves the keyboard where it is. */
+    quiet?: boolean
   }>(),
   {
     open: false,
@@ -28,10 +32,16 @@ withDefaults(
     sticky: 'partial',
     contentClass: '',
     ariaLabel: undefined,
+    reference: undefined,
+    quiet: false,
   },
 )
 
-const emit = defineEmits<{ 'update:open': [open: boolean] }>()
+const emit = defineEmits<{
+  'update:open': [open: boolean]
+  /** Pressed somewhere else; prevent it to stay open. */
+  outside: [event: Event]
+}>()
 </script>
 
 <template>
@@ -47,6 +57,12 @@ const emit = defineEmits<{ 'update:open': [open: boolean] }>()
         :collision-padding="collisionPadding"
         :sticky="sticky"
         :aria-label="ariaLabel"
+        :reference="reference"
+        :update-position-strategy="reference ? 'always' : 'optimized'"
+        @pointer-down-outside="emit('outside', $event)"
+        @open-auto-focus="quiet && $event.preventDefault()"
+        @close-auto-focus="quiet && $event.preventDefault()"
+        @focus-outside="quiet && $event.preventDefault()"
       >
         <slot />
         <PopoverArrow class="ui-popover__arrow" />

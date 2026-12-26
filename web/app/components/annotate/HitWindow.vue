@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Trash2, Undo2, X } from 'lucide-vue-next'
-import { useElementSize, useEventListener, useWindowSize } from '@vueuse/core'
-import { computed, ref, useTemplateRef, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { HitEditor } from '~/composables/useHitEditor'
 import type { MatchRosterEntry } from '~/lib/coreDomain'
 import { hitVar } from '~/utils/hitColors'
@@ -10,6 +10,8 @@ import { HIT_KINDS, isSeenAt, type HitKind } from '~/utils/markedHits'
 /** Everything about one hit, beside it: what kind, who, when. Every choice is saved at once. */
 const props = defineProps<{
   editor: HitEditor
+  /** What it points at, and follows. */
+  anchor: { getBoundingClientRect: () => DOMRect }
   roster: readonly MatchRosterEntry[]
   teams: { left: Team; right: Team }
   /** The frame that is on screen. */
@@ -24,26 +26,19 @@ const emit = defineEmits<{
 type Team = { id: string; name: string; color: string; ink: string }
 
 const { editor } = props
-const { target, hit, hits, people, pointedAt } = editor
-const box = useTemplateRef<HTMLElement>('box')
-const size = useElementSize(box, undefined, { box: 'border-box' })
-const view = useWindowSize()
-const EDGE = 10
-const GAP = 16
-/** Above the place it is about; below it where there is no room above. */
-const place = computed(() => {
-  const at = target.value
-  if (!at) return null
-  const width = size.width.value || 480
-  const height = size.height.value || 170
-  const left = Math.min(Math.max(EDGE, at.x - width / 2), view.width.value - width - EDGE)
-  const above = at.y - GAP - height
-  const top = above >= EDGE ? above : Math.min(at.y + GAP, view.height.value - height - EDGE)
-  return { left: `${left}px`, top: `${Math.max(EDGE, top)}px`, '--tip': `${at.x - left}px` }
+const { target, hit, hits, people, pointedAt, saving } = editor
+/** What is worked with while the window is open; a press anywhere else closes it. */
+const TOOLS =
+  '.video-stage, .transport-bar, .ruler-row, .buffer-status, .playhead, .keypoint-dot, .timeline-mask.selected'
+function pressOutside(event: Event) {
+  const { originalEvent } = (event as CustomEvent<{ originalEvent: Event }>).detail
+  if ((originalEvent.target as Element | null)?.closest?.(TOOLS)) event.preventDefault()
+}
+/** Shown as chosen from the press on, not only when the server has answered. */
+const pressed = shallowRef<{ kind?: HitKind; playerId?: string }>({})
+watch([saving, target], ([busy, open], [, before]) => {
+  if (!busy || !open || open.about !== before?.about) pressed.value = {}
 })
-const below = computed(
-  () => Boolean(target.value) && parseFloat(place.value!.top) > target.value!.y,
-)
 
 const number = computed(() =>
   hit.value ? hits.value.findIndex(item => item.id === hit.value!.id) + 1 : 0,
@@ -90,6 +85,8 @@ const nearHit = computed(() =>
 const nearNumber = computed(() => hits.value.findIndex(item => item.id === nearHit.value?.id) + 1)
 
 function chooseKind(next: HitKind) {
+  if (target.value?.about === 'person' && nearHit.value) return
+  pressed.value = { ...pressed.value, kind: next }
   const open = target.value
   if (open?.about === 'hit') void editor.setKind(next)
   else if (open) void editor.add(props.frame, next, open.trackId)
@@ -105,9 +102,13 @@ const who = computed(() => {
   if (player) return `${player.jersey} 號 ${player.name}`
   return '誰打的？'
 })
-const hint = computed(() => {
-  return target.value?.about === 'hit' && pointedAt.value === null ? '點畫面可換人' : ''
-})
+const hint = computed(() =>
+  target.value?.about === 'hit' && pointedAt.value === null ? '點畫面可換人' : '',
+)
+
+function choosePlayer(id: string) {
+  if (editor.choosePlayer(id)) pressed.value = { ...pressed.value, playerId: id }
+}
 
 const typed = ref('')
 watch(
@@ -121,23 +122,75 @@ function addNumber(team: Team) {
     entry => entry.teamId === team.id && String(Number(entry.jerseyNumber)) === jersey,
   )
   typed.value = ''
-  if (known) void editor.choosePlayer(known.id)
+  if (known) choosePlayer(known.id)
   else emit('new-number', { teamId: team.id, jersey })
+}
+
+/** Everything that is shown. It stays as it was while the window closes. */
+const shown = computed<Shown | null>(before => {
+  const open = target.value
+  if (!open || (open.about === 'hit' && !hit.value)) return before ?? null
+  return {
+    about: open.about,
+    title: title.value,
+    who: who.value,
+    hint: hint.value,
+    first: number.value <= 1,
+    last: number.value >= hits.value.length,
+    movable: hit.value?.movable ?? false,
+    away: hit.value ? Math.abs(props.frame - hit.value.frame) > 1 : false,
+    kind: pressed.value.kind ?? kind.value,
+    playerId: pressed.value.playerId ?? playerId.value,
+    kinds: open.about === 'hit' || !nearHit.value,
+    seen: seen.value,
+    groups: groups.value,
+    near:
+      open.about === 'person' && nearHit.value && nearHit.value.trackId !== open.trackId
+        ? nearNumber.value
+        : null,
+  }
+})
+interface Shown {
+  about: 'hit' | 'person'
+  title: string
+  who: string
+  hint: string
+  first: boolean
+  last: boolean
+  movable: boolean
+  /** The picture shows another moment than the hit. */
+  away: boolean
+  kind: HitKind | null
+  playerId: string | null
+  kinds: boolean
+  seen: ReadonlySet<string>
+  groups: typeof groups.value
+  /** The hit that the clicked person could have made. */
+  near: number | null
+}
+function giveHit() {
+  const open = target.value
+  if (open?.about === 'person' && nearHit.value) void editor.setHitter(open.trackId, nearHit.value)
+}
+function move(by: number) {
+  if (hit.value) void editor.moveTo(hit.value.frame + by)
 }
 
 /* While it is open its keys come before those of the page. */
 function onKey(event: KeyboardEvent) {
-  if (!target.value) return
-  const typing = event.target instanceof HTMLInputElement
+  const typing =
+    event.target instanceof HTMLElement &&
+    event.target.closest('input, textarea, select, [contenteditable]')
   const done = (work: () => unknown) => {
     event.preventDefault()
     event.stopImmediatePropagation()
     work()
   }
-  if (event.key === 'Escape') return done(editor.close)
+  if (event.key === 'Escape' && target.value) return done(editor.close)
   if (typing) return
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z')
-    return done(() => editor.lastStep.value && editor.undo())
+    return editor.lastStep.value ? done(editor.undo) : undefined
+  if (!target.value) return
   if (event.ctrlKey || event.metaKey || event.altKey) return
   const chosen = HIT_KINDS[Number(event.key) - 1]
   if (chosen) return done(() => chooseKind(chosen.key))
@@ -150,48 +203,55 @@ useEventListener('keydown', onKey, { capture: true })
 </script>
 
 <template>
-  <Teleport to="body">
-    <section
-      v-if="target && place"
-      ref="box"
-      class="surface-dark hit-window"
-      :class="{ below }"
-      :style="place"
-      role="dialog"
-      :aria-label="title"
-      data-hit-window
-      @pointerdown.stop
-    >
+  <UiPopover
+    :open="target !== null"
+    :reference="anchor"
+    :aria-label="shown?.title"
+    :side-offset="10"
+    :collision-padding="10"
+    quiet
+    @update:open="!$event && editor.close()"
+    @outside="pressOutside"
+  >
+    <section v-if="shown" class="hit-window" data-hit-window>
       <header>
-        <button
-          v-if="target.about === 'hit'"
-          type="button"
-          class="plain"
-          aria-label="前一次擊球"
-          :disabled="number <= 1"
-          @click="emit('step', -1)"
-        >
-          <ChevronLeft :size="18" />
-        </button>
-        <b>{{ title }}</b>
-        <button
-          v-if="target.about === 'hit'"
-          type="button"
-          class="plain"
-          aria-label="後一次擊球"
-          :disabled="number >= hits.length"
-          @click="emit('step', 1)"
-        >
-          <ChevronRight :size="18" />
-        </button>
+        <template v-if="shown.about === 'hit'">
+          <button
+            type="button"
+            class="plain"
+            aria-label="前一次擊球"
+            title="前一次（↑）"
+            :disabled="shown.first"
+            @click="emit('step', -1)"
+          >
+            <ChevronLeft :size="18" />
+          </button>
+          <b>{{ shown.title }}</b>
+          <button
+            type="button"
+            class="plain"
+            aria-label="後一次擊球"
+            title="後一次（↓）"
+            :disabled="shown.last"
+            @click="emit('step', 1)"
+          >
+            <ChevronRight :size="18" />
+          </button>
+          <span class="who">{{ shown.who }}</span>
+          <small>{{ shown.hint }}</small>
+        </template>
+        <b v-else>{{ shown.title }}</b>
         <span class="space" />
-        <template v-if="hit?.movable">
+        <template v-if="shown.movable">
+          <button v-if="shown.away" type="button" class="plain word" @click="editor.moveTo(frame)">
+            移到現在畫面
+          </button>
           <button
             type="button"
             class="plain"
             title="早一格"
             aria-label="擊球早一格"
-            @click="editor.moveTo(hit.frame - 1)"
+            @click="move(-1)"
           >
             <ArrowLeft :size="16" />
           </button>
@@ -200,31 +260,23 @@ useEventListener('keydown', onKey, { capture: true })
             class="plain"
             title="晚一格"
             aria-label="擊球晚一格"
-            @click="editor.moveTo(hit.frame + 1)"
+            @click="move(1)"
           >
             <ArrowRight :size="16" />
-          </button>
-          <button
-            v-if="Math.abs(frame - hit.frame) > 1"
-            type="button"
-            class="plain word"
-            @click="editor.moveTo(frame)"
-          >
-            移到現在畫面
           </button>
         </template>
         <button
           type="button"
           class="plain"
           :disabled="!editor.lastStep.value"
-          :title="editor.lastStep.value ? `復原：${editor.lastStep.value}` : '沒有可以復原的'"
+          :title="editor.lastStep.value ? `復原：${editor.lastStep.value}` : '復原'"
           aria-label="復原"
           @click="editor.undo"
         >
           <Undo2 :size="16" />
         </button>
         <button
-          v-if="target.about === 'hit'"
+          v-if="shown.about === 'hit'"
           type="button"
           class="plain"
           title="刪除這次擊球"
@@ -238,96 +290,65 @@ useEventListener('keydown', onKey, { capture: true })
         </button>
       </header>
 
-      <div class="kinds" role="group" aria-label="種類">
+      <button v-if="shown.near" type="button" class="his" @click="giveHit">
+        第 {{ shown.near }} 次擊球是他打的
+      </button>
+      <div
+        v-if="shown.kinds"
+        class="kinds"
+        role="group"
+        :aria-label="shown.about === 'hit' ? '種類' : '加一次擊球'"
+      >
+        <span v-if="shown.about === 'person'">加一次</span>
         <button
           v-for="(item, index) in HIT_KINDS"
           :key="item.key"
           type="button"
           :style="{ '--kind': hitVar(item.key) }"
-          :aria-pressed="kind === item.key"
+          :aria-pressed="shown.kind === item.key"
           :title="`按 ${index + 1}`"
           @click="chooseKind(item.key)"
         >
           {{ item.label }}
         </button>
       </div>
-      <button
-        v-if="target.about === 'person' && nearHit && nearHit.trackId !== target.trackId"
-        type="button"
-        class="his"
-        @click="editor.setHitter(target.trackId, nearHit)"
-      >
-        第 {{ nearNumber }} 次擊球是他打的
-      </button>
 
-      <template v-if="target">
-        <p class="who">
-          <b>{{ who }}</b
-          ><small>{{ hint }}</small>
-        </p>
-        <div v-for="group in groups" :key="group.team.id" class="numbers">
-          <span :style="{ '--team': group.team.color }">{{ group.team.name }}</span>
-          <button
-            v-for="player in group.players"
-            :key="player.id"
-            type="button"
-            :class="{ seen: seen.has(player.id) }"
-            :style="{ '--team': group.team.color, '--ink': group.team.ink }"
-            :aria-pressed="player.id === playerId"
-            :aria-label="`${player.jerseyNumber} 號 ${player.name}`"
-            :title="`${player.name}${seen.has(player.id) ? '（在畫面上）' : ''}`"
-            @click="editor.choosePlayer(player.id)"
-          >
-            {{ player.jerseyNumber }}
-          </button>
-          <input
-            v-model="typed"
-            inputmode="numeric"
-            maxlength="2"
-            placeholder="其他"
-            :aria-label="`${group.team.name} 其他背號`"
-            title="打完按 Enter"
-            @keydown.enter.prevent="addNumber(group.team)"
-          />
-        </div>
-      </template>
-      <i class="tip" aria-hidden="true" />
+      <div v-for="group in shown.groups" :key="group.team.id" class="numbers">
+        <span :style="{ '--team': group.team.color }">{{ group.team.name }}</span>
+        <button
+          v-for="player in group.players"
+          :key="player.id"
+          type="button"
+          :class="{ seen: shown.seen.has(player.id) }"
+          :style="{ '--team': group.team.color, '--ink': group.team.ink }"
+          :aria-pressed="player.id === shown.playerId"
+          :aria-label="`${player.jerseyNumber} 號 ${player.name}`"
+          :title="player.name"
+          @click="choosePlayer(player.id)"
+        >
+          {{ player.jerseyNumber }}
+        </button>
+        <input
+          v-model="typed"
+          inputmode="numeric"
+          maxlength="2"
+          placeholder="其他"
+          :aria-label="`${group.team.name} 其他背號`"
+          title="打完按 Enter"
+          @keydown.enter.prevent="addNumber(group.team)"
+        />
+      </div>
     </section>
-  </Teleport>
+  </UiPopover>
 </template>
 
 <style scoped>
 .hit-window {
-  position: fixed;
-  z-index: var(--z-popover);
   display: grid;
-  gap: 8px;
-  width: max-content;
-  max-width: min(660px, calc(100vw - 20px));
-  min-width: 420px;
-  padding: 8px 10px 10px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: var(--float);
-  color: var(--text);
-  box-shadow: var(--lift-2);
+  gap: 6px;
+  max-width: calc(100vw - 40px);
+  min-width: 400px;
   font-size: 14px;
-}
-.tip {
-  position: absolute;
-  bottom: -6px;
-  left: clamp(14px, var(--tip), calc(100% - 14px));
-  width: 11px;
-  height: 11px;
-  border: solid var(--edge);
-  border-width: 0 1px 1px 0;
-  background: var(--float);
-  transform: translateX(-50%) rotate(45deg);
-}
-.below .tip {
-  top: -6px;
-  bottom: auto;
-  border-width: 1px 0 0 1px;
 }
 header {
   display: flex;
@@ -336,6 +357,7 @@ header {
 }
 header b {
   padding: 0 4px;
+  white-space: nowrap;
   font-size: 15px;
 }
 .space {
@@ -375,11 +397,24 @@ input:focus-visible {
 }
 .kinds {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  align-items: center;
   gap: 4px;
 }
+.kinds button,
+.numbers button,
+.plain {
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
+}
+.kinds button:active,
+.numbers button:active {
+  transform: scale(0.96);
+}
 .kinds button {
-  height: 40px;
+  height: 36px;
   border-radius: 6px;
   background: var(--surface-2);
   box-shadow: inset 0 -3px var(--kind);
@@ -400,12 +435,17 @@ input:focus-visible {
   font-weight: 600;
 }
 .who {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin: 2px 0 0;
+  padding-left: 6px;
+  color: var(--text);
+  white-space: nowrap;
 }
-.who small {
+header small {
+  padding-left: 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.kinds span {
   color: var(--text-2);
   font-size: 13px;
 }
@@ -413,7 +453,7 @@ input:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 .numbers span {
   min-width: 44px;
@@ -424,8 +464,8 @@ input:focus-visible {
 }
 .numbers button,
 .numbers input {
-  width: 34px;
-  height: 34px;
+  width: 31px;
+  height: 32px;
   padding: 0;
   border-radius: 6px;
   background: transparent;

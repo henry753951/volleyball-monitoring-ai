@@ -640,20 +640,25 @@ watch(
       playheadDrag.value
     )
       return
-    const target = BigInt(value)
-    if (target >= BigInt(view.startUs) && target <= BigInt(view.endUs)) return
-    const fullStart = BigInt(bounds.startUs)
-    const fullSpan = BigInt(bounds.endUs) - fullStart
-    const viewSpan = BigInt(view.endUs) - BigInt(view.startUs)
-    const availablePan = fullSpan - viewSpan
-    if (availablePan <= 0n) return
-    const desiredStart = target - viewSpan / 2n - fullStart
-    const clamped =
-      desiredStart < 0n ? 0n : desiredStart > availablePan ? availablePan : desiredStart
-    targetPan.value = Number((clamped * 1_000_000n) / availablePan) / 1_000_000
-    animateView()
+    reveal(value)
   },
 )
+/** Moves the view, no closer and no further, so that this moment is in it. */
+function reveal(captureTimeUs: string) {
+  const bounds = fullBounds.value
+  const view = targetViewBounds.value
+  if (!bounds || !view) return
+  const target = BigInt(captureTimeUs)
+  if (target >= BigInt(view.startUs) && target <= BigInt(view.endUs)) return
+  const fullStart = BigInt(bounds.startUs)
+  const viewSpan = BigInt(view.endUs) - BigInt(view.startUs)
+  const availablePan = BigInt(bounds.endUs) - fullStart - viewSpan
+  if (availablePan <= 0n) return
+  const desiredStart = target - viewSpan / 2n - fullStart
+  const clamped = desiredStart < 0n ? 0n : desiredStart > availablePan ? availablePan : desiredStart
+  targetPan.value = Number((clamped * 1_000_000n) / availablePan) / 1_000_000
+  animateView()
+}
 function absDiff(left: string, right: string) {
   const difference = BigInt(left) - BigInt(right)
   return difference < 0n ? -difference : difference
@@ -865,7 +870,10 @@ function placeOfPoint(id: string) {
   const box = [...(surface.value?.querySelectorAll<HTMLElement>('[data-point]') ?? [])]
     .find(element => element.dataset.point === id)
     ?.getBoundingClientRect()
-  return box ? { x: box.left + box.width / 2, y: box.top } : null
+  const lane = surface.value?.querySelector('.lane-content')?.getBoundingClientRect()
+  if (!box || !lane) return null
+  const x = box.left + box.width / 2
+  return x >= lane.left && x <= lane.right ? { x, y: box.top } : null
 }
 async function openPoint(point: TimelinePointItem) {
   const place = placeOfPoint(point.id) ?? { x: 0, y: 0 }
@@ -1037,7 +1045,7 @@ onBeforeUnmount(() => {
   if (animationFrame !== null) cancelAnimationFrame(animationFrame)
   if (optimisticPlayheadTimer) clearTimeout(optimisticPlayheadTimer)
 })
-defineExpose({ focusCursor, focusRange, resetView, placeOfPoint })
+defineExpose({ focusCursor, focusRange, resetView, reveal, placeOfPoint })
 </script>
 
 <template>

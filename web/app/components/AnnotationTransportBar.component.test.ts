@@ -25,6 +25,7 @@ const baseProps = {
   liveAvailable: false,
   contextTitle: '第 1 局 · 回合 1',
   hitsAvailable: true,
+  addAvailable: true,
   cutAvailable: true,
   contextState: '分析完成',
   correctionActive: false,

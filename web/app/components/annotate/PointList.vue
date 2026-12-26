@@ -425,6 +425,7 @@ function endSet(who: Who) {
   --cells: 42px 42px minmax(0, 1fr);
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
   min-height: 0;
   border-left: 1px solid var(--line);
@@ -494,7 +495,7 @@ h3 b {
 }
 .sheet .bar [aria-pressed] {
   min-height: 40px;
-  padding: 0 8px;
+  padding: 0 6px;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;

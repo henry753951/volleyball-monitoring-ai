@@ -52,18 +52,37 @@ export function useHitEditor(options: {
   })
   const run = () => replay.value?.analysis ?? null
 
+  // Without the hit or the person there is nothing left to change.
+  watch(
+    () => {
+      const open = target.value
+      if (!open) return true
+      return open.about === 'hit'
+        ? hit.value !== null
+        : people.value.some(person => person.trackId === open.trackId)
+    },
+    there => {
+      if (!there) close()
+    },
+    { flush: 'sync' },
+  )
+  /** The rally that the steps belong to; between two rallies there is none for a moment. */
+  let rallyId: string | null = null
   watch(
     () => replay.value?.rally.id,
-    (id, before) => {
-      if (!id || !before || id === before) return
-      target.value = null
+    id => {
+      if (!id || id === rallyId) return
+      rallyId = id
       steps.value = []
     },
+    { immediate: true, flush: 'sync' },
   )
 
-  async function patch(...operations: AnalysisReviewOperation[]) {
-    const analysis = run()
-    if (!analysis) throw new Error('no analysis')
+  type Run = NonNullable<ReturnType<typeof run>>
+  /** For the rally it was made in, even if another one is open when its turn comes. */
+  async function patch(made: Run, ...operations: AnalysisReviewOperation[]) {
+    const now = run()
+    const analysis = now?.id === made.id ? now : made
     const response = await fetch(
       `/api/v1/analysis-runs/${encodeURIComponent(analysis.id)}/review`,
       {
@@ -82,13 +101,16 @@ export function useHitEditor(options: {
   }
 
   let line: Promise<unknown> = Promise.resolve()
+  let waiting = 0
   /** One after the other, so that every change starts from what the one before has made. */
   function save(work: () => Promise<Step | null>) {
+    const madeIn = rallyId
+    waiting += 1
+    saving.value = true
     const next = line.then(async () => {
-      saving.value = true
       try {
         const step = await work()
-        if (step) steps.value = [...steps.value.slice(1 - MOST_STEPS), step]
+        if (step && madeIn === rallyId) steps.value = [...steps.value.slice(1 - MOST_STEPS), step]
         await options.refresh()
         return true
       } catch (cause) {
@@ -97,7 +119,8 @@ export function useHitEditor(options: {
         await options.refresh().catch(() => undefined)
         return false
       } finally {
-        saving.value = false
+        waiting -= 1
+        saving.value = waiting > 0
       }
     })
     line = next
@@ -130,11 +153,11 @@ export function useHitEditor(options: {
     return save(async () => {
       if (kind && !kindByHand)
         await options.coach.setHitKind({ analysisRunId: analysis.id, contactId: id, kind })
-      await patch({ op: 'set_contact_actor', key_point_id: id, track_id: trackId })
+      await patch(analysis, { op: 'set_contact_actor', key_point_id: id, track_id: trackId })
       return {
         what: '改了是誰打的',
         undo: async () => {
-          await patch({ op: 'set_contact_actor', key_point_id: id, track_id: before })
+          await patch(analysis, { op: 'set_contact_actor', key_point_id: id, track_id: before })
           if (kind && !kindByHand)
             await options.coach.setHitKind({
               analysisRunId: analysis.id,
@@ -185,7 +208,7 @@ export function useHitEditor(options: {
     const id = crypto.randomUUID()
     const hitter = trackId ?? options.guessHitter?.(frame) ?? null
     const saved = await save(async () => {
-      await patch({
+      await patch(analysis, {
         op: 'add_contact',
         contact_id: id,
         frame_index: String(frame),
@@ -194,7 +217,7 @@ export function useHitEditor(options: {
       await options.coach.setHitKind({ analysisRunId: analysis.id, contactId: id, kind })
       return {
         what: `新增${kindName(kind)}`,
-        undo: () => patch({ op: 'delete_contact', contact_id: id }),
+        undo: () => patch(analysis, { op: 'delete_contact', contact_id: id }),
       }
     })
     if (!saved) return null
@@ -205,21 +228,23 @@ export function useHitEditor(options: {
 
   function remove() {
     const now = hit.value
-    if (!now) return
+    const analysis = run()
+    if (!now || !analysis) return
     target.value = null
     return save(async () => {
-      await patch({ op: 'delete_contact', contact_id: now.id })
+      await patch(analysis, { op: 'delete_contact', contact_id: now.id })
       options.notify({ level: 'success', title: `刪除了一次${now.label}`, undo: true })
       return {
         what: `刪除${now.label}`,
-        undo: () => patch({ op: 'restore_contact', contact_id: now.id }),
+        undo: () => patch(analysis, { op: 'restore_contact', contact_id: now.id }),
       }
     })
   }
 
   function moveTo(frame: number) {
     const now = hit.value
-    if (!now?.movable || frame < 0 || frame === now.frame) return
+    const analysis = run()
+    if (!analysis || !now?.movable || frame < 0 || frame === now.frame) return
     const at = hits.value.findIndex(item => item.id === now.id)
     if (frame <= (hits.value[at - 1]?.frame ?? -1) || frame >= (hits.value[at + 1]?.frame ?? 1e9)) {
       options.notify({ level: 'info', title: '不能越過前後的擊球' })
@@ -243,8 +268,8 @@ export function useHitEditor(options: {
     }
     options.seekFrame(frame)
     return save(async () => {
-      await patch(...place(frame))
-      return { what: '移動擊球', undo: () => patch(...place(now.frame)) }
+      await patch(analysis, ...place(frame))
+      return { what: '移動擊球', undo: () => patch(analysis, ...place(now.frame)) }
     })
   }
 
@@ -264,9 +289,6 @@ export function useHitEditor(options: {
   function open(next: HitWindowTarget) {
     pointedAt.value = null
     target.value = next
-  }
-  function moveWindow(place: { x: number; y: number }) {
-    if (target.value) target.value = { ...target.value, ...place }
   }
   function close() {
     pointedAt.value = null
@@ -290,7 +312,6 @@ export function useHitEditor(options: {
     hit,
     open,
     close,
-    moveWindow,
     pointAt,
     setKind,
     setHitter,

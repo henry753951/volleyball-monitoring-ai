@@ -95,6 +95,15 @@ describe('createTimelineSelectionService', () => {
     expect(context.service.selectedItem.value).toBe('segment')
   })
 
+  it('goes on with the picture once it has been at the chosen rally', () => {
+    const context = setup()
+    context.service.selectHistorical('rally-2', '0')
+    for (const id of ['rally-2', null]) context.service.followCursor(id)
+    expect(context.selection.explicitRallyId.value).toBe('rally-2')
+    context.service.followCursor('rally-3')
+    expect(context.selection.explicitRallyId.value).toBeNull()
+  })
+
   it('keeps a historical key-point attached to its clicked segment', () => {
     const context = setup()
     context.service.selectKeyPoint('p3', 'rally-2')

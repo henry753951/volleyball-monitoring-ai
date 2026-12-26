@@ -48,6 +48,8 @@ withDefaults(
     cursorAvailable: boolean
     /** The hits of the open rally can be changed. */
     hitsAvailable: boolean
+    /** The picture is inside the rally, so a hit can be put there. */
+    addAvailable: boolean
     /** The rally can get another start or end. */
     cutAvailable: boolean
     shortcuts: {
@@ -247,7 +249,7 @@ const clipTransition = computed(() =>
       <button
         type="button"
         class="tool"
-        :disabled="!hitsAvailable"
+        :disabled="!addAvailable"
         title="在目前畫面加一次擊球（N）"
         aria-keyshortcuts="n"
         @click="emit('add-hit')"

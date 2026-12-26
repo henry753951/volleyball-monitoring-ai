@@ -184,8 +184,18 @@ export function createTimelineSelectionService(options: TimelineSelectionService
     }
   }
 
+  /** The chosen rally, once the picture has been there. */
+  let arrivedAt: string | null = null
   function followCursor(rallyId: string | null) {
-    if (options.selection.explicitRallyId.value) return
+    const chosen = options.selection.explicitRallyId.value
+    if (chosen) {
+      if (rallyId === chosen) arrivedAt = chosen
+      // On the way there it stays chosen; when the picture goes on to another rally, that one is.
+      if (!rallyId || rallyId === chosen || arrivedAt !== chosen) return
+      if (options.draftRallyIds().has(chosen)) return
+      options.selection.releaseExplicitRally()
+    }
+    arrivedAt = null
     selectedItem.value = rallyId ? 'segment' : null
     options.selection.clearDetail()
   }

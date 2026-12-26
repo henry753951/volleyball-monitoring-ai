@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useEventListener, useRafFn, useThrottleFn } from '@vueuse/core'
+import { useEventListener, useThrottleFn } from '@vueuse/core'
 import { Eye, EyeOff, LoaderCircle } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import {
@@ -38,6 +38,7 @@ import {
   formatTimelinePosition,
   readyAt,
   segmentAtCaptureTime,
+  segmentNearCaptureTime,
   type TimelineViewport,
 } from '~/lib/dvrTimeline'
 import { useAnnotationWorkstationViewState } from '~/composables/useAnnotationWorkstationViewState'
@@ -244,6 +245,7 @@ const localDraftRallyId = computed(() =>
     : null,
 )
 const timelineDock = useTemplateRef<{
+  reveal: (captureTimeUs: string) => void
   placeOfPoint: (id: string) => { x: number; y: number } | null
   focusRange: (
     startCaptureTimeUs: string,
@@ -968,7 +970,17 @@ const editorMappingAvailable = computed(
 const rallyReplay = shallowRef<CoachRallyReplay | null>(null)
 let replayGeneration = 0
 let openedByRoute: string | null = null
+let reading: Promise<void> = Promise.resolve()
+/** Done when the newest reading is done: one that was overtaken has shown nothing. */
 async function refreshReplay() {
+  let mine
+  reading = readReplay()
+  do {
+    mine = reading
+    await mine
+  } while (mine !== reading)
+}
+async function readReplay() {
   const generation = ++replayGeneration
   const rallyId = selectedRallyId.value
   const analysisId = editorOverlayAnalysisRunId.value
@@ -1061,7 +1073,8 @@ function openHit(hit: MarkedHit, place: Place) {
 }
 function openTimelineHit(value: Place & { rallyId: string; id: string; captureTimeUs: string }) {
   pausePlayback()
-  hitEditor.close()
+  // A second press on its dot closes it again.
+  if (value.id === hitEditor.hit.value?.id) return hitEditor.close()
   opening = { ...value, time: Number(value.captureTimeUs) }
   openWaiting()
 }
@@ -1079,6 +1092,13 @@ function openWaiting() {
   else void goToHit(hit)
 }
 watch(rallyReplay, openWaiting, { flush: 'post' })
+watch(selectedRallyId, id => {
+  if (id && opening && opening.rallyId !== id) opening = null
+})
+// The picture moves on: the window would speak of a hit that is no longer to be seen.
+watch(playing, on => {
+  if (on) hitEditor.close()
+})
 /** What most often comes after what. */
 const FOLLOWS: Record<HitKind, HitKind> = {
   serve: 'receive',
@@ -1088,10 +1108,18 @@ const FOLLOWS: Record<HitKind, HitKind> = {
   block: 'receive',
 }
 const SAME_HIT_FRAMES = 3
+/** The picture shows the rally that is open, so a hit can be there. */
+const insideRally = computed(() => {
+  const cursor = visualPlayhead.value
+  const segment = timelineSegments.value.find(item => item.id === selectedRallyId.value)
+  return Boolean(
+    cursor && segment && rallyReplay.value && segmentAtCaptureTime(String(cursor), [segment]),
+  )
+})
 /** Adds a hit at the picture on screen; its window opens for whatever the guess got wrong. */
 async function addHit() {
   const frame = frameNow.value
-  if (frame < 0 || !editorSelectedAnalysisRunId.value) return
+  if (frame < 0 || !editorSelectedAnalysisRunId.value || !insideRally.value) return
   pausePlayback()
   const there = shownHits.value.find(hit => Math.abs(hit.frame - frame) < SAME_HIT_FRAMES)
   if (there) return goToHit(there)
@@ -1112,7 +1140,10 @@ useEventListener('keydown', event => {
 async function goToHit(hit: MarkedHit) {
   pausePlayback()
   const time = timeOfFrame(hit.frame)
-  if (time) void seekTimeline(time)
+  if (time) {
+    void seekTimeline(time)
+    timelineDock.value?.reveal(time)
+  }
   await nextTick()
   const box = video.value?.getBoundingClientRect()
   const { x, y } = timelineDock.value?.placeOfPoint(hit.id) ??
@@ -1122,12 +1153,10 @@ async function goToHit(hit: MarkedHit) {
     }
   openHit(hit, { x, y })
 }
-/* The timeline may still move to its new place, or be moved by hand: the window stays at its dot. */
-useRafFn(() => {
-  const open = hitWindow.value
-  const place = open?.about === 'hit' ? timelineDock.value?.placeOfPoint(open.hitId) : null
-  if (open && place && Math.abs(place.x - open.x) + Math.abs(place.y - open.y) > 1)
-    hitEditor.moveWindow(place)
+const hitAnchor = useHitAnchor({
+  target: hitWindow,
+  placeOfHit: id => timelineDock.value?.placeOfPoint(id) ?? null,
+  onGone: hitEditor.close,
 })
 function stepHit(by: -1 | 1) {
   const at = shownHits.value.findIndex(hit => hit.id === hitEditor.hit.value?.id)
@@ -1135,16 +1164,21 @@ function stepHit(by: -1 | 1) {
   if (next) void goToHit(next)
 }
 /** From the strip below: the hit that is on screen, or the nearest one. */
-function editHits() {
-  const near = shownHits.value.toSorted(
+const nearestHit = () =>
+  shownHits.value.toSorted(
     (left, right) => Math.abs(left.frame - frameNow.value) - Math.abs(right.frame - frameNow.value),
   )[0]
+function editHits() {
+  const near = nearestHit()
   if (near) void goToHit(near)
 }
 function clickPerson(value: Place & { trackId: number }) {
   if (video.value && !video.value.paused) return pausePlayback()
   if (!editorSelectedAnalysisRunId.value) return
-  if (hitWindow.value) void hitEditor.pointAt(value.trackId)
+  const open = hitEditor.hit.value
+  const nearest = nearestHit()
+  // At another hit of the rally, whoever is clicked has nothing to do with the open one.
+  if (open && nearest?.id === open.id) void hitEditor.pointAt(value.trackId)
   else hitEditor.open({ about: 'person', ...value })
 }
 function clickPicture() {
@@ -2779,9 +2813,20 @@ watch(
   },
 )
 watch(
-  [visualPlayhead, selectableSegmentRanges],
+  [visualPlayhead, selectableSegmentRanges, marksByHand],
   ([cursor, segments]) => {
-    cursorRallyId.value = segmentAtCaptureTime(cursor, segments)?.id ?? null
+    // Marking by hand begins between two rallies, so there neither of them is meant.
+    const drafts = new Set(annotationDrafts.value.map(draft => draft.id))
+    const at = segmentAtCaptureTime(cursor, segments)
+    cursorRallyId.value =
+      (at || marksByHand.value
+        ? at
+        : segmentNearCaptureTime(
+            cursor,
+            segments.filter(segment => !drafts.has(segment.id)),
+            selectedRallyId.value,
+          )
+      )?.id ?? null
   },
   { immediate: true },
 )
@@ -3196,7 +3241,8 @@ onBeforeUnmount(() => {
         "
         :live-available="Boolean(liveTarget || omeDirectPlaybackAvailable)"
         :context-title="activeContextTitle"
-        :hits-available="editorMappingAvailable && Boolean(rallyReplay)"
+        :hits-available="editorMappingAvailable && shownHits.length > 0"
+        :add-available="editorMappingAvailable && insideRally"
         :cut-available="Boolean(visualPlayhead) && !segmentManagement.cutPending.value"
         :context-state="
           selectedSubmissionPending || correctionSubmitting
@@ -3300,6 +3346,7 @@ onBeforeUnmount(() => {
     </footer>
     <AnnotateHitWindow
       :editor="hitEditor"
+      :anchor="hitAnchor"
       :roster="match?.rosterEntries ?? []"
       :teams="hitTeams"
       :frame="frameNow"
@@ -4459,6 +4506,10 @@ onBeforeUnmount(() => {
 .editor-body {
   display: flex !important;
   grid-template-columns: none !important;
+}
+/* Narrower, the score itself would be cut off. */
+.editor-body :deep(#annotation-inspector) {
+  min-width: 284px;
 }
 .viewer-panel,
 .inspector {
