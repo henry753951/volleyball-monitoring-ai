@@ -261,6 +261,19 @@ export interface ReplayContactEvent {
   representative_court_positions: ReplayCourtPosition[]
 }
 /** Where the ball came down, and whose point that would be. */
+/** Where the court lies in the picture. */
+export interface CourtSettings {
+  mode: 'auto' | 'locked'
+  locks: Array<{ captureSessionId: string | null; fromUs: string; courtToImage: number[] }>
+  /** Rallies that were analysed with another court. */
+  outdated: number
+  /** Rallies that are being analysed. */
+  working: number
+}
+export interface CourtSearch {
+  state: 'working' | 'found' | 'none' | 'failed'
+  courtToImage: number[] | null
+}
 export interface BallLanding {
   rally_id: string
   x: number
@@ -660,6 +673,50 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
         'mutation SetHitKind($analysisRunId: ID!, $contactId: ID!, $kind: String) { setHitKind(analysisRunId: $analysisRunId, contactId: $contactId, kind: $kind) }',
         input,
       )
+    },
+    async courtLines(matchId: string) {
+      const result = await transport.request<{ courtLines: CourtSettings }>(
+        'query CourtLines($matchId: ID!) { courtLines(matchId: $matchId) }',
+        { matchId },
+      )
+      return result.courtLines
+    },
+    /** `locked` without a court goes back to the one that was locked before. */
+    async setCourtLines(input: {
+      matchId: string
+      mode: 'auto' | 'locked'
+      courtToImage?: number[]
+      captureSessionId?: string
+      fromUs?: string
+    }) {
+      const result = await transport.request<{ setCourtLines: CourtSettings }>(
+        'mutation SetCourtLines($matchId: ID!, $mode: String!, $courtToImage: [Float!], $captureSessionId: ID, $fromUs: String) { setCourtLines(matchId: $matchId, mode: $mode, courtToImage: $courtToImage, captureSessionId: $captureSessionId, fromUs: $fromUs) }',
+        input,
+      )
+      return result.setCourtLines
+    },
+    /** Asks the model where the court is at one moment; `courtSearch` has the answer. */
+    async findCourtLines(input: { matchId: string; captureSessionId: string; atUs: string }) {
+      const result = await transport.request<{ findCourtLines: string }>(
+        'mutation FindCourtLines($matchId: ID!, $captureSessionId: ID!, $atUs: String!) { findCourtLines(matchId: $matchId, captureSessionId: $captureSessionId, atUs: $atUs) }',
+        input,
+      )
+      return result.findCourtLines
+    },
+    async courtSearch(matchId: string, jobId: string) {
+      const result = await transport.request<{ courtSearch: CourtSearch }>(
+        'query CourtSearch($matchId: ID!, $jobId: ID!) { courtSearch(matchId: $matchId, jobId: $jobId) }',
+        { matchId, jobId },
+      )
+      return result.courtSearch
+    },
+    /** Analyses the rallies again that were analysed with another court. */
+    async rerunCourtLines(matchId: string) {
+      const result = await transport.request<{ rerunCourtLines: CourtSettings }>(
+        'mutation RerunCourtLines($matchId: ID!) { rerunCourtLines(matchId: $matchId) }',
+        { matchId },
+      )
+      return result.rerunCourtLines
     },
     async ballLandings(matchId: string) {
       const result = await transport.request<{ coachBallLandings: BallLanding[] | null }>(

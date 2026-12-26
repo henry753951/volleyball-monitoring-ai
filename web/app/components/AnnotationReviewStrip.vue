@@ -75,7 +75,7 @@ useEventListener(
   'keydown',
   event => {
     const busy =
-      document.querySelector('[data-hit-window]') ||
+      document.querySelector('[data-hit-window], [data-court-editor]') ||
       (event.target instanceof HTMLElement &&
         event.target.closest('input, textarea, select, button, a, [role="dialog"]'))
     if (event.key !== 'Enter' || busy || !doubt.value?.yes || event.repeat) return

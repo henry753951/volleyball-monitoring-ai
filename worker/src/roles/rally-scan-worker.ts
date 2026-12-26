@@ -256,6 +256,8 @@ export function createRallyScanWorker(
     const now = new Date()
     const claimable: Prisma.ProviderJobWhereInput = {
       workKind: ProviderWorkKind.RALLY_SCAN,
+      // A look for the court belongs to nobody here; the server reads its answer.
+      rallyScanChunk: { isNot: null },
       status: JobStatus.COMPLETED,
       availableAt: { lte: now },
       OR: [{ stage: 'completed' }, { stage: 'rally_scan_materializing', leasedUntil: { lt: now } }],

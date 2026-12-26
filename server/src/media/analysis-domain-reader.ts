@@ -1,8 +1,8 @@
 import { parseAnalysisData } from '@volleyball-monitoring/contracts'
 import { Client } from 'minio'
 
-/** Reads the provider's own JSON out of a stored AnalysisData object. */
-export function createAnalysisDomainReader(environment: NodeJS.ProcessEnv = process.env) {
+type StoredObject = { bucket: string; objectKey: string }
+function createReader(environment: NodeJS.ProcessEnv) {
   let client: Client | null = null
   const connect = () => {
     const endpoint = new URL(environment.MINIO_ENDPOINT ?? 'http://minio:9000')
@@ -15,11 +15,25 @@ export function createAnalysisDomainReader(environment: NodeJS.ProcessEnv = proc
       pathStyle: true,
     })
   }
-  return async (asset: { bucket: string; objectKey: string }): Promise<unknown> => {
+  return async (asset: StoredObject): Promise<Buffer> => {
     client ??= connect()
     const parts: Buffer[] = []
     for await (const part of await client.getObject(asset.bucket, asset.objectKey))
       parts.push(part as Buffer)
-    return JSON.parse(parseAnalysisData(new Uint8Array(Buffer.concat(parts))).domainJson)
+    return Buffer.concat(parts)
   }
+}
+
+/** Reads the provider's own JSON out of a stored AnalysisData object. */
+export function createAnalysisDomainReader(environment: NodeJS.ProcessEnv = process.env) {
+  const read = createReader(environment)
+  return async (asset: StoredObject): Promise<unknown> =>
+    JSON.parse(parseAnalysisData(new Uint8Array(await read(asset))).domainJson)
+}
+
+/** Reads a stored JSON result. */
+export function createJsonReader(environment: NodeJS.ProcessEnv = process.env) {
+  const read = createReader(environment)
+  return async (asset: StoredObject): Promise<unknown> =>
+    JSON.parse((await read(asset)).toString('utf8'))
 }

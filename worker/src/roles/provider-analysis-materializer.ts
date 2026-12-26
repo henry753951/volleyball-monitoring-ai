@@ -963,6 +963,31 @@ async function copyCorrections(
         updatedByUserId: item.updatedByUserId,
       })),
     })
+  // What kind of hit it is, and the names that a person gave, stay as well.
+  await tx.$executeRaw`
+    INSERT INTO "AnalysisHitKind" ("analysisRunId", "contactId", "kind", "updatedByUserId", "updatedAt")
+    SELECT CAST(${analysisRunId} AS uuid), "contactId", "kind", "updatedByUserId", "updatedAt"
+    FROM "AnalysisHitKind"
+    WHERE "analysisRunId" = CAST(${priorRun.id} AS uuid)
+    ON CONFLICT DO NOTHING
+  `
+  // A track is the same person as long as it is seen at the same time under the same number.
+  await tx.$executeRaw`
+    INSERT INTO "TrackIdentityAssignment"
+      ("id", "analysisRunId", "trackId", "rosterEntryId", "source", "assignedByUserId", "confidence")
+    SELECT gen_random_uuid(), CAST(${analysisRunId} AS uuid), a."trackId", a."rosterEntryId",
+      a."source", a."assignedByUserId", a."confidence"
+    FROM "TrackIdentityAssignment" a
+    JOIN "AnalysisTrack" was
+      ON was."analysisRunId" = a."analysisRunId" AND was."trackId" = a."trackId"
+    JOIN "AnalysisTrack" now
+      ON now."analysisRunId" = CAST(${analysisRunId} AS uuid) AND now."trackId" = a."trackId"
+    WHERE a."analysisRunId" = CAST(${priorRun.id} AS uuid)
+      AND a."assignedByUserId" IS NOT NULL
+      AND abs(now."firstFrame" - was."firstFrame") <= 15
+      AND abs(now."lastFrame" - was."lastFrame") <= 15
+    ON CONFLICT DO NOTHING
+  `
   if (priorRun.contactEdits.length)
     await tx.analysisContactEdit.createMany({
       data: priorRun.contactEdits.map(item => ({

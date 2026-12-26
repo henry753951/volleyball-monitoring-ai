@@ -1,3 +1,4 @@
+import { courtAt, readCourtLines } from './court-lines.js'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import {
@@ -574,6 +575,7 @@ export async function retryProcessing(
             : { match: { members: { some: { userId: identity.id } } } }),
         },
         include: {
+          program: { select: { captureSessionId: true } },
           activeSubmission: {
             include: {
               aiJobs: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] },
@@ -705,6 +707,14 @@ export async function retryProcessing(
           },
         },
       })
+      // The court that holds now, not the one of the analysis before.
+      const court = courtAt(
+        await readCourtLines(tx, rally.matchId),
+        rally.program.captureSessionId,
+        clip.actualStartCaptureUs ?? clip.requestedStartCaptureUs,
+      )
+      delete (providerPayload as Record<string, unknown>).court
+      if (court) Object.assign(providerPayload, { court: { court_to_image: court } })
       const token = randomBytes(32).toString('base64url')
       const tokenHash = createHash('sha256').update(token).digest('hex')
       const expiresAt = new Date(Date.now() + 30 * 60_000)

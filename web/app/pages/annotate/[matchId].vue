@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useEventListener, useThrottleFn } from '@vueuse/core'
-import { Eye, EyeOff, LoaderCircle } from 'lucide-vue-next'
+import { Eye, EyeOff, Lock, ScanLine, LoaderCircle } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import {
   type AnnotationRallyProcessingUpdate,
@@ -1062,6 +1062,40 @@ const hitEditor = useHitEditor({
     ),
 })
 const hitWindow = hitEditor.target
+/* Where the court lies in the picture, found by the model or locked by a person. */
+const COURT_SCALE = 0.86
+const court = useCourtEditor({
+  matchId,
+  coach: coachDomain,
+  aspect: () =>
+    video.value?.videoWidth ? video.value.videoWidth / video.value.videoHeight : 16 / 9,
+  moment: () =>
+    selectedCapture.value && visualPlayhead.value
+      ? { captureSessionId: selectedCapture.value.id, atUs: String(visualPlayhead.value) }
+      : null,
+  notify: ({ level, title }) => toast[level](title),
+})
+onMounted(() => void court.refresh())
+/** Placed by hand there is nothing of the AI over the picture; else the lines that it has found. */
+const courtFound = computed(() => court.open.value && !court.plan.value && !court.placed.value)
+const courtLayers = { ball: false, hitter: false, everyone: false, lines: true }
+const courtRally = computed(() => {
+  const rally = selectedSubmittedRally.value
+  const from = rally?.submission.clip?.start_capture_time_us
+  const captureSessionId = selectedCapture.value?.id
+  return rally && from && captureSessionId && insideRally.value
+    ? { name: activeContextTitle.value, from: { captureSessionId, atUs: String(from) } }
+    : null
+})
+/** The element is there before it has reported to be ready. */
+const courtVideo = shallowRef<HTMLVideoElement | null>(null)
+function toggleCourt() {
+  if (court.open.value) return court.close()
+  hitEditor.close()
+  pausePlayback()
+  courtVideo.value = videoStage.value?.querySelector('video') ?? null
+  void court.start()
+}
 const pausePlayback = () => {
   if (video.value && !video.value.paused) requestMediaPause(video.value)
 }
@@ -1131,6 +1165,7 @@ async function addHit() {
 useEventListener('keydown', event => {
   const typing =
     event.target instanceof HTMLElement && event.target.closest('input, textarea, select')
+  if (court.open.value) return
   if (event.key.toLowerCase() !== 'n' || typing || event.repeat || marksByHand.value) return
   if (event.ctrlKey || event.metaKey || event.altKey) return
   event.preventDefault()
@@ -1869,7 +1904,24 @@ async function createWindow(
   }
 }
 
+/** Asked for before there was a picture to move; done as soon as there is one. */
+let unanswered: string | null = null
+let answeredLate: string | null = null
+const opensAt = (window: PlaybackWindowDescriptor, target: string) => {
+  const at =
+    BigInt(window.presentation_origin_capture_us) + BigInt(window.target_player_media_time_us)
+  const away = at - BigInt(target)
+  return (away < 0n ? -away : away) < 1_000_000n
+}
+function answerSeek() {
+  const target = unanswered
+  unanswered = null
+  if (!target || answeredLate === target) return
+  answeredLate = target
+  void seekTimeline(target)
+}
 async function seekTimeline(targetCaptureTimeUs: string) {
+  unanswered = null
   gapTransition = null
   seekPreviewActive.value = false
   if (seekPreviewTimer) clearTimeout(seekPreviewTimer)
@@ -1924,8 +1976,11 @@ async function seekTimeline(targetCaptureTimeUs: string) {
     maintainPlaybackWindow()
     return
   }
+  const starting = !descriptor.value || !video.value
+  if (starting) unanswered = target
   const created = await createWindow(target, undefined, true)
-  if (!created) {
+  if (created && opensAt(created, target) && unanswered === target) unanswered = null
+  if (!created && !starting) {
     clearPlaybackBuffering()
     if (optimisticSeekCaptureTimeUs.value === target) clearOptimisticSeekTarget()
   }
@@ -2339,6 +2394,7 @@ function handleVideoReady(element: HTMLVideoElement) {
   }
   finishPlaybackBufferingIfReady()
   updatePlaybackState()
+  answerSeek()
 }
 function handleVideoCanPlay() {
   finishPlaybackBufferingIfReady()
@@ -2774,17 +2830,26 @@ watch(
   { immediate: true },
 )
 watch(
-  [selectedCaptureId, defaultPlaybackTarget, defaultPlaybackWindowMode, omeLiveSource],
-  ([captureId, target, mode, liveSource]) => {
+  [
+    selectedCaptureId,
+    defaultPlaybackTarget,
+    defaultPlaybackWindowMode,
+    omeLiveSource,
+    // A window that was dropped on the way is asked for again; one that failed is not.
+    dvr.busy,
+  ],
+  ([captureId, target, mode, liveSource, busy]) => {
     if (
       liveSource ||
       !captureId ||
       !target ||
-      dvr.busy.value ||
+      busy ||
+      dvr.status.value === 'error' ||
       descriptor.value?.capture_session_id === captureId
     )
       return
-    void createWindow(target, mode)
+    if (unanswered) void createWindow(unanswered, 'archive')
+    else void createWindow(target, mode)
   },
   { immediate: true },
 )
@@ -3136,7 +3201,12 @@ onBeforeUnmount(() => {
     <UiResizablePanelGroup id="annotation-workspace" class="editor-body">
       <UiResizablePanel id="annotation-video" :default-size="78" :min-size="55">
         <main class="viewer-panel">
-          <div ref="videoStage" class="video-stage">
+          <div
+            ref="videoStage"
+            class="video-stage"
+            :class="{ courting: court.open.value }"
+            :style="{ '--court-scale': COURT_SCALE }"
+          >
             <VideoOverlayPlayer
               ref="overlayPlayer"
               class="video-overlay-player"
@@ -3144,10 +3214,14 @@ onBeforeUnmount(() => {
               :live-source="omeLiveSource"
               :controls="false"
               toggle-on-click
-              :analysis-run-id="annotationOverlayEnabled ? editorOverlayAnalysisRunId : null"
+              :analysis-run-id="
+                (court.open.value ? courtFound : annotationOverlayEnabled)
+                  ? editorOverlayAnalysisRunId
+                  : null
+              "
               :overlay-capture-time-us="visualPlayhead"
               :overlay-clip-start-capture-time-us="editorOverlayClipStart"
-              :layers="annotationOverlayLayers"
+              :layers="court.open.value ? courtLayers : annotationOverlayLayers"
               :hits="shownHits"
               :people="shownPeople"
               :team-colors="sideColors"
@@ -3192,6 +3266,24 @@ onBeforeUnmount(() => {
               <EyeOff v-else :size="14" />
               <span>AI 圖層</span>
             </button>
+            <button
+              v-if="selectedCapture"
+              type="button"
+              class="viewer-overlay-toggle viewer-court-toggle"
+              :class="{ active: court.open.value }"
+              :aria-pressed="court.open.value"
+              @click="toggleCourt"
+            >
+              <Lock v-if="court.mode.value === 'locked'" :size="14" />
+              <ScanLine v-else :size="14" />
+              <span>球場線 · {{ court.mode.value === 'locked' ? '鎖定' : '自動' }}</span>
+            </button>
+            <AnnotateCourtStage
+              v-if="court.open.value && courtVideo"
+              :editor="court"
+              :video="courtVideo!"
+              :scale="COURT_SCALE"
+            />
             <div v-if="!descriptor && !omeLiveSource" class="stage-empty">
               <strong>{{ mediaEmptyLabel }}</strong
               ><button
@@ -3207,7 +3299,14 @@ onBeforeUnmount(() => {
       </UiResizablePanel>
       <UiResizableHandle id="annotation-inspector-handle" />
       <UiResizablePanel id="annotation-inspector" :default-size="22" :min-size="18" :max-size="45">
+        <AnnotateCourtPanel
+          v-if="court.open.value"
+          :editor="court"
+          :video="courtVideo"
+          :rally="courtRally"
+        />
         <AnnotatePointList
+          v-else
           ref="matchInspector"
           :teams="coach.data.value?.match.teams ?? []"
           :colors="matchKits"
@@ -3241,9 +3340,11 @@ onBeforeUnmount(() => {
         "
         :live-available="Boolean(liveTarget || omeDirectPlaybackAvailable)"
         :context-title="activeContextTitle"
-        :hits-available="editorMappingAvailable && shownHits.length > 0"
-        :add-available="editorMappingAvailable && insideRally"
-        :cut-available="Boolean(visualPlayhead) && !segmentManagement.cutPending.value"
+        :hits-available="!court.open.value && editorMappingAvailable && shownHits.length > 0"
+        :add-available="!court.open.value && editorMappingAvailable && insideRally"
+        :cut-available="
+          !court.open.value && Boolean(visualPlayhead) && !segmentManagement.cutPending.value
+        "
         :context-state="
           selectedSubmissionPending || correctionSubmitting
             ? '等待伺服器確認'
@@ -3345,6 +3446,7 @@ onBeforeUnmount(() => {
       />
     </footer>
     <AnnotateHitWindow
+      v-if="!court.open.value"
       :editor="hitEditor"
       :anchor="hitAnchor"
       :roster="match?.rosterEntries ?? []"
@@ -3536,6 +3638,13 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   border-radius: 0;
+}
+/* Smaller, so that a corner outside of the picture can be reached. */
+.video-stage :deep(> .video-overlay-player) {
+  transition: transform var(--t-base) var(--ease-out);
+}
+.video-stage.courting :deep(> .video-overlay-player) {
+  transform: scale(var(--court-scale));
 }
 .video-stage :deep(video) {
   width: 100%;
@@ -4540,7 +4649,8 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 10px;
   left: 10px;
-  z-index: 7;
+  /* Above the layer that takes the presses on the picture. */
+  z-index: 13;
   min-height: 28px;
   display: inline-flex;
   align-items: center;
@@ -4552,6 +4662,15 @@ onBeforeUnmount(() => {
   color: #aab4bd !important;
   font-size: 0.62rem;
   font-weight: 700;
+}
+.viewer-court-toggle {
+  left: 104px;
+}
+.courting .viewer-overlay-toggle:not(.viewer-court-toggle) {
+  display: none;
+}
+.courting .viewer-court-toggle {
+  left: 10px;
 }
 .viewer-overlay-toggle.active {
   border-color: #47a6ff80 !important;

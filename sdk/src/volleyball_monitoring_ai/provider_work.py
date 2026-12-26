@@ -38,6 +38,12 @@ class ProviderAnalysisModules(StrictModel):
     person_pose: Literal["run"]
 
 
+class ProviderAnalysisCourt(StrictModel):
+    """Where a person locked the court: court metres to shares of the picture, row by row."""
+
+    court_to_image: list[float] = Field(min_length=9, max_length=9)
+
+
 class ProviderAnalysisJobRequest(StrictModel):
     """Base analysis only; ReID is intentionally absent and scheduled separately."""
 
@@ -53,6 +59,7 @@ class ProviderAnalysisJobRequest(StrictModel):
     boundaries: list[RallyBoundaryInput] = Field(min_length=2, max_length=2)
     outcome: Outcome
     modules: ProviderAnalysisModules
+    court: ProviderAnalysisCourt | None = None
 
     @field_validator("annotation_revision")
     @classmethod

@@ -386,6 +386,8 @@ model Match {
   layoutByHumanAt         DateTime?
   /// The colours of both teams: { by, colors: { team id: colour } }. See match-kits.ts.
   kitColors               Json?
+  /// Where the court lies in the picture, found by the AI or locked by a person. See court-lines.ts.
+  courtLines              Json?
   identityRevision        BigInt                         @default(0)
   createdAt               DateTime                       @default(now())
   updatedAt               DateTime                       @updatedAt

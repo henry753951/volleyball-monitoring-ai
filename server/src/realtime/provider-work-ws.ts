@@ -425,7 +425,11 @@ export const providerWorkWebSocketRoutes =
                     ...following,
                     where: {
                       ...following.where,
-                      rallyScanChunk: { is: { scanRun: { is: { live: true } } } },
+                      OR: [
+                        { rallyScanChunk: { is: { scanRun: { is: { live: true } } } } },
+                        // Somebody is waiting for the court of the picture on screen.
+                        { rallyScanChunk: { is: null } },
+                      ],
                     },
                   })
                 ).find(isOfferable)

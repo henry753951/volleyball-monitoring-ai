@@ -28,6 +28,7 @@ import {
   uploadFile,
 } from '../workflow/minio.js'
 import { createPollingLifecycle } from '../workflow/poller.js'
+import { lockedCourt } from '../services/court-lines.js'
 
 const runner = createNodeProbeRunner()
 const leaseMs = 5 * 60_000
@@ -513,6 +514,11 @@ export function createClipWorker(
           },
         }
         const providerJobId = randomUUID()
+        const court = await lockedCourt(tx, {
+          matchId: job.submission.rally.matchId,
+          captureSessionId: program.captureSessionId,
+          atUs: actualStart,
+        })
         const providerPayload = {
           schema_version: '1.0.0',
           provider_job_id: providerJobId,
@@ -537,6 +543,7 @@ export function createClipWorker(
             contacts: 'run',
             person_pose: 'run',
           },
+          ...(court ? { court: { court_to_image: court } } : {}),
         }
         await tx.aiJob.create({
           data: {
