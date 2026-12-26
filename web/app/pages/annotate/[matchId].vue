@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useThrottleFn } from '@vueuse/core'
+import { useRafFn, useThrottleFn } from '@vueuse/core'
 import { Eye, EyeOff, LoaderCircle } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import {
@@ -344,11 +344,8 @@ const annotationScope = useTemplateRef<HTMLElement>('annotationScope')
 const videoStage = useTemplateRef<HTMLElement>('videoStage')
 const timelineScale = ref(DEFAULT_TIMELINE_SCALE)
 const hotkeyTarget = computed(() => (import.meta.client ? document.body : annotationScope.value))
-const captureDialogOpen = ref(false)
 const connectionDialogOpen = ref(false)
-const rosterDialogOpen = ref(false)
 const downloadDialogOpen = ref(false)
-const rallyScanDialogOpen = ref(false)
 const rallyScanClient = createRallyScanClient(createGraphQLTransport('/graphql'))
 const aiScan = ref<RallyScanState | null>(null)
 const aiFollow = computed(() =>
@@ -429,6 +426,7 @@ const correctionFlow = createCorrectionFlowService({
 const correctionCreating = correctionFlow.creating
 const correctionSubmitting = correctionFlow.submitting
 const correctionCancelling = correctionFlow.cancelling
+const matchTitle = computed(() => (match.value ? matchDisplay(match.value).label : ''))
 const matchInspector = useTemplateRef<{ closePlacement: () => void }>('matchInspector')
 const pinnedRallyId = workstationSelection.explicitRallyId
 const currentOverlayFrame = ref(-1)
@@ -1092,18 +1090,23 @@ function openTimelineTime(value: Place & { captureTimeUs: string }) {
 async function goToHit(hit: MarkedHit) {
   pausePlayback()
   const time = timeOfFrame(hit.frame)
-  if (time) await seekTimeline(time)
+  if (time) void seekTimeline(time)
   await nextTick()
   const box = video.value?.getBoundingClientRect()
-  openHit(
-    hit,
-    timelineDock.value?.placeOfPoint(hit.id) ??
-      (hitWindow.value ? { x: hitWindow.value.x, y: hitWindow.value.y } : null) ?? {
-        x: box ? box.left + box.width / 2 : 400,
-        y: box ? box.bottom : 400,
-      },
-  )
+  const { x, y } = timelineDock.value?.placeOfPoint(hit.id) ??
+    hitWindow.value ?? {
+      x: box ? box.left + box.width / 2 : 400,
+      y: box ? box.bottom : 400,
+    }
+  openHit(hit, { x, y })
 }
+/* The timeline may still move to its new place, or be moved by hand: the window stays at its dot. */
+useRafFn(() => {
+  const open = hitWindow.value
+  const place = open?.about === 'hit' ? timelineDock.value?.placeOfPoint(open.hitId) : null
+  if (open && place && Math.abs(place.x - open.x) + Math.abs(place.y - open.y) > 1)
+    hitEditor.moveWindow(place)
+})
 function stepHit(by: -1 | 1) {
   const at = shownHits.value.findIndex(hit => hit.id === hitEditor.hit.value?.id)
   const next = shownHits.value[at + by]
@@ -3036,7 +3039,8 @@ onBeforeUnmount(() => {
     @pointerdown.capture="annotationScope?.focus({ preventScroll: true })"
   >
     <AnnotationWorkstationHeader
-      :title="match?.title ?? matchId"
+      :title="matchTitle"
+      :match-id="matchId"
       :sync-label="syncLabel"
       :latency-ms="annotation.latencyMs.value"
       :busy="
@@ -3051,10 +3055,7 @@ onBeforeUnmount(() => {
       :resync-visible="syncNeedsAttention"
       :ai-status="followSummary(aiScan)"
       :ai-active="Boolean(aiFollow && aiScan?.following)"
-      @media="captureDialogOpen = true"
       @connection="connectionDialogOpen = true"
-      @roster="rosterDialogOpen = true"
-      @rally-scan="rallyScanDialogOpen = true"
     />
 
     <UiResizablePanelGroup id="annotation-workspace" class="editor-body">
@@ -3286,13 +3287,6 @@ onBeforeUnmount(() => {
     />
 
     <LazyAnnotationSettingsDialog />
-    <LazyCaptureControlDialog
-      :open="captureDialogOpen"
-      :match-id="matchId"
-      :captures="match?.captureSessions ?? []"
-      @close="captureDialogOpen = false"
-      @changed="loadMatch"
-    />
     <LazyAnnotationConnectionDialog
       :open="connectionDialogOpen"
       :connection="annotation.connection.value"
@@ -3303,22 +3297,6 @@ onBeforeUnmount(() => {
       :needs-attention="syncNeedsAttention"
       :has-conflicts="annotation.outboxNeedsConfirmation.value"
       @close="connectionDialogOpen = false"
-    />
-    <LazyRosterEditorDialog
-      v-if="match"
-      :open="rosterDialogOpen"
-      :match="match"
-      @close="rosterDialogOpen = false"
-      @changed="loadMatch"
-    />
-    <LazyRallyScanDialog
-      :open="rallyScanDialogOpen"
-      :match-id="matchId"
-      :capture-session-id="selectedCaptureId"
-      :client="rallyScanClient"
-      @close="rallyScanDialogOpen = false"
-      @changed="loadMatch"
-      @seek="seekTimeline"
     />
     <LazyConfirmActionDialog
       :open="Boolean(workstationConfirmation.current.value)"

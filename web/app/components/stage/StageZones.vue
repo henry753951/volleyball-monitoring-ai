@@ -63,18 +63,19 @@ const hitter = computed(() =>
       :still="still"
       @settled="settled = true"
     />
+    <!-- A player stands above the scene already, see `StageWho`. -->
     <div
+      v-if="!player"
       class="where__who"
       :style="{
         '--kit': `var(--${scene.side})`,
         '--kit-ink': `var(--${scene.side}-ink, #fff)`,
       }"
     >
-      <b v-if="player">{{ player.jersey_number }}</b>
       <StageFit
-        :text="player?.name ?? teams[scene.side].name"
+        :text="teams[scene.side].name"
         :size="58"
-        :width="player ? 480 : 600"
+        :width="600"
         :weight="720"
         :widest="104"
       />
@@ -120,11 +121,6 @@ const hitter = computed(() =>
   background: var(--kit);
   color: var(--kit-ink);
   animation: open var(--plate) both;
-}
-.where__who b {
-  font-size: 72px;
-  font-stretch: 92%;
-  font-weight: 780;
 }
 .where h1 {
   position: absolute;

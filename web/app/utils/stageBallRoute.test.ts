@@ -28,6 +28,46 @@ describe('ballRoute', () => {
     expect(ballSpot(route, 2.5)).toBeNull()
     expect(flownUntil(route, 1)).toHaveLength(1)
   })
+  /** An attack from the left half at 12 m/s that falls into the right one, seen 30 times a second. */
+  const spike = (label: string, until = Infinity) => {
+    const track = Array.from({ length: 40 }, (_, index) => {
+      const past = index / 30
+      const fallen = 3 - 2 * past - 4.905 * past * past
+      const down = 0.55
+      // It touches the floor between two pictures, so its lowest place is still above it.
+      return [
+        1 + past,
+        5 + 12 * past,
+        4.5,
+        past < down ? fallen : 0.5 + 3 * (past - down) - 4.905 * (past - down) ** 2,
+      ]
+    }).filter(([at]) => at! < until)
+    const event = { ...hit(1, 5 / 18), sequence_index: 1, key_point_id: 'k' }
+    event.actors = [{ ...event.actors[0]!, action: { label } } as never]
+    return replay([event], track)
+  }
+  it('knows the landing from the bounce when no picture shows the ball on the floor', () => {
+    const { landing } = ballRoute(spike('spiking'))!
+    expect(landing?.at).toBeCloseTo(1.53, 1)
+    expect(landing?.guessed).toBeUndefined()
+    const after = ballSpot(ballRoute(spike('spiking'))!, landing!.at + 0.2)
+    expect(after).toMatchObject({ x: landing!.x, y: landing!.y, z: 0 })
+  })
+  it('follows an attack that is lost just above the floor, and says that it is calculated', () => {
+    const lost = spike('spiking', 1.45)
+    expect(ballRoute(lost)?.landing).toBeNull()
+    const route = ballRoute(lost, { estimate: true })!
+    expect(route.landing).toMatchObject({ guessed: true })
+    expect(route.landing!.x).toBeCloseTo(5 + 12 * 0.6 - 9, 0)
+    expect(ballSpot(route, 1.5)).toMatchObject({ guessed: true, strength: 1 })
+  })
+  it('shows no landing when nobody knows: after a dig, high up, or on the own side', () => {
+    const landing = (label: string, until: number) =>
+      ballRoute(spike(label, until), { estimate: true })!.landing
+    expect(landing('digging', 1.45)).toBeNull()
+    expect(landing('spiking', 1.2)).toBeNull()
+    expect(landing('spiking', 1.3)).toBeNull()
+  })
   it('falls back to where the hitters stood', () => {
     const route = ballRoute(replay([hit(2, 1), hit(1, 0)]))!
     expect(route).toMatchObject({ kind: 'floor', track: null })

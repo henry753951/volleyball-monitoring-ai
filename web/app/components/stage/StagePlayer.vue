@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import type { RosterPosition } from '~/lib/coreDomain'
 import type { StagePictureMessage } from '~/lib/stageLink'
-import { rosterPositionLabel } from '~/lib/rosterPositions'
 import { busiestZone, ENOUGH_BALLS, isIn, sceneSpots, zoneName } from '~/utils/courtZones'
 import type { Side } from '~/utils/stageHighlights'
 import { rallyClipUrl, stageTeams, type StagePlayerCard } from '~/utils/stagePresentation'
 
-/** One player over their best hit, with only what was counted, and where their attacks go. */
+/**
+ * One player over their best hit, with only what was counted, and where their attacks go. Who it is
+ * stands above it, see `StageWho`.
+ */
 const props = defineProps<{
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics
@@ -19,13 +20,6 @@ const props = defineProps<{
   picture?: StagePictureMessage | null
 }>()
 const teams = computed(() => stageTeams(props.match))
-const position = computed(() =>
-  props.player.position === 'UNSPECIFIED'
-    ? ''
-    : (rosterPositionLabel(props.player.position as RosterPosition).split(' · ')[1] ?? ''),
-)
-/** Western names take a line each; a Chinese name stays in one piece. */
-const nameLines = computed(() => props.player.name.trim().split(/\s+/).slice(0, 3))
 const stats = computed(() =>
   [
     { label: '得分', value: props.points },
@@ -85,23 +79,6 @@ const ready = ref(false)
         殺球落點<template v-if="top">，最常打到{{ zoneName(top) }}</template>
       </p>
     </div>
-    <div class="player__who">
-      <b>{{ player.jersey }}</b>
-      <div>
-        <h1>
-          <StageFit
-            v-for="line in nameLines"
-            :key="line"
-            :text="line"
-            :size="nameLines.length > 1 ? 74 : 108"
-            :width="720"
-            :weight="720"
-            :widest="104"
-          />
-        </h1>
-        <p>{{ [teams?.[side].name, position].filter(Boolean).join(' · ') }}</p>
-      </div>
-    </div>
     <dl v-if="stats.length">
       <div v-for="stat in stats" :key="stat.label">
         <dt>{{ stat.label }}</dt>
@@ -139,39 +116,6 @@ const ready = ref(false)
   background:
     linear-gradient(90deg, #0b0d10cc, transparent 62%),
     linear-gradient(transparent 34%, #0b0d10f2 82%);
-}
-.player__who {
-  position: absolute;
-  bottom: 260px;
-  left: 110px;
-  display: flex;
-  align-items: stretch;
-  gap: 40px;
-  animation: rise var(--board-in) var(--board-delay) both;
-}
-.player__who b {
-  min-width: 190px;
-  min-height: 190px;
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  padding: 0 24px;
-  background: var(--kit);
-  color: var(--kit-ink);
-  font-size: 150px;
-  font-stretch: 90%;
-  font-weight: 800;
-  line-height: 1;
-}
-.player__who > div {
-  display: grid;
-  align-content: center;
-  gap: 14px;
-}
-.player h1 {
-  display: grid;
-  gap: 6px;
-  margin: 0;
 }
 .player p {
   margin: 0;

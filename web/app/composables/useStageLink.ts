@@ -122,8 +122,13 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
   function alive() {
     post({ type: 'alive', showing: showing.value, air: plain(air.value) })
   }
-  function report(scene: StageScene) {
-    air.value = { sceneId: cue.value.sceneId, scene: plain(scene), at: Date.now() }
+  function report(scene: StageScene, done: StageScene | null = null) {
+    air.value = {
+      sceneId: cue.value.sceneId,
+      scene: plain(scene),
+      at: Date.now(),
+      done: plain(done),
+    }
     store(airKey, air.value)
     alive()
   }

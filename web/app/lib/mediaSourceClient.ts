@@ -1,5 +1,3 @@
-import type { CreateMatchSetupInput } from './coreDomain'
-
 export type MatchMediaSourceDraft =
   | { kind: 'youtube'; label: string; url: string }
   | { kind: 'local_mp4'; label: string; file: File }
@@ -23,11 +21,6 @@ export interface MediaSourceCreateResponse {
     health: string
   }
   rtmp?: RtmpSourceCredentials
-}
-
-export interface CreateMatchWithMediaInput {
-  match: CreateMatchSetupInput
-  media: MatchMediaSourceDraft
 }
 
 export interface MediaSourceClientOptions {
@@ -88,55 +81,22 @@ export interface YoutubeAuthStatus {
   lastError: string | null
 }
 
-export interface YoutubeSourceAuthMetadata {
-  capture_session_id: string
-  attempt: number
-  status: string
-  last_error: string | null
-  auth: {
-    cookieRevision?: string | null
-    cookieReadAt?: string | null
-    resolverStartedAt?: string
-    resolverFinishedAt?: string
-    playerClient?: string | null
-    selectedFormatIds?: string[]
-    httpChunkSize?: number | null
-    preflight?: {
-      result: 'passed' | 'rejected'
-      ranges: Array<{
-        kind: 'video' | 'audio' | 'other'
-        offsetBytes: number
-        chunkSizeBytes: number | null
-        status: number | null
-      }>
-    }
-    failureCode?: string
-    resolutionHistory?: Array<{
-      cookieRevision: string | null
-      cookieReadAt: string | null
-      resolverStartedAt: string
-      resolverFinishedAt: string
-      playerClient: string | null
-      selectedFormatIds: string[]
-      httpChunkSize: number | null
-      preflight?: {
-        result: 'passed' | 'rejected'
-        ranges: Array<{
-          kind: 'video' | 'audio' | 'other'
-          offsetBytes: number
-          chunkSizeBytes: number | null
-          status: number | null
-        }>
-      }
-      failureCode?: string
-    }>
-  } | null
+/** The server gives some refusals only as a code. */
+const REFUSED: Record<string, string> = {
+  MEDIA_DATA_PRESENT: '這個影片已經有找到的球，所以不能只移除影片。要的話請刪除整個場次。',
+  MEDIA_SOURCE_ACTIVE: '這個影片還在處理，請等一下再試。',
+  MEDIA_SOURCE_COMPLETED: '這個影片已經處理完了。',
+  UNAUTHENTICATED: '登入已過期，請重新登入。',
 }
-
 async function responseError(response: Response): Promise<Error> {
-  const body = (await response.json().catch(() => null)) as { message?: unknown } | null
+  const body = (await response.json().catch(() => null)) as {
+    code?: unknown
+    message?: unknown
+  } | null
+  const known = REFUSED[String(body?.code)]
+  if (known) return new Error(known)
   return new Error(
-    typeof body?.message === 'string' ? body.message : `影音來源建立失敗 (${response.status})`,
+    typeof body?.message === 'string' ? body.message : `影片沒有處理成功（${response.status}）`,
   )
 }
 
@@ -213,26 +173,7 @@ export function createMediaSourceClient(options: MediaSourceClientOptions = {}) 
       if (!response.ok) throw await responseError(response)
       return (await response.json()) as YoutubeAuthStatus
     },
-    async youtubeSourceAuth(captureSessionId: string): Promise<YoutubeSourceAuthMetadata> {
-      const response = await fetcher(
-        `${baseUrl}/media-sources/youtube/${encodeURIComponent(captureSessionId)}/auth`,
-        { credentials: 'include' },
-      )
-      if (!response.ok) throw await responseError(response)
-      return (await response.json()) as YoutubeSourceAuthMetadata
-    },
     async retryYoutubeSource(captureSessionId: string): Promise<{ attempt: number }> {
-      const response = await fetcher(
-        `${baseUrl}/media-sources/youtube/${encodeURIComponent(captureSessionId)}/retry`,
-        { method: 'POST', credentials: 'include' },
-      )
-      if (!response.ok) throw await responseError(response)
-      return (await response.json()) as { attempt: number }
-    },
-    async forceReloadYoutubeSource(captureSessionId: string): Promise<{ attempt: number }> {
-      // The existing retry primitive already guarantees a fresh browser-cookie
-      // read and resolver run. Keep one server-side retry path so the worker's
-      // checkpoint and idempotency rules remain unchanged.
       const response = await fetcher(
         `${baseUrl}/media-sources/youtube/${encodeURIComponent(captureSessionId)}/retry`,
         { method: 'POST', credentials: 'include' },

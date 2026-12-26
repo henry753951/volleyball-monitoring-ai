@@ -274,7 +274,7 @@ onBeforeUnmount(() => clearTimeout(waiting))
             :class="{ on: at <= onScreen % moments.length }"
         /></span>
         <Transition name="who" mode="out-in">
-          <p v-if="current" :key="onScreen" :class="current.side">
+          <p v-if="current && !scene.rosterEntryId" :key="onScreen" :class="current.side">
             <b v-if="current.player">{{ current.player.jersey }}</b
             >{{ current.player?.name ?? match.teams[current.side === 'home' ? 0 : 1]?.name }}
           </p>

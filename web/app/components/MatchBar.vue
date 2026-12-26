@@ -136,13 +136,7 @@ async function openStage() {
             @click="openStage"
             ><MonitorUp :size="18" />{{ running ? '大螢幕播出中' : '開啟大螢幕' }}</UiButton
           >
-          <UiButton
-            variant="ghost"
-            block
-            class="more__item"
-            href="/control"
-            target="_blank"
-            rel="noopener"
+          <UiButton variant="ghost" block class="more__item" to="/control"
             ><SlidersHorizontal :size="18" />控制台</UiButton
           >
           <AuthSessionButton class="more__leave" />

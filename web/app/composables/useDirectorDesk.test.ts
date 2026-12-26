@@ -69,6 +69,16 @@ describe('useDirectorDesk', () => {
   })
 })
 
+describe('what follows a replay', () => {
+  it('is remembered for the next match', () => {
+    const desk = openDesk()
+    desk.setPlayback({ after: 'next' })
+    unmount()
+    localStorage.removeItem('vollyai-stage:match')
+    expect(openDesk().link.cue.value.playback.after).toBe('next')
+  })
+})
+
 describe('useDirectorKeys', () => {
   function openKeys(html: string) {
     const keys = {

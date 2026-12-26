@@ -1,4 +1,4 @@
-import { matchDisplay, type MatchDisplay } from '~/composables/useMatchTitle'
+import { matchDisplay } from '~/composables/useMatchTitle'
 import type { CaptureSession } from '~/lib/coreDomain'
 import { coachMatchStatus, type CoachMatchStatusPresentation } from './coachMatchStatus'
 import { listedMatchSets, type StageSetResult } from './stagePresentation'

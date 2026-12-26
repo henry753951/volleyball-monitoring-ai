@@ -31,7 +31,7 @@ const SIDE: CourtCamera = {
 }
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const route = computed(() => {
-  const path = ballRoute(props.replay)
+  const path = ballRoute(props.replay, { estimate: true })
   return path?.kind === 'space' ? path : null
 })
 let frame = 0

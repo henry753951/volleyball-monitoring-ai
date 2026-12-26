@@ -3,6 +3,7 @@ import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageScene, TeamColors } from '~/lib/stageLink'
 import { averageKmh, fastest, fromOwnSide, type Flight } from '~/utils/flights'
 import { stageTeams } from '~/utils/stagePresentation'
+import { routesTitle } from '~/utils/stageSubject'
 
 /** Every serve and attack of the match in the air at once. */
 const props = defineProps<{
@@ -30,19 +31,12 @@ const shown = computed(() => {
 })
 const colorOf = (flight: Flight) =>
   flight.hit.team_id === teams.value?.home.id ? props.colors.home : props.colors.away
-const TITLES = {
-  all: '全部球路',
-  serve: '每一個發球',
-  spike: '每一個殺球',
-  won: '得分的球',
-} as const
 const player = computed(() =>
   props.analytics?.players.find(item => item.roster_entry_id === props.scene.rosterEntryId),
 )
-const who = computed(
-  () =>
-    player.value?.name ??
-    (props.scene.side && teams.value ? teams.value[props.scene.side].name : null),
+/** The name of a player stands above it already, see `StageWho`. */
+const who = computed(() =>
+  !player.value && props.scene.side && teams.value ? teams.value[props.scene.side].name : null,
 )
 const figures = computed(() => {
   const serves = shown.value.filter(flight => flight.kind === 'serve')
@@ -68,9 +62,9 @@ const figures = computed(() => {
       :still="still"
       :sharp="1.5"
     />
-    <header>
+    <header :class="{ below: player }">
       <p v-if="who">{{ who }}</p>
-      <h1>{{ TITLES[scene.show] }}</h1>
+      <h1>{{ routesTitle(scene.show, player?.jersey_number) }}</h1>
     </header>
     <dl>
       <div v-for="item in figures" :key="item.label">
@@ -100,6 +94,9 @@ const figures = computed(() => {
   position: absolute;
   top: 78px;
   left: 110px;
+}
+.routes header.below {
+  top: 214px;
 }
 .routes p {
   margin: 0 0 8px;

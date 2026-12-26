@@ -1,8 +1,8 @@
 import type { CaptureSession } from '~/lib/coreDomain'
 import { isLiveCaptureSource } from '~/lib/mediaTimeline'
-import { activeWork, type AiWorkSnapshot, type StreamSnapshot } from '~/lib/operationsMonitor'
+import { activeWork, type StreamSnapshot } from '~/lib/operationsMonitor'
 import { matchListRows, type MatchListRow } from './matchList'
-import { currentCapture } from './setupProgress'
+import { currentCapture, standsStill } from './setupProgress'
 
 type ListedMatch = Parameters<typeof matchListRows>[0][number] & {
   readonly captureSessions?: readonly Pick<
@@ -24,20 +24,11 @@ export interface RunRow extends MatchListRow {
   busy: boolean
 }
 
-/** Nothing has been written about a source for so long: it does not go on by itself any more. */
-const STUCK_MS = 30 * 60_000
-
 /** How much of a film can be played already, 0 to 100. */
 export function readPercent(stream: StreamSnapshot | null | undefined) {
   const total = Number(stream?.sourceDurationUs ?? 0)
   const read = Number(stream?.program?.indexedDurationUs ?? 0)
   return total > 0 ? Math.min(100, Math.floor((read / total) * 100)) : null
-}
-
-function stuck(stream: StreamSnapshot | null | undefined, now: number) {
-  if (!stream) return false
-  const times = [stream.updatedAt, stream.sourceWork?.updatedAt, stream.sourceWork?.lastHeartbeatAt]
-  return now - Math.max(...times.map(time => Date.parse(time ?? '') || 0)) > STUCK_MS
 }
 
 export function runState(
@@ -67,7 +58,7 @@ export function runState(
       ? { kind: 'lost', label: '畫面斷了', line: '等直播回來' }
       : { kind: 'live', label: '直播中' }
   }
-  if (status !== 'LIVE' && stuck(stream, now))
+  if (status === 'STOPPING' && standsStill(stream?.completionRequestedAt ?? capture.startedAt, now))
     return { kind: 'failed', label: '出錯', line: live ? '收尾停住了' : '讀影片停住了' }
   if (live) return { kind: 'reading', label: '收尾中', line: '收好最後一球' }
   const percent = readPercent(stream)
@@ -88,7 +79,7 @@ const ORDER: Record<RunKind, number> = {
 export function runRows(
   matches: readonly ListedMatch[],
   streams: readonly StreamSnapshot[],
-  work: readonly AiWorkSnapshot[],
+  work: readonly { matchId: string | null; status: string }[],
   now = Date.now(),
 ): RunRow[] {
   const captures = new Map(
@@ -113,4 +104,3 @@ export function runRows(
     })
     .toSorted((left, right) => ORDER[left.now.kind] - ORDER[right.now.kind])
 }
-

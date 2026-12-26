@@ -84,6 +84,7 @@ defineExpose({ open: () => picker.value?.click() })
         />
         <small v-if="url && !isYoutubeAddress(url)" role="alert">這不是 YouTube 的網址。</small>
       </label>
+      <SetupYoutubeLogin v-if="kind === 'youtube'" />
       <slot name="empty" />
     </template>
   </div>

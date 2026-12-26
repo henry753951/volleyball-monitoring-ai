@@ -5,14 +5,9 @@ import {
   assignTrackIdentity,
   clearTrackIdentity,
   getCoachMatchAnalytics,
-  swapTrackGidRosterBindings,
 } from '../services/coach-analytics.js'
 import { coachReadCache, readCoachDocument } from '../services/coach-read-cache.js'
-import { applyReidAutomaticAssignments } from '../services/reid-automatic-assignment.js'
-import {
-  getReidAssociationRerunRequest,
-  requestReidAssociationRerun,
-} from '../services/reid-association-rerun.js'
+import { getReidAssociationRerunRequest } from '../services/reid-association-rerun.js'
 import {
   getReidFeatureRebuildRequest,
   requestReidFeatureRebuild,
@@ -97,7 +92,6 @@ builder.mutationField('assignTrackIdentity', t =>
       analysisRunId: t.arg.id({ required: true }),
       trackId: t.arg.int({ required: true }),
       rosterEntryId: t.arg.id({ required: true }),
-      identityMode: t.arg.string(),
     },
     type: 'JSON',
     resolve: async (_root, args, context) => {
@@ -106,7 +100,6 @@ builder.mutationField('assignTrackIdentity', t =>
         analysisRunId: args.analysisRunId,
         trackId: args.trackId,
         rosterEntryId: args.rosterEntryId,
-        identityMode: args.identityMode,
         userId: identity.id,
         role: identity.role,
       })
@@ -125,48 +118,6 @@ builder.mutationField('clearTrackIdentity', t =>
       const result = await clearTrackIdentity(db, {
         analysisRunId: args.analysisRunId,
         trackId: args.trackId,
-        userId: identity.id,
-        role: identity.role,
-      })
-      wantNames(result.match_id)
-      publishMatchInvalidation?.(result.match_id)
-      return result
-    },
-  }),
-)
-builder.mutationField('applyReidAutomaticAssignments', t =>
-  t.field({
-    args: { analysisRunId: t.arg.id({ required: true }) },
-    type: 'JSON',
-    resolve: async (_root, args, context) => {
-      const identity = requireIdentity(context)
-      const result = await applyReidAutomaticAssignments(db, {
-        analysisRunId: args.analysisRunId,
-        userId: identity.id,
-        role: identity.role,
-      })
-      wantNames(result.match_id)
-      publishMatchInvalidation?.(result.match_id)
-      return result
-    },
-  }),
-)
-builder.mutationField('swapTrackGidRosterBindings', t =>
-  t.field({
-    args: {
-      analysisRunId: t.arg.id({ required: true }),
-      trackId: t.arg.int({ required: true }),
-      targetPersonClusterId: t.arg.id({ required: true }),
-      reason: t.arg.string(),
-    },
-    type: 'JSON',
-    resolve: async (_root, args, context) => {
-      const identity = requireIdentity(context)
-      const result = await swapTrackGidRosterBindings(db, {
-        analysisRunId: args.analysisRunId,
-        trackId: args.trackId,
-        targetPersonClusterId: args.targetPersonClusterId,
-        reason: args.reason,
         userId: identity.id,
         role: identity.role,
       })
@@ -212,30 +163,6 @@ builder.queryField('reidFeatureRebuildRequest', t =>
         requestId: args.requestId,
         role: identity.role,
       })
-    },
-  }),
-)
-
-builder.mutationField('requestReidAssociationRerun', t =>
-  t.field({
-    args: {
-      requestId: t.arg.id({ required: true }),
-      analysisRunId: t.arg.id({ required: true }),
-      reason: t.arg.string(),
-    },
-    type: 'JSON',
-    resolve: async (_root, args, context) => {
-      const identity = requireIdentity(context)
-      const result = await requestReidAssociationRerun(db, {
-        requestId: args.requestId,
-        analysisRunId: args.analysisRunId,
-        reason: args.reason,
-        userId: identity.id,
-        role: identity.role,
-      })
-      wantNames(result.match_id)
-      publishMatchInvalidation?.(result.match_id)
-      return result
     },
   }),
 )

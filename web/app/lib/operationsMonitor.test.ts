@@ -61,9 +61,7 @@ describe('operations monitor client', () => {
     const fetchImpl = vi.fn(
       async () => new Response(null, { status: 403 }),
     ) as unknown as typeof fetch
-    await expect(fetchOperationsSnapshot('/api/v1', fetchImpl)).rejects.toThrow(
-      '沒有權限看這一頁',
-    )
+    await expect(fetchOperationsSnapshot('/api/v1', fetchImpl)).rejects.toThrow('沒有權限看這一頁')
   })
 
   it('deletes an inactive worker through the same-origin control route', async () => {

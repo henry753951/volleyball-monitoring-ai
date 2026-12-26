@@ -75,17 +75,6 @@ describe('match media source client', () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
-  it('force reloads a YouTube source through the fresh-resolve retry endpoint', async () => {
-    const fetcher = vi.fn<typeof fetch>(
-      async () => new Response(JSON.stringify({ attempt: 3 }), { status: 202 }),
-    )
-    await expect(
-      createMediaSourceClient({ fetcher }).forceReloadYoutubeSource('capture-1'),
-    ).resolves.toEqual({ attempt: 3 })
-    expect(fetcher.mock.calls[0]?.[0]).toBe('/api/v1/media-sources/youtube/capture-1/retry')
-    expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ method: 'POST', credentials: 'include' })
-  })
-
   it('clears a failed media source task through the scoped delete endpoint', async () => {
     const fetcher = vi.fn<typeof fetch>(
       async () => new Response(JSON.stringify({ cleared: true }), { status: 200 }),
@@ -95,6 +84,15 @@ describe('match media source client', () => {
     ).resolves.toEqual({ cleared: true })
     expect(fetcher.mock.calls[0]?.[0]).toBe('/api/v1/media-sources/capture-1')
     expect(fetcher.mock.calls[0]?.[1]).toMatchObject({ method: 'DELETE', credentials: 'include' })
+  })
+
+  it('says a refusal that is only a code in words', async () => {
+    const fetcher = vi.fn<typeof fetch>(
+      async () => new Response(JSON.stringify({ code: 'MEDIA_SOURCE_ACTIVE' }), { status: 409 }),
+    )
+    await expect(
+      createMediaSourceClient({ fetcher }).clearMediaSource('capture-1'),
+    ).rejects.toThrow('這個影片還在處理，請等一下再試。')
   })
 
   it('requeues any failed media source through the generic retry endpoint', async () => {

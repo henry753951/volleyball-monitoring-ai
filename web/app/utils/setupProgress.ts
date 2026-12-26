@@ -1,17 +1,20 @@
 import type { CaptureSession } from '../lib/coreDomain'
 import { isLiveCaptureSource } from '../lib/mediaTimeline'
+import { isScanActive, type RallyScanState } from '../lib/rallyScan'
 import type { FilmUpload } from '../composables/useUploads'
 
 type Capture = Pick<
   CaptureSession,
   'id' | 'sourceKind' | 'status' | 'health' | 'startedAt' | 'sourceDurationUs' | 'timeline'
->
+> & { endedAt?: string | null }
 export interface SourceStep {
   state: 'none' | 'waiting' | 'running' | 'done' | 'failed'
   title: string
   line: string
   /** 0 to 1; null when nobody can tell. */
   share: number | null
+  /** The end of the film never comes in; what came before is there. */
+  cut?: boolean
 }
 
 export function sizeText(bytes: number) {
@@ -26,6 +29,14 @@ export function timeText(seconds: number) {
     ? `大約 ${minutes} 分鐘`
     : `大約 ${Math.floor(minutes / 60)} 小時${minutes % 60 ? ` ${minutes % 60} 分` : ''}`
 }
+
+/**
+ * The last part of a film or stream is worked on for so long that it will not end any more. The
+ * longest film so far took an hour and a half.
+ */
+const STANDS_STILL_MS = 3 * 60 * 60_000
+export const standsStill = (since: string | null | undefined, now = Date.now()) =>
+  now - (Date.parse(since ?? '') || now) > STANDS_STILL_MS
 
 const NOTHING: SourceStep = {
   state: 'none',
@@ -88,6 +99,8 @@ export function sourceStep(upload: FilmUpload | null, capture: Capture | null): 
       ? { state: 'running', title: '影片傳完了', line: '馬上開始讀影片。', share: null }
       : NOTHING
   const now = status(capture)
+  // Long after it broke, what matters is what came in before.
+  const over = Boolean(capture.startedAt) && standsStill(capture.endedAt ?? capture.startedAt)
   if (isLiveCaptureSource(capture.sourceKind)) {
     // Given up before anybody streamed: the match is still without a film.
     if (now === 'FINISHED' && !capture.startedAt) return NOTHING
@@ -97,6 +110,7 @@ export function sourceStep(upload: FilmUpload | null, capture: Capture | null): 
         title: '直播斷了',
         line: '伺服器收不到這個直播。',
         share: null,
+        cut: over,
       }
     if (now === 'FINISHED')
       return { state: 'done', title: '錄影結束', line: '整場都收好了。', share: null }
@@ -131,9 +145,18 @@ export function sourceStep(upload: FilmUpload | null, capture: Capture | null): 
       title: '影片讀不進來',
       line: '可以再試一次，或換一個影片。',
       share: null,
+      cut: over,
     }
   if (now === 'FINISHED')
     return { state: 'done', title: '影片讀完了', line: '接著分析每一球。', share: null }
+  if (now === 'STOPPING' && standsStill(capture.startedAt))
+    return {
+      state: 'waiting',
+      title: '讀影片停住了',
+      line: '有一段一直讀不完。請刪掉這一場，再上傳一次。',
+      share: null,
+      cut: true,
+    }
   const share = readShare(capture)
   return {
     state: 'running',
@@ -143,10 +166,77 @@ export function sourceStep(upload: FilmUpload | null, capture: Capture | null): 
   }
 }
 
+type Scan = RallyScanState | null | undefined
+const SEARCH_BEGINS_WITHIN_MS = 10 * 60_000
+
+/** Nobody looked at this film, or not at all of it: then a person can ask for it. */
+export function canSearch(
+  capture: (Pick<Capture, 'status' | 'timeline'> & { endedAt: string | null }) | null,
+  scan: Scan,
+  now = Date.now(),
+) {
+  if (!capture || scan === undefined || ACTIVE.includes(status(capture))) return false
+  // A source that failed may still have left a part of the match.
+  if (status(capture) === 'FAILED' && !capture.timeline?.availableRanges.length) return false
+  if (scan === null) return now - (Date.parse(capture.endedAt ?? '') || 0) > SEARCH_BEGINS_WITHIN_MS
+  return !isScanActive(scan) && (scan.status !== 'COMPLETED' || Boolean(scan.error_message))
+}
+
+/** The search for rallies, which begins by itself while the film arrives. */
+function searchStep(source: SourceStep, found: number, scan: Scan, search: boolean) {
+  const running = isScanActive(scan ?? null)
+  // Asked for by a person: over the whole film, whatever became of its source.
+  if (scan && running && !scan.live)
+    return {
+      state: 'running' as const,
+      title: `正在找每一球 ${Math.floor(scan.progress * 100)}%`,
+      line: '找到的會自己分析，你改過的都不會變。這個頁面可以關掉。',
+      share: scan.progress,
+    }
+  const paused = Boolean(scan?.live && running && !scan.following)
+  if (source.state === 'running' && paused)
+    return { ...source, line: '現在沒有在找球，下面的「影片進來就自動找每一球」關著。' }
+  if (source.state !== 'done') return null
+  if (paused)
+    return {
+      state: 'waiting' as const,
+      title: '沒有在找球',
+      line: '打開下面的「影片進來就自動找每一球」，就會接著找。',
+      share: null,
+    }
+  if (found) return null
+  if (search)
+    return {
+      state: 'waiting' as const,
+      title: scan ? '沒有找完每一球' : '還沒找過每一球',
+      line: '按一下就會看完整場，找到的會自己分析。',
+      share: null,
+    }
+  if (scan?.status === 'COMPLETED')
+    return {
+      state: 'done' as const,
+      title: '沒有找到任何一球',
+      line: '請看一下影片拍的是不是整個球場。',
+      share: null,
+    }
+  return { ...source, title: '正在找每一球', line: '找到的會自己分析。', state: 'running' as const }
+}
+
 /** The last word when the picture is in: what is still worked on. */
-export function analysisStep(source: SourceStep, found: number, ready: number): SourceStep {
+export function analysisStep(
+  source: SourceStep,
+  found: number,
+  ready: number,
+  scan?: Scan,
+  search = false,
+): SourceStep {
+  if (source.cut && found) {
+    const rest = analysisStep({ ...source, state: 'done', cut: false }, found, ready, scan, search)
+    return rest.state === 'done' ? { ...rest, line: '影片最後一段讀不到，前面的都在。' } : rest
+  }
+  const searching = searchStep(source, found, scan, search)
+  if (searching) return searching
   if (source.state !== 'done') return source
-  if (!found) return { ...source, line: '正在找每一球。' }
   return ready < found
     ? {
         state: 'running',

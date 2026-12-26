@@ -53,6 +53,7 @@ The stage is always 1920x1080 and scaled to its window. Its language is solid: b
 - While a video jumps, its last picture is held (`StageHeld`).
 - A replay never stops on its last picture. When its point has been told, the doors close and open on the live picture, or without one on the score of the sets, on the next rally, or on the same again (`app/utils/stageAfter.ts`).
 - The model of the court marks where the ball came down only when that is known: seen on the floor, or seen to bounce. A serve or attack lost just above the floor is followed down with a dashed ring and 「推估落點」; after anything less certain there is no mark. It never decides a point.
+- Between two scenes of the same player (introduction, highlights, landing zones, ball routes) there are no doors: number, name and colour stay (`StageWho`) and move to their next place, and only what is below them changes. One move ends before the next begins.
 - Boards stand on the footage of the match (`StageFootage`), which waits on a frame behind the live picture. From board to board only the figures change.
 - Landing zones show both halves, the balls that fly over the net, and only then the figure: whose balls they are has to be clear without a word.
 - The big screen decides when a replay starts and ends. The desk only asks and follows.
@@ -70,6 +71,10 @@ Read from left to right: find it in one list, look at it (green, next), put it o
 - `WatchSetFlow` shows a set at a glance: up and down are the teams, a run of points carries its number.
 - `WatchScoreboard` is the only score of a coach page. A column opens its set.
 - Rates are shown only from three decided hits on.
+
+## The control page
+
+`/control` is the one list from which all matches are run (`runRows`): live first, then what is worked on, then what needs a hand. One word says what happens now, and four plain links lead on. Making and changing a match exists once, on `/matches/new` and `/matches/[id]/setup`. What the computers do stands behind the second tab, in plain words and without ids; a red dot on that tab means that somebody has to look.
 
 ## The court in 3D
 
@@ -117,11 +122,17 @@ Every control on a coach page is at least 44px high. The focus ring comes from `
 
 Coach screens use one top bar with the match title and the three sections, and give the rest to the content. Every page fits the viewport; only lists scroll. The director's desk sizes both monitors from the height of the window, so the take button is always visible.
 
-The Annotation workstation uses a thin window-style toolbar, a video workspace with a fixed but resizable-feeling inspector, a transport row, buffer rail, editable timeline and compact command deck. No nested card grid is used inside the editor.
+The marking page is the picture, the route of the points beside it, the timeline and one strip of answers below. No nested card grid is used inside the editor.
+
+- **A thing is changed where it is.** A hit is changed in a small window beside its dot (`AnnotateHitWindow`): kind, player, time, delete. A click into the open rally on the timeline is a place for a new hit; a click on somebody in the still picture asks who that is. There is no second way to any of it, no mode to enter and nothing to apply: every choice is saved at once and can be taken back.
+- The window never asks back. What a person said wins, the rest is worked out (shirt numbers, order of serve).
+- `AnnotatePointRoute` keeps each team on its own side of the route, wherever it stands on the court.
+- What the system is not sure of is a `Doubt` (`utils/rallyReview.ts`), the same everywhere: amber, one sentence, and the answer that holds now as the first button. An answer is given by hand for good, and the next doubt comes by itself. Whatever does not count (a pause) is no doubt.
+- The picture is drawn like the big screen: the way of the ball and whoever plays it. Everything else is a switch.
 
 **The One Working Plane Rule.** Video, transport and timeline share a single aligned horizontal coordinate system wherever time is represented.
 
-The annotation and control desks are made for a mouse and keep smaller controls and their own greys. `app.vue` sets `ui-tool` on `<html>` there, and `tokens.css` holds those values.
+The annotation desk is made for a mouse and keeps smaller controls and its own greys. `app.vue` sets `ui-tool` on `<html>` there, and `tokens.css` holds those values.
 
 ## Elevation & Depth
 

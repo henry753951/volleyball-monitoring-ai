@@ -5,6 +5,7 @@ import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coa
 import type { StageReelKind } from '~/lib/stageLink'
 import { cueWord } from '~/utils/cueWord'
 import { pointReasons } from '~/utils/pointReason'
+import { doubtsOf } from '~/utils/rallyReview'
 import { fitsFilter, rallyStories, STORY_FILTERS, type StoryFilter } from '~/utils/rallyStory'
 import {
   REEL_LABELS,
@@ -36,6 +37,20 @@ const tab = useState('desk-library', () => 'rallies')
 
 const stories = computed(() => rallyStories(props.match, props.analytics))
 const reasons = computed(() => pointReasons(props.match, props.analytics))
+const checks = usePointChecks(computed(() => props.match))
+const doubts = computed(() => {
+  const rallies = new Map(props.match.rallies.map(rally => [rally.id, rally]))
+  return new Map(
+    [...doubtsOf([...rallies.values()], checks.value)].flatMap(([id, doubt]) => {
+      const rally = rallies.get(id)
+      return rally ? [[id, { rally, doubt }] as const] : []
+    }),
+  )
+})
+const teamName = (id: string) => {
+  const team = props.match.teams.find(item => item.id === id)
+  return team?.shortName || team?.name || '—'
+}
 const names = computed(() => ({
   home: props.match.teams[0]?.name ?? '',
   away: props.match.teams[1]?.name ?? '',
@@ -91,6 +106,8 @@ const reels = computed(() =>
           :stories="listed"
           :names="names"
           :reasons="reasons"
+          :doubts="doubts"
+          :name-of="teamName"
           :current="nextRally"
           :state="id => cueState({ kind: 'rally', rallyId: id })"
           @pick="pick({ kind: 'rally', rallyId: $event })"

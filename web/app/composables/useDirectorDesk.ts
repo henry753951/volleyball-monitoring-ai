@@ -1,7 +1,10 @@
 import { useEventListener } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import {
+  DEFAULT_COLORS,
+  DEFAULT_CUE,
   type StageSwitch,
+  parsePlayback,
   parseStageScene,
   sameScene,
   type StageControl,
@@ -10,10 +13,13 @@ import {
   type StageTransport,
   type TeamColors,
 } from '~/lib/stageLink'
+import { kitsBy, kitsOf, saveKits } from './useMatchKits'
 import { useStageLink } from './useStageLink'
 
 /** Stepping through rallies with the arrow keys loads only the one where it stops. */
 const PREPARE_AFTER_MS = 200
+/** What follows a replay is a habit of the director: the next match starts with it. */
+const PLAYBACK_KEY = 'vollyai-desk-playback'
 
 /** The state of the director's desk: what is next, what is on air, and how one becomes the other. */
 export function useDirectorDesk(matchId: string) {
@@ -27,6 +33,7 @@ export function useDirectorDesk(matchId: string) {
 
   /** What the rehearsal on the desk shows, while there is no big screen. */
   const rehearsed = shallowRef<StageScene | null>(null)
+  const rehearsedDone = shallowRef<StageScene | null>(null)
   /** The rehearsal on the desk, which is controlled like the big screen. */
   const rehearsal = shallowRef<{ control: (value: StageControl) => void } | null>(null)
   const rehearsedTransport = shallowRef<StageTransport | null>(null)
@@ -40,6 +47,13 @@ export function useDirectorDesk(matchId: string) {
   /** What the audience sees, or would see. */
   const air = computed(() =>
     link.connected.value ? (link.air.value.scene as StageScene) : rehearsed.value,
+  )
+
+  /** What was played to its end; then the big screen went on by itself. */
+  const done = computed(() =>
+    link.connected.value
+      ? ((link.air.value.done ?? null) as StageScene | null)
+      : rehearsedDone.value,
   )
 
   /** Pressed, but not on air yet. */
@@ -79,6 +93,12 @@ export function useDirectorDesk(matchId: string) {
   function setPlayback(change: Partial<StagePlayback>) {
     const { cue } = link
     link.send({ ...cue.value, playback: { ...cue.value.playback, ...change } })
+    try {
+      const { after, matchEnd } = cue.value.playback
+      localStorage.setItem(PLAYBACK_KEY, JSON.stringify({ after, matchEnd }))
+    } catch {
+      // Without storage only the next match starts without it.
+    }
   }
   /** The match that is played back goes on from this rally. */
   function startFrom(rallyId: string) {
@@ -93,8 +113,19 @@ export function useDirectorDesk(matchId: string) {
     })
   }
   function setColor(side: keyof TeamColors, color: string) {
-    link.send({ ...link.cue.value, colors: { ...link.cue.value.colors, [side]: color } })
+    const colors = { ...kitsOf(matchId, link.cue.value.colors), [side]: color }
+    link.send({ ...link.cue.value, colors })
+    // The other devices; without the right to write they stay on this computer.
+    saveKits(matchId, colors).catch(cause => console.warn('[kits]', cause))
   }
+  // Somebody gave the colours back to the shirts: what was chosen here is over too.
+  watch(
+    () => kitsBy(matchId),
+    (by, before) => {
+      if (before === 'person' && by !== 'person')
+        link.send({ ...link.cue.value, colors: DEFAULT_COLORS })
+    },
+  )
   const cueState = (scene: StageScene) => ({
     next: sameScene(scene, next.value),
     air: air.value !== null && sameScene(scene, air.value),
@@ -115,6 +146,14 @@ export function useDirectorDesk(matchId: string) {
       // Without storage the desk only starts from the beginning.
     }
     prepare()
+    try {
+      const habit = JSON.parse(localStorage.getItem(PLAYBACK_KEY) ?? 'null')
+      // Nothing has been sent for this match yet.
+      if (habit && link.cue.value.id === DEFAULT_CUE.id)
+        link.send({ ...link.cue.value, playback: parsePlayback(habit) })
+    } catch {
+      // As above.
+    }
     watch([next, setNumber, reelSet], () => {
       try {
         sessionStorage.setItem(
@@ -138,7 +177,9 @@ export function useDirectorDesk(matchId: string) {
     pickedAt,
     air,
     taken,
+    done,
     rehearsed,
+    rehearsedDone,
     rehearsal,
     rehearsedTransport,
     transport,

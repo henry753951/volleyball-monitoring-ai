@@ -4,7 +4,6 @@ import { ROSTER_POSITION_OPTIONS } from '~/lib/rosterPositions'
 import { useLocalStorage } from '@vueuse/core'
 import { sceneSpots, type ZoneSpot } from '~/utils/courtZones'
 import { ChevronLeft, ChevronRight, SkipBack, SkipForward, UserRoundPen } from 'lucide-vue-next'
-import { provideIdentityAssignmentService } from '~/composables/useIdentityAssignmentService'
 import { formatActionTime, type CoachPlayerActionEvent } from '~/utils/coachPlayerActions'
 import { hitVar } from '~/utils/hitColors'
 import {
@@ -25,7 +24,6 @@ import {
 
 const route = useRoute()
 const router = useRouter()
-provideIdentityAssignmentService()
 const matchId = computed(() => String(route.params.matchId))
 const analyticsState = useCoachAnalytics(matchId)
 const analytics = computed(() => analyticsState.data.value)
@@ -630,9 +628,8 @@ function openPlayer(id: string) {
           v-if="view === 'unnamed' && track"
           :key="trackKey(track)"
           class="players__assign"
-          :match-id="matchId"
-          :analysis-run-id="track.analysis_run_id"
-          :track-id="track.track_id"
+          :track="track"
+          :players="analytics?.players ?? []"
           :team-id="track.team_id ?? subject.teamId"
           :suggestion="suggestion"
           @changed="analyticsState.refresh"

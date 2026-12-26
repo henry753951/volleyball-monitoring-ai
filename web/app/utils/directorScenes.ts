@@ -10,6 +10,7 @@ import {
   stageSets,
   stageTeams,
 } from './stagePresentation'
+import { routesTitle } from './stageSubject'
 
 type Match = CoachMatchState['match']
 
@@ -136,7 +137,9 @@ export function sceneLabel(
   if (scene.kind === 'routes') {
     const team = scene.side && match.teams[scene.side === 'home' ? 0 : 1]?.name
     const player = scene.rosterEntryId && analytics && stagePlayer(analytics, scene.rosterEntryId)
-    return `${player ? player.name : (team ?? '兩隊')} 全部球路`
+    return player
+      ? `${routesTitle(scene.show, player.jersey)} · ${player.name}`
+      : `${team ?? '兩隊'} ${routesTitle(scene.show, null)}`
   }
   if (scene.kind === 'player' || (scene.kind === 'reel' && scene.rosterEntryId)) {
     const player = analytics && stagePlayer(analytics, scene.rosterEntryId!)
@@ -154,7 +157,7 @@ export function directorReturnPath(matchId: string, from: unknown): string {
   const home = `/matches/${matchId}`
   const fallback = `${home}/live`
   if (typeof from !== 'string' || !from.startsWith('/')) return fallback
-  if (from === '/') return from
+  if (from === '/' || from === '/control') return from
   try {
     const url = new URL(from, 'http://desk.invalid')
     return url.origin === 'http://desk.invalid' && url.pathname.startsWith(`${home}/`)

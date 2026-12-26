@@ -3,12 +3,9 @@ import type { PrismaClient } from '@volleyball-monitoring/db'
 import { IdentitySource, JobStatus, Prisma, UserRole } from '@volleyball-monitoring/db/client'
 import { GraphQLError } from 'graphql'
 import {
-  applyVersionedReidCorrection,
-  parseReidCorrectionMode,
-  ReidIdentityLedgerError,
-  swapVersionedGidRosterBindings,
-} from './reid-identity-ledger.js'
-import { projectCanonicalMatch } from './canonical-match-projection.js'
+  projectCanonicalMatch,
+  loadCanonicalMatchProjection,
+} from './canonical-match-projection.js'
 
 const quality = (entries: Iterable<string>) => {
   const counts: Record<string, number> = {}
@@ -1184,13 +1181,23 @@ export async function getCoachMatchAnalytics(
   }
 }
 
+/** Takes back what the earlier matching by looks said about these people. */
+async function dropLookalikeNames(
+  tx: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0],
+  analysisRunId: string,
+  trackIds: number[],
+) {
+  await tx.reidActiveProjection.deleteMany({
+    where: { analysisRunId, tracklet: { canonicalTrackId: { in: trackIds } } },
+  })
+}
+
 export async function assignTrackIdentity(
   database: PrismaClient,
   input: {
     analysisRunId: string
     trackId: number
     rosterEntryId: string
-    identityMode?: unknown
     userId: string
     role: UserRole
   },
@@ -1201,12 +1208,12 @@ export async function assignTrackIdentity(
     input.role !== UserRole.COACH
   )
     throw new Error('FORBIDDEN')
-  let identityMode
-  try {
-    identityMode = parseReidCorrectionMode(input.identityMode)
-  } catch {
-    throw new GraphQLError('身分修正模式無效', { extensions: { code: 'BAD_USER_INPUT' } })
-  }
+  const run = await database.analysisRun.findUnique({
+    where: { id: input.analysisRunId },
+    select: { submission: { select: { rally: { select: { matchId: true } } } } },
+  })
+  if (!run) throw new Error('NOT_FOUND')
+  const projection = await loadCanonicalMatchProjection(database, run.submission.rally.matchId)
   return database.$transaction(async tx => {
     const track = await tx.analysisTrack.findUnique({
       where: {
@@ -1224,7 +1231,12 @@ export async function assignTrackIdentity(
                 leftTeamId: true,
                 rightTeamId: true,
                 rally: {
-                  select: { matchId: true, ordinal: true, set: { select: { setNumber: true } } },
+                  select: {
+                    id: true,
+                    matchId: true,
+                    ordinal: true,
+                    set: { select: { setNumber: true } },
+                  },
                 },
               },
             },
@@ -1238,11 +1250,13 @@ export async function assignTrackIdentity(
     })
     if (!track || !roster || roster.matchId !== track.analysisRun.submission.rally.matchId)
       throw new Error('NOT_FOUND')
+    // Teams change sides; the submission only knows how they stood at first.
+    const sides = projection.segmentById.get(track.analysisRun.submission.rally.id)
     const expectedTeamId =
       track.courtSide === 'LEFT'
-        ? track.analysisRun.submission.leftTeamId
+        ? (sides?.leftTeamId ?? track.analysisRun.submission.leftTeamId)
         : track.courtSide === 'RIGHT'
-          ? track.analysisRun.submission.rightTeamId
+          ? (sides?.rightTeamId ?? track.analysisRun.submission.rightTeamId)
           : null
     if (expectedTeamId && roster.teamId !== expectedTeamId) {
       throw new GraphQLError('所選球員不屬於此片段該場側的隊伍', {
@@ -1274,17 +1288,8 @@ export async function assignTrackIdentity(
     const conflictingTrackIds = occupied
       .filter(item => observedFrameRangesOverlap(track.metadata, item.track.metadata))
       .map(item => item.trackId)
-    if (identityMode === 'from_here' && conflictingTrackIds.length)
-      throw new GraphQLError(
-        '所選球員已在相同 frame 綁定另一個 Local ID，請確認要交換 GID 或只覆寫本片段',
-        {
-          extensions: {
-            code: 'REID_GID_SWAP_CONFIRMATION_REQUIRED',
-            conflicting_track_ids: conflictingTrackIds,
-          },
-        },
-      )
-    const replacedTrackIds = identityMode === 'clip_only' ? conflictingTrackIds : []
+    // Nobody is in two places at once: the one named now is the player.
+    const replacedTrackIds = conflictingTrackIds
     if (replacedTrackIds.length)
       await tx.trackIdentityAssignment.deleteMany({
         where: {
@@ -1293,58 +1298,23 @@ export async function assignTrackIdentity(
           trackId: { in: replacedTrackIds },
         },
       })
-    let decision: Awaited<ReturnType<typeof applyVersionedReidCorrection>> | null = null
-    let evidenceState: 'ready' | 'pending' = 'ready'
-    try {
-      for (const replacedTrackId of replacedTrackIds)
-        await applyVersionedReidCorrection(tx, {
-          analysisRunId: input.analysisRunId,
-          canonicalTrackId: replacedTrackId,
-          rosterEntryId: null,
-          userId: input.userId,
-          mode: 'clip_only',
-          reason: `replaced by track ${input.trackId}`,
-        })
-      decision = await applyVersionedReidCorrection(tx, {
-        analysisRunId: input.analysisRunId,
-        canonicalTrackId: input.trackId,
-        rosterEntryId: input.rosterEntryId,
-        userId: input.userId,
-        mode: identityMode,
-      })
-    } catch (error) {
-      if (error instanceof ReidIdentityLedgerError && error.code === 'REID_EVIDENCE_PENDING') {
-        evidenceState = 'pending'
-        await tx.trackIdentityAssignment.upsert({
-          where: {
-            analysisRunId_trackId: {
-              analysisRunId: input.analysisRunId,
-              trackId: input.trackId,
-            },
-          },
-          update: {
-            rosterEntryId: input.rosterEntryId,
-            source: IdentitySource.MANUAL,
-            assignedByUserId: input.userId,
-            confidence: 1,
-            identityRevision: null,
-            pendingCorrectionMode: identityMode,
-          },
-          create: {
-            analysisRunId: input.analysisRunId,
-            trackId: input.trackId,
-            rosterEntryId: input.rosterEntryId,
-            source: IdentitySource.MANUAL,
-            assignedByUserId: input.userId,
-            confidence: 1,
-            identityRevision: null,
-            pendingCorrectionMode: identityMode,
-          },
-        })
-      } else if (error instanceof ReidIdentityLedgerError)
-        throw new GraphQLError(error.message, { extensions: { code: error.code } })
-      else throw error
+    // What a person says stands by itself. The matching by looks was right only half the time, and
+    // every name started it again for the whole rest of the match.
+    await dropLookalikeNames(tx, input.analysisRunId, [input.trackId, ...replacedTrackIds])
+    const manual = {
+      rosterEntryId: input.rosterEntryId,
+      source: IdentitySource.MANUAL,
+      assignedByUserId: input.userId,
+      confidence: 1,
+      identityRevision: null,
+      pendingCorrectionMode: null,
     }
+    const place = { analysisRunId: input.analysisRunId, trackId: input.trackId }
+    await tx.trackIdentityAssignment.upsert({
+      where: { analysisRunId_trackId: place },
+      update: manual,
+      create: { ...place, ...manual },
+    })
     const assignment = await tx.trackIdentityAssignment.findUniqueOrThrow({
       where: {
         analysisRunId_trackId: {
@@ -1354,14 +1324,9 @@ export async function assignTrackIdentity(
       },
     })
     return {
-      schema_version: '2.0.0',
+      schema_version: '3.0.0',
       match_id: roster.matchId,
-      identity_mode: identityMode,
-      evidence_state: evidenceState,
-      identity_revision: decision?.identityRevision.toString() ?? null,
-      gid_id: decision?.targetClusterId ?? null,
       replaced_track_ids: replacedTrackIds,
-      conflicting_track_ids: conflictingTrackIds,
       assignment: {
         id: assignment.id,
         analysis_run_id: assignment.analysisRunId,
@@ -1410,91 +1375,16 @@ export async function clearTrackIdentity(
             }),
           )
     if (!member) throw new Error('NOT_FOUND')
-    let evidenceState: 'ready' | 'pending' = 'ready'
-    try {
-      await applyVersionedReidCorrection(tx, {
-        analysisRunId: input.analysisRunId,
-        canonicalTrackId: input.trackId,
-        rosterEntryId: null,
-        userId: input.userId,
-        mode: 'clip_only',
-        reason: 'manual identity clear',
-      })
-    } catch (error) {
-      if (error instanceof ReidIdentityLedgerError && error.code === 'REID_EVIDENCE_PENDING') {
-        evidenceState = 'pending'
-        await tx.trackIdentityAssignment.deleteMany({
-          where: { analysisRunId: input.analysisRunId, trackId: input.trackId },
-        })
-      } else if (error instanceof ReidIdentityLedgerError)
-        throw new GraphQLError(error.message, { extensions: { code: error.code } })
-      else throw error
-    }
+    await dropLookalikeNames(tx, input.analysisRunId, [input.trackId])
+    await tx.trackIdentityAssignment.deleteMany({
+      where: { analysisRunId: input.analysisRunId, trackId: input.trackId },
+    })
     return {
       schema_version: '2.0.0',
       match_id: track.analysisRun.submission.rally.matchId,
       analysis_run_id: input.analysisRunId,
       track_id: input.trackId,
       roster_entry_id: null,
-      evidence_state: evidenceState,
     }
   })
-}
-
-export async function swapTrackGidRosterBindings(
-  database: PrismaClient,
-  input: {
-    analysisRunId: string
-    trackId: number
-    targetPersonClusterId: string
-    reason?: string | null | undefined
-    userId: string
-    role: UserRole
-  },
-) {
-  if (
-    input.role !== UserRole.ADMIN &&
-    input.role !== UserRole.OPERATOR &&
-    input.role !== UserRole.COACH
-  )
-    throw new Error('FORBIDDEN')
-  const run = await database.analysisRun.findUnique({
-    where: { id: input.analysisRunId },
-    select: { submission: { select: { rally: { select: { matchId: true } } } } },
-  })
-  if (!run) throw new Error('NOT_FOUND')
-  if (input.role !== UserRole.ADMIN) {
-    const membership = await database.matchMember.findUnique({
-      where: {
-        matchId_userId: { matchId: run.submission.rally.matchId, userId: input.userId },
-      },
-      select: { userId: true },
-    })
-    if (!membership) throw new Error('NOT_FOUND')
-  }
-  try {
-    const result = await database.$transaction(tx =>
-      swapVersionedGidRosterBindings(tx, {
-        analysisRunId: input.analysisRunId,
-        canonicalTrackId: input.trackId,
-        targetPersonClusterId: input.targetPersonClusterId,
-        userId: input.userId,
-        reason: input.reason,
-      }),
-    )
-    return {
-      schema_version: '1.0.0',
-      match_id: result.matchId,
-      correction_id: result.correctionId,
-      identity_revision: result.identityRevision.toString(),
-      source_gid_id: result.sourceClusterId,
-      target_gid_id: result.targetClusterId,
-      source_roster_entry_id: result.sourceRosterEntryId,
-      target_roster_entry_id: result.targetRosterEntryId,
-    }
-  } catch (error) {
-    if (error instanceof ReidIdentityLedgerError)
-      throw new GraphQLError(error.message, { extensions: { code: error.code } })
-    throw error
-  }
 }

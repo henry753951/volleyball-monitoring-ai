@@ -64,7 +64,16 @@ const answers = computed(() => {
   if (!rally) return []
   const side = rally.submission.scoring_court_side
   const yes = side === 'left' || side === 'right' ? side : rally.not_played ? 'pause' : 'none'
-  return doubtAnswers(rally, doubt.value ?? { text: '', short: '', yes }, teamName)
+  const order = ['home', 'away', 'none', 'pause']
+  const placeOf = (point: RallyPoint) => {
+    if (point === 'none' || point === 'pause') return order.indexOf(point)
+    const team = rally.submission[point === 'left' ? 'left_team_id' : 'right_team_id']
+    return team === props.teams[0]?.id ? 0 : 1
+  }
+  // Always in the same places, whichever is right and whoever stands on the left.
+  return doubtAnswers(rally, doubt.value ?? { text: '', short: '', yes }, teamName).toSorted(
+    (left, right) => placeOf(left.point) - placeOf(right.point),
+  )
 })
 /** After a doubt is answered the next one comes by itself. */
 async function answer(point: RallyPoint) {

@@ -10,7 +10,7 @@ const props = defineProps<{
   paused?: boolean
   /** The audience sees the match now. */
   onAir?: boolean
-  /** Stays on the last picture of the match instead of starting over. */
+  /** Says that the match has ended instead of starting over. */
   stops?: boolean
   rate?: number
   /** For the AI layers of a match that is played back. */
@@ -28,6 +28,8 @@ const emit = defineEmits<{
   rally: [value: CoachRally | null]
   /** The rally on screen is over; its point may be told. */
   decided: []
+  /** The last rally of the match has been told to its end. */
+  ended: []
   live: [value: boolean]
   /** Seconds between the server receiving the picture and it being seen here. */
   delay: [value: number | null]
@@ -100,12 +102,31 @@ let again: ReturnType<typeof setTimeout> | undefined
 let failures = 0
 const cover = inject(STAGE_COVER, null)
 let coming: string | null = null
+/**
+ * The clip that leaves the screen stands somewhere in its middle or at its end. It gets a new
+ * player, which says again when it is ready: the old one is often still here as the clip that comes
+ * next, has said so already, and would be waited for for ever.
+ */
+function put(next: Player) {
+  const left = shown.value?.url
+  if (left && left !== next.url) {
+    ready.delete(left)
+    attempts.set(left, (attempts.get(left) ?? 0) + 1)
+  }
+  shown.value = next
+}
 function bring() {
   const next = wanted.value
   if (!next || !ready.has(next.url)) return
   failures = 0
+  if (shown.value?.url === next.url) {
+    // Called back before it was gone.
+    const clip = clips.get(next.url)
+    if (clip?.times().ended) clip.restart()
+    return
+  }
   if (!shown.value || !cover) {
-    shown.value = next
+    put(next)
     return
   }
   if (coming === next.url) return
@@ -114,12 +135,16 @@ function bring() {
     coming = null
     // Somebody may have gone on meanwhile.
     const now = wanted.value
-    if (now && ready.has(now.url)) shown.value = now
+    if (now && ready.has(now.url)) put(now)
   })
 }
 watch(captureId, () => {
   shown.value = null
   ready.clear()
+})
+// A clip whose player has gone has to load again before it may be shown.
+watch(players, list => {
+  for (const url of ready) if (!list.some(item => item.url === url)) ready.delete(url)
 })
 watch(
   () => wanted.value?.url,
@@ -140,8 +165,10 @@ function over(url: string) {
     clips.get(url)?.restart()
     return
   }
-  if (props.stops && at.value === reel.value.length - 1) return
-  ready.delete(url)
+  if (props.stops && at.value === reel.value.length - 1) {
+    emit('ended')
+    return
+  }
   position.value = (at.value + 1) % reel.value.length
 }
 watch(
@@ -201,8 +228,6 @@ function step(by: 1 | -1) {
     if (url) clips.get(url)?.restart()
     return
   }
-  // A clip that is left has to load again before it may be shown once more.
-  if (url) ready.delete(url)
   position.value = (at.value + by + count) % count
 }
 function control(value: StageControl) {

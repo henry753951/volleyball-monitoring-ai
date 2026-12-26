@@ -155,7 +155,7 @@ export function useHitEditor(options: {
     if (before === rosterEntryId) return
     const person = { analysisRunId: analysis.id, trackId }
     const assign = (id: string) =>
-      options.coach.assignTrackIdentity({ ...person, rosterEntryId: id, identityMode: 'clip_only' })
+      options.coach.assignTrackIdentity({ ...person, rosterEntryId: id })
     return save(async () => {
       await assign(rosterEntryId)
       options.notify({ level: 'success', title: '記住了，其他球裡同一位也會自動標上' })
@@ -193,7 +193,8 @@ export function useHitEditor(options: {
         track_id: hitter,
       })
       await options.coach.setHitKind({ analysisRunId: analysis.id, contactId: id, kind })
-      if (target.value === open) target.value = { about: 'hit', hitId: id, x: open.x, y: open.y }
+      if (target.value?.about === open.about)
+        target.value = { about: 'hit', hitId: id, x: open.x, y: open.y }
       return {
         what: `新增${kindName(kind)}`,
         undo: () => patch({ op: 'delete_contact', contact_id: id }),
@@ -263,6 +264,9 @@ export function useHitEditor(options: {
     pointedAt.value = null
     target.value = next
   }
+  function moveWindow(place: { x: number; y: number }) {
+    if (target.value) target.value = { ...target.value, ...place }
+  }
   function close() {
     pointedAt.value = null
     target.value = null
@@ -286,6 +290,7 @@ export function useHitEditor(options: {
     hit,
     open,
     close,
+    moveWindow,
     pointAt,
     setKind,
     setHitter,

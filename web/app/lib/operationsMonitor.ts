@@ -301,8 +301,7 @@ export async function fetchOperationsSnapshot(
     headers: { accept: 'application/json' },
   })
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403)
-      throw new Error('沒有權限看這一頁')
+    if (response.status === 401 || response.status === 403) throw new Error('沒有權限看這一頁')
     throw new Error(`電腦的狀態讀不到（${response.status}）`)
   }
   return (await response.json()) as OperationsDashboardSnapshot
@@ -327,8 +326,7 @@ export async function deleteAiWorker(
     if (payload?.code === 'AI_WORKER_HAS_ACTIVE_JOBS')
       throw new Error('這台電腦還在算，所以沒有移除')
     if (payload?.code === 'AI_WORKER_NOT_FOUND') throw new Error('這台電腦已經移除了')
-    if (response.status === 401 || response.status === 403)
-      throw new Error('沒有權限移除電腦')
+    if (response.status === 401 || response.status === 403) throw new Error('沒有權限移除電腦')
     throw new Error(`沒有移除成功，請再試一次（${response.status}）`)
   }
   return (await response.json()) as DeleteAiWorkerReceipt

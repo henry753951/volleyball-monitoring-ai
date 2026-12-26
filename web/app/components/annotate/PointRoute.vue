@@ -131,10 +131,20 @@ const check = (row: Row) => (row.rally ? props.checks.get(row.id) : undefined)
 type Filter = 'all' | 'doubt' | 'scorer' | 'pause'
 const filter = ref<Filter>('all')
 const filters = computed(() => [
-  { key: 'all' as const, label: '全部', count: rows.value.length },
-  { key: 'doubt' as const, label: 'AI 不確定', count: doubts.value.size },
-  { key: 'scorer' as const, label: '缺得分的人', count: props.unnamed.size },
-  { key: 'pause' as const, label: '不算分', count: pauses.value.size },
+  { key: 'all' as const, label: '全部', hint: undefined, count: rows.value.length },
+  { key: 'doubt' as const, label: '不確定', hint: 'AI 不確定誰得分的球', count: doubts.value.size },
+  {
+    key: 'scorer' as const,
+    label: '缺人名',
+    hint: '得分的那一下還不知道是誰打的',
+    count: props.unnamed.size,
+  },
+  {
+    key: 'pause' as const,
+    label: '不算分',
+    hint: '像是練習或空檔的片段',
+    count: pauses.value.size,
+  },
 ])
 watch(filters, next => {
   if (!next.find(item => item.key === filter.value)?.count) filter.value = 'all'
@@ -289,6 +299,7 @@ function endSet(who: Who) {
           :key="item.key"
           type="button"
           :aria-pressed="filter === item.key"
+          :title="item.hint"
           :disabled="!item.count"
           @click="filter = item.key"
         >

@@ -195,7 +195,6 @@ export async function applyReidJerseySuggestion(
     analysisRunId: suggestion.run.analysisRunId,
     trackId: suggestion.tracklet.canonicalTrackId,
     rosterEntryId: suggestion.suggestedRosterEntryId,
-    identityMode: 'from_here',
     userId: input.userId,
     role: input.role,
   })

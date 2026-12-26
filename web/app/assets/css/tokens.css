@@ -177,7 +177,7 @@
 }
 
 /*
- * The annotation and control desks (app.vue sets the class on <html>): dense, made for a mouse.
+ * The marking page (app.vue sets the class on <html>): dense, made for a mouse.
  * They keep the look they had, in one place, until they move to the roles above.
  */
 .ui-tool,

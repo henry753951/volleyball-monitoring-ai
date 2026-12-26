@@ -4,14 +4,15 @@ import { ArrowLeftRight } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import type { SourceKind } from '~/components/setup/SourceChoice.vue'
 import type { CoachMatchState } from '~/lib/coachDomain'
-import type { Match, RosterEditInput } from '~/lib/coreDomain'
+import type { CaptureSession, Match, RosterEditInput } from '~/lib/coreDomain'
 import { createMediaSourceClient, type RtmpSourceCredentials } from '~/lib/mediaSourceClient'
+import { isScanActive } from '~/lib/rallyScan'
 import { isDefaultKit } from '~/lib/shirtColors'
 import { isLiveCaptureSource } from '~/lib/mediaTimeline'
 import { isYoutubeAddress, lastRosterOf, localDateTime } from '~/utils/matchSetup'
 import { reviewReasons } from '~/utils/rallyReview'
 import { cleanRoster, keepRosterIds, rosterProblem } from '~/utils/rosterText'
-import { analysisStep, currentCapture, sourceStep } from '~/utils/setupProgress'
+import { analysisStep, canSearch, currentCapture, sourceStep } from '~/utils/setupProgress'
 import { playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
 import { stillFrame } from '~/utils/stillFrame'
 
@@ -84,7 +85,8 @@ const rallies = computed(() => state.value?.rallies ?? [])
 const ready = computed(
   () => rallies.value.filter(item => item.submission.analysis?.status === 'completed').length,
 )
-const review = computed(() => reviewReasons(rallies.value).size)
+const checks = usePointChecks(state)
+const review = computed(() => reviewReasons(rallies.value, checks.value).size)
 /** A rally that failed does not get ready any more; it stands with those to look at. */
 const settled = computed(
   () =>
@@ -93,8 +95,21 @@ const settled = computed(
         item.submission.analysis?.status === 'completed' || item.processing_status === 'failed',
     ).length,
 )
+const looking = useRallyScan(matchId, () => capture.value?.id ?? null, active)
+const scan = looking.scan
+const searchable = computed(() => canSearch(capture.value, scan.value))
 const step = computed(() =>
-  analysisStep(sourceStep(upload.value, capture.value), rallies.value.length, settled.value),
+  analysisStep(
+    sourceStep(upload.value, capture.value),
+    rallies.value.length,
+    settled.value,
+    scan.value,
+    searchable.value,
+  ),
+)
+/** While it arrives, it can be told to stop looking for rallies. */
+const following = computed(() =>
+  scan.value?.live && isScanActive(scan.value) ? Boolean(scan.value.following) : null,
 )
 const onAir = computed(() => live.value && active.value && step.value.state === 'running')
 const watchable = computed(
@@ -168,15 +183,65 @@ const again = () =>
     },
     '沒有成功，請再試一次。',
   )
-async function change() {
+const search = () => run('search', looking.start, '沒有開始找，請再試一次。')
+const follow = (enabled: boolean) =>
+  run('follow', () => looking.follow(enabled), '沒有改成功，請再試一次。')
+/** Another film or stream; what is there stays. */
+function chooseAnother() {
   problem.value = ''
   uploads.forget(matchId.value)
   another.value = true
-  // A source that never gave a picture is only in the way; with a picture the server keeps it.
-  const old = capture.value
-  if (old?.status.toUpperCase() !== 'FAILED') return
-  await sources.clearMediaSource(old.id).catch(() => undefined)
-  await refresh()
+  void nextTick(() => page.value?.scrollTo({ top: 0, behavior: 'smooth' }))
+}
+const page = useTemplateRef<HTMLElement>('page')
+/** Another one can be added when nothing runs and nothing is being chosen. */
+const canAddAnother = computed(
+  () =>
+    !active.value &&
+    !another.value &&
+    upload.value?.state !== 'sending' &&
+    step.value.state !== 'none',
+)
+const filmPart = computed(
+  () =>
+    Boolean(capture.value) &&
+    (following.value !== null ||
+      canAddAnother.value ||
+      failedBeside.value.length > 0 ||
+      (searchable.value && rallies.value.length > 0)),
+)
+const failedCaptures = computed(
+  () => core.value?.captureSessions?.filter(item => item.status.toUpperCase() === 'FAILED') ?? [],
+)
+/** The one that failed is told about at the top; here are those beside it. */
+const failedBeside = computed(() =>
+  failedCaptures.value.filter(
+    item => item.id !== capture.value?.id || step.value.state !== 'failed',
+  ),
+)
+const hasFootage = (item: CaptureSession) => Boolean(item.timeline?.availableRanges.length)
+const readAgainFrom = (item: CaptureSession) =>
+  run(
+    `again:${item.id}`,
+    async () => {
+      await sources.retryMediaSource(item.id, item.sourceKind)
+      await refresh()
+    },
+    '沒有成功，請再試一次。',
+  )
+const removeSource = (id: string) =>
+  run(
+    `remove:${id}`,
+    async () => {
+      await sources.clearMediaSource(id)
+      await refresh()
+    },
+    '沒有移除成功，請再試一次。',
+  )
+function sourceName(item: CaptureSession) {
+  const what = item.sourceKind.toLowerCase()
+  if (what.startsWith('youtube')) return 'YouTube'
+  return isLiveCaptureSource(what) ? '直播' : item.sourceLabel?.trim() || '影片'
 }
 
 /* The stream. */
@@ -460,7 +525,7 @@ async function remove() {
 </script>
 
 <template>
-  <div class="setup">
+  <div ref="page" class="setup">
     <h1 class="page-heading" tabindex="-1">場次設定</h1>
     <UiState
       v-if="!core && coreError"
@@ -503,9 +568,24 @@ async function remove() {
         <div v-if="upload?.state === 'sending'" class="now__acts">
           <UiButton variant="secondary" @click="uploads.cancel(matchId)">取消上傳</UiButton>
         </div>
-        <div v-else-if="step.state === 'failed' && !another" class="now__acts">
-          <UiButton :loading="working === 'again'" @click="again">再試一次</UiButton>
-          <UiButton variant="ghost" @click="change">換一個來源</UiButton>
+        <template v-else-if="step.state === 'failed' && !another">
+          <SetupYoutubeLogin v-if="capture?.sourceKind.toLowerCase().startsWith('youtube')" />
+          <div class="now__acts">
+            <UiButton :loading="working === 'again'" @click="again">{{
+              capture ? '重新處理' : '再試一次'
+            }}</UiButton>
+            <UiButton
+              v-if="capture && !hasFootage(capture)"
+              variant="ghost"
+              :loading="working === `remove:${capture.id}`"
+              @click="removeSource(capture.id)"
+              >移除</UiButton
+            >
+            <UiButton v-else variant="ghost" @click="chooseAnother">換一個來源</UiButton>
+          </div>
+        </template>
+        <div v-else-if="searchable && !rallies.length && !another" class="now__acts">
+          <UiButton :loading="working === 'search'" @click="search">重新找每一球</UiButton>
         </div>
         <form v-if="choosing" class="now__source" @submit.prevent="add">
           <SetupSourceChoice ref="choice" v-model:kind="kind" v-model:file="file" v-model:url="url">
@@ -530,7 +610,7 @@ async function remove() {
             <dd>{{ ready }}<small>球</small></dd>
           </div>
           <div>
-            <dt>要你看的</dt>
+            <dt>要你確認</dt>
             <dd>
               {{ review }}<small>球</small>
               <UiButton v-if="review" variant="link" :to="`/annotate/${matchId}`">去看</UiButton>
@@ -650,6 +730,60 @@ async function remove() {
         </div>
       </section>
 
+      <section v-if="filmPart" class="part">
+        <h2>影片</h2>
+        <div class="part__body">
+          <label v-if="following !== null" class="follow"
+            ><UiSwitch
+              :model-value="following"
+              :disabled="working === 'follow'"
+              @update:model-value="follow"
+            /><span>影片進來就自動找每一球</span></label
+          >
+          <template v-if="searchable && rallies.length">
+            <p class="hint">
+              {{
+                scan
+                  ? 'AI 沒有看完整場，可能漏了幾球。'
+                  : 'AI 沒有看過這個影片，現在的球都是人標的。'
+              }}重新找只會加上漏掉的，已經有的球不會變。
+            </p>
+            <div class="acts">
+              <UiButton variant="secondary" :loading="working === 'search'" @click="search"
+                >重新找每一球</UiButton
+              >
+            </div>
+          </template>
+          <ul v-if="failedBeside.length" class="failed">
+            <li v-for="item in failedBeside" :key="item.id">
+              <span>{{ sourceName(item) }}</span
+              ><span class="hint">{{
+                hasFootage(item) ? '中途斷了，前面的還在' : '沒有讀進來'
+              }}</span>
+              <UiButton
+                v-if="!active"
+                variant="ghost"
+                :loading="working === `again:${item.id}`"
+                @click="readAgainFrom(item)"
+                >重新處理</UiButton
+              >
+              <UiButton
+                v-if="!hasFootage(item)"
+                variant="ghost"
+                :loading="working === `remove:${item.id}`"
+                @click="removeSource(item.id)"
+                >移除</UiButton
+              >
+            </li>
+          </ul>
+          <div v-if="canAddAnother" class="acts">
+            <UiButton variant="ghost" class="giveup" @click="chooseAnother"
+              >加另一個影片或直播</UiButton
+            >
+          </div>
+        </div>
+      </section>
+
       <section class="part">
         <h2>場次資料</h2>
         <form class="part__body" @submit.prevent="saveForm" @input="formChanged = true">
@@ -690,10 +824,9 @@ async function remove() {
       @close="stopping = false"
       @confirm="stop"
     />
-    <ControlMatchDeleteDialog
+    <MatchDeleteDialog
       :open="deleting"
       :match="core"
-      :media="null"
       :pending="deletePending"
       :error="deleteError"
       @close="deleting = false"
@@ -971,6 +1104,33 @@ async function remove() {
   height: 100%;
   opacity: 0;
   cursor: pointer;
+}
+.follow {
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+.failed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.failed li {
+  min-height: 52px;
+  display: grid;
+  grid-template-columns: minmax(0, 200px) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+.failed li > :first-child {
+  overflow: hidden;
+  font-size: var(--text-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .rosters {
   display: grid;

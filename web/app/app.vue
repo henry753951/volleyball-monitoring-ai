@@ -8,15 +8,13 @@ function layoutOf(path: string) {
   if (/^\/(?:stage|director)\//.test(path)) return false
   if (path === '/login') return 'auth'
   if (path.startsWith('/annotate/')) return 'annotation'
-  if (path === '/control' || path.startsWith('/control/')) return 'control'
   return 'coach'
 }
 const layoutName = computed(() => layoutOf(route.path))
-// The two desktop tools keep their dense controls; also reaches what is portalled under <body>.
+// The marking page keeps its dense controls; also reaches what is portalled under <body>.
 useHead({
   htmlAttrs: {
-    class: () =>
-      layoutName.value === 'annotation' || layoutName.value === 'control' ? 'ui-tool' : '',
+    class: () => (layoutName.value === 'annotation' ? 'ui-tool' : ''),
   },
 })
 /**

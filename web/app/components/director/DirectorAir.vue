@@ -6,6 +6,7 @@ import type { DirectorStatusState } from '~/composables/useDirectorStatus'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import {
   DEFAULT_CUE,
+  type StageAfter,
   type StageCue,
   type StagePlayback,
   type StageScene,
@@ -13,6 +14,7 @@ import {
 } from '~/lib/stageLink'
 import { createReplayClock } from '~/utils/replayClock'
 import { replayTouches } from '~/utils/replayTouches'
+import { afterChoices, afterFor, doneText, rallyAfter } from '~/utils/stageAfter'
 import type StageProgram from '~/components/stage/StageProgram.vue'
 
 /**
@@ -31,7 +33,19 @@ const props = defineProps<{
   live: boolean
 }>()
 const emit = defineEmits<{ open: [] }>()
-const { link, next, transport, control, setPlayback, setCorner, setAutoReplay } = props.desk
+const {
+  link,
+  next,
+  air,
+  done,
+  transport,
+  control,
+  choose,
+  take,
+  setPlayback,
+  setCorner,
+  setAutoReplay,
+} = props.desk
 const { health } = props.status
 const colors = computed(() => kitsOf(props.match.id, link.cue.value.colors))
 
@@ -56,6 +70,10 @@ const ownCue = computed(() => ({ ...(link.cue.value as StageCue), colors: colors
 /* The rehearsal is asked for its place as often as the big screen tells its own. */
 const rehearsal = useTemplateRef<InstanceType<typeof StageProgram>>('rehearsal')
 watch(rehearsal, value => (props.desk.rehearsal.value = value ?? null))
+function rehearse(scene: StageScene, ended: StageScene | null) {
+  props.desk.rehearsed.value = scene
+  props.desk.rehearsedDone.value = ended
+}
 const TRANSPORT_MS = 200
 useIntervalFn(() => {
   props.desk.rehearsedTransport.value = rehearsal.value?.transport() ?? null
@@ -115,15 +133,22 @@ const rate = computed({
   get: () => String(link.cue.value.playback.rate),
   set: value => setPlayback({ rate: Number(value) as StagePlayback['rate'] }),
 })
-const AFTER = computed(() => [
-  { value: 'match', label: props.live ? '回直播' : '回比賽' },
-  { value: 'hold', label: '停住' },
-  { value: 'repeat', label: '重複' },
-])
+const kind = computed(() => (now.value?.kind === 'reel' ? 'reel' : 'rally'))
+const choices = computed(() => afterChoices(kind.value, props.live))
 const after = computed({
-  get: () => link.cue.value.playback.after as string,
-  set: value => setPlayback({ after: value as StagePlayback['after'] }),
+  get: () => afterFor(link.cue.value.playback.after, kind.value, props.live) as string,
+  set: value => setPlayback({ after: value as StageAfter }),
 })
+
+/* It has ended and the big screen went on by itself: what the director may want now. */
+const following = computed(() => done.value && rallyAfter(props.match, done.value))
+const afterTitle = computed(() => choices.value.find(item => item.value === after.value)?.title)
+const isOn = (kind: StageScene['kind']) => air.value?.kind === kind
+/** Also chosen, so that the list on the left goes along. */
+function play(scene: StageScene) {
+  choose(scene)
+  take(scene)
+}
 const CORNERS = [
   { value: 'left', label: '左上' },
   { value: 'right', label: '右上' },
@@ -177,13 +202,24 @@ const more = ref(false)
         :cue="ownCue"
         :prepare="next"
         :layers="link.layers.value"
-        @scene="desk.rehearsed.value = $event"
+        @scene="rehearse"
       />
     </div>
     <div class="air__line">
       <p v-if="old">
         大螢幕還是舊版，重新載入才能控制播放。<UiButton variant="secondary" @click="emit('open')"
           >重新載入大螢幕</UiButton
+        >
+      </p>
+      <p v-else-if="done" class="air__done" role="status">
+        <b>{{ doneText(done) }}</b>
+        <UiButton v-if="following" @click="play(following)">下一球</UiButton>
+        <UiButton variant="secondary" @click="take(done)">再播一次</UiButton>
+        <UiButton v-if="!isOn('sets')" variant="secondary" @click="take({ kind: 'sets' })"
+          >比分</UiButton
+        >
+        <UiButton v-if="live && !isOn('live')" variant="secondary" @click="take({ kind: 'live' })"
+          >回直播</UiButton
         >
       </p>
       <ReplayTimeline
@@ -237,15 +273,20 @@ const more = ref(false)
         aria-label="速度"
       />
       <span class="air__space" />
-      <label v-if="now?.kind === 'rally' || now?.kind === 'reel'" class="air__after"
-        ><span>播完</span
+      <div
+        v-if="now?.kind === 'rally' || now?.kind === 'reel'"
+        class="air__after"
+        :title="afterTitle"
+      >
+        <span>播完</span
         ><UiTabs
           v-model="after"
           class="air__small"
           as="filter"
-          :options="AFTER"
+          :options="choices"
           aria-label="播完後"
-      /></label>
+        />
+      </div>
       <UiPopover v-model:open="more" side="bottom" align="end" aria-label="疊在畫面上的東西">
         <template #trigger
           ><UiIconButton label="疊在畫面上的東西"><SlidersHorizontal :size="18" /></UiIconButton
@@ -327,6 +368,13 @@ const more = ref(false)
   margin: 0;
   color: var(--text-2);
   font-size: var(--text-md);
+}
+.air__line .air__done {
+  justify-content: flex-start;
+}
+.air__done b {
+  margin-right: auto;
+  color: var(--text);
 }
 .air__bar {
   display: flex;

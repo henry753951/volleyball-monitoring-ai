@@ -13,7 +13,8 @@ vi.mock('./useRallyReplay', () => ({
       id =>
         (replay.value = id && {
           rally: { id, left_team: { id: 't1' } },
-          analysis: { id: `analysis-${id}` },
+          // As on the server: the run and what the engine called it are two numbers.
+          analysis: { id: `run-${id}`, analysis_id: `engine-${id}` },
         }),
       { immediate: true },
     )
@@ -27,7 +28,7 @@ vi.mock('./useAnalysisFrameChunks', () => ({
       run,
       id =>
         (manifest.value = id && {
-          analysis_id: id,
+          analysis_id: id.replace('run-', 'engine-'),
           frame_timing: null,
           video: { fps: { num: 30, den: 1 }, total_frames: '300' },
         }),

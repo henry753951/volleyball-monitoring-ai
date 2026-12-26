@@ -114,7 +114,10 @@ const hint = computed(() => {
 })
 
 const typed = ref('')
-watch(target, () => (typed.value = ''))
+watch(
+  () => (target.value?.about === 'hit' ? target.value.hitId : target.value?.about),
+  () => (typed.value = ''),
+)
 function addNumber(team: Team) {
   const jersey = String(Number(typed.value))
   if (!/^\d{1,2}$/.test(typed.value.trim()) || jersey === '0') return

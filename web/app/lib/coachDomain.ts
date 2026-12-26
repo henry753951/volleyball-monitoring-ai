@@ -643,21 +643,14 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
     ) {
       return readDocument('coachMatchAnalytics', matchId, profile, answer)
     },
+    /** Who somebody in a rally is. It always wins; the server takes the name on by itself. */
     async assignTrackIdentity(input: {
       analysisRunId: string
       trackId: number
       rosterEntryId: string
-      identityMode?: 'from_here' | 'clip_only' | 'split_identity'
     }) {
-      return transport.request<{
-        assignTrackIdentity: {
-          schema_version: '2.0.0'
-          evidence_state: 'pending' | 'ready'
-          identity_revision: string | null
-          gid_id: string | null
-        }
-      }>(
-        'mutation AssignTrackIdentity($analysisRunId: ID!, $trackId: Int!, $rosterEntryId: ID!, $identityMode: String) { assignTrackIdentity(analysisRunId: $analysisRunId, trackId: $trackId, rosterEntryId: $rosterEntryId, identityMode: $identityMode) }',
+      await transport.request<{ assignTrackIdentity: unknown }>(
+        'mutation AssignTrackIdentity($analysisRunId: ID!, $trackId: Int!, $rosterEntryId: ID!) { assignTrackIdentity(analysisRunId: $analysisRunId, trackId: $trackId, rosterEntryId: $rosterEntryId) }',
         input,
       )
     },
@@ -680,110 +673,6 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
         'mutation ClearTrackIdentity($analysisRunId: ID!, $trackId: Int!) { clearTrackIdentity(analysisRunId: $analysisRunId, trackId: $trackId) }',
         input,
       )
-    },
-    async applyReidAutomaticAssignments(input: { analysisRunId: string }) {
-      return transport.request<{
-        applyReidAutomaticAssignments: {
-          schema_version: '1.0.0'
-          match_id: string
-          analysis_run_id: string
-          assigned_count: number
-          already_assigned_count: number
-          preserved_manual_count: number
-          unresolved_count: number
-        }
-      }>(
-        'mutation ApplyReidAutomaticAssignments($analysisRunId: ID!) { applyReidAutomaticAssignments(analysisRunId: $analysisRunId) }',
-        input,
-      )
-    },
-    async requestReidFeatureRebuild(input: {
-      requestId: string
-      analysisRunId: string
-      reason?: string
-    }) {
-      const result = await transport.request<{ requestReidFeatureRebuild: ReidJobRequestState }>(
-        'mutation RequestReidFeatureRebuild($requestId: ID!, $analysisRunId: ID!, $reason: String) { requestReidFeatureRebuild(requestId: $requestId, analysisRunId: $analysisRunId, reason: $reason) }',
-        input,
-      )
-      return result.requestReidFeatureRebuild
-    },
-    async reidFeatureRebuildRequest(requestId: string) {
-      const result = await transport.request<{
-        reidFeatureRebuildRequest: ReidJobRequestState | null
-      }>(
-        'query ReidFeatureRebuildRequest($requestId: ID!) { reidFeatureRebuildRequest(requestId: $requestId) }',
-        { requestId },
-      )
-      return result.reidFeatureRebuildRequest
-    },
-    async requestReidAssociationRerun(input: {
-      requestId: string
-      analysisRunId: string
-      reason?: string
-    }) {
-      const result = await transport.request<{ requestReidAssociationRerun: ReidJobRequestState }>(
-        'mutation RequestReidAssociationRerun($requestId: ID!, $analysisRunId: ID!, $reason: String) { requestReidAssociationRerun(requestId: $requestId, analysisRunId: $analysisRunId, reason: $reason) }',
-        input,
-      )
-      return result.requestReidAssociationRerun
-    },
-    async reidAssociationRerunRequest(requestId: string) {
-      const result = await transport.request<{
-        reidAssociationRerunRequest: ReidJobRequestState | null
-      }>(
-        'query ReidAssociationRerunRequest($requestId: ID!) { reidAssociationRerunRequest(requestId: $requestId) }',
-        { requestId },
-      )
-      return result.reidAssociationRerunRequest
-    },
-    async swapTrackGidRosterBindings(input: {
-      analysisRunId: string
-      trackId: number
-      targetPersonClusterId: string
-      reason?: string
-    }) {
-      return transport.request<{
-        swapTrackGidRosterBindings: {
-          schema_version: '1.0.0'
-          match_id: string
-          correction_id: string
-          identity_revision: string
-        }
-      }>(
-        'mutation SwapTrackGidRosterBindings($analysisRunId: ID!, $trackId: Int!, $targetPersonClusterId: ID!, $reason: String) { swapTrackGidRosterBindings(analysisRunId: $analysisRunId, trackId: $trackId, targetPersonClusterId: $targetPersonClusterId, reason: $reason) }',
-        input,
-      )
-    },
-    async requestReidJerseySuggestions(input: { runId: string; analysisRunId: string }) {
-      const result = await transport.request<{
-        requestReidJerseySuggestions: { run_id: string; match_id: string }
-      }>(
-        'mutation RequestReidJerseySuggestions($runId: ID!, $analysisRunId: ID!) { requestReidJerseySuggestions(runId: $runId, analysisRunId: $analysisRunId) }',
-        input,
-      )
-      return result.requestReidJerseySuggestions
-    },
-    async reidJerseySuggestionRun(runId: string) {
-      const result = await transport.request<{
-        reidJerseySuggestionRun: ReidJerseySuggestionRun | null
-      }>('query ReidJerseySuggestionRun($runId: ID!) { reidJerseySuggestionRun(runId: $runId) }', {
-        runId,
-      })
-      return result.reidJerseySuggestionRun
-    },
-    async applyReidJerseySuggestion(suggestionId: string) {
-      const result = await transport.request<{
-        applyReidJerseySuggestion: {
-          suggestion_id: string
-          match_id: string
-          applied: boolean
-        }
-      }>(
-        'mutation ApplyReidJerseySuggestion($suggestionId: ID!) { applyReidJerseySuggestion(suggestionId: $suggestionId) }',
-        { suggestionId },
-      )
-      return result.applyReidJerseySuggestion
     },
   }
 }

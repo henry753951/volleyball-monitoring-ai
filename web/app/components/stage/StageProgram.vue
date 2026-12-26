@@ -18,9 +18,10 @@ import {
   type StageScene,
   type StageTransport,
 } from '~/lib/stageLink'
-import { STAGE_HEIGHT, STAGE_TIMES, STAGE_WIDTH } from '~/lib/stageMotion'
+import { BOARD, STAGE_HEIGHT, STAGE_TIMES, STAGE_WIDTH } from '~/lib/stageMotion'
 import { REEL_LABELS, stageLeaders, stageSheets, type StageMoment } from '~/utils/stageHighlights'
 import { scoreProgressText } from '~/utils/scoreProgress'
+import { afterFor, rallyAfter, restScene } from '~/utils/stageAfter'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
 import {
   liveCaptureId,
@@ -31,6 +32,7 @@ import {
   stageScore,
   type StageScore,
 } from '~/utils/stagePresentation'
+import { routesTitle, sameSubject, subjectOf } from '~/utils/stageSubject'
 import type StageCurtain from './StageCurtain.vue'
 import type StageStinger from './StageStinger.vue'
 import type { StingerFace } from './StageStinger.vue'
@@ -67,8 +69,8 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   showing: [label: string]
-  /** What is on air now. It differs from the cue once a replay has ended. */
-  scene: [value: StageScene]
+  /** What is on air now. It differs from the cue once a replay has ended: then `done` was played. */
+  scene: [value: StageScene, done: StageScene | null]
   /** A scene that cannot go on air, because its clip cannot be read. */
   failed: [value: StageScene]
 }>()
@@ -101,8 +103,9 @@ interface Overlay {
 type Curtain = InstanceType<typeof StageCurtain>
 /** The replays that came on air by themselves: they always go back to the match. */
 const automatic = reactive(new Set<number>())
+const after = (scene: StageScene) => afterFor(props.cue.playback.after, scene.kind, holdLive.value)
 const repeats = (overlay: Overlay) =>
-  props.cue.playback.after === 'repeat' && !automatic.has(overlay.id)
+  after(overlay.scene) === 'repeat' && !automatic.has(overlay.id)
 const overlays = shallowRef<Overlay[]>([])
 const curtains = new Map<number, Curtain>()
 const liveCurtain = useTemplateRef<Curtain>('liveCurtain')
@@ -120,7 +123,6 @@ const onAirPlayer = () =>
       ? matchPlayer.value
       : null
 function control(value: StageControl) {
-  held.value = null
   if (value.action !== 'again') return onAirPlayer()?.control(value)
   // The same picture once more: it comes on like the first time.
   const start = () => onAirPlayer()?.control({ action: 'restart' })
@@ -152,8 +154,12 @@ const opening: StageScene =
 /** What the audience reads: it changes when a new picture reaches the score in the corner. */
 const front = shallowRef<{ scene: StageScene; id: number | null }>({ scene: opening, id: null })
 const scene = computed(() => front.value.scene)
+/** Where the player stands who the scene is about; they set off as soon as the move begins. */
+const place = shallowRef<StageScene>(opening)
 /** What is on air: it changes when the move begins. */
 const onAir = shallowRef<StageScene>(opening)
+/** What was played to its end just before this. */
+const done = shallowRef<StageScene | null>(null)
 const moving = ref(false)
 /** The overlay on air. */
 const shownId = ref<number | null>(null)
@@ -207,9 +213,9 @@ function load(next: StageScene | null) {
   const known = next && waitingFor(next)
   const overlay = known || (next && isOverlay(next) ? addOverlay(next, true) : null)
   preparedId.value = overlay?.id ?? null
-  dropOverlays(
-    item => !played.has(item.id) && item.id !== overlay?.id && item.id !== wanted.value?.id,
-  )
+  // One that is coming on air counts as played only once the doors are shut; it must not go either.
+  const needed = [overlay?.id, wanted.value?.id, shownId.value]
+  dropOverlays(item => !played.has(item.id) && !needed.includes(item.id))
   if (next?.kind !== 'player' || !props.analytics) return
   const id = stagePlayer(props.analytics, next.rosterEntryId)?.highlight?.rallyId
   const rally = props.match.rallies.find(item => item.id === id)
@@ -265,6 +271,8 @@ function settleWanted() {
     return
   }
   dropOverlays(item => item.id === now.id)
+  // The next rally cannot be shown, and the one on air is over.
+  if (shownId.value !== null && shownId.value === over) rest()
   if (state === 'failed' && !now.auto) {
     lastFailed.value = true
     emit('failed', now.scene)
@@ -302,7 +310,6 @@ const BOARD_NAMES = {
   flow: '本局走勢',
   leaders: '得分排行',
   zones: '落點',
-  routes: '全部球路',
   speeds: '最快球速',
 } as const
 function labelOf(next: StageScene, rally: CoachRally | null) {
@@ -313,6 +320,13 @@ function labelOf(next: StageScene, rally: CoachRally | null) {
   }
   if (next.kind === 'live' && liveCaptureId(props.match)) return '直播'
   if (rally) return `第 ${rally.display_set_number} 局 第 ${rally.display_ordinal} 球`
+  if (next.kind === 'routes') {
+    const own =
+      props.analytics && next.rosterEntryId && stagePlayer(props.analytics, next.rosterEntryId)
+    return own
+      ? `${routesTitle(next.show, own.jersey)} · ${own.name}`
+      : routesTitle(next.show, null)
+  }
   return next.kind === 'player' ? '球員介紹' : BOARD_NAMES[next.kind as keyof typeof BOARD_NAMES]
 }
 /** The match that is played back asks for the same doors between its rallies. */
@@ -335,25 +349,69 @@ function onMatchRally(rally: CoachRally | null) {
   matchRally.value = rally
 }
 
+/** The doors, and the move from one scene of a player to another. */
+let doors: Promise<void> | null = null
+let passing: Promise<void> | null = null
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+/** Nobody waits longer than this for the picture of the next scene, or for a move that hangs. */
+const PASS_WAIT_MS = 2_000
+/**
+ * From one scene of a player to another of the same: who it is stays, and only what is below
+ * changes. A picture comes up over what is there; a board is put in place behind the picture that
+ * then goes. So there is always something to look at. It is never broken off: the next move waits.
+ */
+async function pass(next: StageScene, overlay: Overlay | null) {
+  const from = front.value
+  const arrive = () => (front.value = { scene: next, id: overlay?.id ?? null })
+  const curtainOf = (id: number | null) => (id === null ? liveCurtain.value : curtains.get(id))
+  const fade = async (id: number | null, to: 0 | 1) => {
+    await Promise.race([curtainOf(id)?.fade(to), pause(PASS_WAIT_MS)])
+    curtainOf(id)?.set(to)
+  }
+  place.value = next
+  if (isPictureScene(next)) {
+    if (overlay) raise(overlay)
+    await fade(overlay?.id ?? null, 1)
+    arrive()
+    if (overlay) liveCurtain.value?.set(0)
+  } else {
+    arrive()
+    await nextTick()
+    if (isPictureScene(from.scene)) {
+      const since = Date.now()
+      while (!canPlay() && Date.now() - since < PASS_WAIT_MS) await pause(50)
+      await fade(from.id, 0)
+      liveCurtain.value?.set(0)
+    } else await pause((BOARD.inDelay + BOARD.in) * 1_000)
+  }
+  dropOverlays(item => played.has(item.id) && item.id !== overlay?.id)
+}
+/** It lies on top of the others and plays. */
+function raise(overlay: Overlay) {
+  played.add(overlay.id)
+  lastZ += 1
+  overlays.value = overlays.value.map(item =>
+    item.id === overlay.id ? { ...item, z: lastZ } : item,
+  )
+}
+
 /**
  * Moves to a scene. Between two boards only the figures change; every picture comes and goes behind
  * the doors. It can be called in the middle of another move: only the newest scene is put in place.
  */
-async function go(next: StageScene, overlay: Overlay | null) {
+async function go(next: StageScene, overlay: Overlay | null, ended: StageScene | null = null) {
   const mine = ++turn
-  const boards = !isPictureScene(next) && !isPictureScene(front.value.scene)
+  over = null
+  done.value = ended
   onAir.value = next
   shownId.value = overlay?.id ?? null
   moving.value = true
   const swap = () => {
     if (mine !== turn) return
     front.value = { scene: next, id: overlay?.id ?? null }
+    place.value = next
     if (overlay) {
-      played.add(overlay.id)
-      lastZ += 1
-      overlays.value = overlays.value.map(item =>
-        item.id === overlay.id ? { ...item, z: lastZ } : item,
-      )
+      raise(overlay)
       curtains.get(overlay.id)?.set(1)
     }
     liveCurtain.value?.set(isPictureScene(next) && !overlay && livePicture.value ? 1 : 0)
@@ -365,8 +423,23 @@ async function go(next: StageScene, overlay: Overlay | null) {
       : next.kind === 'live'
         ? matchRally.value
         : null
-  if (boards || !stinger.value) swap()
-  else await stinger.value.cover(faceOf(next, rally), swap, canPlay)
+  // One move ends before the next begins; of those that were asked for meanwhile the last one counts.
+  if (passing) await passing
+  if (mine !== turn) return
+  const stays = () => !props.still && !document.hidden && sameSubject(front.value.scene, next)
+  if (doors && stays()) await doors
+  if (mine !== turn) return
+  if (stays()) {
+    passing = pass(next, overlay)
+    await passing
+    passing = null
+  } else if (!stinger.value || (!isPictureScene(next) && !isPictureScene(front.value.scene))) swap()
+  else {
+    const move = stinger.value.cover(faceOf(next, rally), swap, canPlay)
+    doors = move
+    await move
+    if (doors === move) doors = null
+  }
   if (mine === turn) moving.value = false
 }
 watch(
@@ -489,6 +562,18 @@ const player = computed(() =>
     ? stagePlayer(props.analytics, scene.value.rosterEntryId)
     : null,
 )
+/** The player that the scene is about, whatever it shows of them. */
+const who = computed(() => {
+  const id = subjectOf(place.value)
+  const own = id && props.analytics ? stagePlayer(props.analytics, id) : null
+  if (!own) return null
+  const side = own.teamId === props.match.teams[1]?.id ? 'away' : 'home'
+  return {
+    player: own,
+    side,
+    team: props.match.teams[side === 'home' ? 0 : 1]?.name ?? '',
+  } as const
+})
 const playerPoints = computed(() => {
   if (!player.value || !props.analytics) return 0
   const { home, away } = stageLeaders(props.match, props.analytics)
@@ -574,21 +659,42 @@ watch(
   { immediate: true },
 )
 
-/** The live scene comes back by itself. Something that is still loading goes on air later. */
+/** The overlay that has ended but stays until the next rally can play. */
+let over: number | null = null
+/** By itself the big screen goes back to the live picture, or without one to the score. */
+function rest() {
+  void go(restScene(holdLive.value), null, onAir.value)
+}
+/** Never leaves the last picture standing. Something that is still loading goes on air later. */
 function ended(id: number) {
   if (props.still || shownId.value !== id) return
-  if (props.cue.playback.after !== 'match' && !automatic.has(id)) held.value = id
-  else void go({ kind: 'live' }, null)
+  if (automatic.has(id)) {
+    void go({ kind: 'live' }, null)
+    return
+  }
+  const chosen = after(onAir.value)
+  const next = chosen === 'next' && !wanted.value ? rallyAfter(props.match, onAir.value) : null
+  if (next) {
+    over = id
+    show(next)
+  } else if (chosen === 'score') void go({ kind: 'sets' }, null, onAir.value)
+  else rest()
 }
-/** A replay that stands on its last picture. */
-const held = ref<number | null>(null)
+/** The match that is played back is over. When it comes on again, it starts from its first rally. */
+async function matchEnded() {
+  if (small.value || onAir.value.kind !== 'live') return
+  await go({ kind: 'sets' }, null, onAir.value)
+  if (onAir.value.kind !== 'live') reelPosition.value = 0
+}
+// The next rally is here by the time this one ends.
 watch(
-  () => props.cue.playback.after,
-  after => {
-    if (after === 'match' && held.value !== null && held.value === shownId.value)
-      void go({ kind: 'live' }, null)
-    held.value = null
+  [onAir, () => props.cue.playback.after],
+  ([scene]) => {
+    const next = !small.value && after(scene) === 'next' ? rallyAfter(props.match, scene) : null
+    const url = next && clipOf(next)
+    if (url) prefetchClips([url], 'soon')
   },
+  { immediate: true },
 )
 
 const label = computed(() => {
@@ -618,7 +724,7 @@ const label = computed(() => {
   }
 })
 watch(label, value => emit('showing', value), { immediate: true })
-watch(onAir, value => emit('scene', value), { immediate: true })
+watch([onAir, done], ([scene, ended]) => emit('scene', scene, ended), { immediate: true })
 
 /** The video the audience sees now, or the one behind the board. */
 function videoOnScreen() {
@@ -721,6 +827,7 @@ defineExpose({
           @delay="delay = $event"
           @rally="onMatchRally"
           @decided="matchDecided = true"
+          @ended="matchEnded"
           @picture="livePicture = $event"
         />
       </StageCurtain>
@@ -776,6 +883,15 @@ defineExpose({
           @ended="ended(overlay.id)"
         />
       </StageCurtain>
+      <Transition name="who"
+        ><StageWho
+          v-if="who"
+          :key="who.player.id"
+          class="above"
+          v-bind="who"
+          :kind="place.kind"
+          :corner="cue.scorebug ? cue.corner : 'left'"
+      /></Transition>
       <SideNames
         v-if="sides"
         ref="namesBar"

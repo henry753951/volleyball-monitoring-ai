@@ -21,6 +21,14 @@ describe('stage link', () => {
     expect(parseStageLayers({ boxes: true, ball: 'x' })).toEqual({ ...DEFAULT_LAYERS, boxes: true })
     expect(parseStageLayers(null)).toEqual(DEFAULT_LAYERS)
   })
+  it('no longer knows a replay that stands on its last picture', () => {
+    const playback = { matchEnd: 'stop', after: 'hold', rate: 1 } as never
+    expect(parseStageCue({ ...cue, playback })?.playback).toEqual({
+      matchEnd: 'stop',
+      after: 'match',
+      rate: 1,
+    })
+  })
   it('refuses a scene it does not know', () => {
     expect(parseStageAir({ sceneId: 'a', scene: { kind: 'rally' } })).toBeNull()
   })

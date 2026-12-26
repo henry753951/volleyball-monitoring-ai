@@ -259,7 +259,7 @@ export function useShirtColors(match: MaybeRefOrGetter<CoachMatchState['match'] 
     const current = toValue(match)
     const value = replay.value
     if (value?.rally.id !== rallyId.value) return
-    if (manifest?.analysis_id !== value?.analysis?.id) return
+    if (manifest?.analysis_id !== value?.analysis?.analysis_id) return
     const rally = current?.rallies.find(item => item.id === rallyId.value)
     const url = rally && rallyClipUrl(rally)
     if (!manifest || !current || !value || !url || video) return

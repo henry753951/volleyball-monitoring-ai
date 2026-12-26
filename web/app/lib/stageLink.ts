@@ -5,12 +5,16 @@ import type { CoachRally } from './coachDomain'
 
 export type StageReelKind = 'best' | 'spikes' | 'aces' | 'long'
 
+/** After a single rally or a reel: the live picture, the score, the next rally, or the same again. */
+export type StageAfter = 'match' | 'score' | 'next' | 'repeat'
+const AFTER: readonly unknown[] = ['match', 'score', 'next', 'repeat'] satisfies StageAfter[]
+
 /** How replays run. It changes at once, also for what is on air. */
 export interface StagePlayback {
-  /** After the last rally of a match that is played back. */
+  /** After the last rally of a match that is played back: from the start, or on to the score. */
   matchEnd: 'loop' | 'stop'
-  /** After a single rally or a reel: again until something else goes on air, the match, or stay. */
-  after: 'repeat' | 'match' | 'hold'
+  /** What is not possible for the picture on air is replaced, see `afterFor`. */
+  after: StageAfter
   rate: 1 | 0.5 | 0.25
 }
 export const DEFAULT_PLAYBACK: StagePlayback = { matchEnd: 'loop', after: 'match', rate: 1 }
@@ -135,6 +139,8 @@ export interface StageAir {
   sceneId: string
   scene: StageScene
   at: number
+  /** What has just been played to its end, so that this scene came by itself. */
+  done?: StageScene | null
 }
 
 export type StageClipState = 'none' | 'loading' | 'ready' | 'failed'
@@ -294,11 +300,11 @@ export function parseStageLayers(value: unknown): StageLayers {
   }
 }
 
-function parsePlayback(value: unknown): StagePlayback {
+export function parsePlayback(value: unknown): StagePlayback {
   const playback = (value ?? {}) as Partial<StagePlayback>
   return {
     matchEnd: playback.matchEnd === 'stop' ? 'stop' : 'loop',
-    after: playback.after === 'hold' || playback.after === 'repeat' ? playback.after : 'match',
+    after: AFTER.includes(playback.after) ? playback.after! : DEFAULT_PLAYBACK.after,
     rate: playback.rate === 0.5 || playback.rate === 0.25 ? playback.rate : 1,
   }
 }
@@ -363,7 +369,12 @@ export function parseStageAir(value: unknown): StageAir | null {
   const air = value as Partial<StageAir> | null
   const scene = parseStageScene(air?.scene)
   return scene && typeof air?.sceneId === 'string'
-    ? { sceneId: air.sceneId, scene, at: typeof air.at === 'number' ? air.at : 0 }
+    ? {
+        sceneId: air.sceneId,
+        scene,
+        at: typeof air.at === 'number' ? air.at : 0,
+        done: parseStageScene(air.done),
+      }
     : null
 }
 

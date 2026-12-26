@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Home, RadioTower, RefreshCw, ScanSearch, Settings, UsersRound } from 'lucide-vue-next'
+import { Home, MonitorPlay, Play, RefreshCw, Settings, Settings2 } from 'lucide-vue-next'
 import { useAnnotationWorkstationService } from '~/services/annotation-workstation/annotation-workstation.service'
 
 defineProps<{
   title: string
+  matchId: string
   syncLabel: string
   latencyMs: number | null
   busy: boolean
@@ -15,10 +16,7 @@ defineProps<{
 }>()
 
 defineEmits<{
-  media: []
   connection: []
-  roster: []
-  rallyScan: []
 }>()
 const workstation = useAnnotationWorkstationService()
 const resyncState = workstation.actions.state('sync.resync')
@@ -32,14 +30,17 @@ const resyncState = workstation.actions.state('sync.resync')
       /></NuxtLink>
       <strong>{{ title }}</strong>
     </div>
-    <nav class="window-menu" aria-label="場次工具">
-      <button type="button" @click="$emit('media')"><RadioTower :size="13" />影片來源</button>
-      <button type="button" @click="$emit('roster')"><UsersRound :size="13" />球員名單</button>
-      <button type="button" @click="$emit('rallyScan')">
-        <ScanSearch :size="13" /><span class="ai-status" :class="{ active: aiActive }">{{
-          aiStatus ?? 'AI 回合'
-        }}</span>
-      </button>
+    <nav class="window-menu" aria-label="這場比賽">
+      <NuxtLink :to="`/matches/${matchId}/setup`"
+        ><Settings2 :size="15" aria-hidden="true" />場次設定</NuxtLink
+      >
+      <NuxtLink :to="`/matches/${matchId}/live`"
+        ><Play :size="15" aria-hidden="true" />看比賽</NuxtLink
+      >
+      <NuxtLink :to="`/director/${matchId}`"
+        ><MonitorPlay :size="15" aria-hidden="true" />導播台</NuxtLink
+      >
+      <span v-if="aiStatus" class="ai-status" :class="{ active: aiActive }">{{ aiStatus }}</span>
     </nav>
     <div class="app-actions">
       <button
@@ -121,7 +122,7 @@ const resyncState = workstation.actions.state('sync.resync')
   align-items: center;
   gap: 2px;
 }
-.window-menu button {
+.window-menu a {
   min-height: 27px;
   display: flex;
   align-items: center;
@@ -141,7 +142,7 @@ const resyncState = workstation.actions.state('sync.resync')
 .ai-status.active {
   color: #8fd3a8;
 }
-.window-menu button:hover {
+.window-menu a:hover {
   background: #20262c;
   color: #eef2f5;
 }
@@ -267,5 +268,17 @@ const resyncState = workstation.actions.state('sync.resync')
   .spinning {
     animation: none;
   }
+}
+.window-menu a {
+  min-height: 34px;
+  padding: 0 10px;
+  color: #cfd6dd;
+  font-size: 13px;
+  text-decoration: none;
+}
+.ai-status {
+  margin-left: 10px;
+  color: #98a2ad;
+  font-size: 13px;
 }
 </style>

@@ -172,11 +172,18 @@ const change = (part: Partial<ZonesScene>) =>
   zones.value && choose({ ...zones.value, ...part } as StageScene)
 const zoneSide = computed({
   get: () => zones.value?.side ?? 'home',
-  set: value => change({ side: value as 'home' | 'away', rosterEntryId: null }),
+  // Pressed on the side that is chosen already, it must not lose the player.
+  set: value =>
+    value !== zones.value?.side && change({ side: value as 'home' | 'away', rosterEntryId: null }),
 })
 const zoneShow = computed({
   get: () => (zones.value?.show ?? 'attack') as string,
-  set: value => change({ show: value as ZonesScene['show'], rosterEntryId: null }),
+  // Where a team loses its points is about no single player.
+  set: value =>
+    change({
+      show: value as ZonesScene['show'],
+      ...(value === 'weak' ? { rosterEntryId: null } : {}),
+    }),
 })
 const SHOWS = [
   { value: 'attack', label: '殺球' },
@@ -203,6 +210,7 @@ const routeSide = computed({
   get: () => routes.value?.side ?? 'both',
   set: value =>
     routes.value &&
+    value !== (routes.value.side ?? 'both') &&
     choose({
       ...routes.value,
       side: value === 'both' ? null : (value as 'home' | 'away'),
@@ -285,7 +293,7 @@ const few = computed(() => {
           fill
           :options="[
             { value: 'loop', label: '播完重來' },
-            { value: 'stop', label: '播完停住' },
+            { value: 'stop', label: '播完看比分' },
           ]"
           aria-label="整場播完後"
         />
