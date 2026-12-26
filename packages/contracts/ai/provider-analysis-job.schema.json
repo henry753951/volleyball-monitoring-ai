@@ -36,9 +36,25 @@
       "items": false
     },
     "outcome": { "$ref": "#/$defs/outcome" },
-    "modules": { "$ref": "#/$defs/modules" }
+    "modules": { "$ref": "#/$defs/modules" },
+    "court": { "$ref": "#/$defs/court" }
   },
   "$defs": {
+    "court": {
+      "description": "Locked by a person; without it the model finds the court.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["court_to_image"],
+      "properties": {
+        "court_to_image": {
+          "description": "Row by row: court metres (18 along, 9 across, far left corner first) to shares of the picture.",
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 9,
+          "maxItems": 9
+        }
+      }
+    },
     "id": { "type": "string", "minLength": 1, "maxLength": 128 },
     "uint64": { "type": "string", "pattern": "^[0-9]+$" },
     "rational": {

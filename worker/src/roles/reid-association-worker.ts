@@ -1443,6 +1443,16 @@ export async function materializeReidAssociationResult(
             sourcePriority: 100,
           },
         })
+        // A name that a person gave stands above every look-alike.
+        const byHand = await tx.trackIdentityAssignment.findFirst({
+          where: {
+            analysisRunId: run.evidenceSet.analysisRunId,
+            trackId: tracklet.canonicalTrackId,
+            source: IdentitySource.MANUAL,
+          },
+          select: { id: true },
+        })
+        if (byHand) continue
         if (assignment.rosterEntryId) {
           await tx.trackIdentityAssignment.upsert({
             where: {

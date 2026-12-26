@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { DEFAULT_COLORS, parseStageCue } from '~/lib/stageLink'
 import {
+  audienceRows,
   eventSpeedKmh,
   listedMatchSets,
   playableRallies,
@@ -143,6 +144,22 @@ describe('stage presentation', () => {
     expect(stagePlayer(analytics, 'nobody')).toBeNull()
     expect(eventSpeedKmh({ ball_3d: { height_m: null, speed_mps: 90 } })).toBeNull()
     expect(eventSpeedKmh({})).toBeNull()
+  })
+
+  it('gives an audience only what the score and the last hits say', () => {
+    const [home, away] = match.teams
+    const order = [home, home, home, away, home].map((team, index) => ({
+      ...match.rallies[0]!,
+      id: `p${index}`,
+      display_set_number: 1,
+      display_ordinal: index + 1,
+      scoring_team_id: team!.id,
+    }))
+    const rows = audienceRows({ ...match, rallies: order }, analytics)
+    expect(rows.find(row => row.label === '最大領先')).toMatchObject({ home: 3, away: 0 })
+    expect(rows.every(row => !row.unit)).toBe(true)
+    expect(rows.find(row => row.label === '總得分')).toMatchObject({ home: 75, away: 53 })
+    expect(rows.find(row => row.label === '最多連續得分')).toMatchObject({ home: 3, away: 1 })
   })
 
   it('compares the teams and drops rows without data', () => {

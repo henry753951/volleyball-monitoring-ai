@@ -11,13 +11,14 @@ import {
   showMbps,
   showMs,
   showSeconds,
+  showTime,
   showShare,
 } from '~/utils/directorStatus'
 
 const props = defineProps<{ desk: DirectorDesk; status: DirectorStatusState }>()
 const emit = defineEmits<{ close: [] }>()
 const { link } = props.desk
-const { net, health, speed, fpsHistory, speedHistory, clip, jobs } = props.status
+const { net, health, speed, fpsHistory, speedHistory, clip, jobs, backlog } = props.status
 const saver = useDataSaver()
 const SAVER = [
   { value: 'auto', label: '自動' },
@@ -48,8 +49,17 @@ const stageRows = computed<Row[]>(() => {
   ]
 })
 const pictureRows = computed<Row[]>(() => [
-  ['直播落後', showSeconds(health.value?.liveDelayS)],
-  ['緩衝', showSeconds(health.value?.bufferS)],
+  ...(health.value?.liveDelayS
+    ? ([
+        ['畫面收到的時間', showTime(health.value.liveShownAt)],
+        [
+          '傳輸與處理',
+          showSeconds(health.value.liveDelayS - (health.value.liveBufferS ?? Number.NaN)),
+        ],
+        ['播放緩衝', showSeconds(health.value.liveBufferS)],
+        ['總延遲', showSeconds(health.value.liveDelayS)],
+      ] satisfies Row[])
+    : ([['緩衝', showSeconds(health.value?.bufferS)]] satisfies Row[])),
   ['影片流量', showMbps(health.value?.bitrateKbps)],
 ])
 const netRows = computed<Row[]>(() => [
@@ -100,6 +110,9 @@ const groups = computed(() => [
       </dl>
       <template v-if="index === 0">
         <h2>播出中的畫面</h2>
+        <p v-if="health?.liveDelayS" class="note">
+          從伺服器收到畫面開始算，不含攝影機傳到伺服器的時間。
+        </p>
         <dl>
           <div v-for="[label, value] in pictureRows" :key="label">
             <dt>{{ label }}</dt>
@@ -116,6 +129,16 @@ const groups = computed(() => [
       </template>
       <template v-else>
         <h2>分析</h2>
+        <dl v-if="backlog">
+          <div>
+            <dt>AI 分析落後</dt>
+            <dd>{{ backlog.behindS === null ? UNKNOWN : `${backlog.behindS} 秒` }}</dd>
+          </div>
+          <div>
+            <dt>還沒算完</dt>
+            <dd>{{ backlog.rallies }} 球</dd>
+          </div>
+        </dl>
         <dl v-if="jobs.length">
           <div
             v-for="job in jobs.slice(0, SHOWN_JOBS)"

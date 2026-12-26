@@ -1,0 +1,335 @@
+import type { CoachRallyReplay } from '~/lib/coachDomain'
+import { courtSpot, HALF_LENGTH, HALF_WIDTH, type Spot } from '~/lib/courtCamera'
+import { replayBallEventKindKey } from './replayBallEventPresentation'
+
+export interface RouteStop extends Spot {
+  /** Seconds from the start of the clip. */
+  at: number
+  z: number
+  /** Not measured: calculated from the places before and after. */
+  guessed?: boolean
+}
+/** Where the ball is drawn, and how clearly: it fades where it is lost. */
+export interface BallPlace extends Required<Spot> {
+  guessed: boolean
+  strength: number
+}
+export interface FlownSpot extends Required<Spot> {
+  guessed: boolean
+}
+export interface BallRoute {
+  /** `space`: the ball was measured in 3D. `floor`: only where the hitters stood is known. */
+  kind: 'space' | 'floor'
+  /** The hits. */
+  stops: RouteStop[]
+  /** Every measured place of the ball, from just before the first hit until it is down. */
+  track: RouteStop[] | null
+  /** Where the ball first touched the floor after the last hit; `guessed` when it was lost before. */
+  landing: RouteStop | null
+}
+
+const HAND = 2
+const TOSS_S = 0.4
+/** The middle of a ball that lies on the floor, with some room for the estimate. */
+const DOWN_M = 0.25
+/** Measured places this close together are simply joined. */
+const JOINED_S = 0.12
+/** A hole up to this long is filled with a free flight; over a longer one nobody knows the way. */
+export const FILLED_S = 1.6
+const FILL_STEP_S = 1 / 30
+/** Where the track ends the ball flies on and fades, so it never hangs in the air. */
+export const FADE_S = 0.35
+const GRAVITY = 9.81
+
+/*
+ * Where the ball comes down. The numbers were chosen on the 114 rallies of a whole match: with them
+ * the landings that were measured are found again when their last pictures are hidden.
+ */
+/** Between two pictures a ball touches the floor unseen; then it is seen to bounce near the floor. */
+const BOUNCE = { below: 0.8, falling: -2.5, rising: 1.5 }
+/** Pictures on both sides of a place that tell how the ball came and went. */
+const SIDE_STEPS = 3
+/** A change of speed that no free flight has, in metres per second: somebody or something touched it. */
+const TOUCHED = 6
+/** A flight that was lost is followed to the floor only this far, and from at least so many places. */
+const FOLLOW = { places: 5, from: 8, falling: -1, seconds: 0.3, rms: 0.05, outside: 4 }
+const FLOOR_M = 0.2
+
+const speedBetween = (from: RouteStop, to: RouteStop) => {
+  const time = to.at - from.at
+  return { x: (to.x - from.x) / time, y: (to.y - from.y) / time, z: (to.z - from.z) / time }
+}
+interface Fall {
+  /** The first place on the floor; -1 when the ball was not seen there. */
+  down: number
+  /** The last place of the flight that was seen without a hole. */
+  end: number
+  /** The ball was touched on the way, by the net or by somebody who was not seen. */
+  touched: boolean
+}
+/** Follows the ball from the last hit to the floor. After a hole nobody knows what came first. */
+function fall(points: readonly RouteStop[], last: number): Fall {
+  const start = points.findIndex(point => point.at >= last + 0.03)
+  if (start < 0) return { down: -1, end: -1, touched: false }
+  let touched = false
+  for (let index = start; index < points.length; index += 1) {
+    const point = points[index]!
+    if (index > start && point.at - points[index - 1]!.at > JOINED_S)
+      return { down: -1, end: index - 1, touched }
+    if (point.at <= last + 0.1) continue
+    if (point.z <= DOWN_M) return { down: index, end: index, touched }
+    const [from, to] = [points[index - SIDE_STEPS], points[index + SIDE_STEPS]]
+    if (index < start + SIDE_STEPS || !from || !to || to.at - from.at > JOINED_S * 3) continue
+    const came = speedBetween(from, point)
+    const went = speedBetween(point, to)
+    // The floor gives back less than it gets and does not turn the ball round; an arm does.
+    const bounced =
+      point.z <= BOUNCE.below &&
+      point.z <= points[index - 1]!.z &&
+      point.z <= points[index + 1]!.z &&
+      came.z <= BOUNCE.falling &&
+      went.z >= BOUNCE.rising &&
+      went.z <= -came.z &&
+      came.x * went.x + came.y * went.y >= 0
+    if (bounced) return { down: index, end: index, touched }
+    const between = (to.at - from.at) / 2
+    if (Math.hypot(went.x - came.x, went.y - came.y, went.z - came.z + GRAVITY * between) > TOUCHED)
+      touched = true
+  }
+  return { down: -1, end: points.length - 1, touched }
+}
+/** The rest of a flight that was lost shortly before the floor, by its last places and gravity. */
+function rest(flown: readonly RouteStop[]): RouteStop[] {
+  const seen = flown.slice(-FOLLOW.from)
+  const lost = seen.at(-1)
+  if (!lost || seen.length < FOLLOW.places) return []
+  const times = seen.map(point => point.at - lost.at)
+  const middle = times.reduce((sum, time) => sum + time, 0) / times.length
+  const spread = times.reduce((sum, time) => sum + (time - middle) ** 2, 0)
+  let error = 0
+  const line = (key: 'x' | 'y' | 'z') => {
+    const pull = key === 'z' ? GRAVITY / 2 : 0
+    const values = seen.map((point, index) => point[key] + pull * times[index]! ** 2)
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length
+    const speed =
+      values.reduce((sum, value, index) => sum + (times[index]! - middle) * (value - mean), 0) /
+      spread
+    const at = mean - speed * middle
+    values.forEach((value, index) => (error += (at + speed * times[index]! - value) ** 2))
+    return { at, speed }
+  }
+  const [x, y, z] = [line('x'), line('y'), line('z')]
+  const root = z.speed ** 2 + 2 * GRAVITY * (z.at - FLOOR_M)
+  if (root < 0 || z.speed > FOLLOW.falling || Math.sqrt(error / seen.length) > FOLLOW.rms) return []
+  const length = Math.max(0.01, (z.speed + Math.sqrt(root)) / GRAVITY)
+  const spot = (past: number): RouteStop => ({
+    at: lost.at + past,
+    x: x.at + x.speed * past,
+    y: y.at + y.speed * past,
+    z: Math.max(0, z.at + z.speed * past - (GRAVITY / 2) * past ** 2),
+    guessed: true,
+  })
+  const end = spot(length)
+  if (
+    length > FOLLOW.seconds ||
+    Math.abs(end.x) > HALF_LENGTH + FOLLOW.outside ||
+    Math.abs(end.y) > HALF_WIDTH + FOLLOW.outside
+  )
+    return []
+  const steps: RouteStop[] = []
+  for (let past = FILL_STEP_S; past < length - 0.01; past += FILL_STEP_S) steps.push(spot(past))
+  return [...steps, end]
+}
+
+/** A free flight between two places: straight over the court, a parabola in height. */
+function flight(from: RouteStop, to: RouteStop, at: number): RouteStop {
+  const length = to.at - from.at
+  const past = at - from.at
+  const share = past / length
+  return {
+    at,
+    x: from.x + (to.x - from.x) * share,
+    y: from.y + (to.y - from.y) * share,
+    z: Math.max(0, from.z + (to.z - from.z) * share + (GRAVITY / 2) * past * (length - past)),
+    guessed: true,
+  }
+}
+
+/**
+ * Fills the short holes in the track. A hit inside a hole bends the way, so the ball goes by the
+ * hands of the hitter there.
+ */
+function filled(track: readonly RouteStop[], hits: readonly RouteStop[]): RouteStop[] {
+  return track.flatMap((from, index) => {
+    const to = track[index + 1]
+    if (!to || to.at - from.at <= JOINED_S || to.at - from.at > FILLED_S) return [from]
+    const inside = hits.filter(hit => hit.at > from.at + 0.05 && hit.at < to.at - 0.05)
+    const corners = [from, ...inside.map(hit => ({ ...hit, guessed: true })), to]
+    const added = corners.slice(0, -1).flatMap((start, corner) => {
+      const end = corners[corner + 1]!
+      const spots = corner ? [start] : []
+      for (let at = start.at + FILL_STEP_S; at < end.at - 0.01; at += FILL_STEP_S)
+        spots.push(flight(start, end, at))
+      return spots
+    })
+    return [from, ...added]
+  })
+}
+
+type Hits = NonNullable<CoachRallyReplay['analysis']>['contact_events']
+/** The last hit was a serve or an attack, and the ball is on the other side of the net. */
+function fliesOver(hits: Hits, ball: RouteStop) {
+  const last = hits
+    .toSorted((left, right) => Number(left.anchor_time_us) - Number(right.anchor_time_us))
+    .at(-1)
+  const stood = last?.actors[0]?.court_pos
+  if (!last || !stood) return false
+  const kind = replayBallEventKindKey(hits, last)
+  return (kind === 'serve' || kind === 'spike') && courtSpot(stood).x * ball.x < 0
+}
+
+/**
+ * The way of the ball over the court. With `estimate`, a serve or an attack that was lost just above
+ * the floor on the other side is followed down to it. That is for looking at only: it says nothing
+ * about who won the point. After a dig or a set, or when the ball was touched on its way, the data
+ * does not say what happened, so then there is no landing.
+ */
+export function ballRoute(
+  replay: CoachRallyReplay | null,
+  { estimate = false }: { estimate?: boolean } = {},
+): BallRoute | null {
+  const analysis = replay?.analysis
+  if (!analysis) return null
+  const seconds = (time: string) => Number(time) / 1_000_000
+  const points = (analysis.ball_track ?? []).map(([at, along, across, z]) => ({
+    at,
+    x: along - HALF_LENGTH,
+    y: HALF_WIDTH - across,
+    z: Math.max(0, z),
+  }))
+  const hits = analysis.contact_events
+    .map(event => seconds(event.anchor_time_us))
+    .toSorted((left, right) => left - right)
+  if (points.length > 1 && hits.length) {
+    const first = hits[0]!
+    const last = hits.at(-1)!
+    const { down, end, touched } = fall(points, last)
+    const lost = estimate && down < 0 && end >= 0 && !touched
+    const added =
+      lost && fliesOver(analysis.contact_events, points[end]!)
+        ? rest(points.slice(0, end + 1).filter(point => point.at >= last + 0.03))
+        : []
+    const landing = down < 0 ? (added.at(-1) ?? null) : points[down]!
+    // Without a landing the ball is drawn for as long as it was seen, but not when it lies about.
+    const until = points.findIndex(point => point.at > last + 0.1 && point.z <= DOWN_M)
+    const cut = down >= 0 ? down : added.length ? end : until
+    const hands = analysis.contact_events.flatMap(event => {
+      const stood = event.actors[0]?.court_pos
+      return stood ? [{ ...courtSpot(stood), z: HAND, at: seconds(event.anchor_time_us) }] : []
+    })
+    const track = filled(
+      [...points.slice(0, cut < 0 ? undefined : cut + 1), ...added].filter(
+        point => point.at >= first - TOSS_S,
+      ),
+      hands,
+    )
+    const stops = hits.flatMap(at => {
+      const spot = trackSpot(track, at)
+      return spot && spot.strength === 1 ? [{ x: spot.x, y: spot.y, z: spot.z, at }] : []
+    })
+    if (stops.length && track.length > 1) return { kind: 'space', stops, track, landing }
+  }
+  const stops = analysis.contact_events
+    .flatMap(event => {
+      const stood = event.actors[0]?.court_pos ?? event.representative_court_positions[0]?.court_pos
+      return stood ? [{ ...courtSpot(stood), z: HAND, at: seconds(event.anchor_time_us) }] : []
+    })
+    .toSorted((left, right) => left.at - right.at)
+  return stops.length ? { kind: 'floor', stops, track: null, landing: null } : null
+}
+
+function between(from: RouteStop, to: RouteStop, at: number): BallPlace {
+  const share = to.at > from.at ? (at - from.at) / (to.at - from.at) : 0
+  const mix = (key: 'x' | 'y' | 'z') => from[key] + (to[key] - from[key]) * share
+  return {
+    x: mix('x'),
+    y: mix('y'),
+    z: mix('z'),
+    guessed: Boolean(from.guessed || to.guessed),
+    strength: 1,
+  }
+}
+
+function indexAfter(track: readonly RouteStop[], at: number) {
+  let low = 0
+  let high = track.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (track[middle]!.at <= at) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+function trackSpot(track: readonly RouteStop[], at: number): BallPlace | null {
+  const next = indexAfter(track, at)
+  const [from, to] = [track[next - 1], track[next]]
+  if (!from) return null
+  if (to && to.at - from.at <= JOINED_S) return between(from, to, at)
+  // Nothing is known from here on: the ball goes on the way it flew and fades.
+  const lost = at - from.at
+  if (lost >= FADE_S) return null
+  const before = track[Math.max(0, next - 4)]!
+  const time = from.at - before.at
+  const speed = (key: 'x' | 'y' | 'z') => (time > 0 ? (from[key] - before[key]) / time : 0)
+  return {
+    x: from.x + speed('x') * lost,
+    y: from.y + speed('y') * lost,
+    z: Math.max(0, from.z + speed('z') * lost - (GRAVITY / 2) * lost * lost),
+    guessed: true,
+    strength: 1 - lost / FADE_S,
+  }
+}
+
+/** Null while nothing is known about the ball. */
+export function ballSpot(route: BallRoute, at: number): BallPlace | null {
+  const { landing } = route
+  if (landing && at > landing.at + FADE_S) return null
+  // It fades where it came down; flying on, it would point at another place.
+  if (landing && at >= landing.at)
+    return {
+      x: landing.x,
+      y: landing.y,
+      z: 0,
+      guessed: Boolean(landing.guessed),
+      strength: 1 - (at - landing.at) / FADE_S,
+    }
+  if (route.track) return trackSpot(route.track, at)
+  const index = route.stops.findLastIndex(stop => stop.at <= at)
+  const [from, to] = [route.stops[index], route.stops[index + 1]]
+  return from && to ? between(from, to, at) : null
+}
+
+/** How clearly the newest flight is drawn: it goes with the ball when that is lost. */
+export function lineStrength(route: BallRoute, at: number) {
+  if (!route.track) return 1
+  const from = route.track[indexAfter(route.track, at) - 1]
+  return from ? Math.max(0, 1 - Math.max(0, at - from.at - JOINED_S) / (FADE_S * 3)) : 1
+}
+
+/** What was flown up to this moment, one list per flight; the last one is the newest. */
+export function flownUntil(route: BallRoute, at: number): FlownSpot[][] {
+  const now = route.stops.findLastIndex(stop => stop.at <= at)
+  const flights: FlownSpot[][] = []
+  for (let index = 0; index <= now; index += 1) {
+    const from = route.stops[index]!
+    const until = Math.min(at, route.stops[index + 1]?.at ?? Infinity)
+    const spots: FlownSpot[] = [{ x: from.x, y: from.y, z: from.z, guessed: false }]
+    for (const point of route.track ?? [])
+      if (point.at > from.at && point.at < until)
+        spots.push({ x: point.x, y: point.y, z: point.z, guessed: Boolean(point.guessed) })
+    const end = ballSpot(route, until - 0.0001)
+    if (end) spots.push({ x: end.x, y: end.y, z: end.z, guessed: end.guessed })
+    flights.push(spots)
+  }
+  return flights
+}

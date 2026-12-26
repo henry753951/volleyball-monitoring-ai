@@ -1,14 +1,26 @@
 import { useEventListener } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { parseStageScene, sameScene, type StageScene, type TeamColors } from '~/lib/stageLink'
+import { toast } from 'vue-sonner'
+import {
+  DEFAULT_COLORS,
+  DEFAULT_CUE,
+  type StageSwitch,
+  parsePlayback,
+  parseStageScene,
+  sameScene,
+  type StageControl,
+  type StagePlayback,
+  type StageScene,
+  type StageTransport,
+  type TeamColors,
+} from '~/lib/stageLink'
+import { kitsBy, kitsOf, saveKits } from './useMatchKits'
 import { useStageLink } from './useStageLink'
 
-export type DirectorTab = 'boards' | 'players' | 'rallies' | 'reels'
-const TABS = new Set<string>(['boards', 'players', 'rallies', 'reels'])
-/** A double click by mistake must not go on air. */
-const SECOND_PRESS_MS = 350
 /** Stepping through rallies with the arrow keys loads only the one where it stops. */
 const PREPARE_AFTER_MS = 200
+/** What follows a replay is a habit of the director: the next match starts with it. */
+const PLAYBACK_KEY = 'vollyai-desk-playback'
 
 /** The state of the director's desk: what is next, what is on air, and how one becomes the other. */
 export function useDirectorDesk(matchId: string) {
@@ -16,14 +28,38 @@ export function useDirectorDesk(matchId: string) {
   const storageKey = `vollyai-desk:${matchId}`
   const next = shallowRef<StageScene>({ kind: 'card' })
   const pickedAt = ref(0)
-  const tab = ref<DirectorTab>('boards')
   const setNumber = ref<number | null>(null)
   const reelSet = ref<number | null>(null)
   let prepareTimer: ReturnType<typeof setTimeout> | undefined
-  let pressedAt = 0
 
-  /** What the audience sees; nothing while there is no big screen. */
-  const air = computed(() => (link.connected.value ? (link.air.value.scene as StageScene) : null))
+  /** What the rehearsal on the desk shows, while there is no big screen. */
+  const rehearsed = shallowRef<StageScene | null>(null)
+  const rehearsedDone = shallowRef<StageScene | null>(null)
+  /** The rehearsal on the desk, which is controlled like the big screen. */
+  const rehearsal = shallowRef<{ control: (value: StageControl) => void } | null>(null)
+  const rehearsedTransport = shallowRef<StageTransport | null>(null)
+  const transport = computed(() =>
+    link.connected.value ? link.transport.value : rehearsedTransport.value,
+  )
+  function control(value: StageControl) {
+    if (link.connected.value) link.control(value)
+    else rehearsal.value?.control(value)
+  }
+  /** What the audience sees, or would see. */
+  const air = computed(() =>
+    link.connected.value ? (link.air.value.scene as StageScene) : rehearsed.value,
+  )
+
+  /** What was played to its end; then the big screen went on by itself. */
+  const done = computed(() =>
+    link.connected.value
+      ? ((link.air.value.done ?? null) as StageScene | null)
+      : rehearsedDone.value,
+  )
+
+  /** Pressed, but not on air yet. */
+  const taken = shallowRef<StageScene | null>(null)
+  watch(air, () => (taken.value = null))
 
   function prepare() {
     clearTimeout(prepareTimer)
@@ -39,18 +75,35 @@ export function useDirectorDesk(matchId: string) {
     prepare()
   }
   function take(scene: StageScene = next.value) {
+    // On air already: the same thing once more, from its start.
+    if (air.value && sameScene(scene, air.value) && transport.value?.kind !== 'still') {
+      control({ action: 'again' })
+      return
+    }
+    taken.value = scene
     link.send({ ...link.cue.value, scene, sceneId: crypto.randomUUID() })
   }
   /** The first press prepares, the second puts it on air. */
   function pick(scene: StageScene) {
-    const now = performance.now()
-    const again = sameScene(scene, next.value)
-    if (again && now - pressedAt >= SECOND_PRESS_MS) take(scene)
+    if (sameScene(scene, next.value)) take(scene)
     else choose(scene)
-    pressedAt = now
   }
   function setAutoReplay(autoReplay: boolean) {
     link.send({ ...link.cue.value, autoReplay })
+  }
+  function setPlayback(change: Partial<StagePlayback>) {
+    const { cue } = link
+    link.send({ ...cue.value, playback: { ...cue.value.playback, ...change } })
+    try {
+      const { after, matchEnd } = cue.value.playback
+      localStorage.setItem(PLAYBACK_KEY, JSON.stringify({ after, matchEnd }))
+    } catch {
+      // Without storage only the next match starts without it.
+    }
+  }
+  /** The match that is played back goes on from this rally. */
+  function startFrom(rallyId: string) {
+    link.send({ ...link.cue.value, start: { rallyId, id: crypto.randomUUID() } })
   }
   function setCorner(corner: 'left' | 'right' | 'off') {
     const { cue } = link
@@ -60,9 +113,29 @@ export function useDirectorDesk(matchId: string) {
       corner: corner === 'off' ? cue.value.corner : corner,
     })
   }
+  let savingKits = 0
   function setColor(side: keyof TeamColors, color: string) {
-    link.send({ ...link.cue.value, colors: { ...link.cue.value.colors, [side]: color } })
+    const colors = { ...kitsOf(matchId, link.cue.value.colors), [side]: color }
+    link.send({ ...link.cue.value, colors })
+    // The other devices; without the right to write they stay on this computer.
+    savingKits += 1
+    saveKits(matchId, colors)
+      .catch(cause => {
+        console.warn('[kits]', cause)
+        toast.error('顏色只存在這台電腦')
+      })
+      .finally(() => (savingKits -= 1))
   }
+  // Somebody gave the colours back to the shirts: what was chosen here is over too.
+  watch(
+    () => kitsBy(matchId),
+    (by, before) => {
+      // A refused change is taken back too; that is not somebody giving them back.
+      if (!savingKits && before === 'person' && by !== 'person')
+        link.send({ ...link.cue.value, colors: DEFAULT_COLORS })
+    },
+    { flush: 'sync' },
+  )
   const cueState = (scene: StageScene) => ({
     next: sameScene(scene, next.value),
     air: air.value !== null && sameScene(scene, air.value),
@@ -77,20 +150,26 @@ export function useDirectorDesk(matchId: string) {
     try {
       const stored = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null')
       next.value = parseStageScene(stored?.next) ?? next.value
-      if (TABS.has(stored?.tab)) tab.value = stored.tab
       if (typeof stored?.setNumber === 'number') setNumber.value = stored.setNumber
       if (typeof stored?.reelSet === 'number') reelSet.value = stored.reelSet
     } catch {
       // Without storage the desk only starts from the beginning.
     }
     prepare()
-    watch([next, tab, setNumber, reelSet], () => {
+    try {
+      const habit = JSON.parse(localStorage.getItem(PLAYBACK_KEY) ?? 'null')
+      // Nothing has been sent for this match yet.
+      if (habit && link.cue.value.id === DEFAULT_CUE.id)
+        link.send({ ...link.cue.value, playback: parsePlayback(habit) })
+    } catch {
+      // As above.
+    }
+    watch([next, setNumber, reelSet], () => {
       try {
         sessionStorage.setItem(
           storageKey,
           JSON.stringify({
             next: next.value,
-            tab: tab.value,
             setNumber: setNumber.value,
             reelSet: reelSet.value,
           }),
@@ -107,7 +186,14 @@ export function useDirectorDesk(matchId: string) {
     next,
     pickedAt,
     air,
-    tab,
+    taken,
+    done,
+    rehearsed,
+    rehearsedDone,
+    rehearsal,
+    rehearsedTransport,
+    transport,
+    control,
     setNumber,
     reelSet,
     choose,
@@ -115,6 +201,8 @@ export function useDirectorDesk(matchId: string) {
     take,
     setAutoReplay,
     setCorner,
+    setPlayback,
+    startFrom,
     setColor,
     cueState,
   }
@@ -125,29 +213,63 @@ export interface DirectorKeys {
   take: () => void
   live: () => void
   board: (index: number) => void
-  layer: (key: 'on' | 'ball' | 'boxes' | 'names') => void
+  layer: (key: StageSwitch) => void
   /** The set before or after. */
   set: (step: -1 | 1) => void
   /** The rally before or after; false when there are no rallies on screen. */
   rally: (step: -1 | 1) => boolean
   latest: () => void
+  /** Stops what is on air, or lets it go on. */
+  toggle: () => void
+  restart: () => void
   help: () => void
   /** Closes what lies over the desk; false when there was nothing. */
   close: () => boolean
 }
 
-const LAYER_KEYS = { a: 'on', b: 'ball', p: 'boxes', n: 'names' } as const
+const LAYER_KEYS = {
+  a: 'on',
+  b: 'ball',
+  p: 'boxes',
+  n: 'names',
+  c: 'court',
+  v: 'speed',
+  f: 'lines',
+} as const
 
 /** Keys work wherever the focus is, except where the key means something of its own. */
 export function useDirectorKeys(keys: DirectorKeys) {
+  /*
+   * A button keeps the space bar only for someone who went there with the keyboard. After the mouse
+   * the keys belong to the desk, also when a list or a menu closes and gives its button the focus.
+   */
+  let byMouse = false
+  /** Something lies over the desk; it may be gone again when the key arrives here. */
+  let covered = false
+  useEventListener('pointerdown', () => (byMouse = true), { capture: true })
+  useEventListener(
+    'keydown',
+    (event: KeyboardEvent) => {
+      if (event.key === 'Tab') byMouse = false
+      covered = document.querySelector('[role="dialog"], [role="listbox"]') !== null
+    },
+    { capture: true },
+  )
+  useEventListener('focusin', (event: FocusEvent) => {
+    const { target } = event
+    if (byMouse && target instanceof HTMLButtonElement && target.closest('main')) target.blur()
+  })
   useEventListener('keydown', (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat || event.isComposing) return
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
-    // Menus and dialogs lie outside the desk and keep all their keys.
-    if (target?.closest('[role="dialog"], [role="menu"]')) return
+    // The line of the clip is an input too, but nobody types there.
+    if (target?.closest('input:not([type="range"]), textarea, select, [contenteditable="true"]'))
+      return
     const key = event.key.toLowerCase()
+    // Menus and dialogs lie outside the desk and keep their keys; a pause must work at any time.
+    const pauses = byMouse && (key === ' ' || key === 'r') && target?.closest('.ui-popover')
+    if (target?.closest('[role="dialog"], [role="menu"]') && !pauses) return
     const done = () => event.preventDefault()
 
     if (key === 'enter') {
@@ -156,13 +278,17 @@ export function useDirectorKeys(keys: DirectorKeys) {
       done()
       keys.take()
     } else if (key === ' ') {
-      if (target?.closest('a, button, [role="switch"]')) return
+      if (!byMouse && target?.closest('a, button, [role="switch"]')) return
       done()
-      keys.take()
+      keys.toggle()
+    } else if (key === 'r') {
+      done()
+      keys.restart()
     } else if (key === 'escape') {
+      if (covered) return
       done()
       if (!keys.close()) keys.live()
-    } else if (key >= '1' && key <= '6') {
+    } else if (key >= '1' && key <= '9') {
       done()
       keys.board(Number(key) - 1)
     } else if (key in LAYER_KEYS) {

@@ -129,6 +129,8 @@ export async function applyVersionedReidCorrection(
     userId: string
     mode: ReidCorrectionMode
     reason?: string | null | undefined
+    /** Whoever stands on that side after every change of sides; the submission knows none. */
+    teamOnSide?: string | null | undefined
   },
 ) {
   const evidenceRepository = tx.reidEvidenceSet
@@ -189,11 +191,12 @@ export async function applyVersionedReidCorrection(
   if (input.rosterEntryId && (!roster || roster.matchId !== matchId))
     throw new ReidIdentityLedgerError('ROSTER_NOT_FOUND', '找不到此場次的球員名單項目')
   const expectedTeamId =
-    tracklet.courtSide === 'LEFT'
+    input.teamOnSide ??
+    (tracklet.courtSide === 'LEFT'
       ? submission.leftTeamId
       : tracklet.courtSide === 'RIGHT'
         ? submission.rightTeamId
-        : null
+        : null)
   if (roster && expectedTeamId && roster.teamId !== expectedTeamId)
     throw new ReidIdentityLedgerError('REID_TEAM_MISMATCH', '所選球員不屬於此片段該場側的隊伍')
 

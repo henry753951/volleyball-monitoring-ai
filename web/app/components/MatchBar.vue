@@ -1,34 +1,40 @@
 <script setup lang="ts">
-import { ChevronLeft, Ellipsis, MonitorPlay, MonitorUp, SlidersHorizontal } from 'lucide-vue-next'
+import {
+  ChevronLeft,
+  Ellipsis,
+  MonitorPlay,
+  MonitorUp,
+  Settings2,
+  SlidersHorizontal,
+} from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { openStageWindow } from '~/lib/stageWindow'
 import { barParent } from '~/utils/matchBar'
-import { noteBeside } from '~/utils/matchList'
 
 /** The one bar of every page of a match: back, who plays, the four pages, the line, the desk. */
 const props = defineProps<{ matchId: string }>()
 const route = useRoute()
 const router = useRouter()
 const sections = [
-  { id: 'live', label: '現場' },
-  { id: 'rallies', label: '回合' },
+  { id: 'live', label: '比賽' },
   { id: 'players', label: '球員' },
   { id: 'stats', label: '統計' },
 ]
 const isReplay = computed(() => route.path.startsWith(`/matches/${props.matchId}/replay/`))
 const active = computed(() =>
-  isReplay.value ? 1 : sections.findIndex(item => route.path.split('/')[3] === item.id),
+  isReplay.value ? 0 : sections.findIndex(item => route.path.split('/')[3] === item.id),
 )
 
 // Shares the data of the page below; 0 means it asks for nothing on its own later.
 const state = useCoachMatchState(() => props.matchId, { refreshIntervalMs: 0 })
+watch(() => state.data.value?.match, noteMatchKits, { immediate: true })
 const listed = useMatches().matches
 const match = computed(
   () => state.data.value?.match ?? listed.value.find(item => item.id === props.matchId) ?? null,
 )
 const title = useMatchTitle(match)
 const label = computed(() => (match.value ? title.value.label : ''))
-const note = computed(() => noteBeside(title.value))
+const note = computed(() => title.value.note)
 useHead({
   title: () =>
     [sections[active.value]?.label, label.value || 'VollyAI'].filter(Boolean).join(' · '),
@@ -118,6 +124,9 @@ async function openStage() {
           <UiButton variant="ghost" block class="more__item more__desk" :to="desk"
             ><MonitorPlay :size="18" />導播台</UiButton
           >
+          <UiButton variant="ghost" block class="more__item" :to="`/matches/${matchId}/setup`"
+            ><Settings2 :size="18" />場次設定</UiButton
+          >
           <UiButton
             v-if="desktop"
             variant="ghost"
@@ -127,13 +136,7 @@ async function openStage() {
             @click="openStage"
             ><MonitorUp :size="18" />{{ running ? '大螢幕播出中' : '開啟大螢幕' }}</UiButton
           >
-          <UiButton
-            variant="ghost"
-            block
-            class="more__item"
-            href="/control"
-            target="_blank"
-            rel="noopener"
+          <UiButton variant="ghost" block class="more__item" to="/control"
             ><SlidersHorizontal :size="18" />控制台</UiButton
           >
           <AuthSessionButton class="more__leave" />

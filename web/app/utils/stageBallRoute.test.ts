@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest'
+import type { CoachRallyReplay } from '~/lib/coachDomain'
+import { stretches } from './ballCourtDrawing'
+import { ballRoute, ballSpot, flownUntil, lineStrength } from './stageBallRoute'
+
+const hit = (seconds: number, x: number) => ({
+  anchor_time_us: String(seconds * 1_000_000),
+  actors: [{ court_pos: { x, y: 0.5 } }],
+  representative_court_positions: [],
+})
+const replay = (events: unknown[], track: number[][] | null = null) =>
+  ({
+    analysis: { contact_events: events, ball_track: track },
+  }) as unknown as CoachRallyReplay
+/** A serve along the middle that is on the floor after two seconds and bounces. */
+const serve = Array.from({ length: 31 }, (_, index) => {
+  const at = index / 10
+  return [at, at * 9, 4.5, at < 2.01 ? 2 - at : at - 2]
+})
+
+describe('ballRoute', () => {
+  it('draws a rally that is only a serve, until the ball is down', () => {
+    const route = ballRoute(replay([hit(0.5, 0)], serve))!
+    expect(route.kind).toBe('space')
+    expect(route.stops).toHaveLength(1)
+    expect(route.landing).toMatchObject({ at: 1.8 })
+    expect(ballSpot(route, 1)).toMatchObject({ x: 0, y: 0, z: 1 })
+    expect(ballSpot(route, 2.5)).toBeNull()
+    expect(flownUntil(route, 1)).toHaveLength(1)
+  })
+  /** An attack from the left half at 12 m/s that falls into the right one, seen 30 times a second. */
+  const spike = (label: string, until = Infinity) => {
+    const track = Array.from({ length: 40 }, (_, index) => {
+      const past = index / 30
+      const fallen = 3 - 2 * past - 4.905 * past * past
+      const down = 0.55
+      // It touches the floor between two pictures, so its lowest place is still above it.
+      return [
+        1 + past,
+        5 + 12 * past,
+        4.5,
+        past < down ? fallen : 0.5 + 3 * (past - down) - 4.905 * (past - down) ** 2,
+      ]
+    }).filter(([at]) => at! < until)
+    const event = { ...hit(1, 5 / 18), sequence_index: 1, key_point_id: 'k' }
+    event.actors = [{ ...event.actors[0]!, action: { label } } as never]
+    return replay([event], track)
+  }
+  it('knows the landing from the bounce when no picture shows the ball on the floor', () => {
+    const { landing } = ballRoute(spike('spiking'))!
+    expect(landing?.at).toBeCloseTo(1.53, 1)
+    expect(landing?.guessed).toBeUndefined()
+    const after = ballSpot(ballRoute(spike('spiking'))!, landing!.at + 0.2)
+    expect(after).toMatchObject({ x: landing!.x, y: landing!.y, z: 0 })
+  })
+  it('follows an attack that is lost just above the floor, and says that it is calculated', () => {
+    const lost = spike('spiking', 1.45)
+    expect(ballRoute(lost)?.landing).toBeNull()
+    const route = ballRoute(lost, { estimate: true })!
+    expect(route.landing).toMatchObject({ guessed: true })
+    expect(route.landing!.x).toBeCloseTo(5 + 12 * 0.6 - 9, 0)
+    expect(ballSpot(route, 1.5)).toMatchObject({ guessed: true, strength: 1 })
+  })
+  it('shows no landing when nobody knows: after a dig, high up, or on the own side', () => {
+    const landing = (label: string, until: number) =>
+      ballRoute(spike(label, until), { estimate: true })!.landing
+    expect(landing('digging', 1.45)).toBeNull()
+    expect(landing('spiking', 1.2)).toBeNull()
+    expect(landing('spiking', 1.3)).toBeNull()
+  })
+  it('falls back to where the hitters stood', () => {
+    const route = ballRoute(replay([hit(2, 1), hit(1, 0)]))!
+    expect(route).toMatchObject({ kind: 'floor', track: null })
+    expect(ballSpot(route, 1.5)).toMatchObject({ x: 0 })
+    expect(ballSpot(route, 2.5)).toBeNull()
+    expect(flownUntil(route, 2.5)).toHaveLength(2)
+    expect(ballRoute(replay([]))).toBeNull()
+    expect(ballRoute(null)).toBeNull()
+  })
+  const holed = (from: number, to: number) =>
+    ballRoute(
+      replay(
+        [hit(0.5, 0)],
+        Array.from({ length: 41 }, (_, index) => [index / 10, index / 2, 4.5, 3]).filter(
+          ([at]) => at! <= from || at! >= to,
+        ),
+      ),
+    )!
+  it('fills a short hole with a flight and says that it is calculated', () => {
+    const route = holed(1, 1.6)
+    const middle = ballSpot(route, 1.3)!
+    expect(middle).toMatchObject({ guessed: true, strength: 1 })
+    expect(middle.x).toBeCloseTo(6.5 - 9)
+    expect(middle.z).toBeGreaterThan(3)
+    expect(ballSpot(route, 0.8)).toMatchObject({ guessed: false })
+    expect(ballSpot(route, 1.8)).toMatchObject({ guessed: false })
+    const [flight] = flownUntil(route, 2)
+    expect(stretches(flight!).map(item => item.guessed)).toEqual([false, true, false])
+  })
+  it('lets the ball fade in a long hole and at the end, never hang in the air', () => {
+    const route = holed(1, 3.2)
+    const fading = ballSpot(route, 1.2)!
+    expect(fading.strength).toBeLessThan(1)
+    expect(fading.x).toBeGreaterThan(5 - 9)
+    expect(ballSpot(route, 1.5)).toBeNull()
+    expect(lineStrength(route, 1.05)).toBe(1)
+    expect(lineStrength(route, 2.5)).toBe(0)
+    expect(ballSpot(route, 3.4)).toMatchObject({ strength: 1 })
+    expect(ballSpot(route, 4.5)).toBeNull()
+  })
+})

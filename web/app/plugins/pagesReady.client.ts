@@ -7,7 +7,6 @@ const ANSWER_WITHIN_MS = 4_000
 const NEARBY = [
   '/director/x',
   '/matches/x/live',
-  '/matches/x/rallies',
   '/matches/x/players',
   '/matches/x/stats',
   '/matches/x/replay/x',

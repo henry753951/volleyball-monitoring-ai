@@ -128,7 +128,7 @@ const dialogTitle = computed(() => (props.event ? props.event.actionLabel : '擊
 const dialogDescription = computed(() => {
   const event = props.event
   if (!event) return ''
-  return `第 ${event.setNumber} 局 第 ${event.rallyOrdinal} 回合`
+  return `第 ${event.setNumber} 局 第 ${event.rallyOrdinal} 球`
 })
 const rallyReplayUrl = computed(() => {
   const event = props.event

@@ -19,18 +19,17 @@ describe('workstation preferences service', () => {
     expect(restored.overlayEnabled.value).toBe(false)
   })
 
-  it('persists the AI analysis download switch independently', () => {
+  it('keeps each layer on its own', () => {
     const options = {
       matchId: 'match-1',
       core: { updateMatchClipPolicy: vi.fn() } as never,
       feedback: createWorkstationFeedbackService(),
       refreshCoach: vi.fn(),
     }
-    const first = createWorkstationPreferencesService(options)
-    first.setAnalysisDownloadsEnabled(false)
+    createWorkstationPreferencesService(options).setOverlayLayer('everyone', true)
     const restored = createWorkstationPreferencesService(options)
 
-    expect(restored.analysisDownloadsEnabled.value).toBe(false)
+    expect(restored.overlayLayers.value).toMatchObject({ ball: true, everyone: true })
     expect(restored.overlayEnabled.value).toBe(true)
   })
 

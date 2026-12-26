@@ -490,37 +490,63 @@ export async function finalizeMediaSourceIfDrained(
       }
       if (capture.status !== 'STOPPING' || capture.completionExpectedSegments === null) return false
       const program = capture.programs[0] ?? null
-      if (capture.completionExpectedSegments > 0 && !program) return false
-      if (program) {
-        if (isLiveCaptureSourceKind(capture.sourceKind)) {
-          const [readyExtents, pendingExtents] = await Promise.all([
-            tx.mediaExtent.count({
-              where: {
-                dvrProgramId: program.id,
-                status: 'ARCHIVE_VERIFIED',
-                archiveVerifiedAt: { not: null },
-                bucket: { not: null },
-                objectKey: { not: null },
-                bytes: { not: null },
-                captureEpochId: { not: null },
-                sampleIndexObjectKey: { not: null },
-              },
-            }),
-            tx.mediaExtent.count({
-              where: { dvrProgramId: program.id, status: { not: 'ARCHIVE_VERIFIED' } },
-            }),
-          ])
-          if (readyExtents < capture.completionExpectedSegments || pendingExtents > 0) return false
-        } else {
-          const [readySegments, pendingSegments] = await Promise.all([
-            tx.dvrSegment.count({
-              where: { dvrProgramId: program.id, isGap: false, readyAt: { not: null } },
-            }),
-            tx.dvrSegment.count({ where: { dvrProgramId: program.id, readyAt: null } }),
-          ])
-          if (readySegments < capture.completionExpectedSegments || pendingSegments > 0)
-            return false
-        }
+      const expected = capture.completionExpectedSegments
+      // A piece given up for good is settled too: the film goes on without it.
+      const failure = await tx.mediaIngestFailure.findFirst({
+        orderBy: [{ createdAt: 'asc' }, { sourceJobId: 'asc' }],
+        where: { captureSessionId: capture.id },
+      })
+      const givenUp = failure
+        ? await tx.mediaIngestFailure.count({ where: { captureSessionId: capture.id } })
+        : 0
+      let ready = 0
+      let pending = 0
+      if (program && isLiveCaptureSourceKind(capture.sourceKind)) {
+        ;[ready, pending] = await Promise.all([
+          tx.mediaExtent.count({
+            where: {
+              dvrProgramId: program.id,
+              status: 'ARCHIVE_VERIFIED',
+              archiveVerifiedAt: { not: null },
+              bucket: { not: null },
+              objectKey: { not: null },
+              bytes: { not: null },
+              captureEpochId: { not: null },
+              sampleIndexObjectKey: { not: null },
+            },
+          }),
+          tx.mediaExtent.count({
+            where: { dvrProgramId: program.id, status: { not: 'ARCHIVE_VERIFIED' } },
+          }),
+        ])
+      } else if (program) {
+        ;[ready, pending] = await Promise.all([
+          tx.dvrSegment.count({
+            where: { dvrProgramId: program.id, isGap: false, readyAt: { not: null } },
+          }),
+          tx.dvrSegment.count({ where: { dvrProgramId: program.id, readyAt: null } }),
+        ])
+      }
+      if (ready + givenUp < expected || pending > 0) return false
+      if (failure && ready === 0 && expected > 0) {
+        await tx.captureSession.update({
+          data: { endedAt: new Date(), health: 'OFFLINE', status: 'FAILED' },
+          where: { id: capture.id },
+        })
+        await tx.dvrProgram.updateMany({
+          data: { status: 'FAILED' },
+          where: { captureSessionId: capture.id, status: { in: ['STARTING', 'LIVE', 'STOPPING'] } },
+        })
+        await tx.mediaSourceWork.update({
+          data: {
+            lastErrorCode: failure.code,
+            leaseExpiresAt: null,
+            leaseOwner: null,
+            status: 'FAILED',
+          },
+          where: { id: workId },
+        })
+        return true
       }
       const endedAt = new Date()
       const endCaptureUs = program?.liveEdgeUs ?? null

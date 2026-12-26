@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import type { StageClipState, StageLayers, StageScene, TeamColors } from '~/lib/stageLink'
-import {
-  MOMENT_LABELS,
-  REEL_LABELS,
-  stageMoments,
-  stageReel,
-  type StageMoment,
-} from '~/utils/stageHighlights'
+import type {
+  StageClipState,
+  StageControl,
+  StageLayers,
+  StageScene,
+  StageTransport,
+  TeamColors,
+} from '~/lib/stageLink'
+import { STAGE_CORNER, STAGE_COVER } from '~/lib/stageLink'
+import { REEL_LABELS, stageMoments, stageReel, type StageMoment } from '~/utils/stageHighlights'
 import { rallyClipUrl } from '~/utils/stagePresentation'
+import type StageClipView from './StageClip.vue'
 import type StageCurtain from './StageCurtain.vue'
 
 const props = defineProps<{
@@ -24,9 +27,9 @@ const props = defineProps<{
   early?: boolean
   /** The big screen is loading these clips already. */
   wait?: boolean
-  /** The score stands in the corner of the title. */
-  titledLow?: boolean
   still?: boolean
+  /** Starts over instead of ending. */
+  again?: boolean
 }>()
 const emit = defineEmits<{
   state: [value: Exclude<StageClipState, 'none'>]
@@ -50,28 +53,46 @@ const moments = stageReel(stageMoments(props.match, props.analytics), props.scen
   },
 )
 type ClipState = Exclude<StageClipState, 'none'>
+/** Places count on when the reel starts over, so every round has clips of its own. */
 const states = reactive(new Map<number, ClipState>())
+const unreadable = reactive(new Set<number>())
 const onScreen = ref(0)
-/** The clip below the one on screen; it goes once it is covered. */
-const below = ref<number | null>(null)
+/** The reel ends here. Going back means going on into one more round. */
+const limit = ref(moments.length)
+/** Asked for by the director; it comes as soon as it can play. */
+const asked = ref<number | null>(null)
+const momentAt = (place: number) => moments[place % moments.length] ?? null
+/** What may follow the clip on screen, in order. */
+const following = computed(() =>
+  moments
+    .map((_, step) => onScreen.value + 1 + step)
+    .filter(
+      place => (props.again || place < limit.value) && !unreadable.has(place % moments.length),
+    ),
+)
 /** The next clips wait behind the current one, so a change never shows a loading picture. */
-const loaded = computed(() => {
-  const next = moments
-    .map((_, at) => at)
-    .filter(at => at > onScreen.value && states.get(at) !== 'failed')
-    .slice(0, props.still ? 0 : AHEAD)
-  return [...(below.value === null ? [] : [below.value]), onScreen.value, ...next].flatMap(at =>
-    moments[at] ? [{ at, moment: moments[at] }] : [],
-  )
-})
+const loaded = computed(() =>
+  [
+    onScreen.value,
+    ...(asked.value === null ? [] : [asked.value]),
+    ...following.value
+      .filter(place => place !== asked.value)
+      .slice(0, props.still || asked.value !== null ? 0 : AHEAD),
+  ].flatMap(at => {
+    const moment = momentAt(at)
+    return moment ? [{ at, moment }] : []
+  }),
+)
 type Curtain = InstanceType<typeof StageCurtain>
 const curtains = new Map<number, Curtain>()
 let waiting: ReturnType<typeof setTimeout> | undefined
 /** The current clip is over and the next one has to come. */
 let due = false
 
-const current = computed(() => moments[onScreen.value] ?? null)
-watch(current, moment => emit('moment', moment), { immediate: true })
+const current = computed(() => momentAt(onScreen.value))
+watch(onScreen, () => emit('moment', current.value), { immediate: true })
+const corner = inject(STAGE_CORNER, ref('left'))
+const titlePlaces = computed(() => [corner.value === 'right' ? 'top-left' : 'top-right'] as const)
 const title = computed(() =>
   props.scene.setNumber === null
     ? REEL_LABELS[props.scene.reel]
@@ -80,7 +101,13 @@ const title = computed(() =>
 
 function onState(at: number, state: ClipState) {
   states.set(at, state)
+  if (state === 'failed') unreadable.add(at % moments.length)
   if (!props.playing) void startWithReadable()
+  if (at === asked.value) {
+    if (state === 'ready') void answer()
+    else if (state === 'failed') asked.value = null
+    return
+  }
   if (due) advance()
 }
 /** The reel starts with the first clip that can be read. */
@@ -95,29 +122,92 @@ async function startWithReadable() {
   emit('state', states.get(first) ?? 'loading')
 }
 function advance() {
-  const rest = moments.map((_, at) => at).filter(at => at > onScreen.value)
-  if (rest.every(at => states.get(at) === 'failed')) return over()
-  const following = rest.find(at => states.get(at) === 'ready')
-  if (following === undefined) return
+  if (!following.value.length) return over()
+  const next = following.value.find(at => states.get(at) === 'ready')
+  if (next === undefined) return
   // A clip that is still loading does not hold up one that is ready.
   due = false
+  stands = false
   clearTimeout(waiting)
-  void bring(following)
+  void bring(next)
 }
+/** It has ended and stays on its last picture. */
+let stands = false
 function over() {
   due = false
+  stands = true
   clearTimeout(waiting)
   emit('ended')
 }
+watch(
+  () => props.again,
+  again => {
+    if (!again || !stands || !props.playing) return
+    due = true
+    advance()
+  },
+  { flush: 'post' },
+)
+const cover = inject(STAGE_COVER, null)
 async function bring(at: number) {
-  below.value = onScreen.value
-  onScreen.value = at
-  await nextTick()
-  await curtains.get(at)?.wipeIn()
-  if (onScreen.value === at) below.value = null
+  const moment = momentAt(at)
+  const rally = props.match.rallies.find(item => item.id === moment?.rallyId)
+  const swap = () => {
+    onScreen.value = at
+    void nextTick(() => curtains.get(at)?.set(1))
+  }
+  if (!cover || !rally) return swap()
+  await cover(rally, swap, `${title.value} ${(at % moments.length) + 1} / ${moments.length}`)
 }
+async function answer() {
+  const at = asked.value
+  if (at === null) return
+  due = stands = false
+  clearTimeout(waiting)
+  await bring(at)
+  if (asked.value === at) asked.value = null
+}
+/** To a clip of the reel: always forwards, so a clip that was used is never needed again. */
+function jump(moment: number) {
+  let at = onScreen.value + 1
+  while (at % moments.length !== moment) at += 1
+  limit.value = Math.max(limit.value, (Math.floor(at / moments.length) + 1) * moments.length)
+  asked.value = at
+  if (states.get(at) === 'ready') void answer()
+}
+type ClipView = InstanceType<typeof StageClipView>
+const clips = new Map<number, ClipView>()
+function keepClip(at: number, node: ClipView | null) {
+  if (node) clips.set(at, node)
+  else clips.delete(at)
+}
+function control(value: StageControl) {
+  const count = moments.length
+  if (!count) return
+  const now = onScreen.value % count
+  const clip = clips.get(onScreen.value)
+  if (value.action === 'seek') clip?.seek((current.value?.from ?? 0) + value.at)
+  else if (value.action === 'restart' || (value.action === 'toggle' && stands)) jump(0)
+  else if (value.action === 'toggle') clip?.toggle()
+  else if (value.action === 'next') jump((now + 1) % count)
+  else jump((now - 1 + count) % count)
+}
+function transport(): StageTransport {
+  const times = clips.get(onScreen.value)?.times()
+  return {
+    kind: 'reel',
+    rallyId: current.value?.rallyId ?? null,
+    at: times?.at ?? 0,
+    duration: times?.duration ?? 0,
+    paused: times?.paused ?? false,
+    ended: stands,
+    part: moments.length ? onScreen.value % moments.length : 0,
+    parts: moments.length,
+  }
+}
+defineExpose({ control, transport })
 function next(at: number) {
-  if (at !== onScreen.value || due || !props.playing) return
+  if (at !== onScreen.value || asked.value !== null || due || !props.playing) return
   due = true
   waiting = setTimeout(over, PATIENCE_MS)
   advance()
@@ -144,6 +234,7 @@ onBeforeUnmount(() => clearTimeout(waiting))
       :still="still"
     >
       <StageClip
+        :ref="node => keepClip(item.at, node as ClipView | null)"
         :src="item.moment.src"
         :from="item.moment.from"
         :to="item.moment.to"
@@ -153,7 +244,18 @@ onBeforeUnmount(() => clearTimeout(waiting))
         :stored="early || item.at !== onScreen"
         :wait="wait"
         :overlay="
-          still ? null : { rallyId: item.moment.rallyId, match, analytics, layers, colors, level }
+          still
+            ? null
+            : {
+                rallyId: item.moment.rallyId,
+                match,
+                analytics,
+                layers,
+                colors,
+                level,
+                only: item.moment.kind === 'long' || layers.reelHits === 'all' ? null : item.moment,
+                quiet: layers.reelHits === 'none',
+              }
         "
         @state="onState(item.at, $event)"
         @progress="item.at === onScreen && emit('progress', $event)"
@@ -162,30 +264,23 @@ onBeforeUnmount(() => clearTimeout(waiting))
       />
     </StageCurtain>
     <div class="reel__shade" />
-    <div class="reel__title" :class="{ low: titledLow }">
-      <strong>{{ title }}</strong
-      ><span aria-hidden="true"
-        ><i v-for="(moment, at) in moments" :key="moment.rallyId" :class="{ on: at <= onScreen }"
-      /></span>
-    </div>
-    <Transition name="lower" mode="out-in">
-      <div v-if="current" :key="onScreen" class="reel__lower" :class="current.side">
-        <b v-if="current.player">{{ current.player.jersey }}</b>
-        <div>
-          <strong v-if="current.kind === 'long'">{{ current.contacts }} 次觸球</strong>
-          <strong v-else>{{ MOMENT_LABELS[current.kind] }}</strong>
-          <StageFit
-            v-if="current.player"
-            :text="current.player.name"
-            :size="42"
-            :width="640"
-            :weight="680"
-            :widest="102"
-          />
-          <span v-else>{{ match.teams[current.side === 'home' ? 0 : 1]?.name }} 得分</span>
-        </div>
+    <StagePlace :places="titlePlaces" :order="1" :smallest="0.7">
+      <div class="reel__title" :class="{ left: corner === 'right' }">
+        <strong>{{ title }}</strong
+        ><span aria-hidden="true"
+          ><i
+            v-for="(moment, at) in moments"
+            :key="moment.rallyId"
+            :class="{ on: at <= onScreen % moments.length }"
+        /></span>
+        <Transition name="who" mode="out-in">
+          <p v-if="current && !scene.rosterEntryId" :key="onScreen" :class="current.side">
+            <b v-if="current.player">{{ current.player.jersey }}</b
+            >{{ current.player?.name ?? match.teams[current.side === 'home' ? 0 : 1]?.name }}
+          </p>
+        </Transition>
       </div>
-    </Transition>
+    </StagePlace>
   </div>
 </template>
 
@@ -197,19 +292,45 @@ onBeforeUnmount(() => clearTimeout(waiting))
 .reel__shade {
   position: absolute;
   inset: 0;
-  background:
-    linear-gradient(225deg, #0b0d1099, transparent 26%), linear-gradient(transparent 70%, #0b0d1099);
+  background: linear-gradient(225deg, #0b0d1099, transparent 26%);
 }
 .reel__title {
-  position: absolute;
-  top: 48px;
-  right: 56px;
   display: grid;
   justify-items: end;
   gap: 16px;
 }
-.reel__title.low {
-  top: 212px;
+.reel__title.left {
+  justify-items: start;
+}
+/* Whose moment it is, small, on the same edge as the title. */
+.reel__title p {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding-right: 14px;
+  background: #0b0d10;
+  font-size: 26px;
+  font-weight: 640;
+  line-height: 42px;
+  white-space: nowrap;
+}
+.reel__title p {
+  --kit: var(--home);
+  --kit-ink: var(--home-ink, #fff);
+  gap: 12px;
+  padding-left: 14px;
+  box-shadow: inset 6px 0 0 var(--kit);
+}
+.reel__title p.away {
+  --kit: var(--away);
+  --kit-ink: var(--away-ink, #fff);
+}
+.reel__title p b {
+  margin-left: -14px;
+  padding: 0 12px;
+  background: var(--kit);
+  color: var(--kit-ink);
+  font-weight: 800;
 }
 .reel__title strong {
   font-size: 38px;
@@ -228,57 +349,12 @@ onBeforeUnmount(() => clearTimeout(waiting))
 .reel__title i.on {
   background: var(--chalk);
 }
-.reel__lower {
-  --kit: var(--home);
-  position: absolute;
-  bottom: 56px;
-  left: 48px;
-  height: 112px;
-  display: flex;
-  align-items: center;
-  gap: 28px;
-  padding: 0 40px 0 30px;
-  border-left: 5px solid var(--kit);
-  border-radius: 3px;
-  background: #14171cf2;
+.who-enter-active,
+.who-leave-active {
+  transition: opacity 0.2s linear;
 }
-.reel__lower.away {
-  --kit: var(--away);
-}
-.reel__lower b {
-  font-size: 72px;
-  font-stretch: 94%;
-  font-weight: 740;
-  line-height: 1;
-}
-.reel__lower div {
-  display: grid;
-  gap: 10px;
-}
-.reel__lower strong {
-  color: #cfd6de;
-  font-size: 27px;
-  font-weight: 550;
-  line-height: 1;
-}
-.reel__lower div > span {
-  font-size: 42px;
-  font-weight: 680;
-  line-height: 1;
-}
-.lower-enter-active {
-  transition: clip-path var(--plate) var(--board-delay);
-}
-.lower-leave-active {
-  transition: opacity var(--plate-out);
-}
-.lower-leave-to {
+.who-enter-from,
+.who-leave-to {
   opacity: 0;
-}
-.lower-enter-from {
-  clip-path: inset(0 100% 0 0);
-}
-.lower-enter-to {
-  clip-path: inset(0);
 }
 </style>

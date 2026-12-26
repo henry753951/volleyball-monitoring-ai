@@ -23,7 +23,7 @@ The signature is a continuous media rail: score, video, key points and analysis 
 
 ## Colors
 
-The tokens live in `app/assets/css/tokens.css`, and nowhere else. Everything is graphite, white and gray; the match picture brings the colour. Only four things may be coloured: the home kit (`--home`), the away kit (`--away`), the ball (`--ball`) and what is on air (`--onair`). The director sets both kit colours; on the big screen they arrive with the cue, and the coach pages on the same computer take them over (`useMatchKits`). Other devices show the usual two.
+The tokens live in `app/assets/css/tokens.css`, and nowhere else. Everything is graphite, white and gray; the match picture brings the colour. Only four things may be coloured: the home kit (`--home`), the away kit (`--away`), the ball (`--ball`) and what is on air (`--onair`). Both kit colours are kept on the server for every device (`useMatchKits`): what a person chose on the setup page or at the desk, else what was read from the shirts, else the usual two.
 
 **The Thin Colour Rule.** A kit colour is an edge, an underline, a bar or a route. It never fills a panel and is never text on paper (too little contrast).
 
@@ -43,25 +43,46 @@ Sizes are `--text-xs` to `--text-score` (12 13 14 16 18 22 28 40 56 px) and weig
 
 ## Big screen
 
-The stage is always 1920x1080 and scaled to its window. There are three layers: the arena out of focus (`StageBackdrop`), one court in three dimensions (`StageCourt`) and the picture (`StageCurtain`).
+The stage is always 1920x1080 and scaled to its window. Its language is solid: blocks in the colour of a team with the text on them, ink for the rest. No dark box with a coloured edge, no blurred wall. Colours come from the shirts (`useShirtColors`) until the director chooses others, and `--home-ink` / `--away-ink` are what can be read on them.
 
-- Nothing goes on air before it can play through. Until then the scene on screen stays, and the desk shows how far the clip is loaded.
-- From a picture to a board the picture fades over the arena, which is always out of focus, and back again.
-- From one picture to another a thin line draws the new picture over the old one.
-- From board to board only the camera above the court moves.
-- The team plates have a few fixed places. One set fades out and the next one comes; they never travel.
+- The match comes first. Nothing large stands on it while the ball is played: a call looks for a free place (`quietPlace`), away from every player and from the way the ball is about to take.
+- Only who plays the ball is marked, from just before the hit until it has left their hands. Everybody at once is a switch of the director.
+- Which team stands on which side is written at both sides of the picture, always.
+- A picture comes and goes behind the doors (`StageStinger`): the colours of both teams close, each with its own name and score, the next picture is put in place, and they open when it can play. A slow line makes that moment longer, never jerky or black.
+- A point is told before anything else comes: the number of the team that scored travels to its own line in the corner and turns over there. The other number does not move.
+- While a video jumps, its last picture is held (`StageHeld`).
+- A replay never stops on its last picture. When its point has been told, the doors close and open on the live picture, or without one on the score of the sets, on the next rally, or on the same again (`app/utils/stageAfter.ts`).
+- The model of the court marks where the ball came down only when that is known: seen on the floor, or seen to bounce. A serve or attack lost just above the floor is followed down with a dashed ring and 「推估落點」; after anything less certain there is no mark. It never decides a point.
+- Between two scenes of the same player (introduction, highlights, landing zones, ball routes) there are no doors: number, name and colour stay (`StageWho`) and move to their next place, and only what is below them changes. One move ends before the next begins.
+- Boards stand on the footage of the match (`StageFootage`), which waits on a frame behind the live picture. From board to board only the figures change.
+- Landing zones show both halves, the balls that fly over the net, and only then the figure: whose balls they are has to be clear without a word.
 - The big screen decides when a replay starts and ends. The desk only asks and follows.
-- The AI layers (`useAiLayers`) are drawn from the analysis on top of the clip, so they can be switched without starting it again.
-- On a busy computer it leaves out parts step by step (`app/utils/stageLevel.ts`). Names, score and the point plate always stay.
-- All of it uses the timing in `app/lib/stageMotion.ts`.
+- On a busy computer it leaves out parts step by step (`app/utils/stageLevel.ts`). Names and score always stay.
+- Boards and pictures share the timing in `app/lib/stageMotion.ts`.
 
 ## Director's desk
 
-Next is on the left in green, on air on the right in red, and the take button stands between them. The desk plays no video: the picture on air is a small copy that the big screen sends. The line at the bottom names what can go wrong (big screen, live delay, network, next clip, analysis) and opens the figures behind it.
+Read from left to right: find it in one list, look at it (green, next), put it on air (red), control it. One press prepares, a second press on the same thing puts it on air. What acts on the picture on air stands under that picture: from the start, stop, the line of the clip, speed, what comes after. When a replay or the match has ended, that place says so (「精華播完了」) with the buttons for the next step. Without a big screen the right monitor is a rehearsal that behaves the same; when the window of the big screen is covered, the desk plays the scene by itself.
 
-## Score sheet
+## A match for the coach
 
-Rallies are shown as the scorer writes them (`Scoresheet`): one box per rally with the new score of the side that won it, home high and away low. It replaces long rally lists on the coach pages and the director's desk.
+- One page for the match (`live.vue`): the picture, how the set went, and every rally. A pick plays where the picture is; nobody is sent to another page to watch a rally. The live picture can be pulled back on its own line, and 回直播 returns to it.
+- A rally is always one line (`WatchRallyList`): the score, how the point was made and by whom, and below it what the point is based on (`pointReasons`). Never 「推測」 or 「AI 判斷」 without the reason. The desk uses the same line.
+- `WatchSetFlow` shows a set at a glance: up and down are the teams, a run of points carries its number.
+- `WatchScoreboard` is the only score of a coach page. A column opens its set.
+- Rates are shown only from three decided hits on.
+
+## The control page
+
+`/control` is the one list from which all matches are run (`runRows`): live first, then what is worked on, then what needs a hand. One word says what happens now, and four plain links lead on. Making and changing a match exists once, on `/matches/new` and `/matches/[id]/setup`. What the computers do stands behind the second tab, in plain words and without ids; a red dot on that tab means that somebody has to look.
+
+## The court in 3D
+
+`drawBallCourt` is the only drawing of a ball in the air. The coach turns it by hand (`turnOrbit`, `zoomOrbit`), from 後方, 側面 or 俯視. On the big screen `followCamera` leans towards the ball and closes in where it lands; it depends only on the time of the picture. Without a measured ball the big screen shows no court. `FlightsCourt` draws every serve and attack of a match at once.
+
+## What an audience may read
+
+Only figures from the score or from the hit that ended a rally (`audienceRows`). Rates stay with the coach. Speeds are shown with the word that they are estimated from the 3D way of the ball. The ranking of scorers cannot be chosen until four of five winning hits have a name.
 
 ## Components
 
@@ -79,7 +100,7 @@ Build pages from `app/components/ui`. Do not write a new button, tab or row in a
 | `UiState`                                                          | Empty or failed. An error always has 重試; the raw message goes to the console.                                                                         |
 | `UiAnimatedModal`, `UiSheet`, `UiPopover`, `UiSelect`, `UiTooltip` | Things that float. Flat, no blur.                                                                                                                       |
 | `CourtFloor`                                                       | The only flat court, `horizontal` or `upright`. Its slot gives `point` (canonical position, never clamped) and `px` (screen pixels).                    |
-| `MatchBar`                                                         | The bar of every match page: back, the four sections, the line, 導播台, more. Pages do not write their own.                                             |
+| `MatchBar`                                                         | The bar of every match page: back, the three sections, the line, 導播台, more. Pages do not write their own.                                            |
 | `MatchRow`                                                         | One match in the list. Every match has the same row; live is only a red dot and 直播中.                                                                 |
 | `ConnectionStatus`                                                 | How the line is, in one word; a tap shows delay, speed, data time and 省流量.                                                                           |
 
@@ -99,13 +120,23 @@ Every control on a coach page is at least 44px high. The focus ring comes from `
 
 ## Layout
 
-Coach screens use one top bar with the match title and the four sections, and give the rest to the content. Every page fits the viewport; only lists scroll. The director's desk sizes both monitors from the height of the window, so the take button is always visible.
+Coach screens use one top bar with the match title and the three sections, and give the rest to the content. Every page fits the viewport; only lists scroll. The director's desk sizes both monitors from the height of the window, so the take button is always visible.
 
-The Annotation workstation uses a thin window-style toolbar, a video workspace with a fixed but resizable-feeling inspector, a transport row, buffer rail, editable timeline and compact command deck. No nested card grid is used inside the editor.
+The marking page is the picture, the route of the points beside it, the timeline and one strip of answers below. No nested card grid is used inside the editor.
+
+- **A thing is changed where it is.** A hit is changed in a small window beside its dot (`AnnotateHitWindow`): kind, player, time, delete. The timeline only jumps to the moment that was clicked; a new hit is added with the button above it, at the picture on screen, with the kind that most often comes next. A click on somebody in the still picture asks who that is. There is no second way to any of it, no mode to enter and nothing to apply: every choice is saved at once and can be taken back.
+- The window never asks back. What a person said wins, the rest is worked out (shirt numbers, order of serve).
+- `AnnotatePointList` is a score sheet: one column for each team, and the number that went up stands on the colour of its team. Beside it only how the point was made and by whom.
+- The window of a hit is `UiPopover` with a `reference`: it follows its dot, glides to the next one, and closes when the dot leaves the view, the picture plays on, or something else is pressed. What floats never gets its own positioning or its own way of closing.
+- The rally that is open stays open in the gap beside it, so its end can be moved there; it changes when the picture reaches another rally.
+- The court is placed over the picture with `AnnotateCourtStage` and checked with `AnnotateCourtPanel`. Whoever places a point always reads its name beside the pointer and sees it on the plan; which corner is which, and which way the court lies, follows from the picture, so it cannot be placed wrongly. The lines are thin enough that the painted ones show beside them.
+- **Say it plainly.** No text that explains itself, calms down or says what will not happen. A label is a word or two, a reason is one fact (「下一球由 IRI 發球」), and where the thing itself shows it there is no text.
+- What the system is not sure of is a `Doubt` (`utils/rallyReview.ts`), the same everywhere: amber, one sentence, and the answer that holds now as the first button. An answer is given by hand for good, and the next doubt comes by itself. Whatever does not count (a pause) is no doubt.
+- The picture is drawn like the big screen: the way of the ball and whoever plays it. Everything else is a switch.
 
 **The One Working Plane Rule.** Video, transport and timeline share a single aligned horizontal coordinate system wherever time is represented.
 
-The annotation and control desks are made for a mouse and keep smaller controls and their own greys. `app.vue` sets `ui-tool` on `<html>` there, and `tokens.css` holds those values.
+The annotation desk is made for a mouse and keeps smaller controls and its own greys. `app.vue` sets `ui-tool` on `<html>` there, and `tokens.css` holds those values.
 
 ## Elevation & Depth
 

@@ -28,6 +28,7 @@ import {
   uploadFile,
 } from '../workflow/minio.js'
 import { createPollingLifecycle } from '../workflow/poller.js'
+import { lockedCourt } from '../services/court-lines.js'
 
 const runner = createNodeProbeRunner()
 const leaseMs = 5 * 60_000
@@ -63,6 +64,25 @@ async function probeCanonicalClip(
     signal,
   )
   return { payload: JSON.parse(output) as OutputProbePayload, fallback }
+}
+
+async function sourceTransfer(filePath: string, signal: AbortSignal) {
+  const output = await runCommand(
+    'ffprobe',
+    [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'stream=color_transfer',
+      '-of',
+      'default=nk=1:nw=1',
+      filePath,
+    ],
+    signal,
+  )
+  return output.trim().split('\n')[0] ?? null
 }
 
 async function claimClipJob(database: PrismaClient) {
@@ -232,14 +252,27 @@ export function createClipWorker(
       }
       await writeFile(
         sourceListPath,
-        `${sourceSegmentPaths.map(filePath => `file '${filePath}'`).join('\n')}\n`,
+        // The container's own duration can miss the last frame, which would put two frames on the
+        // same moment at every join.
+        `${sourceSegmentPaths
+          .map((filePath, index) => {
+            const { captureStartUs, captureEndUs } = segments[index]!
+            return `file '${filePath}'\nduration ${Number(captureEndUs - captureStartUs)}us`
+          })
+          .join('\n')}\n`,
         'utf8',
       )
       await ensureActive()
       const outputPath = join(directory, 'canonical.mp4')
       await runCommand(
         'ffmpeg',
-        buildCanonicalClipFfmpegArgs(sourceListPath, outputPath, selection, 'concat'),
+        buildCanonicalClipFfmpegArgs(
+          sourceListPath,
+          outputPath,
+          selection,
+          'concat',
+          await sourceTransfer(sourceSegmentPaths[0]!, jobSignal),
+        ),
         jobSignal,
       )
       const probe = await probeCanonicalClip(
@@ -481,6 +514,11 @@ export function createClipWorker(
           },
         }
         const providerJobId = randomUUID()
+        const court = await lockedCourt(tx, {
+          matchId: job.submission.rally.matchId,
+          captureSessionId: program.captureSessionId,
+          atUs: actualStart,
+        })
         const providerPayload = {
           schema_version: '1.0.0',
           provider_job_id: providerJobId,
@@ -505,6 +543,7 @@ export function createClipWorker(
             contacts: 'run',
             person_pose: 'run',
           },
+          ...(court ? { court: { court_to_image: court } } : {}),
         }
         await tx.aiJob.create({
           data: {

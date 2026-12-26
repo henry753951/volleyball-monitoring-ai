@@ -104,7 +104,10 @@ describe('coach identity projections', () => {
         },
       ],
     })
-    const database = { match: { findFirst: findMatch } } as unknown as PrismaClient
+    const database = {
+      match: { findFirst: findMatch },
+      $queryRaw: vi.fn().mockResolvedValue([]),
+    } as unknown as PrismaClient
 
     const analytics = await getCoachMatchAnalytics(database, {
       matchId: 'match-score',
@@ -245,7 +248,10 @@ describe('coach identity projections', () => {
         },
       ],
     })
-    const database = { match: { findFirst: findMatch } } as unknown as PrismaClient
+    const database = {
+      match: { findFirst: findMatch },
+      $queryRaw: vi.fn().mockResolvedValue([]),
+    } as unknown as PrismaClient
 
     const analytics = await getCoachMatchAnalytics(database, {
       matchId: 'match-1',

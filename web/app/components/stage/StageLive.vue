@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { CoachMatchState, CoachRally } from '~/lib/coachDomain'
-import { omeLiveManifestUrl } from '~/lib/omeLivePlayback'
+import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
+import { STAGE_COVER } from '~/lib/stageLink'
+import type { StageControl, StageLayers, StageTransport, TeamColors } from '~/lib/stageLink'
 import { liveCaptureId, playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
 
 const props = defineProps<{
@@ -9,45 +10,42 @@ const props = defineProps<{
   paused?: boolean
   /** The audience sees the match now. */
   onAir?: boolean
+  /** Says that the match has ended instead of starting over. */
+  stops?: boolean
+  rate?: number
+  /** For the AI layers of a match that is played back. */
+  overlay?: {
+    match: CoachMatchState['match']
+    analytics: CoachMatchAnalytics | null
+    layers: StageLayers
+    colors: TeamColors
+    level: number
+  } | null
 }>()
 /** Kept by the parent, so the match goes on where another scene interrupted it. */
 const position = defineModel<number>('position', { default: 0 })
 const emit = defineEmits<{
   rally: [value: CoachRally | null]
+  /** The rally on screen is over; its point may be told. */
+  decided: []
+  /** The last rally of the match has been told to its end. */
+  ended: []
   live: [value: boolean]
+  /** Seconds between the server receiving the picture and it being seen here. */
+  delay: [value: number | null]
   /** There is something to look at. Without it the big screen shows the teams instead. */
   picture: [value: boolean]
 }>()
 
-const RETRY_MS = 5_000
-const endpoints = usePublicEndpoints()
 const captureId = computed(() => liveCaptureId(props.match))
-const manifestUrl = ref<string | null>(null)
+const manifestUrl = useLiveManifest(captureId)
 const playing = ref(false)
 const played = ref(false)
-let retry: ReturnType<typeof setTimeout> | undefined
 
-async function open(id: string) {
-  const session = await useCoreDomain()
-    .captureSession(id)
-    .catch(() => null)
-  if (id !== captureId.value) return
-  if (session?.ingestPath)
-    manifestUrl.value = omeLiveManifestUrl(endpoints.liveHlsBaseUrl.value, session.ingestPath)
-  else retry = setTimeout(() => void open(id), RETRY_MS)
-}
-watch(
-  captureId,
-  id => {
-    clearTimeout(retry)
-    manifestUrl.value = null
-    playing.value = false
-    played.value = false
-    if (id && import.meta.client) void open(id)
-  },
-  { immediate: true },
-)
-onBeforeUnmount(() => clearTimeout(retry))
+watch(captureId, () => {
+  playing.value = false
+  played.value = false
+})
 function onPlaying(value: boolean) {
   playing.value = value
   if (value) played.value = true
@@ -89,21 +87,64 @@ watch(
   { immediate: true },
 )
 
-const clips = new Map<string, { restart: () => void }>()
+interface LiveClip {
+  restart: () => void
+  goOn: () => void
+  toggle: () => void
+  seek: (at: number) => void
+  times: () => Pick<StageTransport, 'at' | 'duration' | 'paused' | 'ended'>
+}
+const clips = new Map<string, LiveClip>()
 const ready = new Set<string>()
 /** Asked for again under a new key. */
 const attempts = reactive(new Map<string, number>())
 let again: ReturnType<typeof setTimeout> | undefined
 let failures = 0
+const cover = inject(STAGE_COVER, null)
+let coming: string | null = null
+/**
+ * The clip that leaves the screen stands somewhere in its middle or at its end. It gets a new
+ * player, which says again when it is ready: the old one is often still here as the clip that comes
+ * next, has said so already, and would be waited for for ever.
+ */
+function put(next: Player) {
+  const left = shown.value?.url
+  if (left && left !== next.url) {
+    ready.delete(left)
+    attempts.set(left, (attempts.get(left) ?? 0) + 1)
+  }
+  shown.value = next
+}
 function bring() {
   const next = wanted.value
   if (!next || !ready.has(next.url)) return
   failures = 0
-  shown.value = next
+  if (shown.value?.url === next.url) {
+    // Called back before it was gone.
+    const clip = clips.get(next.url)
+    if (clip?.times().ended) clip.restart()
+    return
+  }
+  if (!shown.value || !cover) {
+    put(next)
+    return
+  }
+  if (coming === next.url) return
+  coming = next.url
+  void cover(next.rally, () => {
+    coming = null
+    // Somebody may have gone on meanwhile.
+    const now = wanted.value
+    if (now && ready.has(now.url)) put(now)
+  })
 }
 watch(captureId, () => {
   shown.value = null
   ready.clear()
+})
+// A clip whose player has gone has to load again before it may be shown.
+watch(players, list => {
+  for (const url of ready) if (!list.some(item => item.url === url)) ready.delete(url)
 })
 watch(
   () => wanted.value?.url,
@@ -124,9 +165,20 @@ function over(url: string) {
     clips.get(url)?.restart()
     return
   }
-  ready.delete(url)
+  if (props.stops && at.value === reel.value.length - 1) {
+    emit('ended')
+    return
+  }
   position.value = (at.value + 1) % reel.value.length
 }
+watch(
+  () => props.stops,
+  stops => {
+    // It stood on the last picture; now it may go on.
+    if (!stops && wanted.value && at.value === reel.value.length - 1)
+      clips.get(wanted.value.url)?.goOn()
+  },
+)
 
 /**
  * A bad line must not race through the match: a clip that cannot be read is asked for again, more
@@ -169,6 +221,39 @@ function lineIsBack() {
   failures = 0
   ask(url)
 }
+function step(by: 1 | -1) {
+  const count = reel.value.length
+  const url = shown.value?.url
+  if (count < 2) {
+    if (url) clips.get(url)?.restart()
+    return
+  }
+  position.value = (at.value + by + count) % count
+}
+function control(value: StageControl) {
+  const clip = shown.value && clips.get(shown.value.url)
+  if (captureId.value || !clip) return
+  if (value.action === 'restart') clip.restart()
+  else if (value.action === 'toggle') {
+    if (clip.times().ended) clip.restart()
+    else clip.toggle()
+  } else if (value.action === 'seek') clip.seek(value.at)
+  else step(value.action === 'next' ? 1 : -1)
+}
+function transport(): StageTransport {
+  const times = shown.value && clips.get(shown.value.url)?.times()
+  return {
+    kind: captureId.value ? 'live' : 'match',
+    rallyId: shown.value?.rally.id ?? null,
+    at: times?.at ?? 0,
+    duration: times?.duration ?? 0,
+    paused: times?.paused ?? false,
+    ended: times?.ended ?? false,
+    part: at.value,
+    parts: Math.max(1, reel.value.length),
+  }
+}
+defineExpose({ control, transport })
 onMounted(() => window.addEventListener('online', lineIsBack))
 onBeforeUnmount(() => {
   clearTimeout(again)
@@ -179,7 +264,13 @@ onBeforeUnmount(() => {
 <template>
   <div class="live">
     <template v-if="captureId">
-      <StageFeed v-if="manifestUrl" :src="manifestUrl" :on-air="onAir" @playing="onPlaying" />
+      <StageFeed
+        v-if="manifestUrl"
+        :src="manifestUrl"
+        :on-air="onAir"
+        @playing="onPlaying"
+        @delay="emit('delay', $event?.totalS ?? null)"
+      />
       <p v-if="!played">正在連接直播</p>
       <p v-else-if="!playing" class="live__lost" role="status">直播訊號中斷，正在重新連接</p>
     </template>
@@ -192,8 +283,13 @@ onBeforeUnmount(() => {
         :class="{ waiting: item.url !== shown?.url }"
         :playing="item.url === shown?.url && !paused"
         :early="shown !== null"
+        :rate="rate"
         @ready="onReady(item.url)"
         @failed="onFailed(item.url)"
+        :overlay="
+          overlay && item.url === shown?.url ? { ...overlay, rallyId: item.rally.id } : null
+        "
+        @decided="item.url === shown?.url && emit('decided')"
         @over="over(item.url)"
       />
       <p v-if="!shown">載入比賽畫面</p>
@@ -213,7 +309,7 @@ onBeforeUnmount(() => {
 .live video {
   object-fit: cover;
 }
-.live video.waiting {
+.live .waiting {
   visibility: hidden;
 }
 .live p {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Plus } from 'lucide-vue-next'
 import { SET_COLUMNS, matchListRows } from '~/utils/matchList'
 
 definePageMeta({ layout: 'coach' })
@@ -11,6 +12,10 @@ list.keepFresh()
 const rows = computed(() => matchListRows(list.matches.value))
 const loggedOut = computed(
   () => viewerState.checked.value && !viewerState.viewer.value && !viewerState.error.value,
+)
+/** Only these may create a match; the server refuses the others. */
+const mayAdd = computed(() =>
+  ['ADMIN', 'OPERATOR'].includes(viewerState.viewer.value?.role.toUpperCase() ?? ''),
 )
 const dataTime = computed(() =>
   list.lastUpdatedAt.value
@@ -48,8 +53,12 @@ useKeptScroll('home', scroller)
       :retrying="list.pending.value"
       @retry="list.refresh"
     />
-    <UiState v-else-if="!rows.length" title="還沒有場次" line="在控制台建立第一場比賽。">
-      <UiButton href="/control" target="_blank" rel="noopener">開啟控制台</UiButton>
+    <UiState
+      v-else-if="!rows.length"
+      title="還沒有場次"
+      line="上傳一場影片，或開始直播，其他的會自己完成。"
+    >
+      <UiButton v-if="mayAdd" to="/matches/new">新增場次</UiButton>
     </UiState>
     <div v-else ref="scroller" class="home__scroll">
       <div class="home__page">
@@ -58,6 +67,9 @@ useKeptScroll('home', scroller)
           <UiButton variant="secondary" :loading="list.pending.value" @click="list.refresh"
             >重試</UiButton
           >
+        </div>
+        <div v-if="mayAdd" class="home__add">
+          <UiButton to="/matches/new"><Plus :size="18" />新增場次</UiButton>
         </div>
         <div class="home__head" aria-hidden="true">
           <span>狀態</span><span class="teams">對戰</span><span class="won">局數</span
@@ -93,6 +105,11 @@ useKeptScroll('home', scroller)
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.home__add {
+  display: flex;
+  justify-content: flex-end;
+  padding-bottom: var(--s2);
 }
 .home__head {
   height: 32px;

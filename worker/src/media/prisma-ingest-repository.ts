@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { Prisma, PrismaClient } from '@volleyball-monitoring/db/client'
 import {
+  CaptureEpochPlannerError,
   planNextCaptureSegment,
   parseSampleIndexDocument,
   serializeSampleIndex,
@@ -1059,7 +1060,16 @@ function planFrom(
         : { explicitGapBeforeUs: input.explicitGapBeforeUs }),
       config,
     })
-  } catch {
+  } catch (error) {
+    // The film's own times already tell how long the lost piece was.
+    if (
+      input.explicitGapBeforeUs !== undefined &&
+      error instanceof CaptureEpochPlannerError &&
+      error.code === 'GAP_CONFLICT'
+    ) {
+      const { explicitGapBeforeUs: _estimated, ...measured } = input
+      return planFrom(measured, currentHead, config)
+    }
     return fail('TIMELINE_CONFLICT')
   }
 }
@@ -2087,6 +2097,47 @@ export class PrismaIngestRepository {
       }
     }
     return { disposition: 'PUBLISHED', readyAt, playlistRevision: updatedProgram.playlistRevision }
+  }
+
+  /**
+   * Take back the half-written entry of a piece that is given up. It would keep every later piece
+   * waiting, and the film with them. Pieces that are ready are never touched.
+   */
+  async abandonReservation(captureSessionId: string, sourceJobId: string): Promise<void> {
+    requireUuid(captureSessionId)
+    requireUuid(sourceJobId)
+    await this.#transaction(async tx => {
+      await acquireMediaIngestLock(tx, captureSessionId)
+      const segments = await tx.dvrSegment.findMany({
+        where: { program: { captureSessionId }, readyAt: null, isGap: false },
+      })
+      const extents = await tx.mediaExtent.findMany({
+        where: { captureSessionId, sourceJobId, status: { not: 'ARCHIVE_VERIFIED' } },
+      })
+      if (segments.length === 0 && extents.length === 0) return
+      await tx.mediaExtent.deleteMany({ where: { id: { in: extents.map(extent => extent.id) } } })
+      await tx.dvrSegment.deleteMany({
+        where: { id: { in: segments.map(segment => segment.id) } },
+      })
+      const assetIds = segments
+        .flatMap(segment => [segment.initAssetId, segment.mediaAssetId, segment.sampleIndexAssetId])
+        .filter(id => id !== null)
+      await tx.mediaAsset.deleteMany({ where: { id: { in: assetIds }, state: 'UPLOADING' } })
+      const latestEpoch = await tx.captureEpoch.findFirst({
+        include: { _count: { select: { segments: true, mediaExtents: true } } },
+        orderBy: { sequenceIndex: 'desc' },
+        where: { captureSessionId },
+      })
+      if (!latestEpoch || latestEpoch._count.segments + latestEpoch._count.mediaExtents > 0) return
+      if (latestEpoch.id === sourceJobId)
+        await tx.captureEpoch.delete({ where: { id: latestEpoch.id } })
+      // The live view opened this one ahead of the recording and marks may already point at it.
+      else
+        await tx.captureEpoch.update({
+          data: { discontinuityReason: OME_PROVISIONAL_EPOCH_REASON },
+          where: { id: latestEpoch.id },
+        })
+    })
   }
 
   async publishReady(input: PublishReadyInput): Promise<PublishReadyResult> {

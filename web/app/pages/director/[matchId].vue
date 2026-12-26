@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { liveCaptureId } from '~/utils/stagePresentation'
 import { useMediaQuery } from '@vueuse/core'
 import { readState } from '~/lib/readState'
 import { openStageWindow, raiseStageWindow } from '~/lib/stageWindow'
 import { directorBoards, directorReturnPath, sceneLabel } from '~/utils/directorScenes'
-import { stageLeaders, stageMoments, stageSheets } from '~/utils/stageHighlights'
+import { namedPoints, stageLeaders, stageMoments, stageSheets } from '~/utils/stageHighlights'
 import { playableRallies } from '~/utils/stagePresentation'
 
 definePageMeta({ layout: false })
@@ -38,12 +39,31 @@ const leaders = computed(() =>
 )
 const boards = computed(() =>
   match.value
-    ? directorBoards(match.value, analytics.data.value, sheet.value, setNumber.value, leaders.value)
+    ? directorBoards(
+        match.value,
+        analytics.data.value,
+        sheet.value,
+        setNumber.value,
+        leaders.value,
+        namedPoints(moments.value),
+      )
     : [],
 )
 const nextLabel = computed(() =>
   match.value ? sceneLabel(desk.next.value, match.value, analytics.data.value) : '',
 )
+
+const live = computed(() => match.value !== null && liveCaptureId(match.value) !== null)
+const airLabel = computed(() => {
+  const scene = desk.air.value
+  if (!match.value || !scene) return ''
+  const { transport } = desk
+  // A match that is played back is at one of its rallies.
+  return scene.kind === 'live' && transport.value?.kind === 'match' && transport.value.rallyId
+    ? sceneLabel({ kind: 'rally', rallyId: transport.value.rallyId }, match.value, null)
+    : sceneLabel(scene, match.value, analytics.data.value)
+})
+useShirtColors(match)
 
 /** The big screen answers within a moment; until then the desk does not say that it is closed. */
 const asked = ref(false)
@@ -67,14 +87,13 @@ function raiseStage() {
 const canOpen = useMediaQuery('(any-pointer: fine)', { ssrWidth: 1280 })
 
 function take() {
-  if (link.connected.value) desk.take()
-  else if (canOpen.value && asked.value) void openStage()
+  // Without a big screen the monitor on the right plays it, with every move.
+  if (link.connected.value || asked.value) desk.take()
 }
 const layers = useAiLayers()
 const panelOpen = ref(false)
 const helpOpen = ref(false)
 function stepRally(step: -1 | 1) {
-  if (desk.tab.value !== 'rallies') return false
   const list = playable.value
   const scene = desk.next.value
   const at = scene.kind === 'rally' ? list.findIndex(rally => rally.id === scene.rallyId) : -1
@@ -89,18 +108,17 @@ function stepRally(step: -1 | 1) {
 function chooseLatest() {
   const latest = playable.value.at(-1)
   if (!latest) return
-  desk.tab.value = 'rallies'
   desk.setNumber.value = latest.display_set_number
   desk.choose({ kind: 'rally', rallyId: latest.id })
 }
 useDirectorKeys({
   take,
-  live: () => link.connected.value && desk.take({ kind: 'live' }),
+  live: () => (link.connected.value || asked.value) && desk.take({ kind: 'live' }),
   board: index => {
     const board = boards.value[index]
     if (board && !board.empty) desk.choose(board.scene)
   },
-  layer: key => (layers[key].value = !layers[key].value),
+  layer: key => layers.toggle(key),
   set: step => {
     const list = sheets.value.map(item => item.setNumber)
     const target = list[list.indexOf(setNumber.value) + step]
@@ -108,6 +126,8 @@ useDirectorKeys({
   },
   rally: stepRally,
   latest: chooseLatest,
+  toggle: () => desk.control({ action: 'toggle' }),
+  restart: () => desk.control({ action: 'restart' }),
   help: () => (helpOpen.value = !helpOpen.value),
   close: () => {
     const open = panelOpen.value || helpOpen.value
@@ -118,17 +138,13 @@ useDirectorKeys({
 </script>
 
 <template>
-  <main
-    class="director surface-dark"
-    :style="{ '--home': link.cue.value.colors.home, '--away': link.cue.value.colors.away }"
-  >
+  <main class="director surface-dark" :style="kitStyle(kitsOf(matchId, link.cue.value.colors))">
     <DirectorBar
       v-model:help="helpOpen"
       :match-id="matchId"
       :title="match ? title.label : '導播台'"
       :back="back"
       :desk="desk"
-      :asked="asked"
       :can-open="canOpen"
       @open="openStage"
       @raise="raiseStage"
@@ -147,37 +163,50 @@ useDirectorKeys({
     </p>
 
     <template v-if="match">
-      <DirectorMonitors
-        :match="match"
-        :analytics="analytics.data.value"
-        :desk="desk"
-        :status="status"
-        :asked="asked"
-      >
-        <DirectorControls
-          :desk="desk"
-          :status="status"
-          :next-label="nextLabel"
-          :asked="asked"
-          :can-open="canOpen"
-          @take="take"
-        />
-      </DirectorMonitors>
       <div class="director__work">
         <DirectorLibrary
           :desk="desk"
           :match="match"
           :analytics="analytics.data.value"
           :failed="Boolean(analytics.error.value)"
-          :boards="boards"
           :sheets="sheets"
-          :set-number="setNumber"
           :playable="playable"
           :moments="moments"
-          :leaders="leaders"
           @latest="chooseLatest"
           @retry="analytics.refresh()"
         />
+        <div class="director__screens">
+          <DirectorNext
+            :match="match"
+            :analytics="analytics.data.value"
+            :desk="desk"
+            :status="status"
+            :asked="asked"
+            :title="nextLabel"
+            :playable="playable"
+            :sheets="sheets"
+            :live="live"
+            @take="take"
+          />
+          <DirectorAir
+            :match="match"
+            :analytics="analytics.data.value"
+            :desk="desk"
+            :status="status"
+            :asked="asked"
+            :can-open="canOpen"
+            :title="airLabel"
+            :live="live"
+            @open="openStage"
+          />
+          <DirectorBoards
+            class="director__boards"
+            :desk="desk"
+            :match="match"
+            :analytics="analytics.data.value"
+            :boards="boards"
+          />
+        </div>
         <Transition name="panel">
           <DirectorPanel
             v-if="panelOpen"
@@ -204,17 +233,17 @@ useDirectorKeys({
 
 <style scoped>
 /*
- * The room is given out from the top: bar, monitors, status bar. The library gets the rest and is
- * the only thing that scrolls, so the take button is always in reach.
+ * Read from left to right: find it, look at it, put it on air, control it. Only the list scrolls;
+ * the size of the two pictures follows from the window, so every button is always in reach.
  */
 .director {
-  --gap: var(--s3);
-  --side: max(var(--gap), env(safe-area-inset-left), env(safe-area-inset-right));
-  --middle: clamp(224px, 17vw, 248px);
-  /* Four rows of controls stand between the monitors. */
-  --monitor: max(
-    192px,
-    min(calc((100vw - var(--side) * 2 - var(--gap) * 2 - var(--middle)) / 2 * 9 / 16), 43dvh)
+  --side: max(var(--s4), env(safe-area-inset-left), env(safe-area-inset-right));
+  --list: clamp(280px, 25vw, 360px);
+  /* What stands above and below the picture on air, the row of other pictures included. */
+  --around: 396px;
+  --air: min(
+    calc((100vw - var(--list) - var(--s4) * 4) * 0.66),
+    calc((100dvh - var(--around)) * 16 / 9)
   );
   height: 100dvh;
   box-sizing: border-box;
@@ -241,8 +270,24 @@ useDirectorKeys({
 .director__work {
   position: relative;
   min-height: 0;
+  display: grid;
   flex: 1;
-  padding: var(--s2) var(--side) 0;
+  grid-template-columns: var(--list) minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+}
+.director__screens {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--air);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0 var(--s5);
+  overflow: hidden;
+  padding: 0 var(--s4) var(--s2);
+}
+.director__boards {
+  grid-column: 1 / -1;
+  align-self: end;
 }
 .director__wait {
   flex: 1;
@@ -263,9 +308,28 @@ useDirectorKeys({
 .panel-leave-to {
   opacity: 0;
 }
+@media (max-height: 759px) {
+  .director {
+    --around: 312px;
+  }
+}
 @media (max-aspect-ratio: 1 / 1) {
   .director {
-    --monitor: calc((100vw - var(--side) * 2 - var(--gap)) / 2 * 9 / 16);
+    --air: 100%;
+  }
+  .director__work {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .director__work > .library {
+    grid-row: 2;
+  }
+  .director__screens {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: visible;
+  }
+  .director__screens > .next {
+    max-width: none;
   }
 }
 </style>

@@ -16,6 +16,7 @@ export class FfprobeError extends Error {
     message: string,
   ) {
     super(message)
+    this.name = 'FfprobeError'
   }
 }
 
@@ -164,7 +165,7 @@ export async function runFfprobe(
     signal?: AbortSignal
   } = {
     shell: false,
-    timeoutMs: options.timeoutMs ?? 10_000,
+    timeoutMs: options.timeoutMs ?? 60_000,
     maxOutputBytes: options.maxOutputBytes ?? 2_000_000,
   }
   if (options.signal) runnerOptions.signal = options.signal

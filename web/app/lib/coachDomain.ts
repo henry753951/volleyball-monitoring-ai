@@ -1,3 +1,4 @@
+import { CLIP_EDITION } from './clipEdition'
 import type {
   AnnotationRallyProcessingUpdate,
   BallEventValue,
@@ -31,6 +32,8 @@ export interface CoachCapture {
   source_label: string | null
   status: string
   health: string
+  /** When the first picture came in: capture time zero. */
+  started_at?: string | null
 }
 export interface CoachDraft {
   id: string
@@ -67,6 +70,8 @@ export interface CoachDraft {
     capture_frame_index: string
   }>
 }
+/** Who gets the point; `pause` means that it was no rally at all. */
+export type RallyPoint = 'left' | 'right' | 'none' | 'pause'
 export interface CoachRally {
   id: string
   ordinal: number
@@ -83,6 +88,10 @@ export interface CoachRally {
   winner_side: 'left' | 'right' | null
   /** How the system knew the winner; null when a person decided it. */
   scoring_basis?: string | null
+  /** A person chose the team, or that nobody got it. */
+  point_by_hand?: boolean
+  /** The AI takes it for a pause or for warming up: it does not count. */
+  not_played?: boolean
   submission: {
     id: string
     supersedes_submission_id: string | null
@@ -95,6 +104,7 @@ export interface CoachRally {
     left_team_id: string
     right_team_id: string
     contact_count: number
+    end_capture_time_us?: string | null
     key_points: Array<{
       id: string
       sequence_index: number
@@ -146,6 +156,10 @@ export interface CoachMatchState {
     id: string
     title: string
     status: string
+    /** Who said which team plays on which side: until a person does, the first team starts left. */
+    sides_by?: 'default' | 'person'
+    /** The colours of both teams, for every device. A server from before that leaves it out. */
+    kits?: { by: 'person' | 'shirts'; colors: Record<string, string> } | null
     clip_pre_roll_us: string
     clip_post_roll_us: string
     teams: CoachTeam[]
@@ -229,10 +243,10 @@ export interface ReplayContactEvent {
   association_state: string
   ball_event?: {
     ordinal: number
-    kind: 'serve' | 'receive' | 'contact' | 'spike'
+    kind: 'serve' | 'receive' | 'contact' | 'spike' | 'set' | 'block'
     result: 'success' | 'failure' | null
     serve_style?: 'jump' | 'standing' | null
-    semantic_source: 'human' | 'system_default' | 'automatic' | 'correction_copy'
+    semantic_source: 'human' | 'human_review' | 'system_default' | 'automatic' | 'correction_copy'
     actor: {
       roster_entry_id: string
       jersey_number: string
@@ -245,6 +259,27 @@ export interface ReplayContactEvent {
   actors: ReplayActor[]
   candidates: Array<{ track_id: number; rank: number; confidence: number | null }>
   representative_court_positions: ReplayCourtPosition[]
+}
+/** Where the ball came down, and whose point that would be. */
+/** Where the court lies in the picture. */
+export interface CourtSettings {
+  mode: 'auto' | 'locked'
+  locks: Array<{ captureSessionId: string | null; fromUs: string; courtToImage: number[] }>
+  /** Rallies that were analysed with another court. */
+  outdated: number
+  /** Rallies that are being analysed. */
+  working: number
+}
+export interface CourtSearch {
+  state: 'working' | 'found' | 'none' | 'failed'
+  courtToImage: number[] | null
+}
+export interface BallLanding {
+  rally_id: string
+  x: number
+  y: number
+  place: 'in' | 'out'
+  winner_team_id: string
 }
 export interface ReplayPath {
   id: string
@@ -325,6 +360,8 @@ export interface CoachRallyReplay {
     }>
     contact_events: ReplayContactEvent[]
     paths: ReplayPath[]
+    /** Seconds, then metres along, across and above the court. */
+    ball_track?: Array<[number, number, number, number]> | null
   } | null
 }
 
@@ -433,6 +470,8 @@ export interface CoachMatchAnalytics {
     route_end: { x: number; y: number } | null
     court_side: string | null
     outcome: 'won' | 'lost' | 'unknown'
+    /** This attack or serve won the point. */
+    wins_rally?: boolean
   }>
 }
 export type CoachStateProfile = 'full' | 'annotation' | 'coach'
@@ -568,6 +607,20 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
       )
       return result.deleteRallyAnalysis
     },
+    /** Gives the point of a rally to one side; `none` when nobody won it. */
+    async setRallyPoint(rallyId: string, point: RallyPoint) {
+      await transport.request<{ setRallyPoint: { id: string } }>(
+        'mutation SetRallyPoint($rallyId: ID!, $point: String!) { setRallyPoint(rallyId: $rallyId, point: $point) { id } }',
+        { rallyId, point },
+      )
+    },
+    /** Moves the start or the end of a rally to a time of the recording. */
+    async setRallyCut(rallyId: string, edge: 'start' | 'end', captureTimeUs: string) {
+      await transport.request<{ setRallyCut: { id: string } }>(
+        'mutation SetRallyCut($rallyId: ID!, $edge: String!, $captureTimeUs: String!) { setRallyCut(rallyId: $rallyId, edge: $edge, captureTimeUs: $captureTimeUs) { id } }',
+        { rallyId, edge, captureTimeUs },
+      )
+    },
     async updateRallyPlacement(input: { rallyId: string; setNumber: number; ordinal: number }) {
       const result = await transport.request<{
         updateRallyPlacement: {
@@ -587,7 +640,14 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
         'query CoachRallyReplay($rallyId: ID!) { coachRallyReplay(rallyId: $rallyId) }',
         { rallyId },
       )
-      return result.coachRallyReplay
+      const replay = result.coachRallyReplay
+      // The same address as in the lists, so that a clip is loaded only once.
+      return replay?.clip
+        ? {
+            ...replay,
+            clip: { ...replay.clip, url: replay.clip.url.replace(/&r=\d+$/, `&r=${CLIP_EDITION}`) },
+          }
+        : replay
     },
     analytics(
       matchId: string,
@@ -596,133 +656,80 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
     ) {
       return readDocument('coachMatchAnalytics', matchId, profile, answer)
     },
+    /** Who somebody in a rally is. It always wins; the server takes the name on by itself. */
     async assignTrackIdentity(input: {
       analysisRunId: string
       trackId: number
       rosterEntryId: string
-      identityMode?: 'from_here' | 'clip_only' | 'split_identity'
     }) {
-      return transport.request<{
-        assignTrackIdentity: {
-          schema_version: '2.0.0'
-          evidence_state: 'pending' | 'ready'
-          identity_revision: string | null
-          gid_id: string | null
-        }
-      }>(
-        'mutation AssignTrackIdentity($analysisRunId: ID!, $trackId: Int!, $rosterEntryId: ID!, $identityMode: String) { assignTrackIdentity(analysisRunId: $analysisRunId, trackId: $trackId, rosterEntryId: $rosterEntryId, identityMode: $identityMode) }',
+      await transport.request<{ assignTrackIdentity: unknown }>(
+        'mutation AssignTrackIdentity($analysisRunId: ID!, $trackId: Int!, $rosterEntryId: ID!) { assignTrackIdentity(analysisRunId: $analysisRunId, trackId: $trackId, rosterEntryId: $rosterEntryId) }',
         input,
       )
+    },
+    /** What kind of hit it was; null lets the AI decide again. */
+    async setHitKind(input: { analysisRunId: string; contactId: string; kind: string | null }) {
+      await transport.request<{ setHitKind: boolean }>(
+        'mutation SetHitKind($analysisRunId: ID!, $contactId: ID!, $kind: String) { setHitKind(analysisRunId: $analysisRunId, contactId: $contactId, kind: $kind) }',
+        input,
+      )
+    },
+    async courtLines(matchId: string) {
+      const result = await transport.request<{ courtLines: CourtSettings }>(
+        'query CourtLines($matchId: ID!) { courtLines(matchId: $matchId) }',
+        { matchId },
+      )
+      return result.courtLines
+    },
+    /** `locked` without a court goes back to the one that was locked before. */
+    async setCourtLines(input: {
+      matchId: string
+      mode: 'auto' | 'locked'
+      courtToImage?: number[]
+      captureSessionId?: string
+      fromUs?: string
+    }) {
+      const result = await transport.request<{ setCourtLines: CourtSettings }>(
+        'mutation SetCourtLines($matchId: ID!, $mode: String!, $courtToImage: [Float!], $captureSessionId: ID, $fromUs: String) { setCourtLines(matchId: $matchId, mode: $mode, courtToImage: $courtToImage, captureSessionId: $captureSessionId, fromUs: $fromUs) }',
+        input,
+      )
+      return result.setCourtLines
+    },
+    /** Asks the model where the court is at one moment; `courtSearch` has the answer. */
+    async findCourtLines(input: { matchId: string; captureSessionId: string; atUs: string }) {
+      const result = await transport.request<{ findCourtLines: string }>(
+        'mutation FindCourtLines($matchId: ID!, $captureSessionId: ID!, $atUs: String!) { findCourtLines(matchId: $matchId, captureSessionId: $captureSessionId, atUs: $atUs) }',
+        input,
+      )
+      return result.findCourtLines
+    },
+    async courtSearch(matchId: string, jobId: string) {
+      const result = await transport.request<{ courtSearch: CourtSearch }>(
+        'query CourtSearch($matchId: ID!, $jobId: ID!) { courtSearch(matchId: $matchId, jobId: $jobId) }',
+        { matchId, jobId },
+      )
+      return result.courtSearch
+    },
+    /** Analyses the rallies again that were analysed with another court. */
+    async rerunCourtLines(matchId: string) {
+      const result = await transport.request<{ rerunCourtLines: CourtSettings }>(
+        'mutation RerunCourtLines($matchId: ID!) { rerunCourtLines(matchId: $matchId) }',
+        { matchId },
+      )
+      return result.rerunCourtLines
+    },
+    async ballLandings(matchId: string) {
+      const result = await transport.request<{ coachBallLandings: BallLanding[] | null }>(
+        'query CoachBallLandings($matchId: ID!) { coachBallLandings(matchId: $matchId) }',
+        { matchId },
+      )
+      return result.coachBallLandings ?? []
     },
     async clearTrackIdentity(input: { analysisRunId: string; trackId: number }) {
       return transport.request<{ clearTrackIdentity: { schema_version: '1.0.0' } }>(
         'mutation ClearTrackIdentity($analysisRunId: ID!, $trackId: Int!) { clearTrackIdentity(analysisRunId: $analysisRunId, trackId: $trackId) }',
         input,
       )
-    },
-    async applyReidAutomaticAssignments(input: { analysisRunId: string }) {
-      return transport.request<{
-        applyReidAutomaticAssignments: {
-          schema_version: '1.0.0'
-          match_id: string
-          analysis_run_id: string
-          assigned_count: number
-          already_assigned_count: number
-          preserved_manual_count: number
-          unresolved_count: number
-        }
-      }>(
-        'mutation ApplyReidAutomaticAssignments($analysisRunId: ID!) { applyReidAutomaticAssignments(analysisRunId: $analysisRunId) }',
-        input,
-      )
-    },
-    async requestReidFeatureRebuild(input: {
-      requestId: string
-      analysisRunId: string
-      reason?: string
-    }) {
-      const result = await transport.request<{ requestReidFeatureRebuild: ReidJobRequestState }>(
-        'mutation RequestReidFeatureRebuild($requestId: ID!, $analysisRunId: ID!, $reason: String) { requestReidFeatureRebuild(requestId: $requestId, analysisRunId: $analysisRunId, reason: $reason) }',
-        input,
-      )
-      return result.requestReidFeatureRebuild
-    },
-    async reidFeatureRebuildRequest(requestId: string) {
-      const result = await transport.request<{
-        reidFeatureRebuildRequest: ReidJobRequestState | null
-      }>(
-        'query ReidFeatureRebuildRequest($requestId: ID!) { reidFeatureRebuildRequest(requestId: $requestId) }',
-        { requestId },
-      )
-      return result.reidFeatureRebuildRequest
-    },
-    async requestReidAssociationRerun(input: {
-      requestId: string
-      analysisRunId: string
-      reason?: string
-    }) {
-      const result = await transport.request<{ requestReidAssociationRerun: ReidJobRequestState }>(
-        'mutation RequestReidAssociationRerun($requestId: ID!, $analysisRunId: ID!, $reason: String) { requestReidAssociationRerun(requestId: $requestId, analysisRunId: $analysisRunId, reason: $reason) }',
-        input,
-      )
-      return result.requestReidAssociationRerun
-    },
-    async reidAssociationRerunRequest(requestId: string) {
-      const result = await transport.request<{
-        reidAssociationRerunRequest: ReidJobRequestState | null
-      }>(
-        'query ReidAssociationRerunRequest($requestId: ID!) { reidAssociationRerunRequest(requestId: $requestId) }',
-        { requestId },
-      )
-      return result.reidAssociationRerunRequest
-    },
-    async swapTrackGidRosterBindings(input: {
-      analysisRunId: string
-      trackId: number
-      targetPersonClusterId: string
-      reason?: string
-    }) {
-      return transport.request<{
-        swapTrackGidRosterBindings: {
-          schema_version: '1.0.0'
-          match_id: string
-          correction_id: string
-          identity_revision: string
-        }
-      }>(
-        'mutation SwapTrackGidRosterBindings($analysisRunId: ID!, $trackId: Int!, $targetPersonClusterId: ID!, $reason: String) { swapTrackGidRosterBindings(analysisRunId: $analysisRunId, trackId: $trackId, targetPersonClusterId: $targetPersonClusterId, reason: $reason) }',
-        input,
-      )
-    },
-    async requestReidJerseySuggestions(input: { runId: string; analysisRunId: string }) {
-      const result = await transport.request<{
-        requestReidJerseySuggestions: { run_id: string; match_id: string }
-      }>(
-        'mutation RequestReidJerseySuggestions($runId: ID!, $analysisRunId: ID!) { requestReidJerseySuggestions(runId: $runId, analysisRunId: $analysisRunId) }',
-        input,
-      )
-      return result.requestReidJerseySuggestions
-    },
-    async reidJerseySuggestionRun(runId: string) {
-      const result = await transport.request<{
-        reidJerseySuggestionRun: ReidJerseySuggestionRun | null
-      }>('query ReidJerseySuggestionRun($runId: ID!) { reidJerseySuggestionRun(runId: $runId) }', {
-        runId,
-      })
-      return result.reidJerseySuggestionRun
-    },
-    async applyReidJerseySuggestion(suggestionId: string) {
-      const result = await transport.request<{
-        applyReidJerseySuggestion: {
-          suggestion_id: string
-          match_id: string
-          applied: boolean
-        }
-      }>(
-        'mutation ApplyReidJerseySuggestion($suggestionId: ID!) { applyReidJerseySuggestion(suggestionId: $suggestionId) }',
-        { suggestionId },
-      )
-      return result.applyReidJerseySuggestion
     },
   }
 }

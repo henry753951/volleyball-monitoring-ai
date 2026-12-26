@@ -1,200 +1,320 @@
 <script setup lang="ts">
-import type { DirectorDesk, DirectorTab } from '~/composables/useDirectorDesk'
+import { useMediaQuery } from '@vueuse/core'
+import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
-import type { DirectorBoard } from '~/utils/directorScenes'
-import type { StageLeader, StageMoment, StageSheet } from '~/utils/stageHighlights'
-import { stageTeams } from '~/utils/stagePresentation'
+import type { StageReelKind } from '~/lib/stageLink'
+import { cueWord } from '~/utils/cueWord'
+import { pointReasons } from '~/utils/pointReason'
+import { doubtsOf } from '~/utils/rallyReview'
+import { fitsFilter, rallyStories, STORY_FILTERS, type StoryFilter } from '~/utils/rallyStory'
+import {
+  REEL_LABELS,
+  reelSeconds,
+  stageReel,
+  type StageMoment,
+  type StageSheet,
+} from '~/utils/stageHighlights'
 
+/** Where the director looks for footage: one list, in the order of the match, one kind at a time. */
 const props = defineProps<{
   desk: DirectorDesk
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
   /** The figures could not be loaded. */
   failed: boolean
-  boards: readonly DirectorBoard[]
   sheets: readonly StageSheet[]
-  setNumber: number
   playable: readonly CoachRally[]
   moments: readonly StageMoment[]
-  leaders: { home: StageLeader[]; away: StageLeader[] } | null
 }>()
 const emit = defineEmits<{ latest: []; retry: [] }>()
-const { tab, setNumber: chosenSet, reelSet, cueState, pick } = props.desk
-
+const { cueState, pick, reelSet } = props.desk
 const TABS = [
-  { value: 'boards', label: '畫面' },
-  { value: 'rallies', label: '回合' },
-  { value: 'reels', label: '精彩' },
+  { value: 'rallies', label: '每一球' },
+  { value: 'reels', label: '集錦' },
   { value: 'players', label: '球員' },
 ]
-const tabModel = computed({
-  get: () => tab.value as string,
-  set: value => (tab.value = value as DirectorTab),
+const tab = useState('desk-library', () => 'rallies')
+
+const stories = computed(() => rallyStories(props.match, props.analytics))
+const reasons = computed(() => pointReasons(props.match, props.analytics))
+const checks = usePointChecks(computed(() => props.match))
+const doubts = computed(() => {
+  const rallies = new Map(props.match.rallies.map(rally => [rally.id, rally]))
+  return new Map(
+    [...doubtsOf([...rallies.values()], checks.value)].flatMap(([id, doubt]) => {
+      const rally = rallies.get(id)
+      return rally ? [[id, { rally, doubt }] as const] : []
+    }),
+  )
 })
-const teams = computed(() => stageTeams(props.match))
-const enabled = computed(() => new Set(props.playable.map(rally => rally.id)))
-const sheet = computed(() => props.sheets.find(item => item.setNumber === props.setNumber) ?? null)
-const setTabs = computed(() =>
-  props.sheets.map(item => ({
-    value: String(item.setNumber),
-    label: `第 ${item.setNumber} 局`,
+const teamName = (id: string) => {
+  const team = props.match.teams.find(item => item.id === id)
+  return team?.shortName || team?.name || '—'
+}
+const names = computed(() => ({
+  home: props.match.teams[0]?.name ?? '',
+  away: props.match.teams[1]?.name ?? '',
+}))
+const narrow = useMediaQuery('(max-width: 1180px)')
+const setLabel = (value: number) =>
+  props.sheets.length > 3 ? String(value) : narrow.value ? `第${value}局` : `第 ${value} 局`
+const sets = computed(() =>
+  props.sheets.map(sheet => ({
+    value: String(sheet.setNumber),
+    label: setLabel(sheet.setNumber),
   })),
 )
-const rallySet = computed({
-  get: () => String(props.setNumber),
-  set: value => (chosenSet.value = Number(value)),
+const set = computed({
+  get: () => String(props.desk.setNumber.value ?? props.sheets.at(-1)?.setNumber ?? ''),
+  set: value => (props.desk.setNumber.value = Number(value)),
 })
-const reelTabs = computed(() => [{ value: 'all', label: '全場' }, ...setTabs.value])
-const reelModel = computed({
+const filter = ref<string>('all')
+const listed = computed(() =>
+  stories.value.filter(
+    story =>
+      String(story.setNumber) === set.value && fitsFilter(story, filter.value as StoryFilter),
+  ),
+)
+const nextRally = computed(() => {
+  const next = props.desk.next.value
+  return next.kind === 'rally' ? next.rallyId : null
+})
+const reelOf = computed({
   get: () => (reelSet.value === null ? 'all' : String(reelSet.value)),
   set: value => (reelSet.value = value === 'all' ? null : Number(value)),
 })
+const reels = computed(() =>
+  (Object.keys(REEL_LABELS) as StageReelKind[]).map(reel => {
+    const scene = { kind: 'reel', reel, setNumber: reelSet.value, rosterEntryId: null } as const
+    const picked = stageReel(props.moments, scene)
+    return { scene, label: REEL_LABELS[reel], count: picked.length, seconds: reelSeconds(picked) }
+  }),
+)
 </script>
 
 <template>
-  <section class="library" aria-label="可播出的內容">
-    <div class="library__head">
-      <UiTabs v-model="tabModel" variant="line" :options="TABS" aria-label="內容分類" />
-      <template v-if="tab === 'rallies'">
-        <UiTabs
-          v-if="setTabs.length"
-          v-model="rallySet"
-          class="library__sets"
-          variant="line"
-          as="filter"
-          :options="setTabs"
-          aria-label="局"
-        />
-        <p v-if="teams" class="library__kits">
-          <i class="home" />{{ teams.home.name }}<i class="away" />{{ teams.away.name }}
-        </p>
-        <UiButton v-if="playable.length" variant="secondary" @click="emit('latest')"
-          >最新回合</UiButton
-        >
-      </template>
-      <UiTabs
-        v-else-if="tab === 'reels'"
-        v-model="reelModel"
-        class="library__sets"
-        variant="line"
-        as="filter"
-        :options="reelTabs"
-        aria-label="局"
-      />
-    </div>
-
-    <div class="library__pane">
-      <div v-if="tab === 'boards'" class="boards">
-        <DirectorCue
-          v-for="(item, index) in boards"
-          :key="item.label"
-          :label="item.label"
-          :detail="item.detail"
-          :hint="String(index + 1)"
-          :state="cueState(item.scene)"
-          :disabled="item.empty"
-          @click="pick(item.scene)"
-        />
+  <section class="library" aria-label="可播出的影片">
+    <UiTabs v-model="tab" variant="line" :options="TABS" aria-label="影片種類" />
+    <template v-if="tab === 'rallies'">
+      <div v-if="sheets.length" class="library__pick">
+        <UiTabs v-model="set" as="filter" fill :options="sets" aria-label="哪一局" />
+        <UiSelect v-model="filter" :options="STORY_FILTERS" aria-label="哪種球" />
       </div>
-      <template v-else-if="tab === 'rallies'">
-        <Scoresheet
-          v-if="sheet"
-          :points="sheet.points"
-          :enabled="enabled"
+      <div class="library__list">
+        <WatchRallyList
+          v-if="listed.length"
+          :stories="listed"
+          :names="names"
+          :reasons="reasons"
+          :doubts="doubts"
+          :name-of="teamName"
+          :current="nextRally"
           :state="id => cueState({ kind: 'rally', rallyId: id })"
           @pick="pick({ kind: 'rally', rallyId: $event })"
         />
-        <UiState v-else compact title="還沒有回合" line="標好第一個回合後，會出現在這裡。" />
-      </template>
-      <template v-else-if="analytics">
-        <DirectorReels v-if="tab === 'reels'" :desk="desk" :moments="moments" :leaders="leaders" />
-        <DirectorSquads v-else :desk="desk" :match="match" :analytics="analytics" />
-      </template>
+        <UiState
+          v-else
+          compact
+          :title="sheets.length ? '這一局沒有這種球' : '還沒有回合'"
+          :line="sheets.length ? undefined : 'AI 找到第一球後，會出現在這裡。'"
+        />
+      </div>
+      <UiButton
+        v-if="playable.length"
+        variant="secondary"
+        block
+        class="library__latest"
+        aria-keyshortcuts="l"
+        @click="emit('latest')"
+        >跳到最新一球</UiButton
+      >
+    </template>
+    <template v-else-if="tab === 'reels'">
+      <div v-if="sets.length > 1" class="library__pick one">
+        <UiTabs
+          v-model="reelOf"
+          as="filter"
+          fill
+          :options="[{ value: 'all', label: '全場' }, ...sets]"
+          aria-label="集錦取哪一局"
+        />
+      </div>
+      <div class="library__list reels">
+        <button
+          v-for="item in reels"
+          :key="item.scene.reel"
+          type="button"
+          :class="cueState(item.scene)"
+          :disabled="!item.count"
+          @click="pick(item.scene)"
+        >
+          <strong>{{ item.label }}</strong
+          ><i v-if="item.count">{{ cueWord(cueState(item.scene)) }}</i
+          ><span>{{ item.count ? `${item.count} 段 · ${item.seconds} 秒` : '還沒有' }}</span>
+        </button>
+      </div>
+    </template>
+    <div v-else class="library__list">
+      <DirectorPlayers
+        v-if="analytics"
+        :desk="desk"
+        :match="match"
+        :analytics="analytics"
+        :moments="moments"
+      />
       <UiState
         v-else-if="failed"
         kind="error"
         compact
-        title="球員和精彩資料載入失敗"
+        title="球員載入失敗"
         line="會自動再試，也可以現在重試。"
         @retry="emit('retry')"
       />
-      <UiSkeleton v-else shape="rows" :count="4" />
+      <UiSkeleton v-else :count="6" row="56px" />
     </div>
   </section>
 </template>
 
 <style scoped>
 .library {
-  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  border-right: 1px solid var(--line);
 }
-.library__head {
-  height: var(--tap-lg);
+.library > :first-child {
   flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--s4);
+  /* The words of the tabs, the picks and the lines below start at the same place. */
+  padding: 0 2px;
   border-bottom: 1px solid var(--line);
 }
-.library__head > :first-child {
+.library__pick {
   flex: none;
-}
-.library__sets {
-  flex: 0 1 auto;
-  padding-left: var(--s4);
-  border-left: 1px solid var(--line);
-}
-.library__sets :deep(.ui-tabs__trigger) {
-  font-size: var(--text-md);
-}
-.library__kits {
-  min-width: 0;
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  align-items: stretch;
   gap: var(--s2);
-  margin: 0 0 0 auto;
-  overflow: hidden;
-  color: var(--text-2);
+  padding: var(--s3) var(--s4);
+}
+.library__pick :deep(.ui-tabs__list) {
+  height: 40px;
+  box-sizing: border-box;
+}
+.library__pick :deep(.ui-select__trigger),
+.library__pick > :deep(button) {
+  width: 100%;
+  height: 40px;
+  min-height: 40px;
+  box-sizing: border-box;
+  border-radius: var(--r2);
   font-size: var(--text-sm);
-  white-space: nowrap;
 }
-.library__kits i {
-  width: 14px;
-  height: 3px;
-  flex: none;
-  margin-left: var(--s2);
-  background: var(--home);
+.library__pick.one {
+  grid-template-columns: 1fr;
 }
-.library__kits i.away {
-  background: var(--away);
+.library__pick :deep(.ui-tabs__trigger) {
+  min-height: 34px;
+  font-size: var(--text-sm);
 }
-.library__kits + :deep(.ui-button) {
-  flex: none;
-}
-.library__pane {
+.library__list {
+  position: relative;
   min-height: 0;
   flex: 1;
   overflow: hidden auto;
   overscroll-behavior: contain;
-  padding: var(--s3) 0;
-  contain: layout paint;
 }
-.boards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  grid-auto-rows: 64px;
+.library__list :deep(.players) {
+  padding: 0 var(--s4);
+}
+/*
+ * The score starts where the tabs start. A long name takes a second line instead of being cut; the
+ * height stays the same, so nothing jumps when the word under the mouse needs room.
+ */
+.library__list :deep(.rallies button) {
+  height: 48px;
+  grid-template-columns: 60px minmax(0, 1fr) auto;
   gap: var(--s2);
 }
-.boards :deep(.cue) {
-  padding: var(--s2) var(--s3);
+.library__list :deep(.rallies__score b) {
+  text-align: left;
 }
-@media (max-width: 960px) {
-  .library__kits {
-    display: none;
+.library__list :deep(.rallies__copy strong) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  text-wrap: balance;
+  word-break: keep-all;
+}
+@media (max-width: 1180px) {
+  .library__list :deep(.rallies button) {
+    grid-template-columns: 50px minmax(0, 1fr) auto;
   }
-  .library__head > :deep(.ui-button) {
-    margin-left: auto;
+  .library__list :deep(.rallies__word) {
+    padding: 1px 3px;
   }
+}
+.library__latest {
+  flex: none;
+  border-radius: 0;
+}
+.reels button {
+  --mark: var(--text);
+  width: 100%;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: 0 var(--s4);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.reels strong {
+  font-weight: var(--weight-strong);
+}
+.reels i {
+  padding: 1px 8px;
+  background: var(--mark);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-style: normal;
+  font-weight: var(--weight-strong);
+  opacity: 0;
+  white-space: nowrap;
+}
+.reels .next i,
+.reels .air i,
+.reels button:hover i,
+.reels button:focus-visible i {
+  opacity: 1;
+}
+.reels .air i {
+  color: #fff;
+}
+.reels span {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.reels button:hover:not(:disabled, .next, .air) {
+  background: #ffffff0d;
+}
+.reels button:disabled {
+  color: var(--text-2);
+  cursor: default;
+}
+.reels button.next {
+  --mark: var(--next);
+  background: color-mix(in srgb, var(--next) 24%, transparent);
+}
+.reels button.air {
+  --mark: var(--onair);
+  background: color-mix(in srgb, var(--onair) 34%, transparent);
 }
 </style>

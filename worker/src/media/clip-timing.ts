@@ -246,6 +246,8 @@ export function buildCanonicalClipFfmpegArgs(
     'sourceStartFrame' | 'sourceEndFrameExclusive' | 'sourceStartOffsetUs' | 'durationUs'
   >,
   sourceKind: 'file' | 'concat' = 'file',
+  /** The transfer label of the source. */
+  transfer: string | null = null,
 ): string[] {
   const seconds = (value: bigint) => {
     if (value < 0n || value > 3_600_000_000n)
@@ -264,7 +266,11 @@ export function buildCanonicalClipFfmpegArgs(
     '-map',
     '0:a?',
     '-vf',
-    `trim=start_frame=${selection.sourceStartFrame}:end_frame=${selection.sourceEndFrameExclusive},setpts=PTS-STARTPTS`,
+    // Equal or swapped times in the film are moved apart; the encoder would mix up the frames.
+    `trim=start_frame=${selection.sourceStartFrame}:end_frame=${selection.sourceEndFrameExclusive},setpts='if(isnan(PREV_OUTPTS),0,max(PTS-STARTPTS,PREV_OUTPTS+1))'${
+      // Cameras of Sony label the same curve as xvYCC, and Safari then shows a black picture.
+      transfer === 'iec61966-2-4' ? ',setparams=color_trc=bt709' : ''
+    }`,
     '-af',
     `atrim=start=${seconds(selection.sourceStartOffsetUs)}:duration=${seconds(selection.durationUs)},asetpts=PTS-STARTPTS`,
     '-c:v',
@@ -275,6 +281,10 @@ export function buildCanonicalClipFfmpegArgs(
     'yuv420p',
     '-fps_mode',
     'passthrough',
+    // Keep the clock of the recording: rounding it to the frame rate can put two frames of a live
+    // stream with uneven times on the same moment.
+    '-enc_time_base:v',
+    'demux',
     '-c:a',
     'aac',
     '-movflags',
@@ -331,11 +341,14 @@ export function parseCanonicalClipProbe(
         throw new Error(`canonical output frame ${index} has invalid duration`)
       }
     }
-    const durationPts =
+    let durationPts =
       nextPts === undefined
         ? (packetDuration ??
           (parsed.streamEndPtsExclusive === undefined ? 0n : parsed.streamEndPtsExclusive - pts))
         : nextPts - pts
+    // With a variable frame rate the stream can end right where its last frame starts.
+    if (nextPts === undefined && packetDuration === undefined && durationPts <= 0n && index > 0)
+      durationPts = pts - framePts[index - 1]!
     if (durationPts <= 0n) throw new Error(`canonical output frame ${index} has invalid timing`)
     if (
       nextPts === undefined &&

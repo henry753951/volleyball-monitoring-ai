@@ -94,8 +94,8 @@ describe('segment management service', () => {
 
     context.service.requestDelete()
     expect(context.confirmation.current.value?.id).toBe('rally-delete')
-    expect(context.confirmation.current.value?.confirmLabel).toBe('刪除整個片段')
-    expect(context.confirmation.current.value?.secondaryLabel).toBe('刪除分析，保留 Keypoint')
+    expect(context.confirmation.current.value?.confirmLabel).toBe('整球刪掉')
+    expect(context.confirmation.current.value?.secondaryLabel).toBe('只刪分析')
     await context.confirmation.confirm()
 
     expect(context.coach.deleteRally).toHaveBeenCalledWith('rally-1')
@@ -109,7 +109,7 @@ describe('segment management service', () => {
 
     context.service.requestDelete()
     expect(context.confirmation.current.value?.id).toBe('rally-delete')
-    expect(context.confirmation.current.value?.title).toBe('刪除片段內容')
+    expect(context.confirmation.current.value?.title).toBe('刪除這球')
     expect(context.confirmation.current.value?.secondaryLabel).toBeUndefined()
     await context.confirmation.confirm()
 
@@ -135,8 +135,8 @@ describe('segment management service', () => {
     context.service.requestDelete()
     await context.confirmation.secondary()
     expect(context.confirmation.current.value?.id).toBe('rally-analysis-delete')
-    expect(context.confirmation.current.value?.title).toBe('刪除分析並保留標記')
-    expect(context.confirmation.current.value?.message).toContain('人工球種')
+    expect(context.confirmation.current.value?.title).toBe('只刪這球的分析')
+    expect(context.confirmation.current.value?.message).toContain('人工標的擊球')
     await context.confirmation.confirm()
 
     expect(context.coach.deleteRallyAnalysis).toHaveBeenCalledWith('rally-1')
@@ -184,7 +184,7 @@ describe('segment management service', () => {
 
     context.service.requestBatchAnalysisReset(rallies as never)
     expect(context.confirmation.current.value?.id).toBe('rally-analysis-batch-reset')
-    expect(context.confirmation.current.value?.confirmLabel).toBe('刪除 2 個分析')
+    expect(context.confirmation.current.value?.confirmLabel).toBe('清掉 2 球')
     await context.confirmation.confirm()
 
     expect(context.coach.deleteRallyAnalysis).toHaveBeenNthCalledWith(1, 'rally-1')

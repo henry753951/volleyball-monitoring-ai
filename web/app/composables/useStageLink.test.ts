@@ -77,6 +77,9 @@ describe('useStageLink', () => {
     expect(director.link.air.value.scene).toEqual({ kind: 'live' })
     expect(director.link.cue.value.scene).toEqual(rally)
 
+    expect(director.link.air.value.done).toBeNull()
+    stage.link.report({ kind: 'live' }, rally)
+    expect(director.link.air.value.done).toEqual(rally)
     // A reload of either side must not play the replay again.
     stage.view.unmount()
     expect(open('stage').link.cue.value.scene).toEqual({ kind: 'live' })

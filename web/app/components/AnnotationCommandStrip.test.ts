@@ -89,8 +89,8 @@ describe('AnnotationCommandStrip', () => {
 
   it('changes the Z label from start to end for an open boundary draft', () => {
     const { wrapper } = mountStrip({ props: { serviceMode: 'end' } })
-    expect(wrapper.findAll('button')[0]?.text()).toContain('結束片段')
-    expect(wrapper.findAll('button')[0]?.attributes('title')).toBe('結束片段')
+    expect(wrapper.findAll('button')[0]?.text()).toContain('這球結束')
+    expect(wrapper.findAll('button')[0]?.attributes('title')).toBe('這球結束')
   })
 
   it('names the teams currently occupying each court side', () => {

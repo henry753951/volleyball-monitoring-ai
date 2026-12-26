@@ -1,6 +1,7 @@
 import {
   createMatchSetup,
   swapCourtSides,
+  swapStartingSides,
   updateMatchRoster,
   updateMatchClipPolicy,
   startNextSet,
@@ -35,6 +36,7 @@ import {
   ProcessingStateType,
 } from './types.js'
 import { requestMediaSourceStop } from '../media/media-source-work.js'
+import { setMatchKits } from '../services/match-kits.js'
 import { requestMatchDeletion } from '../services/match-administration.js'
 
 async function operational<T>(work: () => Promise<T>): Promise<T> {
@@ -108,6 +110,23 @@ builder.mutationType({
         return { ...stopped, livePresentationAnchors: [] }
       },
       type: CaptureSessionType,
+    }),
+    setMatchKits: t.field({
+      args: {
+        matchId: t.arg.id({ required: true }),
+        /** Without teams the colours are read from the shirts again. */
+        teamIds: t.arg.idList({ required: true }),
+        colors: t.arg.stringList({ required: true }),
+        read: t.arg.boolean({ required: true }),
+      },
+      nullable: true,
+      resolve: (_root, args, context) => setMatchKits(db, requireIdentity(context), args),
+      type: 'JSON',
+    }),
+    swapStartingSides: t.field({
+      args: { matchId: t.arg.id({ required: true }) },
+      resolve: (_root, args, context) => swapStartingSides(requireIdentity(context), args.matchId),
+      type: MatchType,
     }),
     swapCourtSides: t.field({
       args: { input: t.arg({ required: true, type: SwapCourtSidesInputType }) },

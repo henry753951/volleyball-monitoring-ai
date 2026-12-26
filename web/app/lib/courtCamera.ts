@@ -13,6 +13,8 @@ export interface CourtCamera {
   screenY: number
   /** How bright the court is drawn. */
   light: number
+  /** The place in the middle of the picture; the middle of the court without it. */
+  look?: { x: number; y: number }
 }
 export interface Spot {
   x: number
@@ -32,32 +34,17 @@ export const HALF_WIDTH = 4.5
 export const NET_TOP = 2.43
 export const NET_BOTTOM = 1.43
 
-export type CourtViewName = 'intro' | 'board' | 'player'
-export const COURT_CAMERAS: Record<CourtViewName, CourtCamera> = {
-  intro: { turn: -13, height: 17, distance: 21, screenX: 960, screenY: 830, light: 1 },
-  board: { turn: -13, height: 34, distance: 15, screenX: 960, screenY: 900, light: 0.1 },
-  player: { turn: -24, height: 27, distance: 27.5, screenX: 1255, screenY: 640, light: 1 },
-}
-
-export function mixCameras(from: CourtCamera, to: CourtCamera, at: number): CourtCamera {
-  const mix = (key: keyof CourtCamera) => from[key] + (to[key] - from[key]) * at
-  return {
-    turn: mix('turn'),
-    height: mix('height'),
-    distance: mix('distance'),
-    screenX: mix('screenX'),
-    screenY: mix('screenY'),
-    light: mix('light'),
-  }
-}
-
 /** Null for a place behind the camera. */
 export function projector(camera: CourtCamera) {
   const turn = (camera.turn * Math.PI) / 180
   const height = (camera.height * Math.PI) / 180
   const [sinTurn, cosTurn] = [Math.sin(turn), Math.cos(turn)]
   const [sinHeight, cosHeight] = [Math.sin(height), Math.cos(height)]
-  return ({ x, y, z = 0 }: Spot): Projected | null => {
+  const look = camera.look ?? { x: 0, y: 0 }
+  return (spot: Spot): Projected | null => {
+    const x = spot.x - look.x
+    const y = spot.y - look.y
+    const z = spot.z ?? 0
     const depth =
       camera.distance - x * sinTurn * cosHeight + y * cosTurn * cosHeight - z * sinHeight
     if (depth < 0.5) return null

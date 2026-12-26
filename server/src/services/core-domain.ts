@@ -4,7 +4,7 @@ import type { Match, MatchSet, Prisma, Team, MatchStatus } from '@volleyball-mon
 import type { AuthenticatedUser } from '../graphql/context.js'
 import { domainError } from '../graphql/errors.js'
 import { segmentStartCaptureTimeUs } from '../domain/rally-display-order.js'
-import { projectCanonicalMatch } from './canonical-match-projection.js'
+import { POINT_BY_HAND, projectCanonicalMatch } from './canonical-match-projection.js'
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
@@ -333,6 +333,70 @@ export async function updateMatchClipPolicy(
 /** From now on set ends and side changes of this match belong to people only. */
 const layoutTakenOver = (tx: Prisma.TransactionClient, matchId: string) =>
   tx.match.update({ where: { id: matchId }, data: { layoutByHumanAt: new Date() } })
+
+/**
+ * The teams stood the other way round from the start. While nothing else was decided by a person,
+ * only the starting order turns, and the AI goes on finding the side changes. False when a person
+ * has already decided something that this would turn too.
+ */
+async function swapOpening(tx: Prisma.TransactionClient, matchId: string) {
+  const [match, markers, sets, points] = await Promise.all([
+    tx.match.findUniqueOrThrow({ where: { id: matchId }, select: { layoutByHumanAt: true } }),
+    tx.courtSideSwapMarker.findMany({ where: { matchId } }),
+    tx.matchSet.count({ where: { matchId, winnerAutomatic: false, winningTeamId: { not: null } } }),
+    tx.rally.count({
+      where: {
+        matchId,
+        voidedAt: null,
+        OR: [
+          { scoringTeamId: { not: null } },
+          { activeSubmission: { is: { scoringTeamId: { not: null } } } },
+          { activeSubmission: { is: { autoScoringBasis: POINT_BY_HAND } } },
+        ],
+      },
+    }),
+  ])
+  if (match.layoutByHumanAt || sets || points || markers.some(marker => !marker.automatic))
+    return false
+  const turned = (row: { leftTeamId: string; rightTeamId: string }) => ({
+    leftTeamId: row.rightTeamId,
+    rightTeamId: row.leftTeamId,
+  })
+  for (const row of await tx.courtSideAssignment.findMany({ where: { set: { matchId } } }))
+    await tx.courtSideAssignment.update({ where: { id: row.id }, data: turned(row) })
+  for (const row of markers)
+    await tx.courtSideSwapMarker.update({ where: { id: row.id }, data: turned(row) })
+  // The automation looks again at rallies that changed.
+  await tx.rally.updateMany({ where: { matchId }, data: { updatedAt: new Date() } })
+  return true
+}
+
+/** Which team begins on the left, before or after the first rally was found. */
+export async function swapStartingSides(actor: AuthenticatedUser, matchId: string): Promise<Match> {
+  requireSetupRole(actor)
+  requireUuid(matchId, 'matchId')
+  return db.$transaction(async tx => {
+    await tx.$queryRaw<Array<{ locked: string }>>`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`court-side-match:${matchId}`}, 0))::text AS locked
+    `
+    const match = await tx.match.findFirst({
+      where: {
+        deletionRequestedAt: null,
+        id: matchId,
+        ...(actor.role === UserRole.ADMIN
+          ? {}
+          : { members: { some: { role: UserRole.OPERATOR, userId: actor.id } } }),
+      },
+    })
+    if (!match) domainError('Match was not found', 'NOT_FOUND')
+    if (!(await swapOpening(tx, matchId)))
+      domainError(
+        '已經有人改過得分或換場。請在標記頁選那一球，再按「從這球起左右對調」。',
+        'BAD_USER_INPUT',
+      )
+    return match
+  })
+}
 
 export async function startNextSet(
   actor: AuthenticatedUser,
@@ -797,6 +861,12 @@ export async function swapCourtSides(
     ) {
       domainError('Court-side assignment changed; refresh before swapping again', 'BAD_USER_INPUT')
     }
+
+    if (
+      projection.orderedSegmentIds[0] === selectedRally.id &&
+      (await swapOpening(tx, matchSet.matchId))
+    )
+      return tx.matchSet.findUniqueOrThrow({ where: { id: matchSet.id } })
 
     await layoutTakenOver(tx, matchSet.matchId)
     const existingMarker = courtSideBoundaries.find(

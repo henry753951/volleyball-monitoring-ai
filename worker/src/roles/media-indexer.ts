@@ -13,6 +13,7 @@ import {
   type ActiveCaptureDirectory,
   type IngestQueue,
 } from '../media/indexer-runtime.js'
+import { recoverCapturePieces, takeInPiece, type PieceLedger } from '../media/piece-recovery.js'
 
 export {
   MEDIA_INGEST_QUEUE,
@@ -32,6 +33,7 @@ export {
 const RETENTION_SECONDS = 1_209_600
 const DELETE_AFTER_SECONDS = 604_800
 const LOCAL_INGEST_CONCURRENCY = 4
+const RECOVERY_INTERVAL_MS = 60_000
 
 export const mediaIngestQueueOptions = Object.freeze({
   policy: 'key_strict_fifo' as const,
@@ -76,6 +78,18 @@ const DETERMINISTIC_ARTIFACT_CODES = new Set([
   'OUTPUT_TOO_LARGE',
   'INVALID_BOX',
   'INVALID_LAYOUT',
+])
+
+/**
+ * Worth trying again, but about the piece itself: once the retries are used up it is given up.
+ * Everything else (storage, database, the worker going away) says nothing about the piece.
+ */
+const PIECE_CODES_AFTER_RETRIES = new Map([
+  [
+    'FfprobeError',
+    new Set(['NONZERO_EXIT', 'TIMEOUT', 'OUTPUT_TOO_LARGE', 'INVALID_JSON', 'INVALID_PROBE']),
+  ],
+  ['PrismaIngestRepositoryError', new Set(['RESERVATION_CONFLICT', 'TIMELINE_CONFLICT'])],
 ])
 
 export class PermanentMediaIngestError extends Error {
@@ -149,6 +163,18 @@ function shouldRetryFinalizedMedia(
   )
 }
 
+function isPieceFailureAfterRetries(
+  error: unknown,
+  job: JobWithMetadata<MediaIngestEnvelope>,
+): boolean {
+  return (
+    error instanceof Error &&
+    'code' in error &&
+    job.retryCount >= job.retryLimit &&
+    PIECE_CODES_AFTER_RETRIES.get(error.name)?.has(String(error.code)) === true
+  )
+}
+
 type PermanentMediaIngestOutput = {
   code?: PermanentMediaIngestCode
   causeCode?: string
@@ -165,7 +191,9 @@ export async function processMediaIngestJobs(
     await processJob(envelope, job.signal)
     return [{ id: job.id, status: 'completed' }]
   } catch (error) {
-    const code = permanentCode(error)
+    const code =
+      permanentCode(error) ??
+      (isPieceFailureAfterRetries(error, job) ? ('PERMANENT_FAILURE' as const) : null)
     if (code) {
       // A recorder file can look structurally incomplete while its final bytes
       // are still becoming visible on a shared volume. Retry those probe
@@ -187,14 +215,11 @@ export async function processMediaIngestJobs(
 
 type PermanentMediaIngestResult = JobResult<PermanentMediaIngestOutput>
 
-type QuarantineSuccessors = (captureSessionId: string) => Promise<void>
-
 export async function quarantinePermanentMediaFailures(
   jobs: Pick<JobWithMetadata<MediaIngestEnvelope>, 'id' | 'data'>[],
   results: PermanentMediaIngestResult[],
   sendDeadLetter: (id: string, data: Record<string, unknown>) => Promise<unknown>,
   recordFailure: RecordPermanentMediaIngestFailure,
-  quarantineSuccessors: QuarantineSuccessors = async () => undefined,
 ): Promise<PermanentMediaIngestResult[]> {
   const jobsById = new Map(jobs.map(job => [job.id, job]))
   return Promise.all(
@@ -215,110 +240,12 @@ export async function quarantinePermanentMediaFailures(
           code: result.output?.causeCode ?? result.output?.code ?? 'PERMANENT_FAILURE',
           sourceJobId: job.id,
         })
-        await quarantineSuccessors(parsed.data.captureSessionId)
       }
-      // Preserve the terminal failure in key_strict_fifo, but cancel queued
-      // successors for this key. Leaving them in CREATED makes pg-boss select
-      // the oldest quarantined successor repeatedly; activating it conflicts
-      // with the failed-key sentinel and can starve unrelated capture keys.
-      return result
+      // The failure is on record, so the job itself is done. A failed job would
+      // hold up every later piece of the film in key_strict_fifo.
+      return { ...result, status: 'completed' as const }
     }),
   )
-}
-
-type QuarantineBoss = Pick<PgBoss, 'cancel' | 'findJobs'>
-
-export async function quarantineBlockedCaptureJobs(
-  boss: QuarantineBoss,
-  captureSessionId: string,
-): Promise<number> {
-  const queued = await boss.findJobs<MediaIngestEnvelope>(MEDIA_INGEST_QUEUE, {
-    key: captureSessionId,
-    queued: true,
-  })
-  if (queued.length === 0) return 0
-  await boss.cancel(
-    MEDIA_INGEST_QUEUE,
-    queued.map(job => job.id),
-  )
-  return queued.length
-}
-
-export async function quarantineFailedIngestGroups(boss: QuarantineBoss): Promise<number> {
-  const jobs = await boss.findJobs<MediaIngestEnvelope>(MEDIA_INGEST_QUEUE)
-  const failedCaptureIds = new Set(
-    jobs
-      .filter(job => job.state === 'failed' && job.singletonKey)
-      .map(job => job.singletonKey as string),
-  )
-  let cancelled = 0
-  for (const captureSessionId of failedCaptureIds) {
-    cancelled += await quarantineBlockedCaptureJobs(boss, captureSessionId)
-  }
-  return cancelled
-}
-
-function failureFromDeadLetter(value: unknown): PermanentMediaIngestFailure | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const data = value as Record<string, unknown>
-  const parsed = MediaIngestEnvelope.safeParse({
-    schemaVersion: data.schemaVersion,
-    jobType: data.jobType,
-    captureSessionId: data.captureSessionId,
-    candidate: data.candidate,
-    sourceOrder: data.sourceOrder,
-    epochCandidateId: data.epochCandidateId,
-    sourceRestart: data.sourceRestart,
-    timestampDiscontinuity: data.timestampDiscontinuity,
-    explicitGapBeforeUs: data.explicitGapBeforeUs,
-  })
-  const failure = data.permanentFailure
-  const code =
-    failure && typeof failure === 'object' && !Array.isArray(failure)
-      ? (failure as Record<string, unknown>).code
-      : null
-  const causeCode =
-    failure && typeof failure === 'object' && !Array.isArray(failure)
-      ? (failure as Record<string, unknown>).causeCode
-      : null
-  if (
-    !parsed.success ||
-    data.sourceJobId !== parsed.data.epochCandidateId ||
-    !['INVALID_JOB', 'PERMANENT_FAILURE'].includes(String(code))
-  )
-    return null
-  return {
-    captureSessionId: parsed.data.captureSessionId,
-    code:
-      typeof causeCode === 'string' && /^[A-Z0-9_]{1,120}$/.test(causeCode)
-        ? causeCode
-        : (code as PermanentMediaIngestCode),
-    sourceJobId: parsed.data.epochCandidateId,
-  }
-}
-
-type DeadLetterBoss = Pick<PgBoss, 'findJobs'>
-
-export async function reconcilePermanentMediaFailures(
-  boss: DeadLetterBoss,
-  deadLetter: string,
-  recordFailure: RecordPermanentMediaIngestFailure,
-  quarantineSuccessors: QuarantineSuccessors = async () => undefined,
-): Promise<number> {
-  const jobs = await boss.findJobs<Record<string, unknown>>(deadLetter)
-  const captureSessionIds = new Set<string>()
-  let recorded = 0
-  for (const job of jobs) {
-    const failure = failureFromDeadLetter(job.data)
-    if (!failure) continue
-    await recordFailure(failure)
-    captureSessionIds.add(failure.captureSessionId)
-    recorded += 1
-  }
-  for (const captureSessionId of captureSessionIds) {
-    await quarantineSuccessors(captureSessionId)
-  }
-  return recorded
 }
 
 type IngestGroupBoss = Pick<PgBoss, 'findJobs' | 'update'>
@@ -362,6 +289,13 @@ function queueMatches(persisted: QueueResult): boolean {
   )
 }
 
+export type PieceKeeping = {
+  ledger: PieceLedger
+  spoolRoot: string
+  recoveryIntervalMs?: number
+  log?: (message: string) => void
+}
+
 export type PgBossMediaRuntime = {
   boss: PgBoss
   start(): Promise<void>
@@ -372,10 +306,82 @@ export type PgBossMediaRuntime = {
 export function createPgBossMediaRuntime(
   connectionString: string,
   processJob: (envelope: MediaIngestEnvelope, signal: AbortSignal) => Promise<void>,
-  recordFailure: RecordPermanentMediaIngestFailure = async () => undefined,
+  keeping?: PieceKeeping,
 ): PgBossMediaRuntime {
   const boss = new PgBoss({ connectionString, max: 4, useListenNotify: true })
   const deadLetter = mediaIngestQueueOptions.deadLetter
+  let recoveryTimer: ReturnType<typeof setInterval> | undefined
+  let recovery: Promise<void> | undefined
+  const held = new Set<string>()
+
+  const enqueue = (envelopeValue: MediaIngestEnvelope) => {
+    const envelope = MediaIngestEnvelope.parse(envelopeValue)
+    return boss.send(MEDIA_INGEST_QUEUE, envelope, {
+      singletonKey: envelope.captureSessionId,
+      group: { id: envelope.captureSessionId },
+      id: envelope.epochCandidateId,
+    })
+  }
+  /**
+   * While a piece waits for its next try, pg-boss keeps picking the oldest later piece of the same
+   * film, may not start it, and so never gets to the other films. Those pieces are cancelled for
+   * that time. Should the worker go away meanwhile, the recovery resumes them.
+   */
+  const holdBack = async (captureSessionId: string) => {
+    held.add(captureSessionId)
+    const queued = await boss.findJobs(MEDIA_INGEST_QUEUE, { key: captureSessionId, queued: true })
+    const later = queued.filter(job => job.state === 'created').map(job => job.id)
+    if (later.length > 0) await boss.cancel(MEDIA_INGEST_QUEUE, later)
+  }
+  const letGo = async (captureSessionId: string) => {
+    if (!held.delete(captureSessionId)) return
+    const jobs = await boss.findJobs(MEDIA_INGEST_QUEUE, { key: captureSessionId })
+    const later = jobs.filter(job => job.state === 'cancelled').map(job => job.id)
+    if (later.length > 0) await boss.resume(MEDIA_INGEST_QUEUE, later)
+  }
+  const unlessQueueFails = (step: Promise<void>) =>
+    step.catch(error =>
+      keeping?.log?.(`media-ingest queue step failed: ${safeCauseCode(error) ?? 'UNKNOWN'}`),
+    )
+  const runJob = (envelope: MediaIngestEnvelope, signal: AbortSignal) =>
+    keeping
+      ? takeInPiece(envelope, {
+          ledger: keeping.ledger,
+          spoolRoot: keeping.spoolRoot,
+          ingest: piece => processJob(piece, signal),
+        })
+      : processJob(envelope, signal)
+  const recordFailure: RecordPermanentMediaIngestFailure = async failure =>
+    keeping?.ledger.giveUp(failure)
+
+  /** One film that cannot be looked after must not keep the others, or the worker, from going. */
+  const recover = async (workerStarting: boolean) => {
+    if (!keeping) return
+    const failed = (error: unknown) =>
+      keeping.log?.(`media-ingest recovery failed: ${safeCauseCode(error) ?? 'UNKNOWN'}`)
+    const captures = await keeping.ledger.unfinishedCaptures().catch(error => {
+      failed(error)
+      return []
+    })
+    for (const capture of captures) {
+      try {
+        const recovered = await recoverCapturePieces(
+          boss,
+          enqueue,
+          keeping.ledger,
+          keeping.spoolRoot,
+          capture,
+          { workerStarting },
+        )
+        if (recovered > 0)
+          keeping.log?.(
+            `media-ingest recovered capture=${capture.captureSessionId} pieces=${recovered}`,
+          )
+      } catch (error) {
+        failed(error)
+      }
+    }
+  }
 
   return {
     boss,
@@ -392,15 +398,7 @@ export function createPgBossMediaRuntime(
         if (!persisted || !queueMatches(persisted)) {
           throw new Error('Media ingest queue configuration conflicts with runtime policy.')
         }
-        await reconcilePermanentMediaFailures(
-          boss,
-          deadLetter,
-          recordFailure,
-          async captureSessionId => {
-            await quarantineBlockedCaptureJobs(boss, captureSessionId)
-          },
-        )
-        await quarantineFailedIngestGroups(boss)
+        await recover(true)
         await assignQueuedIngestGroups(boss)
 
         const workOptions = {
@@ -430,32 +428,41 @@ export function createPgBossMediaRuntime(
           MediaIngestEnvelope,
           JobResult<PermanentMediaIngestOutput>[],
           typeof workOptions
-        >(MEDIA_INGEST_QUEUE, workOptions, async jobs =>
-          quarantinePermanentMediaFailures(
-            jobs,
-            await processMediaIngestJobs(jobs, processJob),
-            (id, data) => boss.send(deadLetter, data, { singletonKey: id }),
-            recordFailure,
-            async captureSessionId => {
-              await quarantineBlockedCaptureJobs(boss, captureSessionId)
-            },
-          ),
-        )
+        >(MEDIA_INGEST_QUEUE, workOptions, async jobs => {
+          const captureSessionId = jobs[0]?.singletonKey ?? ''
+          try {
+            const results = await quarantinePermanentMediaFailures(
+              jobs,
+              await processMediaIngestJobs(jobs, runJob),
+              (id, data) => boss.send(deadLetter, data, { singletonKey: id }),
+              recordFailure,
+            )
+            await unlessQueueFails(letGo(captureSessionId))
+            return results
+          } catch (error) {
+            await unlessQueueFails(holdBack(captureSessionId))
+            throw error
+          }
+        })
+        recoveryTimer = setInterval(() => {
+          recovery ??= recover(false).finally(() => {
+            recovery = undefined
+          })
+        }, keeping?.recoveryIntervalMs ?? RECOVERY_INTERVAL_MS)
       } catch (error) {
         await boss.stop({ graceful: true }).catch(() => undefined)
         throw error
       }
     },
     async stop() {
+      clearInterval(recoveryTimer)
+      await recovery
       await boss.stop({ graceful: true })
     },
-    async send(envelopeValue) {
-      const envelope = MediaIngestEnvelope.parse(envelopeValue)
-      return boss.send(MEDIA_INGEST_QUEUE, envelope, {
-        singletonKey: envelope.captureSessionId,
-        group: { id: envelope.captureSessionId },
-        id: envelope.epochCandidateId,
-      })
+    async send(envelope) {
+      const id = await enqueue(envelope)
+      if (id && held.has(envelope.captureSessionId)) await boss.cancel(MEDIA_INGEST_QUEUE, id)
+      return id
     },
   }
 }

@@ -381,7 +381,7 @@ describe('media source process', () => {
   })
 
   it('keeps physical recording extents coarse without widening completion tolerance', () => {
-    expect(recordingExtentSeconds(youtubeOptions)).toBe(60)
+    expect(recordingExtentSeconds(youtubeOptions)).toBe(15)
     expect(recordingExtentSeconds({ ...youtubeOptions, recordingExtentSeconds: 120 })).toBe(120)
     expect(() => recordingExtentSeconds({ ...youtubeOptions, recordingExtentSeconds: 14 })).toThrow(
       'between 15 and 300 seconds',

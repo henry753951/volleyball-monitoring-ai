@@ -10,7 +10,8 @@ const isReplay = computed(() => page.value === 'replay')
 /** These pages fill the screen and scroll inside; the others are one long sheet. */
 const fills = computed(
   () =>
-    route.path === '/' || ['live', 'rallies', 'players', 'stats', 'replay'].includes(page.value),
+    ['/', '/control', '/matches/new'].includes(route.path) ||
+    ['live', 'players', 'stats', 'replay', 'setup'].includes(page.value),
 )
 const needsWidth = computed(() => isReplay.value || page.value === 'players')
 
@@ -35,7 +36,7 @@ onBeforeUnmount(() => clearTimeout(focusTimer))
 </script>
 
 <template>
-  <div class="coach-shell">
+  <div class="coach-shell surface-dark">
     <PwaInstallBanner />
     <LandscapeGuard v-if="needsWidth" />
     <MatchBar v-if="matchId" :match-id="matchId" />
@@ -43,7 +44,8 @@ onBeforeUnmount(() => clearTimeout(focusTimer))
       <NuxtLink to="/" class="home-bar__brand" aria-label="VollyAI 場次列表">VollyAI</NuxtLink>
       <div class="home-bar__actions">
         <ConnectionStatus />
-        <UiButton variant="ghost" href="/control" target="_blank" rel="noopener">控制台</UiButton>
+        <UiButton v-if="route.path === '/control'" variant="ghost" to="/">場次</UiButton>
+        <UiButton v-else variant="ghost" to="/control">控制台</UiButton>
         <AuthSessionButton />
       </div>
     </header>

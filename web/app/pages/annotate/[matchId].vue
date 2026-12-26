@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { useThrottleFn } from '@vueuse/core'
-import { Eye, EyeOff, LoaderCircle } from 'lucide-vue-next'
+import { useEventListener, useThrottleFn } from '@vueuse/core'
+import { Eye, EyeOff, Lock, ScanLine, LoaderCircle } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import {
-  type AnalysisFrameBBox,
   type AnnotationRallyProcessingUpdate,
   type BallEventValue,
 } from '@volleyball-monitoring/contracts'
@@ -33,17 +32,19 @@ import {
   type MediaAction,
 } from '~/utils/annotationHotkeys'
 import type { CanonicalFrameAnchor, PlaybackCursorInput } from '~/lib/mediaModel'
-import { createCoachDomainClient, type CoachRallyReplay } from '~/lib/coachDomain'
-import { provideIdentityAssignmentService } from '~/composables/useIdentityAssignmentService'
+import { createCoachDomainClient, type CoachRally, type CoachRallyReplay } from '~/lib/coachDomain'
 import {
   DEFAULT_TIMELINE_SCALE,
   formatTimelinePosition,
   readyAt,
   segmentAtCaptureTime,
+  segmentNearCaptureTime,
   type TimelineViewport,
 } from '~/lib/dvrTimeline'
 import { useAnnotationWorkstationViewState } from '~/composables/useAnnotationWorkstationViewState'
 import { capturePlaybackMode, clampLiveEdgeTarget } from '~/lib/mediaTimeline'
+import { liveCaptureId } from '~/utils/stagePresentation'
+import { scoreProgressText } from '~/utils/scoreProgress'
 import { decidePlaybackContinuation, nextPlayableRangeAfter } from '~/lib/playbackContinuation'
 import {
   bufferedSecondsAhead,
@@ -64,12 +65,6 @@ import {
   type CapturePollOutcome,
 } from '~/utils/annotationPolling'
 import {
-  replayEventFrame,
-  resolveEffectiveHitPosition,
-  resolveEventActorFromResult,
-  type OverlayBallOverride,
-} from '~/utils/volleyballOverlayRenderer'
-import {
   annotationWorkstationActionId,
   createAnnotationActionService,
 } from '~/services/annotation-workstation/annotation-action.service'
@@ -85,8 +80,6 @@ import { createWorkstationFeedbackService } from '~/services/annotation-workstat
 import { createWorkstationSelectionService } from '~/services/annotation-workstation/workstation-selection.service'
 import { createTransportActionService } from '~/services/annotation-workstation/transport-action.service'
 import { createCorrectionFlowService } from '~/services/annotation-workstation/correction-flow.service'
-import { createAnalysisRevisionService } from '~/services/annotation-workstation/analysis-revision.service'
-import { createIdentityAssignmentControllerService } from '~/services/annotation-workstation/identity-assignment-controller.service'
 import { createTimelineSelectionService } from '~/services/annotation-workstation/timeline-selection.service'
 import { createKeyPointEditingService } from '~/services/annotation-workstation/key-point-editing.service'
 import { createWorkstationConfirmationService } from '~/services/annotation-workstation/workstation-confirmation.service'
@@ -98,17 +91,12 @@ import { createSyncRecoveryService } from '~/services/annotation-workstation/syn
 import { createWorkstationPreferencesService } from '~/services/annotation-workstation/workstation-preferences.service'
 import { mergeRallyProcessingUpdate } from '~/services/annotation-workstation/processing-state.service'
 import { ballEventRepairNotice } from '~/utils/annotationBallEventRepairNotice'
-import { captureTimeForIdentityTrackFrame } from '~/utils/identityTrackNavigation'
-import {
-  resolveAnnotationRouteAnalysisPage,
-  resolveAnnotationRouteInspector,
-  resolveAnnotationRouteRally,
-} from '~/utils/annotationRouteSelection'
-import {
-  analysisBallMeasureLabel,
-  analysisContactSemantic,
-  analysisPathLabel,
-} from '~/utils/analysisContactPresentation'
+import { resolveAnnotationRouteRally } from '~/utils/annotationRouteSelection'
+import { inkOn } from '~/lib/shirtColors'
+import { hitColor } from '~/utils/hitColors'
+import { markedHits, seenPeople, type HitKind, type MarkedHit } from '~/utils/markedHits'
+import { pointReasons } from '~/utils/pointReason'
+import { rallyStories } from '~/utils/rallyStory'
 import {
   captureTimeInTimelineRanges,
   liveMediaBackend,
@@ -128,7 +116,6 @@ const publicEndpoints = usePublicEndpoints()
 const runtimeConfig = useRuntimeConfig()
 const core = createCoreDomainClient(createGraphQLTransport('/graphql'))
 const coachDomain = createCoachDomainClient(createGraphQLTransport('/graphql'))
-provideIdentityAssignmentService(coachDomain)
 const dvr = useAuthoritativeDvrWindow(media)
 const descriptor = computed(() => dvr.current.value)
 const { profile: mediaBufferProfile } = useMediaPlaybackPreferences()
@@ -146,7 +133,8 @@ const overlayPlayer = ref<{
   previewCaptureTimeIfBuffered: (targetCaptureTimeUs: string) => boolean
   previewPlayerMediaTime: (targetPlayerSeconds: number) => boolean
   overlayFrameCaptureTime: (frame: number) => string | null
-  seekOverlayFrameIfBuffered: (frame: number) => boolean
+  overlayFrameAt: (captureTimeUs: string) => number | null
+  nearestToBall: (frame: number) => number | null
   seekLiveEdge: () => boolean
 } | null>(null)
 const playing = ref(false)
@@ -173,6 +161,8 @@ const workstationActions = createWorkstationActionManager({ feedback: workstatio
 const workstationConfirmation = createWorkstationConfirmationService({
   feedback: workstationFeedback,
 })
+// Rallies the AI finds and changes from other people arrive here.
+useCoachSocket()
 const coach = useCoachMatchState(matchId, {
   refreshIntervalMs: 0,
   profile: 'annotation',
@@ -187,7 +177,6 @@ const workstationPreferences = createWorkstationPreferencesService({
   },
 })
 const annotationOverlayEnabled = workstationPreferences.overlayEnabled
-const analysisDownloadsEnabled = workstationPreferences.analysisDownloadsEnabled
 const annotationOverlayLayers = workstationPreferences.overlayLayers
 const keyPointEditing = createKeyPointEditingService({
   room: annotation,
@@ -256,6 +245,8 @@ const localDraftRallyId = computed(() =>
     : null,
 )
 const timelineDock = useTemplateRef<{
+  reveal: (captureTimeUs: string) => void
+  placeOfPoint: (id: string) => { x: number; y: number } | null
   focusRange: (
     startCaptureTimeUs: string,
     endCaptureTimeUs: string,
@@ -296,9 +287,6 @@ const timelineSelection = createTimelineSelectionService({
   seek: seekTimeline,
   focusSegment: segment =>
     timelineDock.value?.focusRange(segment.startCaptureTimeUs, segment.endCaptureTimeUs, null),
-  openAnalysis: () => {
-    inspectorTab.value = 'analysis'
-  },
 })
 const selectedTimelineItem = timelineSelection.selectedItem
 const selectedKeyPoint = computed(
@@ -359,11 +347,8 @@ const annotationScope = useTemplateRef<HTMLElement>('annotationScope')
 const videoStage = useTemplateRef<HTMLElement>('videoStage')
 const timelineScale = ref(DEFAULT_TIMELINE_SCALE)
 const hotkeyTarget = computed(() => (import.meta.client ? document.body : annotationScope.value))
-const captureDialogOpen = ref(false)
 const connectionDialogOpen = ref(false)
-const rosterDialogOpen = ref(false)
 const downloadDialogOpen = ref(false)
-const rallyScanDialogOpen = ref(false)
 const rallyScanClient = createRallyScanClient(createGraphQLTransport('/graphql'))
 const aiScan = ref<RallyScanState | null>(null)
 const aiFollow = computed(() =>
@@ -401,9 +386,9 @@ const correctionFlow = createCorrectionFlowService({
   selectedSubmissionId: () => selectedSubmittedRally.value?.submission.id ?? null,
   pendingTimelineMove: () => Boolean(pendingTimelineMove.value),
   selectedAnalysisRunId: () => editorSelectedAnalysisRunId.value,
-  loadedAnalysisRunId: () => analysisReview.loadedAnalysisRunId.value,
-  analysisDirtyCount: () => analysisReview.dirtyCount.value,
-  overlayContactCount: () => overlayEvents.value.length,
+  loadedAnalysisRunId: () => rallyReplay.value?.analysis?.id ?? null,
+  analysisDirtyCount: () => 0,
+  overlayContactCount: () => shownHits.value.length,
   annotationState: () => state.value,
   displayedCorrectionDraft: () => Boolean(displayedCorrectionDraft.value),
   correctionContactIds: () => correctionDraftContactIds.value,
@@ -444,28 +429,11 @@ const correctionFlow = createCorrectionFlowService({
 const correctionCreating = correctionFlow.creating
 const correctionSubmitting = correctionFlow.submitting
 const correctionCancelling = correctionFlow.cancelling
+const matchTitle = computed(() => (match.value ? matchDisplay(match.value).label : ''))
 const matchInspector = useTemplateRef<{ closePlacement: () => void }>('matchInspector')
-const inspectorTab = ref<'match' | 'mapping' | 'analysis'>('match')
 const pinnedRallyId = workstationSelection.explicitRallyId
 const currentOverlayFrame = ref(-1)
 const presentedFrameBaseline = shallowRef<PresentedFrameBaseline | null>(null)
-const displayFrameIndex = computed(
-  () =>
-    projectedPresentedFrameIndex(presentedFrameBaseline.value, observedCursor.value) ??
-    authoritativeAnchor.value?.capture_frame_index ??
-    '—',
-)
-const overlayVideoSize = shallowRef<{
-  width: number
-  height: number
-} | null>(null)
-const trackPopover = reactive({
-  open: false,
-  trackId: null as number | null,
-  x: 0,
-  y: 0,
-})
-const mappingRefreshToken = ref(0)
 // An explicit click is sticky. Cursor-derived selection is only a fallback when
 // the operator has not selected a segment themselves.
 const selectedRallyId = workstationSelection.activeRallyId
@@ -798,22 +766,6 @@ const ballEventActorOptions = computed(() => {
         left.playerName.localeCompare(right.playerName, undefined, { sensitivity: 'base' }),
     )
 })
-const selectedSideLeftSetWins = computed(
-  () =>
-    coach.data.value?.match.sets.filter(
-      set =>
-        set.status.toLowerCase() === 'finished' &&
-        set.winning_team_id === selectedSideLeftTeamId.value,
-    ).length ?? 0,
-)
-const selectedSideRightSetWins = computed(
-  () =>
-    coach.data.value?.match.sets.filter(
-      set =>
-        set.status.toLowerCase() === 'finished' &&
-        set.winning_team_id === selectedSideRightTeamId.value,
-    ).length ?? 0,
-)
 const canReopenLastSet = computed(() => {
   const sets = [...(coach.data.value?.match.sets ?? [])].sort(
     (left, right) => right.set_number - left.set_number,
@@ -883,7 +835,7 @@ const selectedSideSwapTarget = computed<SideSwapTarget | null>(() => {
       expectedRightTeamId: selectedDraft.right_team_id,
       displaySetNumber: selectedDraft.display_set_number,
       isDraft: true,
-      label: `第 ${displayOrdinalFor(selectedDraft.id)} 回合起`,
+      label: `第 ${displayOrdinalFor(selectedDraft.id)} 球起`,
       setId: selectedDraft.set_id,
     }
   }
@@ -899,7 +851,7 @@ const selectedSideSwapTarget = computed<SideSwapTarget | null>(() => {
       expectedRightTeamId: selectedRally.submission.right_team_id,
       displaySetNumber: selectedRally.display_set_number,
       isDraft: false,
-      label: `第 ${displayOrdinalFor(selectedRally.id)} 回合起`,
+      label: `第 ${displayOrdinalFor(selectedRally.id)} 球起`,
       setId: selectedRally.set_id,
     }
   }
@@ -912,7 +864,7 @@ const selectedSideSwapTarget = computed<SideSwapTarget | null>(() => {
       expectedRightTeamId: currentDraft.right_team_id,
       displaySetNumber: currentDraft.display_set_number,
       isDraft: true,
-      label: `第 ${displayOrdinalFor(currentDraft.id)} 回合起`,
+      label: `第 ${displayOrdinalFor(currentDraft.id)} 球起`,
       setId: currentDraft.set_id,
     }
   }
@@ -924,7 +876,7 @@ const selectedSideSwapTarget = computed<SideSwapTarget | null>(() => {
       expectedRightTeamId: rightTeamId.value,
       displaySetNumber: currentSet.value.set_number,
       isDraft: false,
-      label: `第 ${sideSwapEffectiveOrdinal.value} 回合起`,
+      label: `第 ${sideSwapEffectiveOrdinal.value} 球起`,
       setId: currentSet.value.id,
     }
   }
@@ -1015,415 +967,388 @@ const editorOverlayClipStart = computed(
 const editorMappingAvailable = computed(
   () => !selectedCorrectionDraft.value && mappingAvailable.value,
 )
-const editorMappingCompleted = computed(() =>
-  Boolean(selectedRally.value?.submission.analysis?.identity_mapping_completed),
-)
-const overlayReplay = shallowRef<CoachRallyReplay | null>(null)
-let overlayReplayGeneration = 0
-async function refreshOverlayReplay() {
-  const generation = ++overlayReplayGeneration
+const rallyReplay = shallowRef<CoachRallyReplay | null>(null)
+let replayGeneration = 0
+let openedByRoute: string | null = null
+let reading: Promise<void> = Promise.resolve()
+/** Done when the newest reading is done: one that was overtaken has shown nothing. */
+async function refreshReplay() {
+  let mine
+  reading = readReplay()
+  do {
+    mine = reading
+    await mine
+  } while (mine !== reading)
+}
+async function readReplay() {
+  const generation = ++replayGeneration
   const rallyId = selectedRallyId.value
   const analysisId = editorOverlayAnalysisRunId.value
-  if (!rallyId || !analysisId) {
-    overlayReplay.value = null
-    return
-  }
-  // Never keep the previous rally's track metadata visible while the new
-  // replay is loading. The selected rally's side projection remains available
-  // as the temporary label fallback below.
-  overlayReplay.value = null
+  // The names of another rally must not stay on the picture; its own may, until the new ones come.
+  if (!analysisId || rallyReplay.value?.rally.id !== rallyId) rallyReplay.value = null
+  if (!rallyId || !analysisId) return
   try {
     const replay = await coachDomain.rallyReplay(rallyId)
-    const replayAnalysisId = replay?.analysis?.id ?? null
-    if (generation === overlayReplayGeneration)
-      overlayReplay.value = replay && replayAnalysisId === analysisId ? replay : null
-  } catch {
-    if (generation === overlayReplayGeneration) overlayReplay.value = null
+    if (generation === replayGeneration)
+      rallyReplay.value = replay?.analysis?.id === analysisId ? replay : null
+  } catch (cause) {
+    console.warn('[rally replay]', cause)
   }
 }
-watch(
-  [selectedRallyId, editorOverlayAnalysisRunId],
-  () => {
-    void refreshOverlayReplay()
-  },
-  { immediate: true },
-)
-const overlayEvents = computed(() =>
-  annotationOverlayEnabled.value ? (overlayReplay.value?.analysis?.contact_events ?? []) : [],
-)
-const overlayTracks = computed(
-  () =>
-    overlayReplay.value?.analysis?.tracks.map(track => ({
-      trackId: track.track_id,
-      courtSide: track.court_side,
-      label: track.identity?.name ?? null,
-      gidLabel: track.global_identity?.label ?? null,
-      jerseyNumber: track.identity?.jersey_number ?? null,
-    })) ?? [],
-)
-const overlayIdentityLabels = computed(() =>
-  Object.fromEntries(
-    overlayTracks.value.flatMap(track => (track.label ? [[track.trackId, track.label]] : [])),
-  ),
-)
-const overlayTeamLabels = computed(() => ({
-  left:
-    overlayReplay.value?.rally.left_team.shortName ||
-    overlayReplay.value?.rally.left_team.name ||
-    selectedSideLeftTeam.value?.shortName ||
-    selectedSideLeftTeam.value?.name ||
-    '左隊',
-  right:
-    overlayReplay.value?.rally.right_team.shortName ||
-    overlayReplay.value?.rally.right_team.name ||
-    selectedSideRightTeam.value?.shortName ||
-    selectedSideRightTeam.value?.name ||
-    '右隊',
-}))
-const analysisReview = useAnalysisReview(editorSelectedAnalysisRunId)
+watch([selectedRallyId, editorOverlayAnalysisRunId], () => void refreshReplay(), {
+  immediate: true,
+})
 const confirmSecondaryLabel = computed(
   () => workstationConfirmation.current.value?.secondaryLabel ?? null,
 )
-const analysisOverlayActive = computed(() =>
-  Boolean(
-    annotationOverlayEnabled.value &&
-    editorSelectedAnalysisRunId.value &&
-    editorSelectedAnalysisRunId.value === editorOverlayAnalysisRunId.value &&
-    currentOverlayFrame.value >= 0,
-  ),
-)
-const currentBallOverride = computed(
-  () => analysisReview.ballCorrections.value.get(String(currentOverlayFrame.value)) ?? null,
-)
-const currentBallPosition = computed(() =>
-  currentBallOverride.value?.state === 'position' ? currentBallOverride.value.position : null,
-)
-const allBallCorrections = computed<Record<number, OverlayBallOverride>>(() =>
-  Object.fromEntries(
-    [...analysisReview.ballCorrections.value].map(([frame, correction]) => [
-      Number(frame),
-      correction,
-    ]),
-  ),
-)
-const currentActionCorrections = computed<Record<number, string>>(() => {
-  const values: Record<number, string> = {}
-  const prefix = `${currentOverlayFrame.value}:`
-  for (const [key, action] of analysisReview.actionCorrections.value)
-    if (key.startsWith(prefix)) values[Number(key.slice(prefix.length))] = action
-  return values
+
+/* The hits of the rally that is open: the dots on the timeline, the picture and the window. */
+useMatchKits(matchId)
+useShirtColors(() => coach.data.value?.match ?? null)
+const sideColors = computed(() => {
+  const homeIsLeft =
+    (rallyReplay.value?.rally.left_team.id ?? selectedSideLeftTeamId.value) ===
+    coach.data.value?.match.teams[0]?.id
+  const { home, away } = matchKits.value
+  return homeIsLeft ? { left: home, right: away } : { left: away, right: home }
 })
-const allPlayerBBoxCorrections = computed<Record<number, Record<number, AnalysisFrameBBox>>>(() => {
-  const values: Record<number, Record<number, AnalysisFrameBBox>> = {}
-  for (const [key, bbox] of analysisReview.playerBBoxCorrections.value) {
-    const [frameText, trackText] = key.split(':')
-    const frame = Number(frameText)
-    const track = Number(trackText)
-    values[frame] = { ...values[frame], [track]: bbox }
+const hitTeams = computed(() => {
+  const team = (side: 'left' | 'right') => {
+    const own =
+      rallyReplay.value?.rally[`${side}_team`] ??
+      (side === 'left' ? selectedSideLeftTeam.value : selectedSideRightTeam.value)
+    const color = sideColors.value[side]
+    return { id: own?.id ?? '', name: own?.shortName || own?.name || '', color, ink: inkOn(color) }
   }
-  return values
+  return { left: team('left'), right: team('right') }
 })
-const contactActorCorrections = computed<Record<string, number | null>>(() =>
-  Object.fromEntries(analysisReview.contactActorCorrections.value),
-)
-const contactActorProjections = computed<Record<string, number | null>>(() =>
-  Object.fromEntries(
-    [...analysisReview.contactActorProjections.value]
-      .filter(([, projection]) => projection.status === 'ready')
-      .map(([keyPointId, projection]) => [keyPointId, projection.track_id]),
-  ),
-)
-const analysisDependenciesPending = computed(() =>
-  [...analysisReview.contactActorProjections.value.values()].some(
-    projection => projection.status === 'pending' || projection.status === 'running',
-  ),
-)
-const contactTimeCorrections = computed<Record<string, number>>(() =>
-  Object.fromEntries(analysisReview.contactTimeCorrections.value),
-)
-function effectiveContactFrame(keyPointId: string, fallbackFrame: number) {
-  return analysisReview.contactTimeCorrections.value.get(keyPointId) ?? fallbackFrame
+const shownHits = computed(() => markedHits(rallyReplay.value))
+const shownPeople = computed(() => seenPeople(rallyReplay.value))
+const timeOfFrame = (frame: number) => {
+  const measured = overlayPlayer.value?.overlayFrameCaptureTime(frame)
+  if (measured) return measured
+  const fps = rallyReplay.value?.clip?.fps
+  const start = editorOverlayClipStart.value
+  return fps && start
+    ? (BigInt(start) + (BigInt(frame) * 1_000_000n * BigInt(fps.den)) / BigInt(fps.num)).toString()
+    : null
 }
-const analysisHitItems = computed(() => {
-  const eventById = new Map(overlayEvents.value.map(event => [event.key_point_id, event]))
-  const pathByStartId = new Map(
-    (overlayReplay.value?.analysis?.paths ?? []).map(path => [path.start_key_point_id, path]),
+function frameAt(captureTimeUs: string) {
+  const measured = overlayPlayer.value?.overlayFrameAt(captureTimeUs)
+  if (measured !== null && measured !== undefined) return measured
+  const fps = rallyReplay.value?.clip?.fps
+  const start = editorOverlayClipStart.value
+  if (!fps || !start) return null
+  const frame = (Number(BigInt(captureTimeUs) - BigInt(start)) * fps.num) / fps.den / 1_000_000
+  return frame < 0 ? null : Math.round(frame)
+}
+const frameNow = computed(() => {
+  if (currentOverlayFrame.value >= 0) return currentOverlayFrame.value
+  return visualPlayhead.value ? (frameAt(String(visualPlayhead.value)) ?? -1) : -1
+})
+const hitEditor = useHitEditor({
+  coach: coachDomain,
+  replay: computed(() => (editorSelectedAnalysisRunId.value ? rallyReplay.value : null)),
+  refresh: refreshReplay,
+  seekFrame: frame => {
+    const time = timeOfFrame(frame)
+    if (time) void seekTimeline(time)
+  },
+  guessHitter: frame => overlayPlayer.value?.nearestToBall(frame) ?? null,
+  notify: ({ level, title, undo }) =>
+    toast[level](
+      title,
+      undo ? { action: { label: '復原', onClick: () => void hitEditor.undo() } } : undefined,
+    ),
+})
+const hitWindow = hitEditor.target
+/* Where the court lies in the picture, found by the model or locked by a person. */
+const COURT_SCALE = 0.86
+const court = useCourtEditor({
+  matchId,
+  coach: coachDomain,
+  aspect: () =>
+    video.value?.videoWidth ? video.value.videoWidth / video.value.videoHeight : 16 / 9,
+  moment: () =>
+    selectedCapture.value && visualPlayhead.value
+      ? { captureSessionId: selectedCapture.value.id, atUs: String(visualPlayhead.value) }
+      : null,
+  notify: ({ level, title }) => toast[level](title),
+})
+onMounted(() => void court.refresh())
+/** Placed by hand there is nothing of the AI over the picture; else the lines that it has found. */
+const courtFound = computed(() => court.open.value && !court.plan.value && !court.placed.value)
+const courtLayers = { ball: false, hitter: false, everyone: false, lines: true }
+const courtRally = computed(() => {
+  const rally = selectedSubmittedRally.value
+  const from = rally?.submission.clip?.start_capture_time_us
+  const captureSessionId = selectedCapture.value?.id
+  return rally && from && captureSessionId && insideRally.value
+    ? { name: activeContextTitle.value, from: { captureSessionId, atUs: String(from) } }
+    : null
+})
+/** The element is there before it has reported to be ready. */
+const courtVideo = shallowRef<HTMLVideoElement | null>(null)
+function toggleCourt() {
+  if (court.open.value) return court.close()
+  hitEditor.close()
+  pausePlayback()
+  courtVideo.value = videoStage.value?.querySelector('video') ?? null
+  void court.start()
+}
+const pausePlayback = () => {
+  if (video.value && !video.value.paused) requestMediaPause(video.value)
+}
+type Place = { x: number; y: number }
+/** A hit of a rally that is not loaded yet; its window opens as soon as the rally is there. */
+let opening: (Place & { rallyId: string; id: string; time: number }) | null = null
+function openHit(hit: MarkedHit, place: Place) {
+  hitEditor.open({ about: 'hit', hitId: hit.id, ...place })
+}
+function openTimelineHit(value: Place & { rallyId: string; id: string; captureTimeUs: string }) {
+  pausePlayback()
+  // A second press on its dot closes it again.
+  if (value.id === hitEditor.hit.value?.id) return hitEditor.close()
+  opening = { ...value, time: Number(value.captureTimeUs) }
+  openWaiting()
+}
+function openWaiting() {
+  if (!opening || rallyReplay.value?.rally.id !== opening.rallyId) return
+  const { id, time, x, y } = opening
+  opening = null
+  // Before the analysis was read, the dot had the number of the marking, not of the hit.
+  const near = shownHits.value
+    .map(hit => ({ hit, away: Math.abs(Number(timeOfFrame(hit.frame) ?? 0) - time) }))
+    .toSorted((left, right) => left.away - right.away)[0]
+  const hit = shownHits.value.find(item => item.id === id) ?? near?.hit
+  if (!hit || !editorSelectedAnalysisRunId.value) return
+  if (x || y) openHit(hit, { x, y })
+  else void goToHit(hit)
+}
+watch(rallyReplay, openWaiting, { flush: 'post' })
+watch(selectedRallyId, id => {
+  if (id && opening && opening.rallyId !== id) opening = null
+})
+// The picture moves on: the window would speak of a hit that is no longer to be seen.
+watch(playing, on => {
+  if (on) hitEditor.close()
+})
+/** What most often comes after what. */
+const FOLLOWS: Record<HitKind, HitKind> = {
+  serve: 'receive',
+  receive: 'set',
+  set: 'spike',
+  spike: 'receive',
+  block: 'receive',
+}
+const SAME_HIT_FRAMES = 3
+/** The picture shows the rally that is open, so a hit can be there. */
+const insideRally = computed(() => {
+  const cursor = visualPlayhead.value
+  const segment = timelineSegments.value.find(item => item.id === selectedRallyId.value)
+  return Boolean(
+    cursor && segment && rallyReplay.value && segmentAtCaptureTime(String(cursor), [segment]),
   )
-  return [
-    ...overlayEvents.value
-      .filter(event => !analysisReview.contactEdits.value.get(event.key_point_id)?.deleted)
-      .map(event => {
-        const frameIndex = effectiveContactFrame(event.key_point_id, replayEventFrame(event))
-        const manual = analysisReview.contactActorCorrections.value.has(event.key_point_id)
-        const projection = analysisReview.contactActorProjections.value.get(event.key_point_id)
-        const position = overlayVideoSize.value
-          ? resolveEffectiveHitPosition(
-              {
-                ballCorrections: allBallCorrections.value,
-                contactTimeCorrections: contactTimeCorrections.value,
-                chunk: null,
-                videoWidth: overlayVideoSize.value.width,
-                videoHeight: overlayVideoSize.value.height,
-              },
-              event,
-            )
-          : null
-        const trackId = manual
-          ? (analysisReview.contactActorCorrections.value.get(event.key_point_id) ?? null)
-          : projection?.status === 'ready'
-            ? projection.track_id
-            : overlayVideoSize.value
-              ? resolveEventActorFromResult(
-                  event,
-                  position,
-                  overlayVideoSize.value.width,
-                  overlayVideoSize.value.height,
-                )
-              : ((event.actors[0] ?? event.candidates[0])?.track_id ?? null)
-        const exactBall = analysisReview.ballCorrections.value.get(String(frameIndex))
-        const semantic = analysisContactSemantic(event, overlayTeamLabels.value)
-        return {
-          keyPointId: event.key_point_id,
-          sequenceIndex: event.sequence_index,
-          frameIndex,
-          captureTimeUs: overlayPlayer.value?.overlayFrameCaptureTime(frameIndex) ?? null,
-          anchorSource:
-            event.anchor_origin === 'ai_detected' ? ('ai' as const) : ('human' as const),
-          anchorConfidence: event.detection_confidence ?? null,
-          timeAdjusted: analysisReview.contactTimeCorrections.value.has(event.key_point_id),
-          actorTrackId: trackId,
-          actorLabel:
-            projection?.status === 'failed' && !manual
-              ? '關聯待重試'
-              : trackId === null
-                ? projection?.status === 'ready'
-                  ? '無法判定'
-                  : '沒人打'
-                : (overlayIdentityLabels.value[trackId] ?? `Track ${trackId}`),
-          actorSource: manual
-            ? trackId === null
-              ? ('none' as const)
-              : ('manual' as const)
-            : projection?.status === 'pending' || projection?.status === 'running'
-              ? ('pending' as const)
-              : projection?.status === 'failed'
-                ? ('failed' as const)
-                : ('auto' as const),
-          semanticLabel: semantic ? `${semantic.teamLabel} · ${semantic.typeLabel}` : null,
-          measureLabel: analysisBallMeasureLabel(event),
-          pathLabel: analysisPathLabel(
-            pathByStartId.get(event.key_point_id),
-            eventById,
-            overlayTeamLabels.value,
-          ),
-          ballLabel:
-            exactBall?.state === 'position'
-              ? '人工球點'
-              : exactBall?.state === 'missing'
-                ? position
-                  ? '回溯球點'
-                  : '無球點'
-                : event.ball.frame_pos
-                  ? 'AI 球點'
-                  : position
-                    ? '回溯球點'
-                    : '無球點',
-        }
-      }),
-    ...[...analysisReview.contactEdits.value.values()]
-      .filter(edit => !edit.base_key_point_id && !edit.deleted)
-      .map(edit => {
-        const frameIndex = effectiveContactFrame(edit.contact_id, Number(edit.frame_index))
-        return {
-          keyPointId: edit.contact_id,
-          sequenceIndex: 0,
-          frameIndex,
-          captureTimeUs: overlayPlayer.value?.overlayFrameCaptureTime(frameIndex) ?? null,
-          anchorSource: 'manual' as const,
-          anchorConfidence: null,
-          timeAdjusted: analysisReview.contactTimeCorrections.value.has(edit.contact_id),
-          actorTrackId: edit.track_id,
-          actorLabel:
-            edit.track_id === null
-              ? '尚未指派'
-              : (overlayIdentityLabels.value[edit.track_id] ?? `Track ${edit.track_id}`),
-          actorSource: edit.track_id === null ? ('none' as const) : ('manual' as const),
-          semanticLabel: null,
-          measureLabel: null,
-          pathLabel: null,
-          ballLabel: '人工新增',
-        }
-      }),
-  ]
-    .sort((left, right) => left.frameIndex - right.frameIndex)
-    .map((hit, sequenceIndex) => ({ ...hit, sequenceIndex }))
 })
-const removedAnalysisHitItems = computed(() =>
-  [...analysisReview.contactEdits.value.values()]
-    .filter(edit => edit.deleted)
-    .map(edit => {
-      const base = edit.base_key_point_id
-        ? overlayEvents.value.find(event => event.key_point_id === edit.base_key_point_id)
-        : null
-      return {
-        keyPointId: edit.contact_id,
-        frameIndex: Number(edit.frame_index),
-        label: edit.base_key_point_id
-          ? base?.anchor_origin === 'ai_detected'
-            ? 'AI 擊球建議'
-            : '人工 X 碰撞'
-          : '人工新增擊球點',
-      }
-    })
-    .sort((left, right) => left.frameIndex - right.frameIndex),
-)
-const analysisRevision = createAnalysisRevisionService({
-  manager: workstationActions,
-  review: analysisReview,
-  feedback: workstationFeedback,
-  selectedAnalysisRunId: () => editorSelectedAnalysisRunId.value,
-  overlayActive: () => analysisOverlayActive.value,
-  currentFrame: currentOverlayFrame,
-  hits: () => analysisHitItems.value,
-  resolveHitFrame: keyPointId => {
-    const event = overlayEvents.value.find(candidate => candidate.key_point_id === keyPointId)
-    if (event) return effectiveContactFrame(keyPointId, replayEventFrame(event))
-    const manual = analysisReview.contactEdits.value.get(keyPointId)
-    return manual && !manual.deleted ? Number(manual.frame_index) : null
-  },
-  seekFrame: frameIndex => {
-    const captureTime = overlayPlayer.value?.overlayFrameCaptureTime(frameIndex)
-    if (captureTime) return seekTimeline(captureTime)
-    prepareAuthoritativeSeek()
-    overlayPlayer.value?.seekOverlayFrameIfBuffered(frameIndex)
-  },
-  refreshCoach: coach.refresh,
-  refreshOverlay: refreshOverlayReplay,
-  dependenciesPending: () => analysisDependenciesPending.value,
-  hasBallOverride: () => Boolean(currentBallOverride.value),
-  hasBBoxOverride: () => currentBBoxHasOverride.value,
-  hasActorOverride: () => selectedAnalysisHitHasOverride.value,
-  hasActionOverride: () => currentActionHasOverride.value,
+/** Adds a hit at the picture on screen; its window opens for whatever the guess got wrong. */
+async function addHit() {
+  const frame = frameNow.value
+  if (frame < 0 || !editorSelectedAnalysisRunId.value || !insideRally.value) return
+  pausePlayback()
+  const there = shownHits.value.find(hit => Math.abs(hit.frame - frame) < SAME_HIT_FRAMES)
+  if (there) return goToHit(there)
+  const before = shownHits.value.findLast(hit => hit.frame < frame)
+  const id = await hitEditor.add(frame, before ? FOLLOWS[before.kind ?? 'receive'] : 'serve', null)
+  const hit = shownHits.value.find(item => item.id === id)
+  if (hit) await goToHit(hit)
+}
+useEventListener('keydown', event => {
+  const typing =
+    event.target instanceof HTMLElement && event.target.closest('input, textarea, select')
+  if (court.open.value) return
+  if (event.key.toLowerCase() !== 'n' || typing || event.repeat || marksByHand.value) return
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  event.preventDefault()
+  void addHit()
 })
-const identityAssignment = createIdentityAssignmentControllerService(
-  {
-    matchId,
-    analysisRunId: editorSelectedAnalysisRunId,
-    currentFrame: currentOverlayFrame,
-    enabled: editorMappingAvailable,
-    refreshKey: mappingRefreshToken,
-    refreshAfterCommit: true,
-    onChanged: handleMappingChanged,
-    onCommitted: () => {
-      trackPopover.open = false
-    },
-  },
-  coachDomain,
-  workstationActions,
-)
-const analysisRevisionMode = analysisRevision.revisionMode
-const analysisPanelPage = analysisRevision.panelPage
-let appliedRouteSelectionKey = ''
-watch(
-  [() => route.query.rally, () => route.query.panel, () => route.query.analysis, submittedRallies],
-  async ([rallyQuery, panelQuery, analysisQuery, rallies]) => {
-    const rally = resolveAnnotationRouteRally(rallyQuery, rallies)
-    if (!rally) return
-
-    const routeSelectionKey = `${rally.id}:${String(panelQuery ?? '')}:${String(analysisQuery ?? '')}`
-    if (routeSelectionKey === appliedRouteSelectionKey) return
-    appliedRouteSelectionKey = routeSelectionKey
-
-    if (pinnedRallyId.value !== rally.id) timelineSelection.selectRally(rally)
-
-    const requestedInspector = resolveAnnotationRouteInspector(panelQuery)
-    if (requestedInspector) inspectorTab.value = requestedInspector
-
-    const requestedAnalysisPage = resolveAnnotationRouteAnalysisPage(analysisQuery)
-    if (requestedInspector === 'analysis' && requestedAnalysisPage) {
-      await nextTick()
-      analysisPanelPage.value = requestedAnalysisPage
+/** Shows a hit and its window beside its dot. */
+async function goToHit(hit: MarkedHit) {
+  pausePlayback()
+  const time = timeOfFrame(hit.frame)
+  if (time) {
+    void seekTimeline(time)
+    timelineDock.value?.reveal(time)
+  }
+  await nextTick()
+  const box = video.value?.getBoundingClientRect()
+  const { x, y } = timelineDock.value?.placeOfPoint(hit.id) ??
+    hitWindow.value ?? {
+      x: box ? box.left + box.width / 2 : 400,
+      y: box ? box.bottom : 400,
     }
+  openHit(hit, { x, y })
+}
+const hitAnchor = useHitAnchor({
+  target: hitWindow,
+  placeOfHit: id => timelineDock.value?.placeOfPoint(id) ?? null,
+  onGone: hitEditor.close,
+})
+function stepHit(by: -1 | 1) {
+  const at = shownHits.value.findIndex(hit => hit.id === hitEditor.hit.value?.id)
+  const next = shownHits.value[at + by]
+  if (next) void goToHit(next)
+}
+/** From the strip below: the hit that is on screen, or the nearest one. */
+const nearestHit = () =>
+  shownHits.value.toSorted(
+    (left, right) => Math.abs(left.frame - frameNow.value) - Math.abs(right.frame - frameNow.value),
+  )[0]
+function editHits() {
+  const near = nearestHit()
+  if (near) void goToHit(near)
+}
+function clickPerson(value: Place & { trackId: number }) {
+  if (video.value && !video.value.paused) return pausePlayback()
+  if (!editorSelectedAnalysisRunId.value) return
+  const open = hitEditor.hit.value
+  const nearest = nearestHit()
+  // At another hit of the rally, whoever is clicked has nothing to do with the open one.
+  if (open && nearest?.id === open.id) void hitEditor.pointAt(value.trackId)
+  else hitEditor.open({ about: 'person', ...value })
+}
+function clickPicture() {
+  if (hitWindow.value) hitEditor.close()
+  else void workstationActions.execute('media.toggle-playback')
+}
+async function addNumber(value: { teamId: string; jersey: string }) {
+  try {
+    // The whole list is replaced, so it has to be the one of now: another tab may have changed it.
+    const now = await core.match(matchId)
+    if (!now) throw new Error('no match')
+    const roster = now.rosterEntries.filter(entry => entry.teamId === value.teamId)
+    const there = roster.find(entry => Number(entry.jerseyNumber) === Number(value.jersey))
+    if (there) {
+      if (match.value) match.value = { ...match.value, rosterEntries: now.rosterEntries }
+      await hitEditor.choosePlayer(there.id)
+      return
+    }
+    const updated = await core.updateMatchRoster({
+      matchId,
+      teamId: value.teamId,
+      roster: [
+        ...roster.map(({ id, name, jerseyNumber, position }) => ({
+          id,
+          name,
+          jerseyNumber,
+          position,
+        })),
+        { name: `${value.jersey} 號`, jerseyNumber: value.jersey, position: 'UNSPECIFIED' },
+      ],
+    })
+    if (match.value) match.value = { ...match.value, rosterEntries: updated.rosterEntries }
+    const added = updated.rosterEntries.find(
+      entry => entry.teamId === value.teamId && entry.jerseyNumber === value.jersey,
+    )
+    if (added) await hitEditor.choosePlayer(added.id)
+  } catch (cause) {
+    console.warn('[roster]', cause)
+    toast.error('這個背號沒有加進名單，請再試一次')
+  }
+}
+
+/* A rally that was chosen fills the timeline, so its hits stand far enough apart to be clicked. */
+watch(
+  pinnedRallyId,
+  async id => {
+    const segment = id && timelineSegments.value.find(item => item.id === id)
+    if (!segment) return
+    await nextTick()
+    timelineDock.value?.focusRange(segment.startCaptureTimeUs, segment.endCaptureTimeUs, null)
+  },
+  { flush: 'post', immediate: true },
+)
+
+/* What every point is based on, and whether the landing of the ball tells the same. */
+const analytics = useCoachAnalytics(matchId, { profile: 'summary', refreshIntervalMs: 15_000 })
+const stories = computed(
+  () =>
+    new Map(
+      (coach.data.value ? rallyStories(coach.data.value.match, analytics.data.value) : []).map(
+        story => [story.rallyId, story],
+      ),
+    ),
+)
+const checks = usePointChecks(computed(() => coach.data.value?.match ?? null))
+const reasons = computed(() =>
+  coach.data.value ? pointReasons(coach.data.value.match, analytics.data.value) : new Map(),
+)
+/** The hits that won a point and have no name yet. */
+const unnamed = computed(
+  () =>
+    new Map(
+      (analytics.data.value?.action_events ?? []).flatMap(hit =>
+        hit.wins_rally && !hit.roster_entry_id ? [[hit.rally_id, hit.anchor_time_us] as const] : [],
+      ),
+    ),
+)
+/** Opens the hit that won the point, to say who it was. */
+function openScorer({ rally, atUs }: { rally: CoachRally; atUs: string }) {
+  const start = rally.submission.clip?.start_capture_time_us
+  hitEditor.close()
+  timelineSelection.selectRally(rally)
+  if (start) opening = { rallyId: rally.id, id: '', time: Number(start) + Number(atUs), x: 0, y: 0 }
+  openWaiting()
+}
+const BEFORE_END_US = 6_000_000n
+/** To judge a point one has to see how it ended. */
+async function lookAt(rally: CoachRally) {
+  hitEditor.close()
+  // Off the button that was pressed, so that Enter answers instead of pressing it again.
+  annotationScope.value?.focus({ preventScroll: true })
+  timelineSelection.selectRally(rally)
+  const { clip, end_capture_time_us: end } = rally.submission
+  const until = end ?? clip?.end_capture_time_us
+  if (!until || !clip) return
+  const from = BigInt(until) - BEFORE_END_US
+  const start = BigInt(clip.start_capture_time_us)
+  await seekTimeline((from > start ? from : start).toString())
+  if (video.value) await requestMediaPlay(video.value).catch(() => undefined)
+}
+watch(
+  [() => route.query.rally, submittedRallies],
+  ([query, rallies]) => {
+    const rally = resolveAnnotationRouteRally(query, rallies)
+    if (!rally || rally.id === openedByRoute) return
+    openedByRoute = rally.id
+    if (pinnedRallyId.value !== rally.id) timelineSelection.selectRally(rally)
   },
   { immediate: true, flush: 'post' },
 )
-const ballRelabelEnabled = analysisRevision.ballRelabelEnabled
-const bboxRelabelEnabled = analysisRevision.bboxRelabelEnabled
-const actorAssignmentMode = analysisRevision.actorAssignmentMode
-const selectedOverlayTrackId = analysisRevision.selectedTrackId
-const selectedOverlayTrackAction = analysisRevision.selectedTrackAction
-const selectedAnalysisHitId = analysisRevision.selectedHitId
-const selectedOverlayAction = computed(() =>
-  selectedOverlayTrackId.value === null
-    ? null
-    : (currentActionCorrections.value[selectedOverlayTrackId.value] ??
-      selectedOverlayTrackAction.value),
-)
-const currentActionHasOverride = computed(
-  () =>
-    selectedOverlayTrackId.value !== null &&
-    analysisReview.actionCorrections.value.has(
-      `${currentOverlayFrame.value}:${selectedOverlayTrackId.value}`,
-    ),
-)
-const currentBBoxHasOverride = computed(
-  () =>
-    selectedOverlayTrackId.value !== null &&
-    analysisReview.playerBBoxCorrections.value.has(
-      `${currentOverlayFrame.value}:${selectedOverlayTrackId.value}`,
-    ),
-)
-const selectedAnalysisHit = computed(
-  () =>
-    overlayEvents.value.find(event => event.key_point_id === selectedAnalysisHitId.value) ?? null,
-)
-const selectedAnalysisHitHasOverride = computed(() =>
-  Boolean(
-    selectedAnalysisHitId.value &&
-    analysisReview.contactActorCorrections.value.has(selectedAnalysisHitId.value),
-  ),
-)
-const analysisToolboxMode = computed<'ball' | 'bbox' | 'actor' | 'track' | null>(() => {
-  if (
-    !analysisRevisionMode.value ||
-    !analysisOverlayActive.value ||
-    inspectorTab.value !== 'analysis'
-  )
-    return null
-  if (analysisPanelPage.value === 'hits' && selectedAnalysisHitId.value) return 'actor'
-  if (analysisPanelPage.value === 'ball') return 'ball'
-  if (analysisPanelPage.value !== 'players') return null
-  return bboxRelabelEnabled.value && selectedOverlayTrackId.value !== null ? 'bbox' : 'track'
-})
-watch(analysisHitItems, () => {
-  analysisRevision.reconcileHits()
-})
-watch(inspectorTab, tab => {
-  if (tab === 'analysis') return
-  analysisRevision.closePanel()
-  if (tab !== 'mapping') trackPopover.open = false
-})
 
 const displayedTimelineSegments = computed(() => {
   const rallyId = selectedRallyId.value
   if (!editorSelectedAnalysisRunId.value || !rallyId) return timelineSegments.value
-  const points = analysisHitItems.value.flatMap(hit => {
-    const captureTimeUs = hit.captureTimeUs
+  if (!rallyReplay.value) return timelineSegments.value
+  const points = shownHits.value.flatMap(hit => {
+    const captureTimeUs = timeOfFrame(hit.frame)
     return captureTimeUs
       ? [
           {
-            id: hit.keyPointId,
+            id: hit.id,
             markerKind: 'contact',
             isTerminal: false,
             captureTimeUs,
+            hit: {
+              label: hit.label,
+              short: hit.short,
+              jersey: hit.player?.jersey ?? null,
+              color: hitColor(hit.kind ?? 'other'),
+              open: hit.id === hitEditor.hit.value?.id,
+            },
           },
         ]
       : []
   })
-  // Do not publish a partially mapped optimistic rail. Once the overlay timing
-  // manifest is ready every frame resolves; until then the canonical server rail
-  // remains visible.
-  if (points.length !== analysisHitItems.value.length) return timelineSegments.value
   return timelineSegments.value.map(segment =>
     segment.id === rallyId ? { ...segment, points } : segment,
   )
@@ -1493,6 +1418,16 @@ const liveTarget = computed(() =>
     ? clampLiveEdgeTarget(timelineEndTarget.value, timeline.value?.availableRanges ?? [])
     : null,
 )
+/** Marking by hand is for a rally the AI missed; its tools only show while they are used. */
+const manualMode = ref(false)
+const marksByHand = computed(
+  () => manualMode.value || editableDraftState.value || hasActiveLocalSegment.value,
+)
+function moveCut(edge: 'start' | 'end') {
+  const rally = selectedSubmittedRally.value
+  if (rally && visualPlayhead.value)
+    void segmentManagement.setCut(rally.id, edge, String(visualPlayhead.value))
+}
 const visualPlayhead = computed(() => {
   if (omeDirectPlaybackActive.value && omeObservedCaptureTimeUs.value)
     return omeObservedCaptureTimeUs.value
@@ -1627,14 +1562,14 @@ const syncNeedsAttention = computed(
 )
 const syncLabel = computed(() =>
   annotationResyncing.value
-    ? 'WS 重新同步中'
+    ? '重新同步中'
     : annotation.outboxNeedsConfirmation.value
-      ? 'WS 需重新同步'
+      ? '需要重新同步'
       : ['connecting', 'reconnecting'].includes(annotation.connection.value)
-        ? 'WS 連線中'
+        ? '連線中'
         : annotation.connection.value === 'ready'
-          ? 'WS 正常'
-          : 'WS 離線',
+          ? '連線正常'
+          : '沒有連線',
 )
 const displayTimecode = computed(() =>
   formatTimelinePosition(visualPlayhead.value, timeline.value?.captureStartTimeUs),
@@ -1978,7 +1913,24 @@ async function createWindow(
   }
 }
 
+/** Asked for before there was a picture to move; done as soon as there is one. */
+let unanswered: string | null = null
+let answeredLate: string | null = null
+const opensAt = (window: PlaybackWindowDescriptor, target: string) => {
+  const at =
+    BigInt(window.presentation_origin_capture_us) + BigInt(window.target_player_media_time_us)
+  const away = at - BigInt(target)
+  return (away < 0n ? -away : away) < 1_000_000n
+}
+function answerSeek() {
+  const target = unanswered
+  unanswered = null
+  if (!target || answeredLate === target) return
+  answeredLate = target
+  void seekTimeline(target)
+}
 async function seekTimeline(targetCaptureTimeUs: string) {
+  unanswered = null
   gapTransition = null
   seekPreviewActive.value = false
   if (seekPreviewTimer) clearTimeout(seekPreviewTimer)
@@ -2033,8 +1985,11 @@ async function seekTimeline(targetCaptureTimeUs: string) {
     maintainPlaybackWindow()
     return
   }
+  const starting = !descriptor.value || !video.value
+  if (starting) unanswered = target
   const created = await createWindow(target, undefined, true)
-  if (!created) {
+  if (created && opensAt(created, target) && unanswered === target) unanswered = null
+  if (!created && !starting) {
     clearPlaybackBuffering()
     if (optimisticSeekCaptureTimeUs.value === target) clearOptimisticSeekTarget()
   }
@@ -2448,6 +2403,7 @@ function handleVideoReady(element: HTMLVideoElement) {
   }
   finishPlaybackBufferingIfReady()
   updatePlaybackState()
+  answerSeek()
 }
 function handleVideoCanPlay() {
   finishPlaybackBufferingIfReady()
@@ -2717,90 +2673,9 @@ function handleOverlayFrame(frame: number) {
   currentOverlayFrame.value = frame
 }
 
-function handleOverlayVideo(value: { width: number; height: number } | null) {
-  overlayVideoSize.value = value
-}
-
-function handleBallPosition(position: { x: number; y: number }) {
-  analysisRevision.setBallPosition(position)
-}
-
-function handlePlayerBBox(selection: { trackId: number; frameBBox: AnalysisFrameBBox }) {
-  analysisRevision.setPlayerBBox(selection)
-}
-
-function handleOverlayTrack(selection: {
-  trackId: number
-  clientX: number
-  clientY: number
-  action: string | null
-}) {
-  if (!analysisOverlayActive.value || ballRelabelEnabled.value || bboxRelabelEnabled.value) return
-  analysisRevision.selectTrack(selection.trackId, selection.action)
-  if (inspectorTab.value === 'analysis') return
-  inspectorTab.value = 'mapping'
-  trackPopover.open = true
-  trackPopover.trackId = selection.trackId
-  // The Reka/shadcn popover collision engine needs viewport coordinates.
-  // It will flip and shift the panel when the selected bbox is near an edge.
-  trackPopover.x = selection.clientX
-  trackPopover.y = selection.clientY
-}
-
-let identityNavigationGeneration = 0
-async function handleIdentityTrackSelect(selection: {
-  trackId: number
-  rallyId: string
-  firstFrameIndex: string
-}) {
-  const generation = ++identityNavigationGeneration
-  const rally = coach.data.value?.match.rallies.find(item => item.id === selection.rallyId)
-  if (!rally) return
-
-  analysisRevision.selectTrack(selection.trackId, null)
-  timelineSelection.selectRally(rally)
-
-  const clip = rally.submission.clip
-  if (!clip) return
-
-  let replay = overlayReplay.value?.rally.id === rally.id ? overlayReplay.value : null
-  if (!replay) {
-    try {
-      replay = await coachDomain.rallyReplay(rally.id)
-    } catch {
-      return
-    }
-  }
-  if (generation !== identityNavigationGeneration) return
-
-  const frameIndex = Number(selection.firstFrameIndex)
-  const preciseCaptureTime =
-    selectedRallyId.value === rally.id && Number.isSafeInteger(frameIndex)
-      ? overlayPlayer.value?.overlayFrameCaptureTime(frameIndex)
-      : null
-  const captureTime =
-    preciseCaptureTime ??
-    (replay?.clip
-      ? captureTimeForIdentityTrackFrame({
-          clipStartCaptureTimeUs: clip.start_capture_time_us,
-          frameIndex: selection.firstFrameIndex,
-          fps: replay.clip.fps,
-        })
-      : null)
-  if (captureTime) await seekTimeline(captureTime)
-}
-
-function handleMappingChanged() {
-  trackPopover.open = false
-  mappingRefreshToken.value += 1
-  void coach.refresh()
-  void refreshOverlayReplay()
-}
-
 watch(coach.lastUpdatedAt, (updatedAt, previous) => {
   if (!updatedAt || !previous || updatedAt.getTime() === previous.getTime()) return
-  mappingRefreshToken.value += 1
-  void refreshOverlayReplay()
+  void refreshReplay()
 })
 watch(
   visualPlayhead,
@@ -2964,17 +2839,26 @@ watch(
   { immediate: true },
 )
 watch(
-  [selectedCaptureId, defaultPlaybackTarget, defaultPlaybackWindowMode, omeLiveSource],
-  ([captureId, target, mode, liveSource]) => {
+  [
+    selectedCaptureId,
+    defaultPlaybackTarget,
+    defaultPlaybackWindowMode,
+    omeLiveSource,
+    // A window that was dropped on the way is asked for again; one that failed is not.
+    dvr.busy,
+  ],
+  ([captureId, target, mode, liveSource, busy]) => {
     if (
       liveSource ||
       !captureId ||
       !target ||
-      dvr.busy.value ||
+      busy ||
+      dvr.status.value === 'error' ||
       descriptor.value?.capture_session_id === captureId
     )
       return
-    void createWindow(target, mode)
+    if (unanswered) void createWindow(unanswered, 'archive')
+    else void createWindow(target, mode)
   },
   { immediate: true },
 )
@@ -3003,9 +2887,20 @@ watch(
   },
 )
 watch(
-  [visualPlayhead, selectableSegmentRanges],
+  [visualPlayhead, selectableSegmentRanges, marksByHand],
   ([cursor, segments]) => {
-    cursorRallyId.value = segmentAtCaptureTime(cursor, segments)?.id ?? null
+    // Marking by hand begins between two rallies, so there neither of them is meant.
+    const drafts = new Set(annotationDrafts.value.map(draft => draft.id))
+    const at = segmentAtCaptureTime(cursor, segments)
+    cursorRallyId.value =
+      (at || marksByHand.value
+        ? at
+        : segmentNearCaptureTime(
+            cursor,
+            segments.filter(segment => !drafts.has(segment.id)),
+            selectedRallyId.value,
+          )
+      )?.id ?? null
   },
   { immediate: true },
 )
@@ -3021,16 +2916,8 @@ watch([submittedRallies, annotationDrafts], ([submitted, drafts]) => {
   if ([...submitted, ...drafts].some(rally => rally.id === pinnedRallyId.value)) return
   timelineSelection.clear()
 })
-watch(editorMappingAvailable, available => {
-  if (!available && (inspectorTab.value === 'mapping' || inspectorTab.value === 'analysis'))
-    inspectorTab.value = 'match'
-})
 watch(editorSelectedAnalysisRunId, () => {
   currentOverlayFrame.value = -1
-  ballRelabelEnabled.value = false
-  selectedOverlayTrackId.value = null
-  selectedOverlayTrackAction.value = null
-  trackPopover.open = false
 })
 watch([state, selectedKeyPointId], () => {
   keyPointEditing.navigation.cancel()
@@ -3086,7 +2973,7 @@ watch(
       if (!shouldNotify) continue
       const rally = coach.data.value?.match.rallies.find(item => item.id === update.rally_id)
       const title = rally
-        ? `第 ${rally.display_set_number} 局 · 回合 ${displayOrdinalFor(rally.id)} 處理失敗`
+        ? `第 ${rally.display_set_number} 局 第 ${displayOrdinalFor(rally.id)} 球 處理失敗`
         : '片段處理失敗'
       const description =
         typeof update.error?.message === 'string'
@@ -3214,8 +3101,6 @@ const annotationWorkstationService = createAnnotationWorkstationService({
   sync: syncRecovery,
   selection: workstationSelection,
   timeline: timelineSelection,
-  analysisReview,
-  analysisRevision,
   playback: {
     togglePlayback: () => dispatchMediaAction('play_pause'),
     stepFrame: (direction, count = 1, input = 'button') => queueFrameStep(direction, count, input),
@@ -3234,14 +3119,11 @@ const annotationWorkstationService = createAnnotationWorkstationService({
     setOverlayEnabled: workstationPreferences.setOverlayEnabled,
     openSettings: workstationPreferences.open,
   },
-  identity: identityAssignment,
   confirmation: workstationConfirmation,
   preferences: workstationPreferences,
 })
 annotationWorkstationService.registerDisposable(annotationActions.dispose)
 annotationWorkstationService.registerDisposable(transportActions.dispose)
-annotationWorkstationService.registerDisposable(analysisRevision.dispose)
-annotationWorkstationService.registerDisposable(identityAssignment.dispose)
 annotationWorkstationService.registerDisposable(keyPointEditing.dispose)
 annotationWorkstationService.registerDisposable(segmentManagement.dispose)
 annotationWorkstationService.registerDisposable(syncRecovery.dispose)
@@ -3306,7 +3188,8 @@ onBeforeUnmount(() => {
     @pointerdown.capture="annotationScope?.focus({ preventScroll: true })"
   >
     <AnnotationWorkstationHeader
-      :title="match?.title ?? matchId"
+      :title="matchTitle"
+      :match-id="matchId"
       :sync-label="syncLabel"
       :latency-ms="annotation.latencyMs.value"
       :busy="
@@ -3321,58 +3204,38 @@ onBeforeUnmount(() => {
       :resync-visible="syncNeedsAttention"
       :ai-status="followSummary(aiScan)"
       :ai-active="Boolean(aiFollow && aiScan?.following)"
-      @media="captureDialogOpen = true"
       @connection="connectionDialogOpen = true"
-      @roster="rosterDialogOpen = true"
-      @rally-scan="rallyScanDialogOpen = true"
     />
 
     <UiResizablePanelGroup id="annotation-workspace" class="editor-body">
       <UiResizablePanel id="annotation-video" :default-size="78" :min-size="55">
         <main class="viewer-panel">
-          <div ref="videoStage" class="video-stage">
+          <div
+            ref="videoStage"
+            class="video-stage"
+            :class="{ courting: court.open.value }"
+            :style="{ '--court-scale': COURT_SCALE }"
+          >
             <VideoOverlayPlayer
               ref="overlayPlayer"
               class="video-overlay-player"
               :descriptor="omeLiveSource ? null : descriptor"
               :live-source="omeLiveSource"
               :controls="false"
-              :toggle-on-click="
-                !analysisOverlayActive ||
-                (inspectorTab !== 'mapping' && inspectorTab !== 'analysis')
-              "
-              :analysis-run-id="annotationOverlayEnabled ? editorOverlayAnalysisRunId : null"
-              :analysis-data-enabled="annotationOverlayEnabled && analysisDownloadsEnabled"
-              :overlay-capture-time-us="visualPlayhead"
-              :overlay-clip-start-capture-time-us="editorOverlayClipStart"
-              :overlay-interactive="
-                analysisOverlayActive &&
-                (inspectorTab === 'mapping' ||
-                  (inspectorTab === 'analysis' && analysisRevisionMode))
-              "
-              :ball-relabel="
-                analysisRevisionMode && inspectorTab === 'analysis' && ballRelabelEnabled
-              "
-              :bbox-relabel="
-                analysisRevisionMode && inspectorTab === 'analysis' && bboxRelabelEnabled
-              "
-              :selected-track-id="
-                inspectorTab === 'analysis' || inspectorTab === 'mapping'
-                  ? selectedOverlayTrackId
+              toggle-on-click
+              :analysis-run-id="
+                (court.open.value ? courtFound : annotationOverlayEnabled)
+                  ? editorOverlayAnalysisRunId
                   : null
               "
-              :ball-correction="analysisOverlayActive ? currentBallOverride : null"
-              :ball-corrections="analysisOverlayActive ? allBallCorrections : {}"
-              :action-corrections="analysisOverlayActive ? currentActionCorrections : {}"
-              :player-bbox-corrections="analysisOverlayActive ? allPlayerBBoxCorrections : {}"
-              :contact-actor-corrections="analysisOverlayActive ? contactActorCorrections : {}"
-              :contact-actor-projections="analysisOverlayActive ? contactActorProjections : {}"
-              :contact-time-corrections="analysisOverlayActive ? contactTimeCorrections : {}"
-              :identity-labels="overlayIdentityLabels"
-              :overlay-events="overlayEvents"
-              :overlay-tracks="overlayTracks"
-              :overlay-team-labels="overlayTeamLabels"
-              :overlay-layers="annotationOverlayLayers"
+              :overlay-capture-time-us="visualPlayhead"
+              :overlay-clip-start-capture-time-us="editorOverlayClipStart"
+              :layers="court.open.value ? courtLayers : annotationOverlayLayers"
+              :hits="shownHits"
+              :people="shownPeople"
+              :team-colors="sideColors"
+              :chosen="hitEditor.hit.value?.trackId ?? null"
+              :picking="hitWindow !== null"
               @cursor="handleCursor"
               @live-error="handleOmePlaybackError"
               @live-position="handleOmeLivePosition"
@@ -3380,11 +3243,8 @@ onBeforeUnmount(() => {
               @buffer-activity="maintainPlaybackWindow"
               @buffer-state="handleBufferState"
               @overlay-frame="handleOverlayFrame"
-              @overlay-video="handleOverlayVideo"
-              @ball-position="handleBallPosition"
-              @player-bbox="handlePlayerBBox"
-              @track-select="handleOverlayTrack"
-              @toggle="workstationActions.execute('media.toggle-playback')"
+              @person="clickPerson"
+              @toggle="clickPicture"
               @error="handlePlaybackError"
               @overlay-error="handleOverlayError"
             />
@@ -3398,24 +3258,12 @@ onBeforeUnmount(() => {
               <LoaderCircle :size="16" aria-hidden="true" />
               <span>影片讀取中</span>
             </div>
-            <AnnotationAnalysisToolbox
-              :mode="analysisToolboxMode"
-              :frame-index="currentOverlayFrame"
-              :selected-action="selectedOverlayAction"
-              :selected-hit-label="
-                selectedAnalysisHit ? `第 ${selectedAnalysisHit.sequence_index + 1} 球` : null
-              "
-            />
-            <div class="viewer-frame-index" aria-label="目前畫格索引">
-              <span>FRAME IDX</span>
-              <code>{{ displayFrameIndex }}</code>
-            </div>
             <button
               type="button"
               class="viewer-overlay-toggle"
               :class="{ active: annotationOverlayEnabled }"
               :aria-pressed="annotationOverlayEnabled"
-              :title="annotationOverlayEnabled ? '關閉分析 Overlay' : '開啟分析 Overlay'"
+              :title="annotationOverlayEnabled ? '關掉 AI 圖層' : '打開 AI 圖層'"
               @click="
                 workstationActions.execute(
                   'visualization.toggle-overlay',
@@ -3425,8 +3273,26 @@ onBeforeUnmount(() => {
             >
               <Eye v-if="annotationOverlayEnabled" :size="14" />
               <EyeOff v-else :size="14" />
-              <span>Overlay</span>
+              <span>AI 圖層</span>
             </button>
+            <button
+              v-if="selectedCapture"
+              type="button"
+              class="viewer-overlay-toggle viewer-court-toggle"
+              :class="{ active: court.open.value }"
+              :aria-pressed="court.open.value"
+              @click="toggleCourt"
+            >
+              <Lock v-if="court.mode.value === 'locked'" :size="14" />
+              <ScanLine v-else :size="14" />
+              <span>球場線 · {{ court.mode.value === 'locked' ? '鎖定' : '自動' }}</span>
+            </button>
+            <AnnotateCourtStage
+              v-if="court.open.value && courtVideo"
+              :editor="court"
+              :video="courtVideo!"
+              :scale="COURT_SCALE"
+            />
             <div v-if="!descriptor && !omeLiveSource" class="stage-empty">
               <strong>{{ mediaEmptyLabel }}</strong
               ><button
@@ -3437,67 +3303,37 @@ onBeforeUnmount(() => {
                 {{ liveCapture ? 'LIVE' : '開啟影片' }}
               </button>
             </div>
-            <AnnotationTrackAssignmentPopover
-              :open="trackPopover.open"
-              :match-id="matchId"
-              :analysis-run-id="editorSelectedAnalysisRunId"
-              :track-id="trackPopover.trackId"
-              :left-team-id="selectedSideLeftTeamId"
-              :right-team-id="selectedSideRightTeamId"
-              :x="trackPopover.x"
-              :y="trackPopover.y"
-              @close="trackPopover.open = false"
-            />
           </div>
         </main>
       </UiResizablePanel>
       <UiResizableHandle id="annotation-inspector-handle" />
       <UiResizablePanel id="annotation-inspector" :default-size="22" :min-size="18" :max-size="45">
-        <AnnotationMatchInspector
+        <AnnotateCourtPanel
+          v-if="court.open.value"
+          :editor="court"
+          :video="courtVideo"
+          :rally="courtRally"
+        />
+        <AnnotatePointList
+          v-else
           ref="matchInspector"
-          v-model:tab="inspectorTab"
-          :mapping-available="editorMappingAvailable"
-          :analysis-available="editorMappingAvailable"
-          :match-id="matchId"
-          :left-team="selectedSideLeftTeam"
-          :right-team="selectedSideRightTeam"
-          :current-left-team="leftTeam"
-          :current-right-team="rightTeam"
-          :left-set-wins="selectedSideLeftSetWins"
-          :right-set-wins="selectedSideRightSetWins"
-          :set-number="displaySetNumber"
-          :set-results="coach.data.value?.match.sets ?? []"
-          :rally-ordinal="displayRallyOrdinal"
-          :left-team-id="selectedSideLeftTeamId"
-          :right-team-id="selectedSideRightTeamId"
-          :context-rally-id="operationContextRallyId"
-          :drafts="annotationDrafts"
-          :rallies="visibleSubmittedRallies"
-          :selected-rally-id="selectedRallyId"
-          :displayed-rally-id="displayAnnotation?.rally_id ?? null"
-          :displayed-outcome-label="currentMaskOutcome"
-          :displayed-outcome-side="currentMaskOutcomeSide"
-          :analysis-run-id="editorSelectedAnalysisRunId"
-          :set-numbers="coach.data.value?.match.sets.map(set => set.set_number) ?? [1]"
           :teams="coach.data.value?.match.teams ?? []"
-          :format-rally-duration="rally => formatDuration(rallyDisplayDuration(rally))"
-          @select-track="handleIdentityTrackSelect"
-        >
-          <template #analysis>
-            <AnnotationAnalysisPanel
-              :frame-index="analysisOverlayActive ? currentOverlayFrame : -1"
-              :timeline-origin-capture-time-us="timeline?.captureStartTimeUs ?? null"
-              :clip-start-capture-time-us="editorOverlayClipStart"
-              :ball-override="currentBallOverride?.state ?? null"
-              :ball-position="currentBallPosition"
-              :selected-track-action="selectedOverlayAction"
-              :has-action-override="currentActionHasOverride"
-              :has-bbox-override="currentBBoxHasOverride"
-              :hits="analysisHitItems"
-              :removed-hits="removedAnalysisHitItems"
-            />
-          </template>
-        </AnnotationMatchInspector>
+          :colors="matchKits"
+          :rallies="visibleSubmittedRallies"
+          :drafts="annotationDrafts"
+          :sets="coach.data.value?.match.sets ?? []"
+          :selected-rally-id="selectedRallyId"
+          :stories="stories"
+          :reasons="reasons"
+          :checks="checks"
+          :unnamed="unnamed"
+          @scorer="openScorer"
+          :score-note="
+            coach.data.value && liveCaptureId(coach.data.value.match)
+              ? scoreProgressText(coach.data.value.match)
+              : null
+          "
+        />
       </UiResizablePanel>
     </UiResizablePanelGroup>
 
@@ -3512,10 +3348,12 @@ onBeforeUnmount(() => {
             : playbackMode === 'active_live' && descriptor?.mode === 'live'
         "
         :live-available="Boolean(liveTarget || omeDirectPlaybackAvailable)"
-        :terminal-label="playbackMode === 'ended_live' ? 'END' : null"
         :context-title="activeContextTitle"
-        :context-hits="activeContextHits"
-        :context-duration="formatDuration(activeContextDuration)"
+        :hits-available="!court.open.value && editorMappingAvailable && shownHits.length > 0"
+        :add-available="!court.open.value && editorMappingAvailable && insideRally"
+        :cut-available="
+          !court.open.value && Boolean(visualPlayhead) && !segmentManagement.cutPending.value
+        "
         :context-state="
           selectedSubmissionPending || correctionSubmitting
             ? '等待伺服器確認'
@@ -3525,7 +3363,6 @@ onBeforeUnmount(() => {
         "
         :processing="selectedSubmissionPending || correctionSubmitting ? null : activeProcessing"
         :correction-active="selectedCorrectionDraft"
-        :correction-block-reason="correctionBlockReason"
         :submission-pending="selectedSubmissionPending || correctionSubmitting"
         :submitted-selected="Boolean(selectedSubmittedRally) && !selectedCorrectionDraft"
         :clip-selected="clipSelected"
@@ -3545,6 +3382,9 @@ onBeforeUnmount(() => {
           nextSegment: formatBindingForDisplay(shiftedHotkeyBinding(bindings.key_point_next)),
         }"
         @focus-cursor="focusTimelineCursor"
+        @add-hit="addHit"
+        @edit-hits="editHits"
+        @set-cut="moveCut"
       />
       <DvrTimelineDock
         ref="timelineDock"
@@ -3579,6 +3419,7 @@ onBeforeUnmount(() => {
         :soft-locks="annotation.remoteEditorsByKeyPoint.value"
         @scale-change="timelineScale = $event"
         @view-change="rememberTimelineViewport"
+        @open-hit="openTimelineHit"
       >
         <template #selected-point-editor>
           <AnnotationSelectedKeyPointEditor
@@ -3593,13 +3434,36 @@ onBeforeUnmount(() => {
           />
         </template>
       </DvrTimelineDock>
+      <AnnotationReviewStrip
+        v-if="!marksByHand"
+        :rally="selectedCorrectionDraft ? null : (selectedSubmittedRally ?? null)"
+        :rallies="visibleSubmittedRallies"
+        :teams="coach.data.value?.match.teams ?? []"
+        :checks="checks"
+        :reasons="reasons"
+        @look="lookAt"
+        @manual="manualMode = true"
+      />
       <AnnotationCommandStrip
+        v-else
         :bindings="bindings"
         :left-team-label="commandLeftTeamLabel"
         :right-team-label="commandRightTeamLabel"
         :service-mode="hasActiveLocalSegment ? 'end' : 'start'"
+        :leavable="manualMode && !editableDraftState"
+        @leave="manualMode = false"
       />
     </footer>
+    <AnnotateHitWindow
+      v-if="!court.open.value"
+      :editor="hitEditor"
+      :anchor="hitAnchor"
+      :roster="match?.rosterEntries ?? []"
+      :teams="hitTeams"
+      :frame="frameNow"
+      @step="stepHit"
+      @new-number="addNumber"
+    />
     <ClipDownloadDialog
       :open="downloadDialogOpen"
       :rally-id="selectedSubmittedRally?.id ?? null"
@@ -3609,13 +3473,6 @@ onBeforeUnmount(() => {
     />
 
     <LazyAnnotationSettingsDialog />
-    <LazyCaptureControlDialog
-      :open="captureDialogOpen"
-      :match-id="matchId"
-      :captures="match?.captureSessions ?? []"
-      @close="captureDialogOpen = false"
-      @changed="loadMatch"
-    />
     <LazyAnnotationConnectionDialog
       :open="connectionDialogOpen"
       :connection="annotation.connection.value"
@@ -3626,22 +3483,6 @@ onBeforeUnmount(() => {
       :needs-attention="syncNeedsAttention"
       :has-conflicts="annotation.outboxNeedsConfirmation.value"
       @close="connectionDialogOpen = false"
-    />
-    <LazyRosterEditorDialog
-      v-if="match"
-      :open="rosterDialogOpen"
-      :match="match"
-      @close="rosterDialogOpen = false"
-      @changed="loadMatch"
-    />
-    <LazyRallyScanDialog
-      :open="rallyScanDialogOpen"
-      :match-id="matchId"
-      :capture-session-id="selectedCaptureId"
-      :client="rallyScanClient"
-      @close="rallyScanDialogOpen = false"
-      @changed="loadMatch"
-      @seek="seekTimeline"
     />
     <LazyConfirmActionDialog
       :open="Boolean(workstationConfirmation.current.value)"
@@ -3806,6 +3647,13 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   border-radius: 0;
+}
+/* Smaller, so that a corner outside of the picture can be reached. */
+.video-stage :deep(> .video-overlay-player) {
+  transition: transform var(--t-base) var(--ease-out);
+}
+.video-stage.courting :deep(> .video-overlay-player) {
+  transform: scale(var(--court-scale));
 }
 .video-stage :deep(video) {
   width: 100%;
@@ -4771,11 +4619,15 @@ onBeforeUnmount(() => {
   grid-template-columns: auto minmax(280px, 1fr) auto;
 }
 .editor-shell {
-  grid-template-rows: 44px minmax(0, 1fr) 320px;
+  grid-template-rows: 44px minmax(0, 1fr) 262px;
 }
 .editor-body {
   display: flex !important;
   grid-template-columns: none !important;
+}
+/* Narrower, the score itself would be cut off. */
+.editor-body :deep(#annotation-inspector) {
+  min-width: 284px;
 }
 .viewer-panel,
 .inspector {
@@ -4802,44 +4654,12 @@ onBeforeUnmount(() => {
   background: #71717a;
 }
 
-.viewer-frame-index {
+.viewer-overlay-toggle {
   position: absolute;
   top: 10px;
   left: 10px;
-  z-index: 6;
-  display: flex;
-  width: max-content !important;
-  height: auto !important;
-  align-items: baseline;
-  gap: 8px;
-  pointer-events: none;
-  padding: 5px 8px;
-  border: 1px solid #ffffff2b;
-  border-radius: 5px;
-  background: #050709c2;
-  color: #d9e0e6;
-}
-.viewer-frame-index span {
-  color: #9da7b1;
-  font:
-    700 0.55rem/1 'Cascadia Mono',
-    Consolas,
-    monospace;
-  letter-spacing: 0.06em;
-}
-.viewer-frame-index code {
-  color: #f3f5f6;
-  font:
-    700 0.68rem/1 'Cascadia Mono',
-    Consolas,
-    monospace;
-  font-variant-numeric: tabular-nums;
-}
-.viewer-overlay-toggle {
-  position: absolute;
-  top: 44px;
-  left: 10px;
-  z-index: 7;
+  /* Above the layer that takes the presses on the picture. */
+  z-index: 13;
   min-height: 28px;
   display: inline-flex;
   align-items: center;
@@ -4851,6 +4671,15 @@ onBeforeUnmount(() => {
   color: #aab4bd !important;
   font-size: 0.62rem;
   font-weight: 700;
+}
+.viewer-court-toggle {
+  left: 104px;
+}
+.courting .viewer-overlay-toggle:not(.viewer-court-toggle) {
+  display: none;
+}
+.courting .viewer-court-toggle {
+  left: 10px;
 }
 .viewer-overlay-toggle.active {
   border-color: #47a6ff80 !important;
@@ -4971,7 +4800,7 @@ onBeforeUnmount(() => {
 }
 @media (max-height: 760px) {
   .editor-shell {
-    grid-template-rows: 42px minmax(0, 1fr) 280px;
+    grid-template-rows: 42px minmax(0, 1fr) 256px;
   }
 }
 </style>

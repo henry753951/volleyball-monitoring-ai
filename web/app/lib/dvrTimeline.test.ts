@@ -8,6 +8,7 @@ import {
   resolveSegmentSelection,
   rulerTicks,
   segmentAtCaptureTime,
+  segmentNearCaptureTime,
   selectNonOverlappingRanges,
   timelineScaleForZoom,
   timelineViewForRange,
@@ -119,3 +120,25 @@ describe('DVR timeline viewport', () => {
 function capturePercent(startUs: string, endUs: string, targetUs: string) {
   return Number(((BigInt(targetUs) - BigInt(startUs)) * 100n) / (BigInt(endUs) - BigInt(startUs)))
 }
+
+describe('segmentNearCaptureTime', () => {
+  const segments = [
+    { id: 'a', startCaptureTimeUs: '10', endCaptureTimeUs: '20' },
+    { id: 'b', startCaptureTimeUs: '40', endCaptureTimeUs: '50' },
+    { id: 'c', startCaptureTimeUs: '70', endCaptureTimeUs: '80' },
+  ]
+  const near = (at: string | null, current: string | null) =>
+    segmentNearCaptureTime(at, segments, current)?.id ?? null
+  it('stays with the segment on both sides of it, until another one lies between', () => {
+    expect(near('30', 'a')).toBe('a')
+    expect(near('30', 'b')).toBe('b')
+    expect(near('45', 'a')).toBe('b')
+    expect(near('60', 'a')).toBe('b')
+    expect(near('30', 'c')).toBe('a')
+    expect(near(null, 'b')).toBe('b')
+  })
+  it('takes the last one that ended where none was open', () => {
+    expect(near('90', null)).toBe('c')
+    expect(near('5', null)).toBeNull()
+  })
+})

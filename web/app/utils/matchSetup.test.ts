@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { validateMatchSetup } from './matchSetup'
+import { isYoutubeAddress, lastRosterOf, shortNamesOf, validateMatchSetup } from './matchSetup'
 
 const valid = {
   title: '決賽',
@@ -42,26 +42,48 @@ describe('match setup validation', () => {
           },
         ],
       }),
-    ).toEqual(
-      expect.arrayContaining([
-        '參賽隊伍名稱必須不同。',
-        '參賽隊伍簡稱必須不同。',
-        '參賽隊伍 2 的背號不可重複。',
-      ]),
-    )
+    ).toEqual(expect.arrayContaining(['兩隊的名稱要不同。', '北隊的名單：背號 1 出現兩次。']))
   })
-  it('requires every player position', () => {
+  it('needs no position and no name of a player', () => {
     expect(
       validateMatchSetup({
         ...valid,
         teams: [
           {
             ...valid.teams[0]!,
-            roster: [{ ...valid.teams[0]!.roster[0]!, position: 'UNSPECIFIED' as const }],
+            roster: [{ name: '', jerseyNumber: '8', position: 'UNSPECIFIED' as const }],
           },
           valid.teams[1]!,
         ],
       }),
-    ).toContain('參賽隊伍 1 的球員位置都必須選擇。')
+    ).toEqual([])
+  })
+  it('makes short names that differ', () => {
+    expect(shortNamesOf(' 成大 ', '台大')).toEqual(['成大', '台大'])
+    const long = '國立成功大學排球代表隊男子甲組第一隊之延長名稱'
+    const [first, second] = shortNamesOf(`${long}甲甲甲`, `${long}乙乙乙`)
+    expect(first).not.toBe(second)
+    const [one, two] = shortNamesOf(`${long}同同同甲`, `${long}同同同乙`)
+    expect(one).not.toBe(two)
+    expect([...one].length).toBeLessThanOrEqual(24)
+  })
+  it('finds the last roster of a team by its name', () => {
+    const match = (id: string, roster: string[]) => ({
+      teams: [{ id, name: '成大' }],
+      rosterEntries: roster.map(jerseyNumber => ({
+        teamId: id,
+        jerseyNumber,
+        name: jerseyNumber,
+        position: 'UNSPECIFIED' as const,
+      })),
+    })
+    const matches = [match('new', []), match('last', ['8']), match('old', ['1', '2'])]
+    expect(lastRosterOf(matches, ' 成大 ').map(row => row.jerseyNumber)).toEqual(['8'])
+    expect(lastRosterOf(matches, '台大')).toEqual([])
+    expect(lastRosterOf(matches, '')).toEqual([])
+  })
+  it('knows an address of YouTube', () => {
+    expect(isYoutubeAddress(' https://youtu.be/abc ')).toBe(true)
+    expect(isYoutubeAddress('https://example.com/watch')).toBe(false)
   })
 })

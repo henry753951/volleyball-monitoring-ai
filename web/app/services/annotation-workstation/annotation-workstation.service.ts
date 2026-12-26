@@ -1,12 +1,9 @@
 import { inject, provide, type InjectionKey } from 'vue'
-import type { createAnalysisReviewService } from './analysis-review.service'
-import type { createAnalysisRevisionService } from './analysis-revision.service'
 import type { createAnnotationRoomService } from './annotation-room.service'
 import type { WorkstationActionManager } from './workstation-action.service'
 import type { WorkstationFeedbackService } from './workstation-feedback.service'
 import type { createWorkstationSelectionService } from './workstation-selection.service'
 import type { createAnnotationWorkstationModelService } from './workstation-model.service'
-import type { createIdentityAssignmentControllerService } from './identity-assignment-controller.service'
 import type { createTimelineSelectionService } from './timeline-selection.service'
 import type { createKeyPointEditingService } from './key-point-editing.service'
 import type { createSegmentManagementService } from './segment-management.service'
@@ -31,12 +28,7 @@ export interface WorkstationVisualizationPort {
 
 type AnnotationRoomService = ReturnType<typeof createAnnotationRoomService>
 type AnnotationWorkstationModelService = ReturnType<typeof createAnnotationWorkstationModelService>
-type AnalysisReviewService = ReturnType<typeof createAnalysisReviewService>
-type AnalysisRevisionService = ReturnType<typeof createAnalysisRevisionService>
 type WorkstationSelectionService = ReturnType<typeof createWorkstationSelectionService>
-type IdentityAssignmentControllerService = ReturnType<
-  typeof createIdentityAssignmentControllerService
->
 type TimelineSelectionService = ReturnType<typeof createTimelineSelectionService>
 type KeyPointEditingService = ReturnType<typeof createKeyPointEditingService>
 type SegmentManagementService = ReturnType<typeof createSegmentManagementService>
@@ -47,17 +39,12 @@ export interface AnnotationWorkstationService {
     model: AnnotationWorkstationModelService
     keyPoints: KeyPointEditingService | null
   }
-  analysis: {
-    review: AnalysisReviewService | null
-    revision: AnalysisRevisionService | null
-  }
   selection: WorkstationSelectionService
   timeline: TimelineSelectionService | null
   segments: SegmentManagementService | null
   sync: SyncRecoveryService | null
   playback: WorkstationPlaybackPort
   visualization: WorkstationVisualizationPort
-  identity: IdentityAssignmentControllerService | null
   actions: WorkstationActionManager
   feedback: WorkstationFeedbackService
   confirmation: WorkstationConfirmationService | null
@@ -76,9 +63,6 @@ export interface AnnotationWorkstationServiceOptions {
   timeline?: TimelineSelectionService | null
   playback: WorkstationPlaybackPort
   visualization: WorkstationVisualizationPort
-  analysisReview?: AnalysisReviewService | null
-  analysisRevision?: AnalysisRevisionService | null
-  identity?: IdentityAssignmentControllerService | null
   actions: WorkstationActionManager
   feedback: WorkstationFeedbackService
   confirmation?: WorkstationConfirmationService | null
@@ -134,17 +118,12 @@ export function createAnnotationWorkstationService(
       model: options.model,
       keyPoints: options.keyPointEditing ?? null,
     },
-    analysis: {
-      review: options.analysisReview ?? null,
-      revision: options.analysisRevision ?? null,
-    },
     selection: options.selection,
     timeline: options.timeline ?? null,
     segments: options.segments ?? null,
     sync: options.sync ?? null,
     playback: options.playback,
     visualization: options.visualization,
-    identity: options.identity ?? null,
     actions,
     feedback,
     confirmation: options.confirmation ?? null,

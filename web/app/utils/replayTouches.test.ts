@@ -110,6 +110,13 @@ it('reads damaged layer settings as the defaults', () => {
     ball: true,
     boxes: false,
     names: true,
+    court: true,
+    courtSize: 'medium',
+    courtPlace: 'top',
+    speed: true,
+    speedPlace: 'bottom',
+    lines: true,
+    reelHits: 'deciding',
     actions: true,
     map: false,
   })

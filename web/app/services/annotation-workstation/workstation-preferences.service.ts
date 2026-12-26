@@ -1,13 +1,14 @@
 import { readonly, ref } from 'vue'
 import type { createCoreDomainClient } from '~/lib/coreDomain'
 import type { WorkstationFeedbackService } from './workstation-feedback.service'
-import { readOverlayPreferences, writeOverlayPreferences } from '~/utils/overlayPreferences'
-import type { VolleyballOverlayLayers } from '~/utils/volleyballOverlayRenderer'
+import {
+  readOverlayPreferences,
+  writeOverlayPreferences,
+  type OverlayLayers,
+} from '~/utils/overlayPreferences'
 
 type CoreDomainClient = ReturnType<typeof createCoreDomainClient>
 export type WorkstationSettingsPage = 'root' | 'media' | 'overlay' | 'clip' | 'hotkeys'
-
-type OverlayLayerKey = keyof VolleyballOverlayLayers
 
 export function createWorkstationPreferencesService(options: {
   matchId: string
@@ -20,7 +21,6 @@ export function createWorkstationPreferencesService(options: {
   const settingsPage = ref<WorkstationSettingsPage>('root')
   const initialOverlayPreferences = readOverlayPreferences()
   const overlayEnabled = ref(initialOverlayPreferences.enabled)
-  const analysisDownloadsEnabled = ref(initialOverlayPreferences.analysisDownloadsEnabled)
   const overlayLayers = ref({ ...initialOverlayPreferences.layers })
   const clipPolicySaving = ref(false)
   const clipPolicyError = ref<string | null>(null)
@@ -28,7 +28,6 @@ export function createWorkstationPreferencesService(options: {
   function restore() {
     const preferences = readOverlayPreferences()
     overlayEnabled.value = preferences.enabled
-    analysisDownloadsEnabled.value = preferences.analysisDownloadsEnabled
     overlayLayers.value = { ...preferences.layers }
   }
 
@@ -41,31 +40,16 @@ export function createWorkstationPreferencesService(options: {
     settingsOpen.value = false
   }
 
+  const keepOverlay = () =>
+    writeOverlayPreferences({ enabled: overlayEnabled.value, layers: { ...overlayLayers.value } })
   function setOverlayEnabled(enabled: boolean) {
     overlayEnabled.value = enabled
-    writeOverlayPreferences({
-      enabled,
-      analysisDownloadsEnabled: analysisDownloadsEnabled.value,
-      layers: { ...overlayLayers.value },
-    })
+    keepOverlay()
   }
 
-  function setAnalysisDownloadsEnabled(enabled: boolean) {
-    analysisDownloadsEnabled.value = enabled
-    writeOverlayPreferences({
-      enabled: overlayEnabled.value,
-      analysisDownloadsEnabled: enabled,
-      layers: { ...overlayLayers.value },
-    })
-  }
-
-  function setOverlayLayer(key: OverlayLayerKey, enabled: boolean) {
+  function setOverlayLayer(key: keyof OverlayLayers, enabled: boolean) {
     overlayLayers.value[key] = enabled
-    writeOverlayPreferences({
-      enabled: overlayEnabled.value,
-      analysisDownloadsEnabled: analysisDownloadsEnabled.value,
-      layers: { ...overlayLayers.value },
-    })
+    keepOverlay()
   }
 
   async function updateClipPolicy(preRollSeconds: number, postRollSeconds: number) {
@@ -94,14 +78,12 @@ export function createWorkstationPreferencesService(options: {
     settingsOpen: readonly(settingsOpen),
     settingsPage: readonly(settingsPage),
     overlayEnabled: readonly(overlayEnabled),
-    analysisDownloadsEnabled: readonly(analysisDownloadsEnabled),
     overlayLayers: readonly(overlayLayers),
     clipPolicySaving: readonly(clipPolicySaving),
     clipPolicyError: readonly(clipPolicyError),
     open,
     close,
     setOverlayEnabled,
-    setAnalysisDownloadsEnabled,
     setOverlayLayer,
     updateClipPolicy,
     restore,

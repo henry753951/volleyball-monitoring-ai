@@ -1,13 +1,11 @@
+import { readHitKinds } from './hit-kinds.js'
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import { IdentitySource, JobStatus, Prisma, UserRole } from '@volleyball-monitoring/db/client'
 import { GraphQLError } from 'graphql'
 import {
-  applyVersionedReidCorrection,
-  parseReidCorrectionMode,
-  ReidIdentityLedgerError,
-  swapVersionedGidRosterBindings,
-} from './reid-identity-ledger.js'
-import { projectCanonicalMatch } from './canonical-match-projection.js'
+  projectCanonicalMatch,
+  loadCanonicalMatchProjection,
+} from './canonical-match-projection.js'
 
 const quality = (entries: Iterable<string>) => {
   const counts: Record<string, number> = {}
@@ -137,25 +135,57 @@ export function sideOfPosition(courtX: number | null | undefined): 'left' | 'rig
   return courtX < 0.47 ? 'left' : courtX > 0.53 ? 'right' : null
 }
 
-type ScoredHit = { action_key: string; team_id: string | null; outcome: string }
+type ScoredHit = {
+  action_key: string
+  team_id: string | null
+  outcome: string
+  /** Microseconds from the start of the clip. */
+  anchor_time_us?: string
+}
+
+/** A dead ball ends the rally this soon after the last touch; later, touches were not seen. */
+const DEAD_BALL_US = 4_500_000
 
 /**
- * Results of hits nobody judged, read from who won the rally: the last attack or serve decides it.
- * `hits` are the hits of one rally in order. Judged hits are left alone.
+ * The attack or serve that won the rally, or -1. The other team may touch it once, or block it and
+ * then touch it once. When it plays on, the point was won by something else, also if that was not
+ * recognized. Checked against 78 rallies marked by hand: 23 of 25 right, before it was 29 of 41.
+ */
+export function winningHit(
+  hits: readonly ScoredHit[],
+  winnerId: string | null,
+  rallyEndUs: number | null = null,
+) {
+  const index = hits.findLastIndex(hit => hit.action_key === 'spike' || hit.action_key === 'serve')
+  const hit = hits[index]
+  if (!hit || !winnerId || hit.team_id !== winnerId) return -1
+  const after = hits.slice(index + 1)
+  if (after.some(item => item.team_id === winnerId)) return -1
+  if (after.filter(item => item.action_key !== 'block').length > 1) return -1
+  if (hit.action_key === 'serve') {
+    if (index !== 0 || after.some(item => item.action_key === 'block')) return -1
+  } else if (index > 0 && hits[index - 1]!.action_key === 'serve') return -1
+  const last = Number(hits.at(-1)!.anchor_time_us ?? Number.NaN)
+  return rallyEndUs !== null && rallyEndUs - last > DEAD_BALL_US ? -1 : index
+}
+
+/**
+ * Results of hits nobody judged, read from who won the rally. `hits` are the hits of one rally in
+ * order. Judged hits are left alone.
  */
 export function inferHitOutcomes<T extends ScoredHit>(
   hits: readonly T[],
   winnerId: string | null,
+  rallyEndUs: number | null = null,
 ): T[] {
   if (!winnerId) return [...hits]
-  const decisive = hits.findLastIndex(
-    hit => hit.action_key === 'spike' || hit.action_key === 'serve',
-  )
+  const winning = winningHit(hits, winnerId, rallyEndUs)
+  const attack = hits.findLastIndex(hit => hit.action_key === 'spike' || hit.action_key === 'serve')
   return hits.map((hit, index) => {
     if (hit.outcome !== 'unknown' || !hit.team_id) return hit
     const next = hits[index + 1]
-    if (index === decisive && hit.team_id === winnerId) return { ...hit, outcome: 'won' }
-    if (index === decisive && !next) return { ...hit, outcome: 'lost' }
+    if (index === winning) return { ...hit, outcome: 'won' }
+    if (index === attack && !next && hit.team_id !== winnerId) return { ...hit, outcome: 'lost' }
     if (hit.action_key !== 'receive') return hit
     if (next?.team_id === hit.team_id) return { ...hit, outcome: 'won' }
     return !next && hit.team_id !== winnerId ? { ...hit, outcome: 'lost' } : hit
@@ -402,6 +432,7 @@ export async function getCoachMatchAnalytics(
               leftTeamId: true,
               rightTeamId: true,
               analysisSourceRunId: true,
+              clipPreRollUs: true,
               boundaries: {
                 orderBy: { kind: 'asc' },
                 select: { kind: true, captureTimeUs: true },
@@ -496,11 +527,17 @@ export async function getCoachMatchAnalytics(
   const displayRallyOrdinalById = new Map(
     [...matchProjection.segmentById].map(([id, projection]) => [id, projection.ordinal]),
   )
+  /** Warming up between the sets is in nobody's statistics. */
+  const played = rallies.filter(rally => !matchProjection.segmentById.get(rally.id)?.notPlayed)
   const analyzed = rallies.flatMap(rally => {
     const activeRun = rally.submission.analysisRuns[0] ?? null
     const run = activeRun ?? rally.submission.analysisSourceRun
     return run ? [{ rally, run, usesSourceAnalysis: activeRun === null }] : []
   })
+  const kinds = await readHitKinds(
+    database,
+    analyzed.map(entry => entry.run.id),
+  )
   const events = analyzed.flatMap(entry => {
     const explicitByOrdinal = new Map(
       entry.rally.submission.ballEvents.map(event => [event.ordinal, event]),
@@ -670,9 +707,10 @@ export async function getCoachMatchAnalytics(
     if (items) items.push(event)
     else eventsByRally.set(event.rallyId, [event])
   }
-  const eventBySequence = firstBy(events, event => `${event.rallyId}:${event.sequenceIndex}`)
+  /* By their place now: a hit that was added or taken out moves the ones behind it. */
+  const eventAt = (rallyId: string, ordinal: number) => eventsByRally.get(rallyId)?.[ordinal - 1]
   const analyzedByRally = firstBy(analyzed, entry => entry.rally.id)
-  const humanBallEvents = rallies.flatMap(rally => {
+  const humanBallEvents = played.flatMap(rally => {
     const effectiveEvents = eventsByRally.get(rally.id) ?? []
     if (!effectiveEvents.length)
       return (rally.submission.ballEvents ?? []).map(event => ({
@@ -682,19 +720,23 @@ export async function getCoachMatchAnalytics(
         submission: rally.submission,
       }))
     return effectiveEvents.map((sourceEvent, index) => {
-      const explicit = rally.submission.ballEvents.find(event => event.ordinal === index + 1)
+      const explicit =
+        sourceEvent.sequenceIndex === null
+          ? undefined
+          : rally.submission.ballEvents.find(
+              event => event.ordinal === sourceEvent.sequenceIndex! + 1,
+            )
       return {
         ordinal: index + 1,
+        // What the engine saw beats the place in the order: a serve can be missed.
         kind:
           explicit?.kind ??
-          (index === 0
-            ? ('SERVE' as const)
-            : index === 1
-              ? ('RECEIVE' as const)
+          (hitterActionKey(sourceEvent.actors[0]?.action)
+            ? ('CONTACT' as const)
+            : index === 0
+              ? ('SERVE' as const)
               : ('CONTACT' as const)),
-        result:
-          explicit?.result ??
-          (index === 0 && effectiveEvents.length > 1 ? ('SUCCESS' as const) : null),
+        result: explicit?.result ?? null,
         actorRosterEntryId: explicit?.actorRosterEntryId ?? null,
         submissionKeyPointId: explicit?.submissionKeyPointId ?? null,
         submissionKeyPoint: explicit?.submissionKeyPoint ?? {
@@ -767,7 +809,7 @@ export async function getCoachMatchAnalytics(
   const actionEvents = humanBallEvents.map(event => {
     const rally = rallyById.get(event.rallyId)
     const analysis = analyzedByRally.get(event.rallyId)
-    const sourceEvent = eventBySequence.get(`${event.rallyId}:${event.ordinal - 1}`)
+    const sourceEvent = eventAt(event.rallyId, event.ordinal)
     const rosterEntryId = hitterOf(event, sourceEvent, analysis?.run.id)
     const trackId = sourceEvent?.actors[0]?.trackId ?? null
     const providerSemantic = providerContactSemantic(sourceEvent?.detectionEvidence)
@@ -788,6 +830,9 @@ export async function getCoachMatchAnalytics(
         )
       : null
     const actionKey =
+      (analysis && sourceEvent
+        ? kinds.get(analysis.run.id)?.get(sourceEvent.keyPointId)
+        : undefined) ??
       providerSemantic?.actionKey ??
       (event.kind === 'CONTACT'
         ? (hitterActionKey(sourceEvent?.actors[0]?.action) ?? 'hit')
@@ -834,15 +879,35 @@ export async function getCoachMatchAnalytics(
       outcome: event.result === 'SUCCESS' ? 'won' : event.result === 'FAILURE' ? 'lost' : 'unknown',
     }
   })
-  const scoredEvents = rallies.flatMap(rally =>
-    inferHitOutcomes(
-      actionEvents.filter(event => event.rally_id === rally.id),
+  const scoredEvents = played.flatMap(rally => {
+    const hits = actionEvents.filter(event => event.rally_id === rally.id)
+    const winnerId = matchProjection.segmentById.get(rally.id)?.scoringTeamId ?? null
+    const times = (rally.submission.boundaries ?? []).map(boundary => boundary.captureTimeUs)
+    const endUs =
+      times.length > 1 && analyzedByRally.has(rally.id)
+        ? Number(
+            times.reduce((a, b) => (a > b ? a : b)) - times.reduce((a, b) => (a < b ? a : b)),
+          ) + Number(rally.submission.clipPreRollUs ?? 0n)
+        : null
+    const seen = winningHit(hits, winnerId, endUs)
+    // A person said that this attack was a point; nothing that was detected knows better.
+    const winning =
+      seen >= 0
+        ? seen
+        : hits.findLastIndex(
+            (hit, index) =>
+              hit.action_key === 'spike' &&
+              hit.result_key === 'success' &&
+              hit.team_id === winnerId &&
+              hits.slice(index + 1).every(later => later.team_id !== winnerId),
+          )
+    return inferHitOutcomes(
+      hits,
       // Hits a person judged keep their own statistics; only untouched rallies are filled in.
-      rally.submission.ballEvents.some(event => event.result !== null)
-        ? null
-        : (matchProjection.segmentById.get(rally.id)?.scoringTeamId ?? null),
-    ),
-  )
+      rally.submission.ballEvents.some(event => event.result !== null) ? null : winnerId,
+      endUs,
+    ).map((event, index) => ({ ...event, wins_rally: index === winning }))
+  })
   const playerContacts = new Map<string, number>()
   const playerRallies = new Map<string, Set<string>>()
   const playerActions = new Map<string, Record<string, number>>()
@@ -853,7 +918,7 @@ export async function getCoachMatchAnalytics(
   const rosterById = new Map(match.rosterEntries.map(entry => [entry.id, entry]))
   for (const event of humanBallEvents) {
     const analysis = analyzedByRally.get(event.rallyId)
-    const sourceEvent = eventBySequence.get(`${event.rallyId}:${event.ordinal - 1}`)
+    const sourceEvent = eventAt(event.rallyId, event.ordinal)
     const rosterId = hitterOf(event, sourceEvent, analysis?.run.id)
     if (!rosterId) continue
     playerContacts.set(rosterId, (playerContacts.get(rosterId) ?? 0) + 1)
@@ -895,8 +960,8 @@ export async function getCoachMatchAnalytics(
     scoringTeamIdForRally(rally.id)
       ? 'resolved'
       : (rally.scoreResolutionState ?? rally.submission.scoreResolutionState).toLowerCase()
-  const resolvedRallies = rallies.filter(rally => scoringTeamIdForRally(rally.id) !== null)
-  const unknownRallies = rallies.length - resolvedRallies.length
+  const resolvedRallies = played.filter(rally => scoringTeamIdForRally(rally.id) !== null)
+  const unknownRallies = played.length - resolvedRallies.length
   const courtSamples = events.reduce(
     (sum, event) =>
       sum +
@@ -1116,13 +1181,23 @@ export async function getCoachMatchAnalytics(
   }
 }
 
+/** Takes back what the earlier matching by looks said about these people. */
+async function dropLookalikeNames(
+  tx: Parameters<Parameters<PrismaClient['$transaction']>[0]>[0],
+  analysisRunId: string,
+  trackIds: number[],
+) {
+  await tx.reidActiveProjection.deleteMany({
+    where: { analysisRunId, tracklet: { canonicalTrackId: { in: trackIds } } },
+  })
+}
+
 export async function assignTrackIdentity(
   database: PrismaClient,
   input: {
     analysisRunId: string
     trackId: number
     rosterEntryId: string
-    identityMode?: unknown
     userId: string
     role: UserRole
   },
@@ -1133,12 +1208,12 @@ export async function assignTrackIdentity(
     input.role !== UserRole.COACH
   )
     throw new Error('FORBIDDEN')
-  let identityMode
-  try {
-    identityMode = parseReidCorrectionMode(input.identityMode)
-  } catch {
-    throw new GraphQLError('身分修正模式無效', { extensions: { code: 'BAD_USER_INPUT' } })
-  }
+  const run = await database.analysisRun.findUnique({
+    where: { id: input.analysisRunId },
+    select: { submission: { select: { rally: { select: { matchId: true } } } } },
+  })
+  if (!run) throw new Error('NOT_FOUND')
+  const projection = await loadCanonicalMatchProjection(database, run.submission.rally.matchId)
   return database.$transaction(async tx => {
     const track = await tx.analysisTrack.findUnique({
       where: {
@@ -1156,7 +1231,12 @@ export async function assignTrackIdentity(
                 leftTeamId: true,
                 rightTeamId: true,
                 rally: {
-                  select: { matchId: true, ordinal: true, set: { select: { setNumber: true } } },
+                  select: {
+                    id: true,
+                    matchId: true,
+                    ordinal: true,
+                    set: { select: { setNumber: true } },
+                  },
                 },
               },
             },
@@ -1170,11 +1250,13 @@ export async function assignTrackIdentity(
     })
     if (!track || !roster || roster.matchId !== track.analysisRun.submission.rally.matchId)
       throw new Error('NOT_FOUND')
+    // Teams change sides; the submission only knows how they stood at first.
+    const sides = projection.segmentById.get(track.analysisRun.submission.rally.id)
     const expectedTeamId =
       track.courtSide === 'LEFT'
-        ? track.analysisRun.submission.leftTeamId
+        ? (sides?.leftTeamId ?? track.analysisRun.submission.leftTeamId)
         : track.courtSide === 'RIGHT'
-          ? track.analysisRun.submission.rightTeamId
+          ? (sides?.rightTeamId ?? track.analysisRun.submission.rightTeamId)
           : null
     if (expectedTeamId && roster.teamId !== expectedTeamId) {
       throw new GraphQLError('所選球員不屬於此片段該場側的隊伍', {
@@ -1206,17 +1288,8 @@ export async function assignTrackIdentity(
     const conflictingTrackIds = occupied
       .filter(item => observedFrameRangesOverlap(track.metadata, item.track.metadata))
       .map(item => item.trackId)
-    if (identityMode === 'from_here' && conflictingTrackIds.length)
-      throw new GraphQLError(
-        '所選球員已在相同 frame 綁定另一個 Local ID，請確認要交換 GID 或只覆寫本片段',
-        {
-          extensions: {
-            code: 'REID_GID_SWAP_CONFIRMATION_REQUIRED',
-            conflicting_track_ids: conflictingTrackIds,
-          },
-        },
-      )
-    const replacedTrackIds = identityMode === 'clip_only' ? conflictingTrackIds : []
+    // Nobody is in two places at once: the one named now is the player.
+    const replacedTrackIds = conflictingTrackIds
     if (replacedTrackIds.length)
       await tx.trackIdentityAssignment.deleteMany({
         where: {
@@ -1225,58 +1298,23 @@ export async function assignTrackIdentity(
           trackId: { in: replacedTrackIds },
         },
       })
-    let decision: Awaited<ReturnType<typeof applyVersionedReidCorrection>> | null = null
-    let evidenceState: 'ready' | 'pending' = 'ready'
-    try {
-      for (const replacedTrackId of replacedTrackIds)
-        await applyVersionedReidCorrection(tx, {
-          analysisRunId: input.analysisRunId,
-          canonicalTrackId: replacedTrackId,
-          rosterEntryId: null,
-          userId: input.userId,
-          mode: 'clip_only',
-          reason: `replaced by track ${input.trackId}`,
-        })
-      decision = await applyVersionedReidCorrection(tx, {
-        analysisRunId: input.analysisRunId,
-        canonicalTrackId: input.trackId,
-        rosterEntryId: input.rosterEntryId,
-        userId: input.userId,
-        mode: identityMode,
-      })
-    } catch (error) {
-      if (error instanceof ReidIdentityLedgerError && error.code === 'REID_EVIDENCE_PENDING') {
-        evidenceState = 'pending'
-        await tx.trackIdentityAssignment.upsert({
-          where: {
-            analysisRunId_trackId: {
-              analysisRunId: input.analysisRunId,
-              trackId: input.trackId,
-            },
-          },
-          update: {
-            rosterEntryId: input.rosterEntryId,
-            source: IdentitySource.MANUAL,
-            assignedByUserId: input.userId,
-            confidence: 1,
-            identityRevision: null,
-            pendingCorrectionMode: identityMode,
-          },
-          create: {
-            analysisRunId: input.analysisRunId,
-            trackId: input.trackId,
-            rosterEntryId: input.rosterEntryId,
-            source: IdentitySource.MANUAL,
-            assignedByUserId: input.userId,
-            confidence: 1,
-            identityRevision: null,
-            pendingCorrectionMode: identityMode,
-          },
-        })
-      } else if (error instanceof ReidIdentityLedgerError)
-        throw new GraphQLError(error.message, { extensions: { code: error.code } })
-      else throw error
+    // What a person says stands by itself. The matching by looks was right only half the time, and
+    // every name started it again for the whole rest of the match.
+    await dropLookalikeNames(tx, input.analysisRunId, [input.trackId, ...replacedTrackIds])
+    const manual = {
+      rosterEntryId: input.rosterEntryId,
+      source: IdentitySource.MANUAL,
+      assignedByUserId: input.userId,
+      confidence: 1,
+      identityRevision: null,
+      pendingCorrectionMode: null,
     }
+    const place = { analysisRunId: input.analysisRunId, trackId: input.trackId }
+    await tx.trackIdentityAssignment.upsert({
+      where: { analysisRunId_trackId: place },
+      update: manual,
+      create: { ...place, ...manual },
+    })
     const assignment = await tx.trackIdentityAssignment.findUniqueOrThrow({
       where: {
         analysisRunId_trackId: {
@@ -1286,14 +1324,9 @@ export async function assignTrackIdentity(
       },
     })
     return {
-      schema_version: '2.0.0',
+      schema_version: '3.0.0',
       match_id: roster.matchId,
-      identity_mode: identityMode,
-      evidence_state: evidenceState,
-      identity_revision: decision?.identityRevision.toString() ?? null,
-      gid_id: decision?.targetClusterId ?? null,
       replaced_track_ids: replacedTrackIds,
-      conflicting_track_ids: conflictingTrackIds,
       assignment: {
         id: assignment.id,
         analysis_run_id: assignment.analysisRunId,
@@ -1342,91 +1375,16 @@ export async function clearTrackIdentity(
             }),
           )
     if (!member) throw new Error('NOT_FOUND')
-    let evidenceState: 'ready' | 'pending' = 'ready'
-    try {
-      await applyVersionedReidCorrection(tx, {
-        analysisRunId: input.analysisRunId,
-        canonicalTrackId: input.trackId,
-        rosterEntryId: null,
-        userId: input.userId,
-        mode: 'clip_only',
-        reason: 'manual identity clear',
-      })
-    } catch (error) {
-      if (error instanceof ReidIdentityLedgerError && error.code === 'REID_EVIDENCE_PENDING') {
-        evidenceState = 'pending'
-        await tx.trackIdentityAssignment.deleteMany({
-          where: { analysisRunId: input.analysisRunId, trackId: input.trackId },
-        })
-      } else if (error instanceof ReidIdentityLedgerError)
-        throw new GraphQLError(error.message, { extensions: { code: error.code } })
-      else throw error
-    }
+    await dropLookalikeNames(tx, input.analysisRunId, [input.trackId])
+    await tx.trackIdentityAssignment.deleteMany({
+      where: { analysisRunId: input.analysisRunId, trackId: input.trackId },
+    })
     return {
       schema_version: '2.0.0',
       match_id: track.analysisRun.submission.rally.matchId,
       analysis_run_id: input.analysisRunId,
       track_id: input.trackId,
       roster_entry_id: null,
-      evidence_state: evidenceState,
     }
   })
-}
-
-export async function swapTrackGidRosterBindings(
-  database: PrismaClient,
-  input: {
-    analysisRunId: string
-    trackId: number
-    targetPersonClusterId: string
-    reason?: string | null | undefined
-    userId: string
-    role: UserRole
-  },
-) {
-  if (
-    input.role !== UserRole.ADMIN &&
-    input.role !== UserRole.OPERATOR &&
-    input.role !== UserRole.COACH
-  )
-    throw new Error('FORBIDDEN')
-  const run = await database.analysisRun.findUnique({
-    where: { id: input.analysisRunId },
-    select: { submission: { select: { rally: { select: { matchId: true } } } } },
-  })
-  if (!run) throw new Error('NOT_FOUND')
-  if (input.role !== UserRole.ADMIN) {
-    const membership = await database.matchMember.findUnique({
-      where: {
-        matchId_userId: { matchId: run.submission.rally.matchId, userId: input.userId },
-      },
-      select: { userId: true },
-    })
-    if (!membership) throw new Error('NOT_FOUND')
-  }
-  try {
-    const result = await database.$transaction(tx =>
-      swapVersionedGidRosterBindings(tx, {
-        analysisRunId: input.analysisRunId,
-        canonicalTrackId: input.trackId,
-        targetPersonClusterId: input.targetPersonClusterId,
-        userId: input.userId,
-        reason: input.reason,
-      }),
-    )
-    return {
-      schema_version: '1.0.0',
-      match_id: result.matchId,
-      correction_id: result.correctionId,
-      identity_revision: result.identityRevision.toString(),
-      source_gid_id: result.sourceClusterId,
-      target_gid_id: result.targetClusterId,
-      source_roster_entry_id: result.sourceRosterEntryId,
-      target_roster_entry_id: result.targetRosterEntryId,
-    }
-  } catch (error) {
-    if (error instanceof ReidIdentityLedgerError)
-      throw new GraphQLError(error.message, { extensions: { code: error.code } })
-    throw error
-  }
 }

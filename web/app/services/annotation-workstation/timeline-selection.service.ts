@@ -23,7 +23,6 @@ export interface TimelineSelectionServiceOptions {
   draftRallyIds: () => ReadonlySet<string>
   seek: (captureTimeUs: string) => Promise<unknown>
   focusSegment?: (segment: AnnotationSegmentRange) => void
-  openAnalysis: () => void
 }
 
 export function createTimelineSelectionService(options: TimelineSelectionServiceOptions) {
@@ -67,13 +66,6 @@ export function createTimelineSelectionService(options: TimelineSelectionService
     options.selection.selectRally(segmentId)
     selectedItem.value = 'segment'
     options.selection.clearDetail()
-  }
-
-  function selectAnalysis(segmentId: string) {
-    options.selection.selectRally(segmentId)
-    selectedItem.value = 'segment'
-    options.selection.clearDetail()
-    options.openAnalysis()
   }
 
   function selectRally(rally: CoachRally) {
@@ -192,8 +184,18 @@ export function createTimelineSelectionService(options: TimelineSelectionService
     }
   }
 
+  /** The chosen rally, once the picture has been there. */
+  let arrivedAt: string | null = null
   function followCursor(rallyId: string | null) {
-    if (options.selection.explicitRallyId.value) return
+    const chosen = options.selection.explicitRallyId.value
+    if (chosen) {
+      if (rallyId === chosen) arrivedAt = chosen
+      // On the way there it stays chosen; when the picture goes on to another rally, that one is.
+      if (!rallyId || rallyId === chosen || arrivedAt !== chosen) return
+      if (options.draftRallyIds().has(chosen)) return
+      options.selection.releaseExplicitRally()
+    }
+    arrivedAt = null
     selectedItem.value = rallyId ? 'segment' : null
     options.selection.clearDetail()
   }
@@ -217,7 +219,6 @@ export function createTimelineSelectionService(options: TimelineSelectionService
     selectMask,
     clear,
     selectHistorical,
-    selectAnalysis,
     selectRally,
     navigate,
     navigateSegment,

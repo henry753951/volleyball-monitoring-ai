@@ -8,7 +8,7 @@ import { ingestEnvelope } from './media/ingest-handler.js'
 import { resolveCaptureSession, resolveProgramProfile } from './media/resolvers.js'
 import { createMediaSourceProcess } from './media/source-process.js'
 import { MediaSourceRuntime } from './media/source-runtime.js'
-import { recordPermanentMediaIngestFailure } from './media/source-work.js'
+import { createPieceLedger } from './media/piece-recovery.js'
 import { OmeMonitorRuntime } from './media/ome-monitor.js'
 import type { WorkerComponentHealth } from './runtime-health.js'
 import { createYoutubeAuthProbe } from './media/youtube-auth.js'
@@ -126,9 +126,12 @@ export async function createMediaComposition() {
       },
       signal,
     )
-  const queue = createPgBossMediaRuntime(config.DATABASE_URL, processJob, failure =>
-    recordPermanentMediaIngestFailure(db, failure),
-  )
+  const ledger = createPieceLedger(db, repository)
+  const queue = createPgBossMediaRuntime(config.DATABASE_URL, processJob, {
+    ledger,
+    spoolRoot: config.MEDIA_SPOOL_DIR,
+    log: message => console.log(message),
+  })
   const authProbe = createYoutubeAuthProbe({
     browserHealthUrl: config.YOUTUBE_BROWSER_HEALTH_URL,
     cookiesFromBrowser: config.YOUTUBE_COOKIES_FROM_BROWSER,
@@ -142,31 +145,8 @@ export async function createMediaComposition() {
     activePollIntervalMs: config.MEDIA_INDEXER_ACTIVE_POLL_INTERVAL_MS,
     spoolRoot: config.MEDIA_SPOOL_DIR,
     queue: { send: (_name, payload) => queue.send(payload) },
-    listActiveCaptures: () =>
-      db.captureSession
-        .findMany({
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: { id: true, ingestPath: true },
-          where: {
-            ingestFailures: { none: {} },
-            status: { in: ['STARTING', 'LIVE', 'STOPPING'] },
-          },
-        })
-        .then(captures =>
-          captures.map(capture => ({
-            captureSessionId: capture.id,
-            ingestPath: capture.ingestPath,
-          })),
-        ),
-    resolveCapture: async path => {
-      const captureSessionId = await resolveCaptureSession(db, path)
-      if (!captureSessionId) return null
-      const failure = await db.mediaIngestFailure.findFirst({
-        select: { sourceJobId: true },
-        where: { captureSessionId },
-      })
-      return failure ? null : captureSessionId
-    },
+    listActiveCaptures: ledger.unfinishedCaptures,
+    resolveCapture: path => resolveCaptureSession(db, path),
     intervalMs: config.MEDIA_INDEXER_SCAN_INTERVAL_MS,
   })
   const indexer = createMediaIndexerLifecycle({ queue, scanner, disconnect: async () => undefined })

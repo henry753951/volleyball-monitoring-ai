@@ -138,6 +138,10 @@ function findPriorRun(
       contactActorCorrections: true,
       contactTimeCorrections: true,
       contactEdits: true,
+      contactEvents: {
+        select: { keyPointId: true, anchorFrameIndex: true, actors: { select: { trackId: true } } },
+      },
+      aiJob: { select: { clipJob: { select: { actualStartCaptureUs: true } } } },
     },
   })
 }
@@ -726,7 +730,13 @@ export async function materializeProviderAnalysis(
       cropArtifact,
       artifacts: providerJob.artifacts,
     })
-    if (priorRun) await copyCorrections(tx, priorRun, analysisRun.id, tracks, domain)
+    if (priorRun)
+      await copyCorrections(tx, priorRun, analysisRun.id, tracks, domain, {
+        sameClip: priorRun.submissionId === job.submissionId,
+        startUs: job.clipJob.actualStartCaptureUs,
+        fps: analysisData.fpsNum / analysisData.fpsDen,
+        totalFrames: BigInt(analysisData.totalFrames),
+      })
     if (priorRun)
       await tx.analysisRun.update({
         where: { id: priorRun.id },
@@ -881,101 +891,225 @@ export async function registerProviderAnalysisEvidence(
     })
 }
 
+/** So close in time, two hits of the same rally are one. */
+const SAME_HIT_S = 0.12
+
+/**
+ * Where the corrections of the analysis before belong in the new one. After a cut the clip begins
+ * at another moment, and the hits and tracks that the AI found have other numbers: a hit is found
+ * again by its time, and a person by the hits that they made.
+ */
+export function carriedPlaces(
+  prior: {
+    startUs: bigint | null
+    contacts: ReadonlyArray<{ id: string; frame: bigint; trackId: number | null }>
+  },
+  next: {
+    sameClip: boolean
+    startUs: bigint | null
+    fps: number
+    totalFrames: bigint
+    contacts: ReadonlyArray<{ id: string; frame: bigint; trackId: number | null }>
+    trackIds: ReadonlySet<number>
+  },
+) {
+  const shift =
+    next.sameClip || prior.startUs === null || next.startUs === null
+      ? 0
+      : Math.round((Number(prior.startUs - next.startUs) * next.fps) / 1_000_000)
+  const near = Math.max(1, Math.round(SAME_HIT_S * next.fps))
+  const hits = new Map<string, string>()
+  const tracks = new Map<number, number>()
+  const free = new Map(next.contacts.map(contact => [contact.id, contact]))
+  for (const old of prior.contacts) {
+    const at = Number(old.frame) + shift
+    const same =
+      free.get(old.id) ??
+      [...free.values()]
+        .filter(contact => Math.abs(Number(contact.frame) - at) <= near)
+        .toSorted(
+          (left, right) => Math.abs(Number(left.frame) - at) - Math.abs(Number(right.frame) - at),
+        )[0]
+    if (!same) continue
+    free.delete(same.id)
+    hits.set(old.id, same.id)
+    if (old.trackId !== null && same.trackId !== null && !tracks.has(old.trackId))
+      tracks.set(old.trackId, same.trackId)
+  }
+  return {
+    hits,
+    tracks,
+    hit: (id: string) => hits.get(id) ?? null,
+    track: (id: number) =>
+      next.sameClip ? (next.trackIds.has(id) ? id : null) : (tracks.get(id) ?? null),
+    /** Nothing, when the moment was cut away. */
+    frame: (frame: bigint) => {
+      const at = frame + BigInt(shift)
+      return at >= 0n && at < next.totalFrames ? at : null
+    },
+  }
+}
+
 async function copyCorrections(
   tx: Prisma.TransactionClient,
   priorRun: PriorRun,
   analysisRunId: string,
   tracks: Record<string, unknown>[],
   domain: Record<string, unknown>,
+  clip: { sameClip: boolean; startUs: bigint | null; fps: number; totalFrames: bigint },
 ) {
-  const validKeyPointIds = new Set(
-    records(domain.contact_events).map(event => String(event.key_point_id)),
-  )
-  const validTrackIds = new Set(tracks.map(track => Number(track.track_id)))
-  if (priorRun.ballCorrections.length)
-    await tx.analysisBallCorrection.createMany({
-      data: priorRun.ballCorrections.map(item => ({
-        analysisRunId,
-        frameIndex: item.frameIndex,
-        frameX: item.frameX,
-        frameY: item.frameY,
-        visible: item.visible,
-        revision: item.revision,
-        updatedByUserId: item.updatedByUserId,
+  const place = carriedPlaces(
+    {
+      startUs: priorRun.aiJob.clipJob.actualStartCaptureUs,
+      contacts: priorRun.contactEvents.map(event => ({
+        id: event.keyPointId,
+        frame: event.anchorFrameIndex,
+        trackId: event.actors[0]?.trackId ?? null,
       })),
-    })
-  const bboxCorrections = priorRun.playerBBoxCorrections.filter(item =>
-    validTrackIds.has(item.trackId),
+    },
+    {
+      ...clip,
+      contacts: records(domain.contact_events).map(event => {
+        const actor = records(event.actors)[0]
+        return {
+          id: String(event.key_point_id),
+          frame: BigInt(String(event.anchor_frame_index)),
+          trackId: actor ? Number(actor.track_id) : null,
+        }
+      }),
+      trackIds: new Set(tracks.map(track => Number(track.track_id))),
+    },
   )
-  if (bboxCorrections.length)
-    await tx.analysisPlayerBBoxCorrection.createMany({
-      data: bboxCorrections.map(item => ({
-        analysisRunId,
-        frameIndex: item.frameIndex,
-        trackId: item.trackId,
-        frameX1: item.frameX1,
-        frameY1: item.frameY1,
-        frameX2: item.frameX2,
-        frameY2: item.frameY2,
-        revision: item.revision,
-        updatedByUserId: item.updatedByUserId,
-      })),
-    })
-  const actionCorrections = priorRun.actionCorrections.filter(item =>
-    validTrackIds.has(item.trackId),
-  )
-  if (actionCorrections.length)
-    await tx.analysisActionCorrection.createMany({
-      data: actionCorrections.map(item => ({
-        analysisRunId,
-        frameIndex: item.frameIndex,
-        trackId: item.trackId,
-        action: item.action,
-        revision: item.revision,
-        updatedByUserId: item.updatedByUserId,
-      })),
-    })
-  const actorCorrections = priorRun.contactActorCorrections.filter(
-    item =>
-      validKeyPointIds.has(item.keyPointId) &&
-      (item.trackId === null || validTrackIds.has(item.trackId)),
-  )
-  if (actorCorrections.length)
-    await tx.analysisContactActorCorrection.createMany({
-      data: actorCorrections.map(item => ({
-        analysisRunId,
-        keyPointId: item.keyPointId,
-        trackId: item.trackId,
-        revision: item.revision,
-        updatedByUserId: item.updatedByUserId,
-      })),
-    })
-  const timeCorrections = priorRun.contactTimeCorrections.filter(item =>
-    validKeyPointIds.has(item.keyPointId),
-  )
-  if (timeCorrections.length)
-    await tx.analysisContactTimeCorrection.createMany({
-      data: timeCorrections.map(item => ({
-        analysisRunId,
-        keyPointId: item.keyPointId,
-        frameIndex: item.frameIndex,
-        revision: item.revision,
-        updatedByUserId: item.updatedByUserId,
-      })),
-    })
-  if (priorRun.contactEdits.length)
-    await tx.analysisContactEdit.createMany({
-      data: priorRun.contactEdits.map(item => ({
-        analysisRunId,
-        contactId: item.contactId,
-        baseKeyPointId: item.baseKeyPointId,
-        frameIndex: item.frameIndex,
-        trackId: item.trackId !== null && validTrackIds.has(item.trackId) ? item.trackId : null,
+  const by = (item: { revision: bigint; updatedByUserId: string }) => ({
+    analysisRunId,
+    revision: item.revision,
+    updatedByUserId: item.updatedByUserId,
+  })
+  const ballCorrections = priorRun.ballCorrections.flatMap(item => {
+    const frameIndex = place.frame(item.frameIndex)
+    return frameIndex === null
+      ? []
+      : [
+          {
+            ...by(item),
+            frameIndex,
+            frameX: item.frameX,
+            frameY: item.frameY,
+            visible: item.visible,
+          },
+        ]
+  })
+  if (ballCorrections.length) await tx.analysisBallCorrection.createMany({ data: ballCorrections })
+  const boxes = priorRun.playerBBoxCorrections.flatMap(item => {
+    const [frameIndex, trackId] = [place.frame(item.frameIndex), place.track(item.trackId)]
+    return frameIndex === null || trackId === null
+      ? []
+      : [
+          {
+            ...by(item),
+            frameIndex,
+            trackId,
+            frameX1: item.frameX1,
+            frameY1: item.frameY1,
+            frameX2: item.frameX2,
+            frameY2: item.frameY2,
+          },
+        ]
+  })
+  if (boxes.length)
+    await tx.analysisPlayerBBoxCorrection.createMany({ data: boxes, skipDuplicates: true })
+  const actions = priorRun.actionCorrections.flatMap(item => {
+    const [frameIndex, trackId] = [place.frame(item.frameIndex), place.track(item.trackId)]
+    return frameIndex === null || trackId === null
+      ? []
+      : [{ ...by(item), frameIndex, trackId, action: item.action }]
+  })
+  if (actions.length)
+    await tx.analysisActionCorrection.createMany({ data: actions, skipDuplicates: true })
+  const actors = priorRun.contactActorCorrections.flatMap(item => {
+    const keyPointId = place.hit(item.keyPointId)
+    const trackId = item.trackId === null ? null : place.track(item.trackId)
+    return !keyPointId || (item.trackId !== null && trackId === null)
+      ? []
+      : [{ ...by(item), keyPointId, trackId }]
+  })
+  if (actors.length) await tx.analysisContactActorCorrection.createMany({ data: actors })
+  const times = priorRun.contactTimeCorrections.flatMap(item => {
+    const [keyPointId, frameIndex] = [place.hit(item.keyPointId), place.frame(item.frameIndex)]
+    return !keyPointId || frameIndex === null ? [] : [{ ...by(item), keyPointId, frameIndex }]
+  })
+  if (times.length) await tx.analysisContactTimeCorrection.createMany({ data: times })
+  const edits = priorRun.contactEdits.flatMap(item => {
+    const frameIndex = place.frame(item.frameIndex)
+    const base = item.baseKeyPointId === null ? null : place.hit(item.baseKeyPointId)
+    if (frameIndex === null || (item.baseKeyPointId !== null && !base)) return []
+    return [
+      {
+        ...by(item),
+        contactId: item.contactId === item.baseKeyPointId ? base! : item.contactId,
+        baseKeyPointId: base,
+        frameIndex,
+        trackId: item.trackId === null ? null : place.track(item.trackId),
         deleted: item.deleted,
-        revision: item.revision,
-        updatedByUserId: item.updatedByUserId,
-      })),
-    })
+      },
+    ]
+  })
+  if (edits.length) await tx.analysisContactEdit.createMany({ data: edits })
+
+  // What kind of hit it is, and the names that a person gave, stay as well.
+  const kinds = await tx.$queryRaw<
+    Array<{ contactId: string; kind: string; updatedByUserId: string; updatedAt: Date }>
+  >`
+    SELECT "contactId"::text, "kind", "updatedByUserId"::text, "updatedAt" FROM "AnalysisHitKind"
+    WHERE "analysisRunId" = CAST(${priorRun.id} AS uuid)
+  `
+  const added = new Set(edits.map(item => item.contactId))
+  for (const item of kinds) {
+    const contactId =
+      place.hit(item.contactId) ?? (added.has(item.contactId) ? item.contactId : null)
+    if (contactId)
+      await tx.$executeRaw`
+        INSERT INTO "AnalysisHitKind" ("analysisRunId", "contactId", "kind", "updatedByUserId", "updatedAt")
+        VALUES (CAST(${analysisRunId} AS uuid), CAST(${contactId} AS uuid), ${item.kind},
+          CAST(${item.updatedByUserId} AS uuid), ${item.updatedAt})
+        ON CONFLICT DO NOTHING
+      `
+  }
+  const [named, seen] = await Promise.all([
+    tx.trackIdentityAssignment.findMany({
+      where: { analysisRunId: priorRun.id, assignedByUserId: { not: null } },
+      include: { track: { select: { firstFrame: true, lastFrame: true } } },
+    }),
+    tx.analysisTrack.findMany({
+      where: { analysisRunId },
+      select: { trackId: true, firstFrame: true, lastFrame: true },
+    }),
+  ])
+  const close = (left: bigint, right: bigint) => left - right <= 15n && right - left <= 15n
+  const names = named.flatMap(item => {
+    const trackId = place.track(item.trackId)
+    const now = seen.find(track => track.trackId === trackId)
+    // In the same clip a track is the same person as long as it is seen at the same time.
+    const same =
+      now &&
+      (!clip.sameClip ||
+        (close(now.firstFrame, item.track.firstFrame) &&
+          close(now.lastFrame, item.track.lastFrame)))
+    return same
+      ? [
+          {
+            analysisRunId,
+            trackId: now.trackId,
+            rosterEntryId: item.rosterEntryId,
+            source: item.source,
+            assignedByUserId: item.assignedByUserId,
+            confidence: item.confidence,
+          },
+        ]
+      : []
+  })
+  if (names.length)
+    await tx.trackIdentityAssignment.createMany({ data: names, skipDuplicates: true })
 }
 
 export function createProviderAnalysisMaterializerWorker(

@@ -7,7 +7,6 @@ const props = defineProps<{
   title: string
   back: string
   desk: DirectorDesk
-  asked: boolean
   canOpen: boolean
 }>()
 const emit = defineEmits<{ open: []; raise: [] }>()
@@ -20,21 +19,23 @@ watch(menu, () => (sure.value = false))
 
 const pages = computed(() =>
   [
-    { path: 'live', label: '現場' },
-    { path: 'rallies', label: '回合' },
+    { path: 'live', label: '比賽' },
     { path: 'players', label: '球員' },
     { path: 'stats', label: '統計' },
   ].map(page => ({ ...page, to: `/matches/${props.matchId}/${page.path}` })),
 )
 const KEYS = [
-  ['Enter', '播出下一個'],
+  ['Enter', '播出下一個，或再播一次'],
+  ['空白鍵', '暫停、繼續播出中的影片'],
+  ['R', '播出中的影片從頭播'],
   ['Esc', '回到比賽畫面'],
-  ['1 – 6', '選畫面'],
-  ['[ ]', '換局'],
-  ['← →', '選回合'],
-  ['L', '最新回合'],
+  ['1 – 9', '選其他畫面'],
+  ['← →', '前一球、後一球'],
+  ['L', '最新一球'],
   ['A', 'AI 圖層'],
-  ['B P N', '球路、球員框、名字'],
+  ['C B', '3D 小球場、球的軌跡'],
+  ['V F', '球速、場地追蹤線'],
+  ['P N', '全部球員框、名字'],
 ] as const
 
 function reload() {
@@ -55,15 +56,8 @@ function raise() {
   <header class="bar">
     <UiIconButton label="返回" :to="back"><ChevronLeft :size="22" /></UiIconButton>
     <h1>{{ title }}</h1>
-    <p
-      class="bar__air"
-      :class="{ on: link.connected.value, warn: link.unanswered.value }"
-      role="status"
-    >
-      <template v-if="link.unanswered.value">大螢幕沒有回應</template>
-      <template v-else-if="link.connected.value">播出中：{{ link.showing.value }}</template>
-      <template v-else>{{ asked ? '大螢幕未開啟' : '確認大螢幕中' }}</template>
-    </p>
+    <p v-if="link.unanswered.value" class="bar__air warn" role="status">大螢幕沒有回應</p>
+    <AiExplain />
     <UiPopover
       :open="help"
       side="bottom"

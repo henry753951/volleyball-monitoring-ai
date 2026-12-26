@@ -28,7 +28,8 @@ export function useStageReplay(rallyId: () => string | null) {
     async id => {
       const current = ++generation
       replay.value = (id && answers.get(id)) || null
-      if (!id || replay.value) return
+      if (!id) return
+      // What is known is shown at once; a name may have been corrected since.
       for (const wait of RETRY_MS) {
         if (wait) await new Promise(resolve => setTimeout(resolve, wait))
         if (current !== generation) return
@@ -37,7 +38,7 @@ export function useStageReplay(rallyId: () => string | null) {
         if (!answer) continue
         if (answer.analysis) answers.set(id, answer)
         if (answers.size > KEPT) answers.delete(answers.keys().next().value!)
-        replay.value = answer
+        if (JSON.stringify(answer) !== JSON.stringify(replay.value)) replay.value = answer
         return
       }
     },

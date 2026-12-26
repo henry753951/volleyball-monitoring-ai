@@ -53,7 +53,7 @@ export function coachMatchStatus(match: StatusMatch, played = false): CoachMatch
   if (captures[0]?.status.toLowerCase() === 'failed')
     return played
       ? { kind: 'finished', label: '已結束', line: '影片不完整' }
-      : { kind: 'failed', label: '影片失敗', line: '到控制台重試' }
+      : { kind: 'failed', label: '影片失敗', line: '到場次設定重試' }
   return status === 'planned'
     ? { kind: 'planned', label: '未開始' }
     : { kind: 'planned', label: '等待影片' }

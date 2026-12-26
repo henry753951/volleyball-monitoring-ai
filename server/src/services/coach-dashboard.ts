@@ -1,3 +1,4 @@
+import { readMatchKits } from './match-kits.js'
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import { AnnotationStatus, type Prisma, UserRole } from '@volleyball-monitoring/db/client'
 import { segmentStartCaptureTimeUs } from '../domain/rally-display-order.js'
@@ -9,7 +10,7 @@ import {
 } from '../media/clip-timing-coverage.js'
 import type { MediaObjectReader } from '../media/playback-domain.js'
 import { resolveEffectiveContactFrame } from './effective-contact-frame.js'
-import { projectCanonicalMatch } from './canonical-match-projection.js'
+import { isDecidedByHand, projectCanonicalMatch } from './canonical-match-projection.js'
 
 interface CoachDashboardDependencies {
   timingManifestReader?: MediaObjectReader
@@ -142,6 +143,7 @@ export async function getCoachMatchState(
       id: true,
       title: true,
       status: true,
+      layoutByHumanAt: true,
       clipPreRollUs: true,
       clipPostRollUs: true,
       matchTeams: { select: { team: { select: { id: true, name: true, shortName: true } } } },
@@ -166,7 +168,14 @@ export async function getCoachMatchState(
       },
       captureSessions: {
         orderBy: { createdAt: 'desc' },
-        select: { id: true, sourceKind: true, sourceLabel: true, status: true, health: true },
+        select: {
+          startedAt: true,
+          id: true,
+          sourceKind: true,
+          sourceLabel: true,
+          status: true,
+          health: true,
+        },
       },
       courtSideSwapMarkers: {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -473,6 +482,8 @@ export async function getCoachMatchState(
       id: match.id,
       title: match.title,
       status: match.status.toLowerCase(),
+      sides_by: match.layoutByHumanAt ? 'person' : 'default',
+      kits: await readMatchKits(database, match.id).catch(() => null),
       clip_pre_roll_us: match.clipPreRollUs.toString(),
       clip_post_roll_us: match.clipPostRollUs.toString(),
       teams: match.matchTeams.map(entry => entry.team),
@@ -509,6 +520,7 @@ export async function getCoachMatchState(
         source_label: capture.sourceLabel,
         status: capture.status.toLowerCase(),
         health: capture.health.toLowerCase(),
+        started_at: capture.startedAt?.toISOString() ?? null,
       })),
       drafts: (coachPage ? [] : drafts).map(draft => {
         const projection = operatorProjection.segmentById.get(draft.id)
@@ -558,6 +570,8 @@ export async function getCoachMatchState(
         rally.activeSubmission
           ? (() => {
               const projection = officialProjection.segmentById.get(rally.id)
+              // Only the marking page shows what does not count, so that a person can correct it.
+              if (projection?.notPlayed && input.profile !== 'annotation') return []
               return [
                 {
                   id: rally.id,
@@ -569,6 +583,8 @@ export async function getCoachMatchState(
                   scoring_court_side: projection?.scoringCourtSide ?? null,
                   scoring_team_id: projection?.scoringTeamId ?? null,
                   scoring_basis: projection?.scoringBasis ?? null,
+                  not_played: projection?.notPlayed ?? false,
+                  point_by_hand: isDecidedByHand(rally.activeSubmission.autoScoringBasis),
                   set_id: rally.set.id,
                   set_number: projection?.setNumber ?? 1,
                   left_score_after: projection?.officialLeftScoreAfter ?? 0,
@@ -590,6 +606,10 @@ export async function getCoachMatchState(
                     contact_count: rally.activeSubmission.keyPoints.filter(
                       point => point.markerKind === 'CONTACT',
                     ).length,
+                    end_capture_time_us:
+                      rally.activeSubmission.boundaries
+                        .find(boundary => boundary.kind === 'END')
+                        ?.captureTimeUs.toString() ?? null,
                     key_points: (coachPage ? [] : rally.activeSubmission.keyPoints).map(point => ({
                       id: point.id,
                       sequence_index: point.sequenceIndex,

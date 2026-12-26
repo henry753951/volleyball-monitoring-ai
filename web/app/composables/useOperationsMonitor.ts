@@ -14,7 +14,7 @@ export function useOperationsMonitor() {
       snapshot.value = await fetchOperationsSnapshot(config.public.restBasePath)
       error.value = null
     } catch (cause) {
-      error.value = cause instanceof Error ? cause : new Error('監控資料讀取失敗')
+      error.value = cause instanceof Error ? cause : new Error('電腦的狀態讀不到')
     } finally {
       pending.value = false
     }
@@ -22,7 +22,9 @@ export function useOperationsMonitor() {
 
   onMounted(() => {
     void refresh()
-    timer = setInterval(() => void refresh(), 10_000)
+    timer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') void refresh()
+    }, 10_000)
   })
   onBeforeUnmount(() => {
     if (timer) clearInterval(timer)

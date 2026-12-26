@@ -8,7 +8,6 @@ describe('auth boundary paths', () => {
     expect(isProtectedPath('/matches/new')).toBe(true)
     expect(isProtectedPath('/matches/real-id/live')).toBe(true)
     expect(isProtectedPath('/annotate/real-id')).toBe(true)
-    expect(isProtectedPath('/settings')).toBe(true)
     expect(isProtectedPath('/login')).toBe(false)
   })
 

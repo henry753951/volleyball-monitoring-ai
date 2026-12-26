@@ -6,7 +6,7 @@
   <span
     ref="rootRef"
     :class="className"
-    :style="[{ fontVariantNumeric: 'tabular-nums' }, style]"
+    :style="[{ font: 'inherit', color: 'inherit', fontVariantNumeric: 'tabular-nums' }, style]"
     @pointerenter="replayOnHover ? replay() : undefined"
   >
     <template v-if="model">

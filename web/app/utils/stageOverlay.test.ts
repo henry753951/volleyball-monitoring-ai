@@ -83,8 +83,8 @@ describe('stage overlay', () => {
     } as unknown as CoachRallyReplay
     const players = overlayPlayers(replay, 'A', new Map([['p', 'A']]))
     expect([...players]).toEqual([
-      [1, { side: 'away', jersey: null, name: null }],
-      [2, { side: 'home', jersey: '9', name: 'Lin' }],
+      [1, { side: 'away', jersey: null, name: null, id: null }],
+      [2, { side: 'home', jersey: '9', name: 'Lin', id: 'p' }],
     ])
   })
 })

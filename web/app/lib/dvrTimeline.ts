@@ -234,6 +234,35 @@ export function segmentAtCaptureTime<
     ) ?? null
   )
 }
+/**
+ * The segment a person is at: the one under the cursor, and between two the one they were at. So
+ * its end can be moved to a moment behind it. Further away it is the one that ended last.
+ */
+export function segmentNearCaptureTime<
+  T extends { id: string; startCaptureTimeUs: string; endCaptureTimeUs: string },
+>(captureTimeUs: string | null | undefined, segments: readonly T[], currentId: string | null) {
+  const current = segments.find(segment => segment.id === currentId) ?? null
+  if (!captureTimeUs) return current
+  const at = BigInt(captureTimeUs)
+  const start = (segment: T) => BigInt(segment.startCaptureTimeUs)
+  const end = (segment: T) => BigInt(segment.endCaptureTimeUs)
+  if (current && at >= start(current) && at <= end(current)) return current
+  const inside = segmentAtCaptureTime(captureTimeUs, segments)
+  if (inside) return inside
+  if (current) {
+    const own = start(current)
+    const between = segments.some(segment =>
+      at > own
+        ? start(segment) > own && start(segment) < at
+        : start(segment) < own && start(segment) > at,
+    )
+    if (!between) return current
+  }
+  return segments.reduce<T | null>(
+    (last, segment) => (end(segment) < at && (!last || end(segment) > end(last)) ? segment : last),
+    null,
+  )
+}
 export function resolveSegmentSelection(
   pinnedSegmentId: string | null | undefined,
   cursorSegmentId: string | null | undefined,

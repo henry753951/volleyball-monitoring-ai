@@ -19,6 +19,10 @@ export interface StageMoment {
   side: Side
   points: Record<Side, number>
   player: { id: string; jersey: string; name: string } | null
+  /** The figure in the picture that made the hit. */
+  trackId: number | null
+  /** The other team touched it, but could not keep it in play. */
+  touched: boolean
 }
 export interface StagePoint {
   rallyId: string
@@ -99,10 +103,7 @@ export function isLongRally(point: Pick<StagePoint, 'contacts'>) {
   return point.contacts >= LONG_RALLY_CONTACTS
 }
 
-/**
- * The hit that won each rally: the last spike or serve, when the hitter's team scored. Everything
- * after it is the other side failing to bring the ball back.
- */
+/** The attack or serve that won each rally, and the long rallies. The server decides which hit won. */
 export function stageMoments(match: Match, analytics: CoachMatchAnalytics): StageMoment[] {
   const teams = stageTeams(match)
   if (!teams) return []
@@ -136,10 +137,14 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
       },
     }
     const moments: StageMoment[] = []
-    const decisive = events.findLast(event => ['spike', 'serve'].includes(event.action_key))
+    const decisive = events.find(event => event.wins_rally)
     const hitter = decisive?.roster_entry_id ? players.get(decisive.roster_entry_id) : undefined
-    if (decisive && (hitter?.team_id ?? decisive.team_id) === teams[side].id) {
+    if (decisive) {
       const at = seconds(decisive)
+      const touched = events.some(
+        event =>
+          seconds(event) > at && event.team_id !== null && event.team_id !== decisive.team_id,
+      )
       moments.push({
         ...base,
         kind: decisive.action_key === 'serve' ? 'ace' : 'spike',
@@ -149,6 +154,8 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
         player: hitter
           ? { id: hitter.roster_entry_id, jersey: hitter.jersey_number, name: hitter.name }
           : null,
+        trackId: decisive.track_id ?? null,
+        touched,
       })
     }
     if (events.length >= LONG_RALLY_CONTACTS) {
@@ -160,6 +167,8 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
         from: Math.max(0, at - LONG_LEAD_S),
         to: at + TAIL_S,
         player: null,
+        trackId: null,
+        touched: false,
       })
     }
     return moments
@@ -190,9 +199,7 @@ export function stageReel(moments: readonly StageMoment[], choice: ReelChoice): 
       moment =>
         kinds[choice.reel].includes(moment.kind) &&
         (choice.setNumber === null || moment.setNumber === choice.setNumber) &&
-        (choice.rosterEntryId === null || moment.player?.id === choice.rosterEntryId) &&
-        // A named hitter makes a caption; without one the clip only fits the longest rallies.
-        (moment.kind === 'long' || moment.player !== null),
+        (choice.rosterEntryId === null || moment.player?.id === choice.rosterEntryId),
     )
     .toSorted((left, right) => excitement(right) - excitement(left))
     .slice(0, REEL_LENGTH[choice.reel])
@@ -204,6 +211,13 @@ export function reelSeconds(reel: readonly StageMoment[]) {
 }
 
 /** Points scored by a player's own spike or serve. */
+/** Of how many winning hits the player is known. A ranking from half of them would be wrong. */
+export function namedPoints(moments: readonly StageMoment[]) {
+  const won = moments.filter(moment => moment.kind === 'spike' || moment.kind === 'ace')
+  const named = won.filter(moment => moment.player).length
+  return { named, total: won.length, enough: won.length > 0 && named / won.length >= 0.8 }
+}
+
 export function stageLeaders(
   match: Match,
   analytics: CoachMatchAnalytics,

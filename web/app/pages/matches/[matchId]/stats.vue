@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { knownHitsLine } from '~/utils/playerBoard'
+import { averageKmh, fastest, fromOwnSide, type Flight } from '~/utils/flights'
+import { isEarned, rallyStories, type PointKind, type StoryFilter } from '~/utils/rallyStory'
 import { stageLeaders } from '~/utils/stageHighlights'
 import {
   leadingSide,
@@ -32,6 +34,80 @@ const rows = computed(() =>
   match.value && analytics.value ? stageTeamRows(match.value, analytics.value) : [],
 )
 const SIDES = ['home', 'away'] as const
+/** Where the points of each team came from. */
+const SOURCES: { kinds: PointKind[]; label: string; show?: StoryFilter; tone: string }[] = [
+  { kinds: ['spike'], label: '殺球得分', show: 'spike', tone: '100%' },
+  { kinds: ['ace'], label: '發球得分', show: 'ace', tone: '74%' },
+  { kinds: ['serve_error', 'spike_error'], label: '對方失誤', show: 'error', tone: '48%' },
+  { kinds: ['point'], label: '其他', tone: '26%' },
+]
+const sources = computed(() => {
+  if (!match.value || !analytics.value) return null
+  const stories = rallyStories(match.value, analytics.value)
+  return SIDES.map(side => {
+    const own = stories.filter(story => story.side === side)
+    return {
+      side,
+      name: match.value!.teams[side === 'home' ? 0 : 1]?.name ?? '',
+      total: own.length,
+      earned: own.filter(story => isEarned(story.kind)).length,
+      parts: SOURCES.map(source => ({
+        ...source,
+        count: own.filter(story => source.kinds.includes(story.kind)).length,
+      })),
+    }
+  }).filter(item => item.total)
+})
+const { flights } = useBallFlights(matchId, analytics)
+const homeId = computed(() => match.value?.teams[0]?.id ?? '')
+const speeds = computed(() =>
+  SIDES.map(side => {
+    const team = match.value?.teams[side === 'home' ? 0 : 1]
+    const own = flights.value.filter(flight => flight.hit.team_id === team?.id)
+    const of = (kind: 'serve' | 'spike') => {
+      const top = fastest(own, kind, 1)[0]
+      return {
+        top,
+        average: averageKmh(own.filter(flight => flight.kind === kind)),
+        count: own.filter(flight => flight.kind === kind && flight.kmh).length,
+      }
+    }
+    return { side, name: team?.name ?? '', serve: of('serve'), spike: of('spike') }
+  }),
+)
+const KINDS = [
+  { value: 'all', label: '全部' },
+  { value: 'serve', label: '發球' },
+  { value: 'spike', label: '殺球' },
+  { value: 'won', label: '得分球' },
+]
+const ballKind = ref('all')
+const ballSide = ref('both')
+const ballSides = computed(() => [
+  { value: 'both', label: '兩隊' },
+  { value: 'home', label: match.value?.teams[0]?.name ?? '' },
+  { value: 'away', label: match.value?.teams[1]?.name ?? '' },
+])
+const shownBalls = computed(() =>
+  flights.value
+    .filter(
+      flight =>
+        (ballKind.value === 'all' ||
+          (ballKind.value === 'won' ? flight.won : flight.kind === ballKind.value)) &&
+        (ballSide.value === 'both' ||
+          (flight.hit.team_id === homeId.value) === (ballSide.value === 'home')),
+    )
+    .map(flight => fromOwnSide(flight, homeId.value)),
+)
+const ballColor = (flight: Flight) =>
+  flight.hit.team_id === homeId.value ? matchKits.value.home : matchKits.value.away
+const pickedBall = ref<string | null>(null)
+const picked = computed(() => flights.value.find(flight => flight.id === pickedBall.value) ?? null)
+const watchBall = (flight: Flight) =>
+  navigateTo({ path: `/matches/${matchId.value}/live`, query: { rally: flight.hit.rally_id } })
+const chosenSet = ref<number | null>(null)
+const openSet = (set: number | null) =>
+  set !== null && navigateTo({ path: `/matches/${matchId.value}/live`, query: { set } })
 const SHOWN_LEADERS = 6
 const leaders = computed(() => {
   if (!match.value || !analytics.value) return null
@@ -50,9 +126,95 @@ useKeptScroll(`${matchId.value}:stats`, page)
   <section ref="page" class="stats">
     <h1 class="page-heading" tabindex="-1">統計</h1>
     <template v-if="ready">
-      <MatchScoreStrip v-if="score" :score="score" :sets="sets" :in-play="inPlay" />
       <UiState v-if="!rows.length" title="還沒有統計" line="回合分析完成後會出現在這裡。" />
       <div v-else class="stats__body">
+        <div class="stats__top" :class="{ 'has-balls': flights.length }">
+          <WatchScoreboard
+            class="stats__score"
+            v-if="score"
+            v-model="chosenSet"
+            :score="score"
+            :sets="sets"
+            :playing="inPlay ? score.setNumber : null"
+            @update:model-value="openSet"
+          />
+          <section v-if="flights.length" class="balls">
+            <header>
+              <h2>全部球路</h2>
+              <UiTabs v-model="ballSide" as="filter" :options="ballSides" aria-label="哪一隊" />
+              <UiTabs v-model="ballKind" as="filter" :options="KINDS" aria-label="哪些球" />
+            </header>
+            <div class="balls__court">
+              <FlightsCourt
+                :flights="shownBalls"
+                :color-of="ballColor"
+                :colors="matchKits"
+                :names="{ left: match?.teams[0]?.name ?? '', right: match?.teams[1]?.name ?? '' }"
+                :active="pickedBall"
+                interactive
+                @pick="pickedBall = pickedBall === $event ? null : $event"
+              />
+              <p v-if="picked" class="balls__picked">
+                第 {{ picked.hit.set_number }} 局 第 {{ picked.hit.rally_ordinal }} 球
+                {{ picked.kind === 'serve' ? '發球' : '殺球'
+                }}<b v-if="picked.kmh">約 {{ picked.kmh }} km/h</b
+                ><UiButton variant="secondary" @click="watchBall(picked)">看這一球</UiButton>
+              </p>
+              <p v-else class="balls__hint">拖曳旋轉 · 滾輪縮放 · 點一條球路</p>
+            </div>
+            <h2>球速<small>由 3D 球路預測估算</small></h2>
+            <div class="fast">
+              <div
+                v-for="item in speeds"
+                :key="item.side"
+                :style="{ '--kit': `var(--${item.side})` }"
+              >
+                <strong>{{ item.name }}</strong>
+                <button
+                  v-for="kind in ['serve', 'spike'] as const"
+                  :key="kind"
+                  type="button"
+                  :disabled="!item[kind].top"
+                  @click="item[kind].top && watchBall(item[kind].top!)"
+                >
+                  <span>最快{{ kind === 'serve' ? '發球' : '殺球' }}</span
+                  ><b>{{ item[kind].top?.kmh ?? '–' }}<em v-if="item[kind].top">km/h</em></b
+                  ><small v-if="item[kind].average"
+                    >平均 {{ item[kind].average }}，共 {{ item[kind].count }} 球</small
+                  >
+                </button>
+              </div>
+            </div>
+          </section>
+          <section v-if="sources?.length" class="sources" aria-label="得分怎麼來的">
+            <h2>得分怎麼來的</h2>
+            <div
+              v-for="item in sources"
+              :key="item.side"
+              :style="{ '--kit': `var(--${item.side})` }"
+            >
+              <p>
+                <strong>{{ item.name }}</strong
+                ><span>{{ item.total }} 分裡，{{ item.earned }} 分是自己打下來的</span>
+              </p>
+              <div class="sources__bar">
+                <component
+                  :is="part.show ? 'a' : 'span'"
+                  v-for="part in item.parts.filter(entry => entry.count)"
+                  :key="part.label"
+                  :href="part.show ? `/matches/${matchId}/live?show=${part.show}` : undefined"
+                  :style="{ flexGrow: part.count, '--tone': part.tone }"
+                  @click.prevent="
+                    part.show &&
+                    navigateTo({ path: `/matches/${matchId}/live`, query: { show: part.show } })
+                  "
+                  ><i /><b>{{ part.count }}</b
+                  ><small>{{ part.label }}</small></component
+                >
+              </div>
+            </div>
+          </section>
+        </div>
         <ul class="compare" aria-label="兩隊比較">
           <li v-for="(row, index) in rows" :key="row.label">
             <em>{{ row.label }}</em>
@@ -75,7 +237,7 @@ useKeptScroll(`${matchId.value}:stats`, page)
         </ul>
 
         <template v-if="hasLeaders">
-          <h2>得分排行</h2>
+          <h2>球員得分</h2>
           <p v-if="known" class="stats__known">{{ known }}，其他的沒有算進來。</p>
           <div class="leaders">
             <ol v-for="side in SIDES" :key="side">
@@ -105,7 +267,6 @@ useKeptScroll(`${matchId.value}:stats`, page)
       @retry="retry"
     />
     <template v-else-if="pending">
-      <div class="surface-dark wait__strip"><UiSkeleton shape="strip" /></div>
       <div class="stats__body"><UiSkeleton :count="6" row="62px" /></div>
     </template>
     <UiState v-else title="找不到這場比賽" />
@@ -122,12 +283,6 @@ useKeptScroll(`${matchId.value}:stats`, page)
   max-width: 1080px;
   margin: 0 auto;
   padding: var(--s3) var(--s5) var(--s6);
-}
-.wait__strip {
-  height: 91px;
-  box-sizing: border-box;
-  padding: var(--s3) var(--s5);
-  background: var(--bg);
 }
 .compare,
 .leaders ol {
@@ -228,6 +383,186 @@ useKeptScroll(`${matchId.value}:stats`, page)
   display: flex;
   align-items: center;
   color: var(--text-2);
+}
+.balls {
+  min-width: 0;
+}
+.balls header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+  margin-bottom: var(--s3);
+}
+.balls header h2 {
+  flex: 1;
+}
+.balls h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+.balls h2 small {
+  margin-left: var(--s3);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight);
+}
+.balls__court {
+  position: relative;
+  height: clamp(320px, 52vh, 560px);
+  margin-bottom: var(--s5);
+  background: var(--court-out);
+}
+.balls__court p {
+  position: absolute;
+  right: var(--s4);
+  bottom: var(--s3);
+  left: var(--s4);
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin: 0;
+  font-size: var(--text-md);
+}
+.balls__court .balls__hint {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  pointer-events: none;
+}
+/* The lines run under the words when the court is close. */
+.balls__court .balls__hint,
+.balls__court .balls__picked {
+  right: auto;
+  max-width: calc(100% - var(--s4) * 2);
+  box-sizing: border-box;
+  padding: 4px var(--s2);
+  border-radius: var(--r1);
+  background: var(--court-out);
+}
+.fast {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s5);
+  margin-top: var(--s3);
+}
+.fast > div {
+  align-content: start;
+  column-gap: var(--s3);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-top: 3px solid var(--kit);
+}
+.fast strong {
+  grid-column: 1 / -1;
+  padding: var(--s2) 0;
+}
+.fast button {
+  display: grid;
+  justify-items: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fast button:disabled {
+  cursor: default;
+}
+.fast span,
+.fast small {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.fast em {
+  margin-left: 6px;
+  color: var(--text-2);
+  font-size: var(--text-md);
+  font-style: normal;
+  font-weight: var(--weight-strong);
+}
+.fast b {
+  font-family: var(--figures);
+  font-size: var(--text-3xl);
+  line-height: 1.15;
+}
+.stats__top {
+  display: grid;
+  grid-template-columns: minmax(300px, 2fr) 3fr;
+  align-items: start;
+  gap: var(--s6);
+  padding: var(--s4) 0 var(--s5);
+}
+/* Score and points on the left, the court over both rows on the right. */
+.has-balls {
+  grid-template-rows: auto 1fr;
+}
+.has-balls .stats__score,
+.has-balls .sources {
+  grid-column: 1;
+}
+.has-balls .balls {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+}
+.stats .sources h2 {
+  margin: 0 0 var(--s3);
+}
+.sources > div + div {
+  margin-top: var(--s4);
+}
+.sources p {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s3);
+  margin: 0 0 6px;
+}
+.sources p span {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.sources__bar {
+  display: flex;
+  gap: 2px;
+}
+.sources__bar > * {
+  min-width: 58px;
+  display: grid;
+  flex-basis: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+.sources i {
+  height: 8px;
+  margin-bottom: 6px;
+  background: color-mix(in srgb, var(--kit) var(--tone), var(--surface-2));
+}
+.sources b {
+  font-family: var(--figures);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.sources small {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .sources a:hover small {
+    color: var(--text);
+    text-decoration: underline;
+  }
+}
+@media (max-width: 860px) {
+  .stats__top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .has-balls .balls {
+    grid-row: auto;
+    grid-column: 1;
+  }
 }
 /* The bars grow once out of the middle of the page. */
 @media (prefers-reduced-motion: no-preference) {

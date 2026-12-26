@@ -22,21 +22,21 @@ function open(rallyId: string | null | undefined) {
         variant="ghost"
         class="rally-status__nav"
         :disabled="!status?.previousRallyId"
-        aria-label="上一回合"
+        aria-label="上一球"
         @click="open(status?.previousRallyId)"
-        ><ChevronLeft :size="20" /><span>上一回合</span></UiButton
+        ><ChevronLeft :size="20" /><span>上一球</span></UiButton
       >
       <UiButton
         variant="ghost"
         class="rally-status__nav rally-status__nav--next"
         :disabled="!status?.nextRallyId"
-        aria-label="下一回合"
+        aria-label="下一球"
         @click="open(status?.nextRallyId)"
-        ><span>下一回合</span><ChevronRight :size="20"
+        ><span>下一球</span><ChevronRight :size="20"
       /></UiButton>
     </div>
     <p v-if="status">
-      <strong>第 {{ status.setNumber }} 局 第 {{ status.rallyOrdinal }} 回合</strong
+      <strong>第 {{ status.setNumber }} 局 第 {{ status.rallyOrdinal }} 球</strong
       ><span>{{ status.filter ?? `${status.contactCount} 次觸球` }}</span>
     </p>
     <span v-else />

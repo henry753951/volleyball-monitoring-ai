@@ -384,6 +384,10 @@ model Match {
   scheduledAt             DateTime?
   deletionRequestedAt     DateTime?
   layoutByHumanAt         DateTime?
+  /// The colours of both teams: { by, colors: { team id: colour } }. See match-kits.ts.
+  kitColors               Json?
+  /// Where the court lies in the picture, found by the AI or locked by a person. See court-lines.ts.
+  courtLines              Json?
   identityRevision        BigInt                         @default(0)
   createdAt               DateTime                       @default(now())
   updatedAt               DateTime                       @updatedAt
@@ -1474,6 +1478,7 @@ model AnalysisRun {
   contactAssociationProjections    AnalysisContactAssociationProjection[]
   contactTimeCorrections           AnalysisContactTimeCorrection[]
   contactEdits                     AnalysisContactEdit[]
+  hitKinds                         AnalysisHitKind[]
   reviewPatchReceipts              AnalysisReviewPatchReceipt[]
   providerJobs                     ProviderJob[]
   analysisEvidenceBundle           AnalysisEvidenceBundle?
@@ -1595,6 +1600,19 @@ model AnalysisContactAssociationProjection {
   @@unique([analysisRunId, keyPointId, reviewRevision], map: "ContactAssociationProjection_run_point_revision_key")
   @@index([analysisRunId, keyPointId, reviewRevision], map: "ContactAssociationProjection_run_point_revision_idx")
   @@index([trackId])
+}
+
+/// What kind of hit it was, as a person said it. It always wins over the AI.
+model AnalysisHitKind {
+  analysisRunId   String      @db.Uuid
+  contactId       String      @db.Uuid
+  /// serve, receive, set, spike, block; the database checks it.
+  kind            String
+  updatedByUserId String      @db.Uuid
+  updatedAt       DateTime    @default(now())
+  analysisRun     AnalysisRun @relation(fields: [analysisRunId], references: [id], onDelete: Cascade)
+
+  @@id([analysisRunId, contactId])
 }
 
 model AnalysisContactEdit {

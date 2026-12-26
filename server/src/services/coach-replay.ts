@@ -1,3 +1,4 @@
+import { readHitKinds, type HitKind } from './hit-kinds.js'
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import type { Prisma } from '@volleyball-monitoring/db/client'
 import { JobStatus, UserRole } from '@volleyball-monitoring/db/client'
@@ -244,7 +245,8 @@ export function projectReplayTrack(
   tracklet: ReplayVersionedTracklet | null = null,
 ) {
   const revision = tracklet?.activeProjection?.assignmentRevision ?? null
-  const rosterEntry = revision?.rosterEntry ?? null
+  // A name read from the shirt stands beside the matching between rallies.
+  const rosterEntry = revision?.rosterEntry ?? track.identityAssignments[0]?.rosterEntry ?? null
   const globalIdentity = revision?.personCluster ?? null
   return {
     track_id: track.trackId,
@@ -279,6 +281,8 @@ export function projectEffectiveReplayEvents(
   analysis: ReplayAnalysis,
   ballEvents: ReplayBallEvent[] = [],
   submissionFrameByOrdinal: ReadonlyMap<number, bigint> = new Map(),
+  /** What a person said about the kind of a hit; it wins over everything. */
+  kinds: ReadonlyMap<string, HitKind> = new Map(),
 ) {
   const reidTracklets = analysis.reidEvidenceSets?.[0]?.tracklets ?? []
   const rosterEntryTrackIds = new Map<string, number>()
@@ -324,6 +328,9 @@ export function projectEffectiveReplayEvents(
       .filter(edit => edit.deleted && edit.baseKeyPointId)
       .map(edit => edit.baseKeyPointId!),
   )
+  const fpsNum = BigInt(analysis.analysisDataManifest?.fpsNum ?? 60)
+  const fpsDen = BigInt(analysis.analysisDataManifest?.fpsDen ?? 1)
+  const timeOf = (frame: bigint) => ((frame * 1_000_000n * fpsDen) / fpsNum).toString()
   const baseEvents = analysis.contactEvents
     .filter(event => !deletedBasePoints.has(event.keyPointId))
     .map(event => {
@@ -428,7 +435,9 @@ export function projectEffectiveReplayEvents(
           is_terminal: event.isTerminal,
           anchor_frame_index: event.anchorFrameIndex.toString(),
           resolved_frame_index: effectiveFrame.toString(),
-          anchor_time_us: event.anchorTimeUs.toString(),
+          anchor_time_us: timeByPoint.has(event.keyPointId)
+            ? timeOf(effectiveFrame)
+            : event.anchorTimeUs.toString(),
           association_state:
             hasExplicitKeypointOwner || associationProjection
               ? effectiveTrackId === null
@@ -499,8 +508,6 @@ export function projectEffectiveReplayEvents(
         },
       }
     })
-  const fpsNum = BigInt(analysis.analysisDataManifest?.fpsNum ?? 60)
-  const fpsDen = BigInt(analysis.analysisDataManifest?.fpsDen ?? 1)
   const manualEvents = contactEdits
     .filter(edit => !edit.baseKeyPointId && !edit.deleted)
     .map(edit => {
@@ -538,7 +545,7 @@ export function projectEffectiveReplayEvents(
           is_terminal: false,
           anchor_frame_index: edit.frameIndex.toString(),
           resolved_frame_index: edit.frameIndex.toString(),
-          anchor_time_us: ((edit.frameIndex * 1_000_000n * fpsDen) / fpsNum).toString(),
+          anchor_time_us: timeOf(edit.frameIndex),
           association_state: effectiveTrackId === null ? 'no_player' : 'resolved_single',
           ball_event: null,
           ball: { state: 'missing', frame_index: null, frame_pos: null },
@@ -564,12 +571,18 @@ export function projectEffectiveReplayEvents(
     wire: {
       ...event.wire,
       sequence_index: sequenceIndex,
-      ball_event: event.wire.ball_event ?? {
-        ordinal: sequenceIndex + 1,
-        kind: sequenceIndex === 0 ? 'serve' : sequenceIndex === 1 ? 'receive' : 'contact',
-        result: sequenceIndex === 0 && ordered.length > 1 ? 'success' : null,
-        semantic_source: 'system_default',
-        actor: null,
+      ball_event: {
+        ...(event.wire.ball_event ?? {
+          ordinal: sequenceIndex + 1,
+          // The hitter's action tells the kind; the order only helps where nobody was recognized.
+          kind: sequenceIndex === 0 && !event.wire.actors[0]?.action ? 'serve' : 'contact',
+          result: null,
+          semantic_source: 'system_default',
+          actor: null,
+        }),
+        ...(kinds.has(event.wire.key_point_id)
+          ? { kind: kinds.get(event.wire.key_point_id)!, semantic_source: 'human_review' }
+          : {}),
       },
     },
   }))
@@ -703,7 +716,12 @@ export async function getCoachRallyReplay(
         }),
   )
   const effectiveEvents = analysis
-    ? projectEffectiveReplayEvents(analysis, submission.ballEvents, sourceProjectionFrames)
+    ? projectEffectiveReplayEvents(
+        analysis,
+        submission.ballEvents,
+        sourceProjectionFrames,
+        (await readHitKinds(database, [analysis.id])).get(analysis.id),
+      )
     : []
   const effectiveEventById = new Map(effectiveEvents.map(event => [event.raw.keyPointId, event]))
   return {
@@ -748,7 +766,7 @@ export async function getCoachRallyReplay(
       clip && clip.actualStartCaptureUs !== null && clip.actualEndCaptureUs !== null
         ? {
             id: clip.id,
-            url: `/api/v1/analysis/rallies/${rally.id}/clip?clipJobId=${clip.id}`,
+            url: `/api/v1/analysis/rallies/${rally.id}/clip?clipJobId=${clip.id}&r=2`,
             duration_us: (clip.actualEndCaptureUs - clip.actualStartCaptureUs).toString(),
             fps: { num: rally.program.fpsNum, den: rally.program.fpsDen },
           }

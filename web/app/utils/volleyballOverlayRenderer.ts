@@ -465,9 +465,11 @@ function drawPlayerLabel(
       context.fillText(identityText, cursorX, badgeY + 11.3)
     }
   }
-  if (input.layers.action && action) {
+  const actionText = action ? (ACTION_TEXTS[action.toLowerCase()] ?? action) : ''
+  // Standing and walking say nothing; only what a player does with the ball is worth a label.
+  if (input.layers.action && action && (actionText || correctedAction)) {
     const actionTone = actionColor(actionKey(action))
-    const text = action.replaceAll('_', ' ').toUpperCase()
+    const text = (actionText || action).replaceAll('_', ' ')
     context.font = '800 8px Inter, ui-sans-serif, system-ui, sans-serif'
     const width = Math.ceil(context.measureText(text).width) + 12
     const actionY = Math.max(input.viewport.y + 4, topLeft.y - 17)
@@ -487,6 +489,19 @@ function drawPlayerLabel(
     context.fillStyle = actionTone
     context.fillText(text, actionX + 6, actionY + 9.8)
   }
+}
+
+const ACTION_TEXTS: Readonly<Record<string, string>> = {
+  serving: '發球',
+  digging: '接球',
+  setting: '舉球',
+  spiking: '殺球',
+  blocking: '攔網',
+  jumping: '跳',
+  falling: '倒地',
+  standing: '',
+  moving: '',
+  waiting: '',
 }
 
 function drawCourtKeypoints(

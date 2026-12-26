@@ -619,9 +619,9 @@ describe('useAnnotationWorkstationModel timeline layers', () => {
       cursorRallyId: ref('rally'),
     })
 
-    expect(model.timelineSegments.value[0]?.label).toBe('第 1 局 · 回合 8')
-    expect(model.currentMaskLabel.value).toBe('第 1 局 · 回合 8')
-    expect(model.activeContextTitle.value).toBe('第 1 局 · 回合 8')
+    expect(model.timelineSegments.value[0]?.label).toBe('第 1 局 第 8 球')
+    expect(model.currentMaskLabel.value).toBe('第 1 局 第 8 球')
+    expect(model.activeContextTitle.value).toBe('第 1 局 第 8 球')
     expect(model.displayRallyOrdinal.value).toBe(8)
   })
 

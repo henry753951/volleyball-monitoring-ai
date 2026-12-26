@@ -100,15 +100,15 @@ describe('DvrTimelineDock mounted interactions', () => {
     expect(timelineSelection.clear).not.toHaveBeenCalled()
     expect(playback.seek).toHaveBeenCalledWith('1750')
   })
-  it('clears a pinned segment from empty lane space without seeking', async () => {
+  it('jumps to a clicked moment of the empty lane and lets go of the segment', async () => {
     const w = mount(DvrTimelineDock, { props: { timeline, playhead: null } })
     const lane = w.find('.lane-content')
     Object.defineProperty(lane.element, 'getBoundingClientRect', {
       value: () => ({ left: 0, width: 100 }),
     })
-    await lane.trigger('click', { clientX: 25 })
+    lane.element.dispatchEvent(new MouseEvent('click', { clientX: 25, detail: 1 }))
     expect(timelineSelection.clear).toHaveBeenCalledTimes(1)
-    expect(playback.seek).not.toHaveBeenCalled()
+    expect(playback.seek).toHaveBeenCalledTimes(1)
   })
   it('uses Shift+wheel for zoom, plain wheel for pan, and reset restores the 0.1x default', async () => {
     const zoomTimeline = {
@@ -326,8 +326,6 @@ describe('DvrTimelineDock mounted interactions', () => {
     })
     expect(w.find('.timeline-mask.historical').classes()).toContain('density-micro')
     expect(w.find('.timeline-mask.historical small').text()).toBe('分析完成')
-    expect(w.find('.analysis-rail').classes()).toContain('density-micro')
-    expect(w.find('.analysis-rail').element.tagName).toBe('BUTTON')
     expect(w.findAll('.keypoint-dot')).toHaveLength(3)
     expect(
       w.findAll('.keypoint-dot').every(point => point.classes().includes('density-micro')),
@@ -392,7 +390,7 @@ describe('DvrTimelineDock mounted interactions', () => {
       expect(w.get('.timeline-mask.current').classes()).not.toContain('density-micro')
     })
   })
-  it('keeps compact side-and-team outcomes visible while the selection ring stays explicit', async () => {
+  it('keeps compact outcomes visible while the selection ring stays explicit', async () => {
     const readyAnnotation: AnnotationRallySnapshot = {
       ...annotation,
       snapshot: {
@@ -436,14 +434,11 @@ describe('DvrTimelineDock mounted interactions', () => {
     })
 
     expect(w.findAll('.mask-outcome')).toHaveLength(2)
-    expect(w.get('.timeline-mask.current .outcome-side').text()).toBe('R')
     expect(w.get('.timeline-mask.current .outcome-team').text()).toBe('R')
     const currentOutcome = w.get('.timeline-mask.current .mask-outcome')
     expect(currentOutcome.get('svg').attributes('width')).toBe('15')
     expect(currentOutcome.element.children[0]?.tagName).toBe('svg')
     expect(currentOutcome.element.children[1]?.classList.contains('outcome-team')).toBe(true)
-    expect(currentOutcome.element.children[2]?.classList.contains('outcome-side')).toBe(true)
-    expect(w.get('.timeline-mask.historical .outcome-side').text()).toBe('L')
     expect(w.get('.timeline-mask.historical .outcome-team').text()).toBe('L')
     expect(w.get('.timeline-mask.current').classes()).not.toContain('selected')
     expect(w.get('.timeline-mask.current').attributes('aria-pressed')).toBe('false')
@@ -467,44 +462,28 @@ describe('DvrTimelineDock mounted interactions', () => {
     expect(w.get('.timeline-mask.historical').classes()).toContain('selected')
     expect(w.get('.timeline-mask.historical').attributes('aria-pressed')).toBe('true')
   })
-  it('opens the analysis tab through the parent segment without a second selection state', async () => {
-    const analyzedSegment = {
-      id: 'analyzed',
-      label: '第 1 局 · 回合 4',
-      startCaptureTimeUs: '1200',
-      endCaptureTimeUs: '1800',
+  it('marks a rally that a person should look at', () => {
+    const segment = (id: string, review: string | null, start: string, end: string) => ({
+      id,
+      label: id,
+      startCaptureTimeUs: start,
+      endCaptureTimeUs: end,
       status: 'analyzed' as const,
-      analysis: {
-        startCaptureTimeUs: '1250',
-        endCaptureTimeUs: '1750',
-        byteLength: '2400000',
-        trackCount: 12,
-        ballPathCount: 1,
-        contactCount: 3,
-        capabilities: ['player_tracking', 'ball_tracking'],
-      },
-    }
+      review,
+    })
     const w = mount(DvrTimelineDock, {
       props: {
         timeline,
         playhead: null,
-        segments: [analyzedSegment],
-        selectedSegmentId: 'analyzed',
+        segments: [segment('a', null, '1100', '1300'), segment('b', '推測', '1500', '1700')],
       },
     })
-    const result = w.get('button.analysis-rail')
-    expect(result.attributes('aria-pressed')).toBeUndefined()
-    expect(result.attributes('aria-label')).toContain('第 1 局 · 回合 4 · 開啟分析結果')
-    expect(result.classes()).not.toContain('selected')
-
-    await result.trigger('click')
-    expect(timelineSelection.selectAnalysis).toHaveBeenCalledWith('analyzed')
-    expect(timelineSelection.selectHistorical).not.toHaveBeenCalled()
-
-    await w.get('.lane-content').trigger('click')
-    expect(timelineSelection.clear).toHaveBeenCalledTimes(1)
+    expect(w.findAll('.timeline-mask').map(item => item.classes('needs-check'))).toEqual([
+      false,
+      true,
+    ])
   })
-  it('keeps the current immutable Rally AI result rail when its duplicate segment mask is suppressed', async () => {
+  it('shows the selected rally once', async () => {
     const current = {
       ...annotation,
       snapshot: { ...annotation.snapshot, annotation_status: 'submitted' as const },
@@ -544,11 +523,6 @@ describe('DvrTimelineDock mounted interactions', () => {
     expect(w.findAll('.keypoint-dot')).toHaveLength(1)
     expect(w.get('.keypoint-dot').attributes('aria-label')).toContain('目前片段 · 發球')
     expect(w.get('.keypoint-dot').attributes('aria-label')).not.toContain('ai-contact')
-    expect(w.findAll('.analysis-rail')).toHaveLength(1)
-    expect(w.find('.analysis-rail').attributes('aria-label')).toContain('開啟分析結果')
-
-    await w.find('.analysis-rail').trigger('click')
-    expect(timelineSelection.selectAnalysis).toHaveBeenCalledWith('rally')
   })
   it('moves the visible playhead to the requested target immediately while cursor sync catches up', async () => {
     const w = mount(DvrTimelineDock, { props: { timeline, playhead: '1750' } })
@@ -706,7 +680,7 @@ describe('DvrTimelineDock mounted interactions', () => {
     expect(marker.classes()).toContain('editable')
     expect(marker.classes()).toContain('selected')
     expect(marker.classes()).toContain('soft-locked')
-    expect(marker.attributes('title')).toContain('Remote Operator 正在調整（提示，不阻擋）')
+    expect(marker.attributes('title')).toContain('Remote Operator 正在調整')
     expect(marker.attributes('disabled')).toBeUndefined()
     await marker.trigger('click')
     expect(timelineSelection.selectKeyPoint).toHaveBeenCalledWith('point-1')
@@ -742,10 +716,37 @@ describe('DvrTimelineDock mounted interactions', () => {
       'historical-point-segment',
       '3500',
     )
-    expect(timelineSelection.selectKeyPoint).toHaveBeenCalledWith(
-      'historical-point',
-      'historical-point-segment',
+    // Its window opens beside the dot.
+    expect(w.emitted('openHit')?.[0]).toMatchObject([
+      { rallyId: 'historical-point-segment', id: 'historical-point', captureTimeUs: '3500' },
+    ])
+  })
+  it('only jumps when the open rally is clicked', async () => {
+    const open = {
+      id: 'open',
+      label: '第 1 局 · 回合 2',
+      startCaptureTimeUs: '3000',
+      endCaptureTimeUs: '3900',
+      status: 'analyzed' as const,
+      points: [],
+    }
+    const w = mount(DvrTimelineDock, {
+      props: {
+        timeline,
+        playhead: '3400',
+        annotation,
+        segments: [open],
+        selectedSegmentId: 'open',
+      },
+    })
+    Object.defineProperty(w.get('.lane-content').element, 'getBoundingClientRect', {
+      value: () => ({ left: 0, width: 100 }),
+    })
+    w.get('.timeline-mask.historical').element.dispatchEvent(
+      new MouseEvent('click', { clientX: 75, detail: 1 }),
     )
+    expect(playback.seek).toHaveBeenCalledTimes(1)
+    expect(timelineSelection.selectHistorical).not.toHaveBeenCalled()
   })
   it('previews a marker drag and emits a ready-range target with a non-blocking edit hint', async () => {
     const w = mount(DvrTimelineDock, {

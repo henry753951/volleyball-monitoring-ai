@@ -11,6 +11,8 @@ import {
   celebratingSide,
   detectSideChanges,
   inferOutcomes,
+  piecesNotPlayed,
+  playedRallies,
   layoutFromChanges,
   setWinnerSide,
   type OutcomeRally,
@@ -19,8 +21,13 @@ import {
 } from '../domain/rally-outcome.js'
 import {
   loadCanonicalMatchProjection,
+  isDecidedByHand,
+  NOT_PLAYED,
+  NOT_PLAYED_BY_HAND,
+  POINT_BY_HAND,
   type CanonicalMatchProjection,
 } from './canonical-match-projection.js'
+import { nameByNumbers, newJerseyNameMemory } from './jersey-names.js'
 import {
   acceptRallyProposals,
   followCaptures,
@@ -53,6 +60,7 @@ const record = (value: unknown): Record<string, unknown> | null =>
     : null
 
 const OUTCOME_OPERATIONS = [
+  'MOVE_RALLY_CUT',
   'SET_RALLY_OUTCOME',
   'CLOSE_RALLY',
   'CREATE_CORRECTION_DRAFT',
@@ -65,10 +73,17 @@ export function lastChosenOutcome(
 ) {
   let chosen: unknown = null
   let beforeCorrection: unknown = null
+  let cutMoved = false
   for (const operation of operations) {
-    if (operation.operationKind === 'CREATE_CORRECTION_DRAFT') beforeCorrection = chosen
+    if (operation.operationKind === 'MOVE_RALLY_CUT') cutMoved = true
+    else if (operation.operationKind === 'CREATE_CORRECTION_DRAFT') beforeCorrection = chosen
     else if (operation.operationKind === 'CANCEL_CORRECTION_DRAFT') chosen = beforeCorrection
-    else chosen = record(operation.payload)?.score_resolution ?? null
+    else {
+      const resolution = record(operation.payload)?.score_resolution ?? null
+      // Moving a cut submits the rally again; nobody said anything about its point then.
+      chosen = cutMoved && resolution === 'unknown' ? beforeCorrection : resolution
+      cutMoved = false
+    }
   }
   return chosen
 }
@@ -156,6 +171,8 @@ async function loadLooks(database: PrismaClient, runIds: string[]) {
 }
 
 function humanSide(rally: LoadedRally, projection: CanonicalMatchProjection): Side | null {
+  const { autoScoringBasis, autoScoringCourtSide } = rally.activeSubmission!
+  if (autoScoringBasis === POINT_BY_HAND) return autoScoringCourtSide
   const resolved =
     (rally.scoreResolutionState ?? rally.activeSubmission!.scoreResolutionState) === 'RESOLVED'
   const side = projection.segmentById.get(rally.id)?.scoringCourtSide
@@ -164,6 +181,8 @@ function humanSide(rally: LoadedRally, projection: CanonicalMatchProjection): Si
 
 /** A person pressed "?" on purpose, for example for a replayed point. */
 function saidUnknown(rally: LoadedRally) {
+  const { autoScoringBasis, autoScoringCourtSide } = rally.activeSubmission!
+  if (autoScoringBasis === POINT_BY_HAND) return autoScoringCourtSide === null
   return (
     rally.scoreResolutionState === 'UNKNOWN' && lastChosenOutcome(rally.operations) === 'unknown'
   )
@@ -415,6 +434,7 @@ export async function automateMatch(
         ? {
             courtX: actor.courtX,
             isServe: label === 'serving' || rally.activeSubmission!.ballEvents[0]?.kind === 'SERVE',
+            isReception: label === 'digging',
           }
         : null,
       sidesChanged: layout[index]!.sidesChanged,
@@ -422,10 +442,30 @@ export async function automateMatch(
     }
   })
   const ended = ['FINISHED', 'FAILED'].includes(rallies.at(-1)!.program.captureSession.status)
-  let results = inferOutcomes(outcomeRallies, ended)
+  const notPlayed = piecesNotPlayed(
+    outcomeRallies.map((rally, index) => {
+      const analysis = analyses.get(rally.id)
+      // What a person decided is a rally, whatever the analysis saw.
+      const decided = rally.human !== null || rally.noPoint
+      return {
+        id: rally.id,
+        startUs: rally.startUs,
+        endUs: rally.endUs,
+        startsSet: layout[index]!.startsSet,
+        touched: decided || !analysis ? null : analysis.contactEvents.length > 0,
+      }
+    }),
+  )
+  for (const rally of outcomeRallies)
+    if (rally.human !== null || rally.noPoint) notPlayed.delete(rally.id)
+  for (const rally of rallies)
+    if (rally.activeSubmission!.autoScoringBasis === NOT_PLAYED_BY_HAND) notPlayed.add(rally.id)
+  const infer = () => inferOutcomes(playedRallies(outcomeRallies, notPlayed), ended)
+  let results = infer()
   const unread = new Set<string>()
   for (const [index, rally] of outcomeRallies.entries()) {
     if (rally.human !== null || rally.noPoint || results.has(rally.id)) continue
+    if (notPlayed.has(rally.id)) continue
     if (index === outcomeRallies.length - 1 && !ended) continue
     const analysis = analyses.get(rally.id)
     const asset = analysis?.rawAnalysisDataAsset
@@ -446,22 +486,32 @@ export async function automateMatch(
       }
     rally.teamActivity = memory.get(key) ?? null
   }
-  results = inferOutcomes(outcomeRallies, ended)
+  results = infer()
 
   let changed = false
   for (const rally of rallies) {
     const submission = rally.activeSubmission!
-    const result = results.get(rally.id) ?? null
-    // What could not be read this time must not erase what was known.
-    if (!result && unread.has(rally.id)) continue
+    if (isDecidedByHand(submission.autoScoringBasis)) continue
+    const result = notPlayed.has(rally.id)
+      ? { side: null, basis: NOT_PLAYED }
+      : (results.get(rally.id) ?? null)
+    // What could not be read this time, or waits for a new analysis, must not erase what was known.
+    if (!result && (unread.has(rally.id) || !analyses.get(rally.id))) continue
     if (
       submission.autoScoringCourtSide === (result?.side ?? null) &&
       submission.autoScoringBasis === (result?.basis ?? null)
     )
       continue
     await database.$transaction([
-      database.rallySubmission.update({
-        where: { id: submission.id },
+      // Somebody may have given the point by hand in the meantime.
+      database.rallySubmission.updateMany({
+        where: {
+          id: submission.id,
+          OR: [
+            { autoScoringBasis: null },
+            { autoScoringBasis: { notIn: [POINT_BY_HAND, NOT_PLAYED_BY_HAND] } },
+          ],
+        },
         data: {
           autoScoringCourtSide: result?.side ?? null,
           autoScoringBasis: result?.basis ?? null,
@@ -708,8 +758,11 @@ async function openMatches(database: PrismaClient) {
       (SELECT "layoutByHumanAt" FROM "Match" WHERE id = open.id),
       (SELECT md5(string_agg(concat_ws(':', rally.id, rally."activeSubmissionId",
           rally."scoreResolutionState", rally."scoringCourtSide", rally."scoringTeamId", run.id,
-          evidence.id, capture.status), ',' ORDER BY rally.id, run.id, evidence.id))
+          evidence.id, capture.status,
+          CASE WHEN submission."autoScoringBasis" IN ('manual', 'not_play_manual')
+            THEN concat(submission."autoScoringBasis", submission."autoScoringCourtSide") END), ',' ORDER BY rally.id, run.id, evidence.id))
         FROM "Rally" rally
+        JOIN "RallySubmission" submission ON submission.id = rally."activeSubmissionId"
         JOIN "DvrProgram" program ON program.id = rally."dvrProgramId"
         JOIN "CaptureSession" capture ON capture.id = program."captureSessionId"
         LEFT JOIN "AnalysisRun" run
@@ -733,6 +786,7 @@ export function createMatchAutomation(
   const retryAt = new Map<string, number>()
   const activity: TeamActivityMemory = new Map()
   const scans = newScanMemory()
+  const names = newJerseyNameMemory()
   let stopped = true
   let timer: ReturnType<typeof setTimeout> | null = null
   let running: Promise<void> = Promise.resolve()
@@ -745,6 +799,11 @@ export function createMatchAutomation(
     }
     try {
       await advanceAutomaticScans(deps, scans)
+    } catch (error) {
+      deps.onError(error, null)
+    }
+    try {
+      for (const matchId of await nameByNumbers(deps, names)) deps.publish(matchId)
     } catch (error) {
       deps.onError(error, null)
     }

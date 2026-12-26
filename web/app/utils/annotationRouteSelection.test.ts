@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CoachRally } from '~/lib/coachDomain'
-import {
-  resolveAnnotationRouteAnalysisPage,
-  resolveAnnotationRouteInspector,
-  resolveAnnotationRouteRally,
-} from './annotationRouteSelection'
+import { resolveAnnotationRouteRally } from './annotationRouteSelection'
 
 const rallies = [
   { id: 'rally-1', ordinal: 1 },
@@ -21,12 +17,5 @@ describe('annotation route selection', () => {
     expect(resolveAnnotationRouteRally('0', rallies)).toBeNull()
     expect(resolveAnnotationRouteRally('unknown', rallies)).toBeNull()
     expect(resolveAnnotationRouteRally(['999'], rallies)).toBeNull()
-  })
-
-  it('accepts only supported inspector and analysis pages', () => {
-    expect(resolveAnnotationRouteInspector('analysis')).toBe('analysis')
-    expect(resolveAnnotationRouteInspector('other')).toBeNull()
-    expect(resolveAnnotationRouteAnalysisPage('hits')).toBe('hits')
-    expect(resolveAnnotationRouteAnalysisPage('other')).toBeNull()
   })
 })

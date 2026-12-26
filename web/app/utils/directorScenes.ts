@@ -1,9 +1,20 @@
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageScene } from '~/lib/stageLink'
+import { sceneSpots, ZONE_TITLES } from './courtZones'
 import { REEL_LABELS, type StageLeader, type StageSheet } from './stageHighlights'
-import { stagePlayer, stageScore, stageSets, stageTeamRows, stageTeams } from './stagePresentation'
+import {
+  audienceRows,
+  liveCaptureId,
+  stagePlayer,
+  stageScore,
+  stageSets,
+  stageTeams,
+} from './stagePresentation'
+import { routesTitle } from './stageSubject'
 
 type Match = CoachMatchState['match']
+
+const HOME_ATTACKS = { side: 'home', rosterEntryId: null, show: 'attack' } as const
 
 export interface DirectorBoard {
   scene: StageScene
@@ -22,19 +33,24 @@ export function directorBoards(
   sheet: StageSheet | null,
   setNumber: number,
   leaders: { home: StageLeader[]; away: StageLeader[] } | null,
+  points: { named: number; total: number; enough: boolean } = { named: 0, total: 0, enough: true },
 ): DirectorBoard[] {
   const teams = stageTeams(match)
   if (!teams) return []
   const results = stageSets(match)
   const score = stageScore(match, null)
-  const compared = analytics ? stageTeamRows(match, analytics) : []
+  const compared = analytics ? audienceRows(match, analytics) : []
   const spikes = compared.find(row => row.label === '殺球得分')
   const best = [...(leaders?.home ?? []), ...(leaders?.away ?? [])].toSorted(
     (left, right) => right.points - left.points,
   )[0]
   const set = results.find(item => item.number === setNumber)
   return [
-    { scene: { kind: 'live' }, label: '比賽畫面', detail: '直播或整場回放' },
+    {
+      scene: { kind: 'live' },
+      label: '比賽畫面',
+      detail: liveCaptureId(match) ? '直播' : '整場一球接一球回放',
+    },
     {
       scene: { kind: 'card' },
       label: '對戰卡',
@@ -59,10 +75,32 @@ export function directorBoards(
       empty: !compared.length,
     },
     {
+      scene: { kind: 'zones', side: 'home', rosterEntryId: null, show: 'attack' },
+      label: '落點',
+      detail: '球都打到哪裡，或在哪裡丟分',
+      empty: !analytics || !sceneSpots(analytics, teams, HOME_ATTACKS).length,
+    },
+    {
+      scene: { kind: 'routes', side: null, rosterEntryId: null, show: 'all' },
+      label: '全部球路',
+      detail: '整場的發球和殺球，立體的',
+      empty: !analytics?.action_events?.length,
+    },
+    {
+      scene: { kind: 'speeds' },
+      label: '最快球速',
+      detail: '發球和殺球前五名',
+      empty: !analytics?.action_events?.length,
+    },
+    {
       scene: { kind: 'leaders' },
       label: '得分排行',
-      detail: best ? `#${best.jersey} ${best.points} 分領先` : '還沒有得分紀錄',
-      empty: !best,
+      detail: !best
+        ? '還沒有得分紀錄'
+        : points.enough
+          ? `#${best.jersey} ${best.points} 分領先`
+          : `${points.total} 分只認得 ${points.named} 分是誰`,
+      empty: !best || !points.enough,
     },
   ]
 }
@@ -74,6 +112,9 @@ const BOARD_LABELS = {
   flow: '本局走勢',
   teams: '兩隊比較',
   leaders: '得分排行',
+  zones: '落點',
+  routes: '全部球路',
+  speeds: '最快球速',
 } as const
 
 /** What the operator calls a scene. */
@@ -85,8 +126,20 @@ export function sceneLabel(
   if (scene.kind === 'rally') {
     const rally = match.rallies.find(item => item.id === scene.rallyId)
     return rally
-      ? `第 ${rally.display_set_number} 局 第 ${rally.display_ordinal} 回合`
+      ? `第 ${rally.display_set_number} 局 第 ${rally.display_ordinal} 球`
       : '找不到這個回合'
+  }
+  if (scene.kind === 'zones') {
+    const team = match.teams[scene.side === 'home' ? 0 : 1]?.name ?? ''
+    const player = scene.rosterEntryId && analytics && stagePlayer(analytics, scene.rosterEntryId)
+    return `${player ? player.name : team} ${ZONE_TITLES[scene.show]}`
+  }
+  if (scene.kind === 'routes') {
+    const team = scene.side && match.teams[scene.side === 'home' ? 0 : 1]?.name
+    const player = scene.rosterEntryId && analytics && stagePlayer(analytics, scene.rosterEntryId)
+    return player
+      ? `${routesTitle(scene.show, player.jersey)} · ${player.name}`
+      : `${team ?? '兩隊'} ${routesTitle(scene.show, null)}`
   }
   if (scene.kind === 'player' || (scene.kind === 'reel' && scene.rosterEntryId)) {
     const player = analytics && stagePlayer(analytics, scene.rosterEntryId!)
@@ -104,7 +157,7 @@ export function directorReturnPath(matchId: string, from: unknown): string {
   const home = `/matches/${matchId}`
   const fallback = `${home}/live`
   if (typeof from !== 'string' || !from.startsWith('/')) return fallback
-  if (from === '/') return from
+  if (from === '/' || from === '/control') return from
   try {
     const url = new URL(from, 'http://desk.invalid')
     return url.origin === 'http://desk.invalid' && url.pathname.startsWith(`${home}/`)

@@ -26,9 +26,11 @@ function hitterKind(event: ReplayContactEvent): ReplayBallEventKindKey | null {
 }
 
 function semanticKind(event: ReplayContactEvent) {
+  // A serve can be missed, so the place in the order only counts when nothing else is known.
   const kind =
     event.ball_event?.kind ??
-    (event.sequence_index === 0 ? 'serve' : event.sequence_index === 1 ? 'receive' : 'contact')
+    hitterKind(event) ??
+    (event.sequence_index === 0 ? 'serve' : 'contact')
   // Nobody labelled this hit: what its hitter was doing tells the type.
   return kind === 'contact' ? (hitterKind(event) ?? kind) : kind
 }
@@ -50,7 +52,10 @@ export function replayBallEventKindKey(
 ): ReplayBallEventKindKey {
   const kind = semanticKind(event)
   if (kind !== 'receive') return kind
-  const previousKind = semanticKind(previousReplayBallEvent(events, event) ?? event)
+  const previous = previousReplayBallEvent(events, event)
+  // The first touch of a rally whose serve was not seen.
+  if (!previous) return 'serve_receive'
+  const previousKind = semanticKind(previous)
   if (previousKind === 'serve') return 'serve_receive'
   if (previousKind === 'spike') return 'spike_receive'
   return 'receive'

@@ -1,6 +1,6 @@
 import type { LocationQuery, RouteLocationNormalizedLoaded } from 'vue-router'
 
-const SECTIONS = ['live', 'rallies', 'players', 'stats']
+const SECTIONS = ['live', 'players', 'stats']
 
 function first(value: LocationQuery[string] | undefined) {
   return (Array.isArray(value) ? value[0] : value) ?? ''
@@ -11,13 +11,16 @@ export function barParent(route: Pick<RouteLocationNormalizedLoaded, 'path' | 'q
   path: string
   query?: Record<string, string>
 } {
-  const [, , matchId, section] = route.path.split('/')
+  const [, , matchId, section, rallyId] = route.path.split('/')
   if (section !== 'replay') return { path: '/' }
   const from = first(route.query.from)
-  const origin = SECTIONS.includes(from) ? from : 'rallies'
+  const origin = SECTIONS.includes(from) ? from : 'live'
   const show = first(route.query.show)
   return {
     path: `/matches/${matchId}/${origin}`,
-    ...(origin === 'rallies' && show ? { query: { show } } : {}),
+    // The rally that was open goes on where it was picked.
+    ...(origin === 'live'
+      ? { query: { ...(show ? { show } : {}), ...(rallyId ? { rally: rallyId } : {}) } }
+      : {}),
   }
 }

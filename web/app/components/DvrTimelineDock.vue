@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AnnotationRallySnapshot, BallEventValue } from '@volleyball-monitoring/contracts'
-import { Activity, Bot, CircleDotDashed, Trophy, UserRound } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { Trophy } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import type { CaptureTimeline } from '~/lib/coreDomain'
 import type { CapturePlaybackMode } from '~/lib/mediaTimeline'
 import {
@@ -53,6 +53,8 @@ const props = defineProps<{
     outcomeLabel?: string | null
     outcomeSide?: 'left' | 'right' | null
     outcomeTeamLabel?: string | null
+    /** Why a person should look at it. */
+    review?: string | null
     startCaptureTimeUs: string
     endCaptureTimeUs: string
     reservedByPeer?: boolean
@@ -63,6 +65,7 @@ const props = defineProps<{
       isTerminal: boolean
       captureTimeUs: string
       ballEvent?: BallEventValue | null
+      hit?: TimelineHit
     }>
     analysis?: {
       startCaptureTimeUs: string
@@ -91,11 +94,18 @@ const props = defineProps<{
 const emit = defineEmits<{
   scaleChange: [scale: number]
   viewChange: [viewport: TimelineViewport]
+  /** The screen place is the dot, so a window can point at it. */
+  openHit: [value: { rallyId: string; id: string; captureTimeUs: string; x: number; y: number }]
 }>()
-
-function outcomeSideBadge(side?: 'left' | 'right' | null) {
-  return side === 'left' ? 'L' : side === 'right' ? 'R' : '?'
+/** What the AI and the person say about a hit, for its dot. */
+interface TimelineHit {
+  label: string
+  short: string
+  jersey: string | null
+  color: string
+  open: boolean
 }
+
 const workstation = useAnnotationWorkstationService()
 if (!workstation.timeline || !workstation.annotation.keyPoints)
   throw new Error('Timeline dock requires timeline and key-point workstation services')
@@ -409,6 +419,7 @@ type TimelinePointItem = {
   current: boolean
   editable: boolean
   density: string
+  hit: TimelineHit | null
 }
 const timelinePointItems = computed<TimelinePointItem[]>(() => {
   const currentRallyId = props.annotation?.rally_id ?? null
@@ -435,6 +446,7 @@ const timelinePointItems = computed<TimelinePointItem[]>(() => {
         current: false,
         editable: false,
         density: segmentDensityClass(segment),
+        hit: point.hit ?? null,
       })
     }
   }
@@ -462,6 +474,7 @@ const timelinePointItems = computed<TimelinePointItem[]>(() => {
       current: true,
       editable: Boolean(props.editable && !immutable.value && !isPendingPoint(point.key_point_id)),
       density: currentMaskGeometry.value?.density ?? '',
+      hit: null,
     })
   }
   return items.sort((left, right) => {
@@ -627,20 +640,25 @@ watch(
       playheadDrag.value
     )
       return
-    const target = BigInt(value)
-    if (target >= BigInt(view.startUs) && target <= BigInt(view.endUs)) return
-    const fullStart = BigInt(bounds.startUs)
-    const fullSpan = BigInt(bounds.endUs) - fullStart
-    const viewSpan = BigInt(view.endUs) - BigInt(view.startUs)
-    const availablePan = fullSpan - viewSpan
-    if (availablePan <= 0n) return
-    const desiredStart = target - viewSpan / 2n - fullStart
-    const clamped =
-      desiredStart < 0n ? 0n : desiredStart > availablePan ? availablePan : desiredStart
-    targetPan.value = Number((clamped * 1_000_000n) / availablePan) / 1_000_000
-    animateView()
+    reveal(value)
   },
 )
+/** Moves the view, no closer and no further, so that this moment is in it. */
+function reveal(captureTimeUs: string) {
+  const bounds = fullBounds.value
+  const view = targetViewBounds.value
+  if (!bounds || !view) return
+  const target = BigInt(captureTimeUs)
+  if (target >= BigInt(view.startUs) && target <= BigInt(view.endUs)) return
+  const fullStart = BigInt(bounds.startUs)
+  const viewSpan = BigInt(view.endUs) - BigInt(view.startUs)
+  const availablePan = BigInt(bounds.endUs) - fullStart - viewSpan
+  if (availablePan <= 0n) return
+  const desiredStart = target - viewSpan / 2n - fullStart
+  const clamped = desiredStart < 0n ? 0n : desiredStart > availablePan ? availablePan : desiredStart
+  targetPan.value = Number((clamped * 1_000_000n) / availablePan) / 1_000_000
+  animateView()
+}
 function absDiff(left: string, right: string) {
   const difference = BigInt(left) - BigInt(right)
   return difference < 0n ? -difference : difference
@@ -847,11 +865,66 @@ function selectPoint(keyPointId: string, captureTimeUs: string) {
   if (props.timeline && readyAt(captureTimeUs, props.timeline.availableRanges))
     requestSeek(captureTimeUs)
 }
-async function selectHistoricalPoint(segmentId: string, keyPointId: string, captureTimeUs: string) {
-  await timelineSelection.selectHistorical(segmentId, captureTimeUs)
-  timelineSelection.selectKeyPoint(keyPointId, segmentId)
-  if (props.timeline && readyAt(captureTimeUs, props.timeline.availableRanges))
-    requestSeek(captureTimeUs)
+const surface = useTemplateRef<HTMLElement>('surface')
+function placeOfPoint(id: string) {
+  const box = [...(surface.value?.querySelectorAll<HTMLElement>('[data-point]') ?? [])]
+    .find(element => element.dataset.point === id)
+    ?.getBoundingClientRect()
+  const lane = surface.value?.querySelector('.lane-content')?.getBoundingClientRect()
+  if (!box || !lane) return null
+  const x = box.left + box.width / 2
+  return x >= lane.left && x <= lane.right ? { x, y: box.top } : null
+}
+async function openPoint(point: TimelinePointItem) {
+  const place = placeOfPoint(point.id) ?? { x: 0, y: 0 }
+  if (point.rallyId !== props.selectedSegmentId)
+    await timelineSelection.selectHistorical(point.rallyId!, point.captureTimeUs)
+  if (props.timeline && readyAt(point.captureTimeUs, props.timeline.availableRanges))
+    requestSeek(point.captureTimeUs)
+  emit('openHit', {
+    rallyId: point.rallyId!,
+    id: point.id,
+    captureTimeUs: point.captureTimeUs,
+    ...place,
+  })
+}
+type Segment = NonNullable<typeof props.segments>[number]
+/** A click goes to that moment, whatever lies there. By the keyboard there is no place. */
+function seekToClick(event: MouseEvent) {
+  const lane = surface.value?.querySelector('.lane-content')?.getBoundingClientRect()
+  if (!lane || !viewBounds.value || !props.timeline || event.detail === 0) return false
+  const captureTimeUs = pointerTarget(event.clientX, lane, viewBounds.value)
+  if (!readyAt(captureTimeUs, props.timeline.availableRanges)) return false
+  requestSeek(captureTimeUs)
+  return true
+}
+function clickLane(event: MouseEvent) {
+  timelineSelection.clear()
+  seekToClick(event)
+}
+async function clickSegment(segment: Segment, event: MouseEvent) {
+  const moved = seekToClick(event)
+  if (props.selectedSegmentId === segment.id) return
+  await timelineSelection.selectHistorical(segment.id, segment.startCaptureTimeUs)
+  if (!moved) requestSeek(segment.startCaptureTimeUs)
+}
+function pointLabel(point: TimelinePointItem) {
+  if (point.hit)
+    return point.hit.jersey ? `${point.hit.label} ${point.hit.jersey} 號` : point.hit.label
+  const kind = ballEventLabel(point.ballEvent, {
+    isTerminal: point.isTerminal,
+    markerKind: point.markerKind,
+    previousEvent: point.previousBallEvent,
+  })
+  const others = remoteEditors(point.id)
+  return [
+    kind,
+    isPendingPoint(point.id) ? '等待同步' : '',
+    point.editable ? '拖曳移動' : '',
+    others.length ? `${others.join('、')} 正在調整` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 function focusRange(
   startCaptureTimeUs: string,
@@ -972,11 +1045,11 @@ onBeforeUnmount(() => {
   if (animationFrame !== null) cancelAnimationFrame(animationFrame)
   if (optimisticPlayheadTimer) clearTimeout(optimisticPlayheadTimer)
 })
-defineExpose({ focusCursor, focusRange, resetView })
+defineExpose({ focusCursor, focusRange, resetView, reveal, placeOfPoint })
 </script>
 
 <template>
-  <section class="timeline-surface" aria-label="影音時間軸" @wheel.prevent="wheel">
+  <section ref="surface" class="timeline-surface" aria-label="影音時間軸" @wheel.prevent="wheel">
     <div
       class="ruler-row"
       role="slider"
@@ -1069,8 +1142,8 @@ defineExpose({ focusCursor, focusRange, resetView })
       />
     </div>
     <div class="lane-row clip-lane">
-      <span class="lane-label">片段</span>
-      <div class="lane-content" @click="timelineSelection.clear()">
+      <span class="lane-label">每一球</span>
+      <div class="lane-content" @click="clickLane">
         <div
           v-if="aiOpenRail"
           v-show="segmentVisible(aiOpenRail)"
@@ -1095,6 +1168,7 @@ defineExpose({ focusCursor, focusRange, resetView })
             {
               'peer-reservation': segment.reservedByPeer,
               selected: selectedSegmentId === segment.id,
+              'needs-check': segment.review,
             },
           ]"
           :style="{
@@ -1104,7 +1178,7 @@ defineExpose({ focusCursor, focusRange, resetView })
           }"
           :aria-label="`${segment.label} · ${segment.outcomeLabel ? `${segment.outcomeLabel} · ` : ''}${segment.stateLabel || segmentStatusLabel(segment.status)}`"
           :aria-pressed="selectedSegmentId === segment.id"
-          @click.stop="timelineSelection.selectHistorical(segment.id, segment.startCaptureTimeUs)"
+          @click.stop="clickSegment(segment, $event)"
           @dblclick.stop="focusHistoricalSegment(segment)"
         >
           <span>{{ segment.label }}</span
@@ -1116,14 +1190,9 @@ defineExpose({ focusCursor, focusRange, resetView })
             ><Trophy :size="15" :stroke-width="2.3" aria-hidden="true" /><span
               class="outcome-team"
               >{{ segment.outcomeTeamLabel ?? '未知' }}</span
-            ><span
-              class="outcome-side"
-              :class="segment.outcomeSide ?? 'unknown'"
-              aria-hidden="true"
-              >{{ outcomeSideBadge(segment.outcomeSide) }}</span
             ></strong
           >
-          <small>{{ segment.stateLabel || segmentStatusLabel(segment.status) }}</small>
+          <small>{{ segment.stateLabel ?? segmentStatusLabel(segment.status) }}</small>
         </button>
         <button
           v-if="currentMaskGeometry"
@@ -1151,41 +1220,14 @@ defineExpose({ focusCursor, focusRange, resetView })
             ><Trophy :size="15" :stroke-width="2.3" aria-hidden="true" /><span
               class="outcome-team"
               >{{ currentMaskOutcomeTeamLabel ?? '未知' }}</span
-            ><span
-              class="outcome-side"
-              :class="currentMaskOutcomeSide ?? 'unknown'"
-              aria-hidden="true"
-              >{{ outcomeSideBadge(currentMaskOutcomeSide) }}</span
             ></strong
           >
           <small>{{ currentMaskStateLabel }}</small>
         </button>
         <button
-          v-for="item in visibleDisplayAnalysisSegments"
-          :key="`${item.segment.id}:analysis`"
-          data-timeline-interactive
-          type="button"
-          class="analysis-rail"
-          :class="segmentDensityClass(item.range)"
-          :style="{ left: `${segmentLeft(item.range)}%`, width: `${segmentWidth(item.range)}%` }"
-          :aria-label="`${item.segment.label} · 開啟分析結果 · ${formatBytes(item.segment.analysis?.byteLength ?? '0')}`"
-          @click.stop="timelineSelection.selectAnalysis(item.segment.id)"
-        >
-          <Bot :size="11" /><span>{{ formatBytes(item.segment.analysis?.byteLength ?? '0') }}</span
-          ><UserRound
-            v-if="item.segment.analysis?.capabilities.includes('player_tracking')"
-            :size="11"
-          /><CircleDotDashed
-            v-if="item.segment.analysis?.capabilities.includes('ball_tracking')"
-            :size="11"
-          /><Activity
-            v-if="item.segment.analysis?.capabilities.includes('contact_association')"
-            :size="11"
-          />
-        </button>
-        <button
           v-for="point in visibleTimelinePointItems"
           :key="`${point.rallyId ?? 'current'}:${point.id}`"
+          :data-point="point.id"
           data-timeline-interactive
           type="button"
           class="keypoint-dot"
@@ -1199,11 +1241,14 @@ defineExpose({ focusCursor, focusRange, resetView })
               selected: selectedKeyPointId === point.id,
               'soft-locked': remoteEditors(point.id).length,
               'point-dragging': pointDrag?.keyPointId === point.id,
+              hit: point.hit,
+              open: point.hit?.open,
             },
             point.density,
           ]"
           :style="{
             '--point-color':
+              point.hit?.color ??
               BALL_EVENT_TONE_COLORS[
                 ballEventTone(point.ballEvent, {
                   isTerminal: point.isTerminal,
@@ -1213,23 +1258,20 @@ defineExpose({ focusCursor, focusRange, resetView })
             left: `${pointPosition(point.id, point.captureTimeUs)}%`,
             top: `${pointTop()}px`,
           }"
-          :aria-label="`${point.segmentLabel} · ${ballEventLabel(point.ballEvent, { isTerminal: point.isTerminal, markerKind: point.markerKind, previousEvent: point.previousBallEvent })}${isPendingPoint(point.id) ? ' · 等待同步' : ''}${remoteEditors(point.id).length ? ` · ${remoteEditors(point.id).join('、')} 正在調整` : ''}`"
-          :aria-pressed="selectedKeyPointId === point.id"
-          :title="
-            isPendingPoint(point.id)
-              ? `${ballEventLabel(point.ballEvent, { isTerminal: point.isTerminal, markerKind: point.markerKind, previousEvent: point.previousBallEvent })} · 本機已標記，等待伺服器確認`
-              : `${ballEventLabel(point.ballEvent, { isTerminal: point.isTerminal, markerKind: point.markerKind, previousEvent: point.previousBallEvent })}${point.editable ? ' · 拖曳移動' : ''}${remoteEditors(point.id).length ? ` · ${remoteEditors(point.id).join('、')} 正在調整（提示，不阻擋）` : ''}`
-          "
+          :aria-label="`${point.segmentLabel} · ${pointLabel(point)}`"
+          :aria-pressed="point.hit?.open ?? selectedKeyPointId === point.id"
+          :title="point.hit ? `${pointLabel(point)}，點一下修改` : pointLabel(point)"
           @pointerdown.stop="point.current && beginPointDrag($event, point.id, point.captureTimeUs)"
           @pointermove.stop="movePointDrag"
           @pointerup.stop="endPointDrag"
           @pointercancel.stop="cancelPointDrag"
-          @click.stop="
-            point.current
-              ? clickPoint(point.id, point.captureTimeUs)
-              : selectHistoricalPoint(point.rallyId!, point.id, point.captureTimeUs)
-          "
-        />
+          @click.stop="point.current ? clickPoint(point.id, point.captureTimeUs) : openPoint(point)"
+        >
+          <template v-if="point.hit && !point.density"
+            >{{ point.hit.short
+            }}<small v-if="point.hit.jersey">{{ point.hit.jersey }}</small></template
+          >
+        </button>
         <div
           v-if="selectedPointEditorLeft !== null"
           class="selected-point-editor-anchor"
@@ -1682,6 +1724,46 @@ defineExpose({ focusCursor, focusRange, resetView })
   border-style: dashed;
   opacity: 0.82;
 }
+/* A hit of the open rally says what it is and who made it. */
+.timeline-mask {
+  height: 86px;
+}
+.timeline-surface .keypoint-dot.hit {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #0b0d0f;
+  color: #0b0d10;
+  font:
+    700 13px/1 'Noto Sans TC Variable',
+    sans-serif;
+  opacity: 1;
+  cursor: pointer;
+}
+.timeline-surface .keypoint-dot.hit:hover,
+.timeline-surface .keypoint-dot.hit.open {
+  z-index: 6;
+  box-shadow:
+    0 0 0 2px #0b0d0f,
+    0 0 0 4px #fff;
+}
+.timeline-surface .keypoint-dot.hit small {
+  position: absolute;
+  top: 28px;
+  color: #fff;
+  font:
+    650 12px/1 var(--figures),
+    sans-serif;
+  text-shadow: 0 0 3px #000;
+}
+.timeline-surface .keypoint-dot.hit.density-compact {
+  width: 13px;
+  height: 13px;
+  font-size: 0;
+}
 </style>
 <style scoped>
 .playhead output {
@@ -1746,30 +1828,6 @@ defineExpose({ focusCursor, focusRange, resetView })
   color: #f4c95d;
   filter: drop-shadow(0 1px 2px rgb(0 0 0 / 60%));
 }
-.outcome-side {
-  width: 13px;
-  height: 13px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgb(255 255 255 / 24%);
-  border-radius: 3px;
-  background: rgb(8 11 14 / 48%);
-  color: #e6eaf0;
-  font-size: 0.42rem;
-  font-weight: 800;
-  line-height: 1;
-}
-.outcome-side.left {
-  border-color: #63b3ff66;
-  background: rgb(21 52 78 / 72%);
-  color: #dceeff;
-}
-.outcome-side.right {
-  border-color: #a78bfa66;
-  background: rgb(48 38 75 / 72%);
-  color: #eee6ff;
-}
 .outcome-team {
   min-width: 0;
   overflow: hidden;
@@ -1783,10 +1841,6 @@ defineExpose({ focusCursor, focusRange, resetView })
 }
 .mask-outcome.unknown > svg {
   color: #aeb6bf;
-}
-.outcome-side.unknown {
-  border-style: dashed;
-  color: #c5ccd3;
 }
 .analysis-rail {
   box-sizing: border-box;
@@ -1921,5 +1975,9 @@ defineExpose({ focusCursor, focusRange, resetView })
      Let the mask receive the first click and zoom without moving the playhead;
      the individual points become interactive once they have physical space. */
   pointer-events: none;
+}
+.timeline-mask.needs-check {
+  border-color: #e0a13a;
+  background: #5c431a;
 }
 </style>

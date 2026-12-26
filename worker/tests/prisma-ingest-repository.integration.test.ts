@@ -875,6 +875,44 @@ describe('Prisma finalized media ingest repository', () => {
     expect(completionEvents).toHaveLength(0)
   })
 
+  it('takes back the entry of a piece that is given up and goes on with the next one', async () => {
+    const { captureSessionId } = await createSession()
+    const first = await repository.reserveUploading(
+      reservationInput(captureSessionId, 'abandon-first'),
+    )
+    await prepareAndPublish(first)
+    const givenUpId = randomUUID()
+    const restarted = {
+      samples: samples(-9_007_199_254_740_993n),
+      sourceRestart: true,
+    }
+    const givenUp = await repository.reserveUploading(
+      reservationInput(captureSessionId, 'abandon-second', { ...restarted, newEpochId: givenUpId }),
+    )
+    const nextInput = reservationInput(captureSessionId, 'abandon-third', {
+      ...restarted,
+      explicitGapBeforeUs: 5_000_000n,
+    })
+    await expect(repository.reserveUploading(nextInput)).rejects.toMatchObject({
+      code: 'FIFO_BLOCKED',
+    })
+
+    await repository.abandonReservation(captureSessionId, givenUpId)
+    await repository.abandonReservation(captureSessionId, givenUpId)
+
+    expect(
+      await db.mediaAsset.count({
+        where: { id: { in: Object.values(givenUp.artifacts).map(artifact => artifact.id) } },
+      }),
+    ).toBe(0)
+    const next = await repository.reserveUploading(nextInput)
+    expect(next.sequenceNumber).toBe(1n)
+    expect(next.plan.segment.captureStartUs).toBe(first.plan.segment.captureEndUs + 5_000_000n)
+    await expect(prepareAndPublish(next)).resolves.toMatchObject({
+      published: { disposition: 'PUBLISHED' },
+    })
+  })
+
   it('rolls back every readiness, program, epoch, and session write on a late database failure', async () => {
     const { captureSessionId } = await createSession()
     const reservation = await repository.reserveUploading(

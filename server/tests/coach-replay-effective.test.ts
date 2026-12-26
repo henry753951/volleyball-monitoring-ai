@@ -52,6 +52,7 @@ describe('coach replay effective contact projection', () => {
       },
     })
     const database = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
       matchSet: {
         findMany: vi.fn().mockResolvedValue([
           {
