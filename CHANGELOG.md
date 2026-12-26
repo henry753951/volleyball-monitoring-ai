@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.6.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.5.0...v2.6.0) (2026-12-26)
+
+
+### Features
+
+* change points and cuts in one click, names from shirt numbers, newest live rally first ([f5e9d08](https://github.com/henry753951/volleyball-monitoring-ai/commit/f5e9d08d7f541606e0201ede43818716d2dad73f))
+* coach pages on one plane with live rewind and a reason for every point ([82f62e1](https://github.com/henry753951/volleyball-monitoring-ai/commit/82f62e1612f6df16208bc48c38d8c148fe867506))
+* court from above or in 3D; fix black clips of Sony cameras in Safari ([1698b1f](https://github.com/henry753951/volleyball-monitoring-ai/commit/1698b1fe7a34033f91f79dff95a9e01c47a70605))
+* court in the corner of replays, layers at once, plain labels; fix cutting live clips ([ed74336](https://github.com/henry753951/volleyball-monitoring-ai/commit/ed74336b8dca943a913223d830561d26beb121a7))
+* marking page, coach pages, big screen and control page rebuilt; courts locked by hand ([1dcbd59](https://github.com/henry753951/volleyball-monitoring-ai/commit/1dcbd5952f0f504b85730f068eb1849c015dbc17))
+* name players from their shirt numbers and the serve order, and take the team colours from the shirts ([82f62e1](https://github.com/henry753951/volleyball-monitoring-ai/commit/82f62e1612f6df16208bc48c38d8c148fe867506))
+* names in replays, double click puts a rally on air ([3443f91](https://github.com/henry753951/volleyball-monitoring-ai/commit/3443f918c22cdee8a03a46546ce2b968837b855f))
+* one-surface director's desk with settings per scene, split screen, exact monitor, measured ball routes ([b972cd7](https://github.com/henry753951/volleyball-monitoring-ai/commit/b972cd77b69d0823e8f669e5e8208c71404aaa81))
+* place and lock the court by hand, starting from what the model sees ([82f62e1](https://github.com/henry753951/volleyball-monitoring-ai/commit/82f62e1612f6df16208bc48c38d8c148fe867506))
+* rebuild the director's desk and the big screen with ball routes in 3D, zones, speeds and rehearsal ([82f62e1](https://github.com/henry753951/volleyball-monitoring-ai/commit/82f62e1612f6df16208bc48c38d8c148fe867506))
+* review AI rallies on one marking page: hits are changed beside their dot, doubts are confirmed with one press ([82f62e1](https://github.com/henry753951/volleyball-monitoring-ai/commit/82f62e1612f6df16208bc48c38d8c148fe867506))
+* run all matches from one page, and set a match up without help ([82f62e1](https://github.com/henry753951/volleyball-monitoring-ai/commit/82f62e1612f6df16208bc48c38d8c148fe867506))
+
+
+### Bug Fixes
+
+* finish films with odd timing or after a restart of the worker ([82f62e1](https://github.com/henry753951/volleyball-monitoring-ai/commit/82f62e1612f6df16208bc48c38d8c148fe867506))
+* finish the deletion of matches ([82f62e1](https://github.com/henry753951/volleyball-monitoring-ai/commit/82f62e1612f6df16208bc48c38d8c148fe867506))
+* keep hand-made corrections after a cut, players added in another tab, and the colours of a match ([7033423](https://github.com/henry753951/volleyball-monitoring-ai/commit/7033423f612b1a093a1d8af01f22f028b9b017b9))
+* open the film at the rally that was asked for, also in several tabs ([82f62e1](https://github.com/henry753951/volleyball-monitoring-ai/commit/82f62e1612f6df16208bc48c38d8c148fe867506))
+
 ## [2.5.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.4.1...v2.5.0) (2026-12-25)
 
 
