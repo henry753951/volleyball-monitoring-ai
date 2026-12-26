@@ -239,7 +239,7 @@ c65c8364a35975f5ebb9e229e931ab8a1295d5e670ddbcc4da2fb5b9468b4970  ./packages/con
 f0bc667e45925aaefc6f108f357b77eedfbe3ff3f1ac702d39872dbb904e0283  ./packages/contracts/graphql/operations/stop-capture.graphql
 b2cd35474789cc011b5c6b12a8bec5b995e8b65b0e62a17dfc8a516a87c12294  ./packages/contracts/graphql/operations/update-match-clip-policy.graphql
 f197462d46a85cd246e4fbb5b714204a508ef457f214ab25212f47ff23ef9fef  ./packages/contracts/graphql/operations/update-match.graphql
-c7ba4da587d86da90de22379713da0076235972edaf25b5ae5a2679b79b5edb1  ./packages/contracts/graphql/schema.graphql
+ac41a8b751cf1a6e2abe7b1a098ac3e51487cecb5a44cbcb3d08663472df83ba  ./packages/contracts/graphql/schema.graphql
 54f85f9e30ff227045f70b42e1a432a7043c989906c731bd1f6e3bc178caf826  ./packages/contracts/media/canonical-frame-anchor.schema.json
 8db3ed989befa9cc578f3773af3f28e8252b05f27bb6957de2d66a192146cd93  ./packages/contracts/media/frame-step-request.schema.json
 1d17aa0e216504d94fc8132c838d7a15c3ee8d741d85cb63324d8ec2eb25f966  ./packages/contracts/media/media-api-error.schema.json

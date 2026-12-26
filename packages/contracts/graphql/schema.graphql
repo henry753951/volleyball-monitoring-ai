@@ -91,6 +91,7 @@ type Match {
   clipPostRollUs: BigInt!
   clipPreRollUs: BigInt!
   id: ID!
+  legacy: Boolean!
   rosterEntries: [MatchRosterEntry!]!
   scheduledAt: DateTime
   sets: [MatchSet!]!
@@ -135,9 +136,8 @@ enum MatchStatus {
 type Mutation {
   acceptRallyProposals(proposalIds: [ID!]!): JSON!
   applyAnnotationCommand(command: JSON!): JSON!
-  applyReidAutomaticAssignments(analysisRunId: ID!): JSON!
   applyReidJerseySuggestion(suggestionId: ID!): JSON!
-  assignTrackIdentity(analysisRunId: ID!, identityMode: String, rosterEntryId: ID!, trackId: Int!): JSON!
+  assignTrackIdentity(analysisRunId: ID!, rosterEntryId: ID!, trackId: Int!): JSON!
   cancelCorrectionDraft(rallyId: ID!): Rally!
   cancelRallyScan(scanRunId: ID!): Boolean!
   clearTrackIdentity(analysisRunId: ID!, trackId: Int!): JSON!
@@ -148,12 +148,16 @@ type Mutation {
   deleteRally(rallyId: ID!): RallyDeleteReceipt!
   deleteRallyAnalysis(rallyId: ID!): RallyDeleteReceipt!
   dismissRallyProposals(proposalIds: [ID!]!): Int!
+  findCourtLines(atUs: String!, captureSessionId: ID!, matchId: ID!): ID!
   reopenLastSet(input: ReopenLastSetInput!): MatchSet!
-  requestReidAssociationRerun(analysisRunId: ID!, reason: String, requestId: ID!): JSON!
   requestReidFeatureRebuild(analysisRunId: ID!, reason: String, requestId: ID!): JSON!
   requestReidJerseySuggestions(analysisRunId: ID!, runId: ID!): JSON!
+  rerunCourtLines(matchId: ID!): JSON!
   retryProcessing(input: RetryProcessingInput!): ProcessingState!
   setAutoScan(captureSessionId: ID!, enabled: Boolean!, matchId: ID!): Boolean!
+  setCourtLines(captureSessionId: ID, courtToImage: [Float!], fromUs: String, matchId: ID!, mode: String!): JSON!
+  setHitKind(analysisRunId: ID!, contactId: ID!, kind: String): Boolean!
+  setMatchKits(colors: [String!]!, matchId: ID!, read: Boolean!, teamIds: [ID!]!): JSON
   setRallyCut(captureTimeUs: String!, edge: String!, rallyId: ID!): Rally!
   setRallyPoint(point: String!, rallyId: ID!): Rally!
   startCapture(input: StartCaptureInput!): CaptureSession!
@@ -161,7 +165,7 @@ type Mutation {
   startRallyScan(automatic: Boolean, captureSessionId: ID!, matchId: ID!): ID!
   stopCapture(captureSessionId: ID!): CaptureSession!
   swapCourtSides(input: SwapCourtSidesInput!): MatchSet!
-  swapTrackGidRosterBindings(analysisRunId: ID!, reason: String, targetPersonClusterId: ID!, trackId: Int!): JSON!
+  swapStartingSides(matchId: ID!): Match!
   updateMatch(input: UpdateMatchInput!): Match!
   updateMatchClipPolicy(input: UpdateMatchClipPolicyInput!): Match!
   updateMatchRoster(input: UpdateMatchRosterInput!): Match!
@@ -198,6 +202,8 @@ type Query {
   activeAnnotationRallySnapshot(deviceSessionId: ID!, roomId: String!): JSON
   annotationRallySnapshot(rallyId: ID!, roomId: String!): JSON
   captureSession(id: ID!): CaptureSession
+  coachBallFlights(matchId: ID!): JSON
+  coachBallLandings(matchId: ID!): JSON
   coachMatchAnalytics(
     """
     Hash of the answer the caller already has; an equal answer comes back as {"unchanged": true}.
@@ -219,6 +225,8 @@ type Query {
     profile: String
   ): JSON
   coachRallyReplay(rallyId: ID!): JSON
+  courtLines(matchId: ID!): JSON!
+  courtSearch(jobId: ID!, matchId: ID!): JSON!
   health: Health!
   match(id: ID!): Match
   matches: [Match!]!
