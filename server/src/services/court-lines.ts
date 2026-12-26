@@ -9,7 +9,7 @@ import {
   UserRole,
 } from '@volleyball-monitoring/db/client'
 import { domainError } from '../graphql/errors.js'
-import { createProviderJob } from './provider-jobs.js'
+import { createProviderJob, providerRequestSha256 } from './provider-jobs.js'
 
 /** From court metres (18 x 9, the far left corner of the picture first) to shares of the picture. */
 export type CourtMatrix = number[]
@@ -144,11 +144,14 @@ async function outdatedRallies(database: PrismaClient, matchId: string, lines: C
       startUs: bigint
       court: unknown
       working: boolean
+      waiting: boolean
+      jobId: string
     }>
   >`
     SELECT r."id", p."captureSessionId", c."actualStartCaptureUs" AS "startUs",
       j."requestPayload" -> 'court' -> 'court_to_image' AS "court",
-      j."status" IN ('QUEUED', 'RUNNING') AS "working"
+      j."status" IN ('QUEUED', 'RUNNING') AS "working",
+      j."status" = 'QUEUED' AND j."providerInstanceId" IS NULL AS "waiting", j."id"::text AS "jobId"
     FROM "Rally" r
     JOIN "RallySubmission" s ON s."id" = r."activeSubmissionId"
     JOIN "DvrProgram" p ON p."id" = r."dvrProgramId"
@@ -172,14 +175,50 @@ async function outdatedRallies(database: PrismaClient, matchId: string, lines: C
   return {
     outdated: outdated.filter(row => !row.working).map(row => row.id),
     working: rows.filter(row => row.working).length,
+    waiting: outdated.filter(row => row.waiting),
+    analysed: rows.map(row => ({
+      captureSessionId: row.captureSessionId,
+      atUs: String(row.startUs),
+    })),
+  }
+}
+
+/** A rally that still waits for its turn is analysed with the new court at once, not twice. */
+async function renewWaiting(
+  database: PrismaClient,
+  lines: CourtLines,
+  waiting: ReadonlyArray<{ jobId: string; captureSessionId: string; startUs: bigint }>,
+) {
+  const jobs = await database.providerJob.findMany({
+    where: { id: { in: waiting.map(row => row.jobId) } },
+    select: { id: true, requestPayload: true, requestPayloadHash: true },
+  })
+  for (const row of waiting) {
+    const job = jobs.find(item => item.id === row.jobId)
+    if (!job) continue
+    const { court: _before, ...request } = job.requestPayload as Record<string, unknown>
+    const court = courtAt(lines, row.captureSessionId, row.startUs)
+    const renewed = court ? { ...request, court: { court_to_image: court } } : request
+    await database.providerJob.updateMany({
+      where: {
+        id: job.id,
+        status: JobStatus.QUEUED,
+        providerInstanceId: null,
+        requestPayloadHash: job.requestPayloadHash,
+      },
+      data: {
+        requestPayload: renewed as Prisma.InputJsonObject,
+        requestPayloadHash: providerRequestSha256(renewed),
+      },
+    })
   }
 }
 
 export async function getCourtLines(database: PrismaClient, actor: Actor, matchId: string) {
   await requireMatch(database, actor, matchId, false)
   const lines = await readCourtLines(database, matchId)
-  const { outdated, working } = await outdatedRallies(database, matchId, lines)
-  return { ...lines, outdated: outdated.length, working }
+  const { outdated, working, analysed } = await outdatedRallies(database, matchId, lines)
+  return { ...lines, outdated: outdated.length, working, analysed }
 }
 
 export async function setCourtLines(
@@ -223,7 +262,8 @@ export async function rerunCourtLines(
 ) {
   await requireMatch(database, actor, matchId, true)
   const lines = await readCourtLines(database, matchId)
-  const { outdated } = await outdatedRallies(database, matchId, lines)
+  const { outdated, waiting } = await outdatedRallies(database, matchId, lines)
+  if (waiting.length) await renewWaiting(database, lines, waiting)
   for (const rallyId of outdated)
     await retry(rallyId).catch(error => console.warn('court rerun', rallyId, error))
   return getCourtLines(database, actor, matchId)

@@ -474,7 +474,13 @@ export const providerWorkWebSocketRoutes =
           const leasedUntil = new Date(now.getTime() + leaseMs)
           const callback = newProviderCallbackCredential(now)
           const claimed = await database.providerJob.updateMany({
-            where: { id: job.id, status: JobStatus.QUEUED, providerInstanceId: null },
+            // The request may have been renewed since it was read, see `renewWaiting`.
+            where: {
+              id: job.id,
+              status: JobStatus.QUEUED,
+              providerInstanceId: null,
+              requestPayloadHash: job.requestPayloadHash,
+            },
             data: {
               providerInstanceId: instanceId,
               deliveryId,

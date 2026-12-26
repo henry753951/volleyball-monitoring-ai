@@ -23,6 +23,8 @@ import {
 const ASK_EVERY_MS = 400
 const LOOK_AGAIN_MS = 10_000
 const MOST_STEPS = 80
+/** Measured on the live host, where two rallies are analysed at once. */
+const RALLY_SECONDS = 35
 /** Wrong by this factor, the shape is no court of 18 by 9 metres any more. */
 const ODD_SHAPE = 1.7
 
@@ -210,7 +212,31 @@ export function useCourtEditor(options: {
   function follow() {
     stopLooking()
     if (open.value && saved.value?.working)
-      timer = setTimeout(() => void refresh().then(follow), LOOK_AGAIN_MS)
+      timer = setTimeout(() => void refresh().then(again).then(follow), LOOK_AGAIN_MS)
+  }
+  /** What was in the works when the court was changed has come out with the old one. */
+  let unfinished = false
+  async function again() {
+    if (!unfinished || !saved.value || saved.value.working) return
+    unfinished = false
+    if (saved.value.outdated) await analyse()
+  }
+  async function analyse() {
+    try {
+      saved.value = await options.coach.rerunCourtLines(options.matchId)
+    } catch (cause) {
+      // The court is saved; the panel shows how many are left, with a button.
+      console.warn('[court]', cause)
+    }
+  }
+  /** Rallies that a change is analysed again for, and about how long that takes. */
+  function effect(from: CourtMoment | null) {
+    const rallies = (saved.value?.analysed ?? []).filter(
+      item =>
+        !from ||
+        (item.captureSessionId === from.captureSessionId && BigInt(item.atUs) >= BigInt(from.atUs)),
+    ).length
+    return { rallies, minutes: Math.ceil((rallies * RALLY_SECONDS) / 60) }
   }
   async function refresh() {
     try {
@@ -292,9 +318,22 @@ export function useCourtEditor(options: {
     forget()
     draft.value = { layout: draft.value.layout, pins: {} }
   }
+  /** Holds for the whole match, or from a moment on; what was analysed before follows. */
   async function lock(from: CourtMoment | null = null) {
-    const court = matrix.value
-    if (!court) return
+    if (matrix.value) await apply(matrix.value, from)
+  }
+  /** The court on screen was locked for a part of the match only. */
+  const partly = computed(
+    () =>
+      mode.value === 'locked' &&
+      !changed.value &&
+      Boolean(saved.value?.locks.some(item => item.captureSessionId !== null)),
+  )
+  async function everywhere() {
+    const court = lockNow()?.courtToImage
+    if (court) await apply(court, null)
+  }
+  async function apply(court: CourtMatrix, from: CourtMoment | null) {
     const done = await write(
       () =>
         options.coach.setCourtLines({
@@ -303,9 +342,15 @@ export function useCourtEditor(options: {
           courtToImage: [...court],
           ...(from ? { captureSessionId: from.captureSessionId, fromUs: from.atUs } : {}),
         }),
-      '球場線鎖定了',
+      from ? '球場線鎖定了' : '整場都用這個球場線',
     )
-    if (done) forget()
+    if (!done) return
+    forget()
+    unfinished = true
+    busy.value = true
+    await analyse()
+    busy.value = false
+    follow()
   }
   /** To the locked mode: what was locked before holds again, else the model begins. */
   async function lockMode() {
@@ -354,6 +399,9 @@ export function useCourtEditor(options: {
     automatic,
     lockMode,
     lock,
+    partly,
+    everywhere,
+    effect,
     rerun,
   }
 }

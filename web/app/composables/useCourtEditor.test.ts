@@ -7,7 +7,7 @@ import { useCourtEditor } from './useCourtEditor'
 const court = [0.0364, -0.01806, 0.1761, 0.00068, -0.01216, 0.6805, 0.00119, -0.03507, 1]
 const corner = (x: number, y: number) => project(court, { x, y })!
 const moment = { captureSessionId: 'capture', atUs: '500' }
-const none: CourtSettings = { mode: 'auto', locks: [], outdated: 0, working: 0 }
+const none: CourtSettings = { mode: 'auto', locks: [], outdated: 0, working: 0, analysed: [] }
 
 function editor(settings = none, answers: unknown[] = [{ state: 'none', courtToImage: null }]) {
   const coach = {
@@ -91,5 +91,47 @@ describe('locking the court of a match', () => {
     await it.automatic()
     expect(it.coach.setCourtLines).toHaveBeenCalledWith({ matchId: 'match', mode: 'auto' })
     expect(it.plan.value).toBeNull()
+  })
+
+  it('takes a court that holds for a part to the whole match, and analyses the rest again', async () => {
+    const other = court.map((item, index) => (index === 2 ? 0.2 : item))
+    const it = editor({
+      ...none,
+      mode: 'locked',
+      locks: [
+        { captureSessionId: null, fromUs: '0', courtToImage: court },
+        { captureSessionId: 'capture', fromUs: '400', courtToImage: other },
+      ],
+      analysed: ['100', '400', '900'].map(atUs => ({ captureSessionId: 'capture', atUs })),
+    })
+    await it.start()
+    expect(it.partly.value).toBe(true)
+    expect(it.effect(null).rallies).toBe(3)
+    expect(it.effect({ captureSessionId: 'capture', atUs: '400' }).rallies).toBe(2)
+    await it.everywhere()
+    expect(it.coach.setCourtLines).toHaveBeenCalledWith({
+      matchId: 'match',
+      mode: 'locked',
+      courtToImage: other,
+    })
+    expect(it.coach.rerunCourtLines).toHaveBeenCalledOnce()
+  })
+
+  it('analyses once more what was in the works when the court was changed', async () => {
+    vi.useFakeTimers()
+    const it = editor({ ...none, working: 2 }, [{ state: 'found', courtToImage: court }])
+    await it.start()
+    await it.lockMode()
+    await it.lock()
+    expect(it.coach.rerunCourtLines).toHaveBeenCalledTimes(1)
+    it.coach.courtLines.mockResolvedValue({ ...none, outdated: 2 })
+    it.coach.rerunCourtLines.mockResolvedValue({ ...none, working: 2 })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(it.coach.rerunCourtLines).toHaveBeenCalledTimes(2)
+    // Those that cannot be analysed again are not tried for ever.
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(it.coach.rerunCourtLines).toHaveBeenCalledTimes(2)
+    it.close()
+    vi.useRealTimers()
   })
 })

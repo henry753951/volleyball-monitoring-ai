@@ -473,7 +473,7 @@ ea6ef2148c59fa5a2688f89bde09973b74f01a02ac277ba25dc7cc06dabe7d01  ./server/src/r
 41a5ab160e8ef15d2ba4f18a1a17df671478d8fd5acfea6122dbbae38bbbf6cd  ./server/src/realtime/auth.ts
 a0e153d7e74fffbaa78ba283171009088197607277aa698799ae0cb8aa82bec9  ./server/src/realtime/coach-change-watcher.ts
 407153bb8ac8364e6a988173c6d812815f5e101509997dc2fc14fba384546ca0  ./server/src/realtime/coach-ws.ts
-dedacde04ba5d51bf8b73330586119cd58ea0fe790c2c3046574215d4c82efff  ./server/src/realtime/provider-work-ws.ts
+871e441e252e47c81f22b120678943ef9dd3bc28032a541e4214d5faa865c65a  ./server/src/realtime/provider-work-ws.ts
 3b1347422dff300545d3174bd6bb57f3767629bc0d4fba4cb5e53c62167e5eff  ./server/src/routes/README.md
 b4b02708931ba5d096d777d08112441e71431413e257e0112897da0254104bc6  ./server/src/routes/analysis-media.ts
 a1f90a781c2050e0184114dbf4844495dec3ed18b51f2e24662bb2b91ed7787f  ./server/src/routes/analysis-review.ts
@@ -501,7 +501,7 @@ b0454a0043838570823b04c53afff6b5520d6d32264bc383bcd1e65b305a1bbb  ./server/src/s
 7cd1afe374436e87b1cf221e90969b7a2ecefff189dfe7638c04c94f3db1a3b5  ./server/src/services/coach-replay.ts
 015fd4c054a8444dbebff9dafdbdd22ce5414e674f8cf05b3420a95da47a2887  ./server/src/services/core-domain.ts
 c4a31b153adf64e37256067b29cd65fcbe98fd958c9c5fef05a87747cedee470  ./server/src/services/correction-draft.ts
-0de0b1a2546135123241cf76359e30fa7dcc8d485ad585a1fb63fd0feb7f3a88  ./server/src/services/court-lines.ts
+2ae6c331ba3e80224f39b8381c1f246b96c8b90452c015cee095f08802f94f29  ./server/src/services/court-lines.ts
 13d54b2d5fb999b10bd02e18a3bb43217392ba7f763031a6de42106a1bd53c33  ./server/src/services/effective-contact-actor.ts
 71765f8b7c5cfa77ba9f694ddd9923cae4b6ab7b2a50bb84e80693a40f17480e  ./server/src/services/effective-contact-frame.ts
 81506c71116a3309907fa34b32a4e91467144686e7d8f37fe2dc9ebaac73c88e  ./server/src/services/hit-kinds.ts
@@ -551,7 +551,7 @@ a50eeabe64edf2063515d6fbe234b07d1358ac5ba50dad7473d66629868f6d42  ./server/tests
 8adee6a82e045b2fc2e7a7406efeb5188844c77d0a51693637c85ff5d0ef9345  ./server/tests/coach-reads.integration.test.ts
 43e77820cc7007c1396edff082f675480fde9b7784c2117fb07d44a6e144381b  ./server/tests/coach-replay-effective.test.ts
 e0852aad275b70dd0998964626b0f5e4af792d4630ff6f30b539253ea521d521  ./server/tests/core-domain.integration.test.ts
-b12363f2d5f090e25c9a7de2bceb2b883bbbc29da8feb91abccd8e15929cb48d  ./server/tests/court-lines.test.ts
+c7c39fe0509fce01d6dcc26de47b53302ba31de8226dc08cec8566b58838f140  ./server/tests/court-lines.test.ts
 e3e36f10d5f720b767c57462d131167b3d9e07493441e69b816a67ef5c80630c  ./server/tests/effective-contact-actor.test.ts
 f618477ca33524e805b7757715898d8d9dc2d769f19f79f9b76aae867faf0f5f  ./server/tests/host-storage.test.ts
 46a0ad60c1d78e60f76d86f5ee830be5be28c5d847687c0c8e97599c60a0ae7b  ./server/tests/jersey-names.test.ts
@@ -636,7 +636,7 @@ fb8b33f3c8fc583b48d071c6161b596ae0263d15007e06dca9e20bd3ab43440f  ./web/app/comp
 aec64547dc85e453d1373c375f2732193e5d9d0f0a09e43a5d86bef36ce951d1  ./web/app/components/ReplayTimeline.vue
 38095bef950ea702aa0b57ea387933a6061ca513fbfe9136982bf38c3f6c1f0a  ./web/app/components/SideNames.vue
 dfdb83dc43b94156259e040fd2caa8673c0e7b93593e1b6c19a29603a040bbe8  ./web/app/components/VideoOverlayPlayer.vue
-635e186f8032b098a8483ce0ab593afd02a62972265e06c4bc99367350a00b07  ./web/app/components/annotate/CourtPanel.vue
+a5c669c6a4b9cecb21715122f988932ed9b19c7b7a362d486428b9ec1dd3cd87  ./web/app/components/annotate/CourtPanel.vue
 c565fc78562b31e6f0d7922417e83a7ab1c5c28e7aea37f83149898237b4a16a  ./web/app/components/annotate/CourtStage.vue
 ae184119947b10a7d4e31572f72789a91a58d0ad2f5151c627c37a05398c966c  ./web/app/components/annotate/HitWindow.vue
 a869336761e3ef6726be832b3a78337b6b628be66c0d9a962f8104c7c971e678  ./web/app/components/annotate/PointList.component.test.ts
@@ -744,8 +744,8 @@ f91d4af6956a64ca73cc35d35ba3f8bf075cce74a7b14093f900eef3407ceb6a  ./web/app/comp
 01e40ca610ad2414469f0ce18bde6eb5f2077153b3a4bcca9ec9c17dc18c0463  ./web/app/composables/useCoalescedFrameNavigation.test.ts
 adcb3695e44269366cf5c0715545bdd90284cfe19c59ac2c3d626b77db6b4003  ./web/app/composables/useCoalescedFrameNavigation.ts
 f12b29e023af07175557dce3529de9e174dbfb2825cd23607b8bd664d92c3394  ./web/app/composables/useCoreDomain.ts
-77abe90ce34342d51da2232e6ec8d955e95e1328b068754f35335afef28da1b0  ./web/app/composables/useCourtEditor.test.ts
-ed0ababfc5021b52df339dde628b9b0ed6a6eb4f8196b7a88b1a3030d14031f4  ./web/app/composables/useCourtEditor.ts
+42a21c364c458a513b91100fcded01e989621e6b61df79219014be7546a7fadd  ./web/app/composables/useCourtEditor.test.ts
+3aa01386a4635e75c9917ff30e47ee1307d00c9b8b1e2c28998e86407d041874  ./web/app/composables/useCourtEditor.ts
 a56cf4586b55b5ca9378f2f327ad67b390f9d4eef331464b8922706ef0cc73c8  ./web/app/composables/useDataSaver.test.ts
 983d896996a04c124e64a7b73969e0a379163f54a1de2b0b394eb07f22e2d92d  ./web/app/composables/useDataSaver.ts
 0549863887045a09f06322255ff488ca0524b022373f6e7b693f7a2caa0d0442  ./web/app/composables/useDirectorDesk.test.ts
@@ -816,7 +816,7 @@ db54d75c90db11646b4f139ce2736d0a5e456261b1465815c45d6f10bb218328  ./web/app/lib/
 f0ef19d28bfaba718a7713af009794aee644ae56adbaead4604f8ad1669b131b  ./web/app/lib/clipStorage.ts
 c691b80157f5ec46d4296ed4ba4c98fd7580779d0774e5700c8ca0029b73205c  ./web/app/lib/clipStore.test.ts
 28ccbcae0591f75dd821ba3d5515e2953dd654e9e41fc7a42174290f9479add4  ./web/app/lib/clipStore.ts
-3fb4318dff452d88a7a45483374a4dc831557bd5d8ee26b4627109a172e900e3  ./web/app/lib/coachDomain.ts
+f428477784e344f001abd43be40ec5731b97109286c4c80d925565c06361a28f  ./web/app/lib/coachDomain.ts
 288fdb32407e86b38a7c4e411fbd1ef14768182b933a6972a2a025817b691fb4  ./web/app/lib/coachSocket.test.ts
 f88c9d716f884dd017c7a877151b67f2b54795a65388c3f1175c3c522d597551  ./web/app/lib/coachSocket.ts
 6f4a8c69fb7ede1e0162919ee75907cafe5fbc2408d4c9ea28ff7d553e7d2b15  ./web/app/lib/coreDomain.test.ts

@@ -269,6 +269,8 @@ export interface CourtSettings {
   outdated: number
   /** Rallies that are being analysed. */
   working: number
+  /** Where the rallies begin that have been analysed. */
+  analysed: Array<{ captureSessionId: string; atUs: string }>
 }
 export interface CourtSearch {
   state: 'working' | 'found' | 'none' | 'failed'
