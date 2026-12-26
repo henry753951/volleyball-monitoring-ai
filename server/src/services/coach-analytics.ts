@@ -1,3 +1,4 @@
+import { readHitKinds } from './hit-kinds.js'
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import { IdentitySource, JobStatus, Prisma, UserRole } from '@volleyball-monitoring/db/client'
 import { GraphQLError } from 'graphql'
@@ -536,6 +537,10 @@ export async function getCoachMatchAnalytics(
     const run = activeRun ?? rally.submission.analysisSourceRun
     return run ? [{ rally, run, usesSourceAnalysis: activeRun === null }] : []
   })
+  const kinds = await readHitKinds(
+    database,
+    analyzed.map(entry => entry.run.id),
+  )
   const events = analyzed.flatMap(entry => {
     const explicitByOrdinal = new Map(
       entry.rally.submission.ballEvents.map(event => [event.ordinal, event]),
@@ -705,7 +710,8 @@ export async function getCoachMatchAnalytics(
     if (items) items.push(event)
     else eventsByRally.set(event.rallyId, [event])
   }
-  const eventBySequence = firstBy(events, event => `${event.rallyId}:${event.sequenceIndex}`)
+  /* By their place now: a hit that was added or taken out moves the ones behind it. */
+  const eventAt = (rallyId: string, ordinal: number) => eventsByRally.get(rallyId)?.[ordinal - 1]
   const analyzedByRally = firstBy(analyzed, entry => entry.rally.id)
   const humanBallEvents = played.flatMap(rally => {
     const effectiveEvents = eventsByRally.get(rally.id) ?? []
@@ -717,7 +723,12 @@ export async function getCoachMatchAnalytics(
         submission: rally.submission,
       }))
     return effectiveEvents.map((sourceEvent, index) => {
-      const explicit = rally.submission.ballEvents.find(event => event.ordinal === index + 1)
+      const explicit =
+        sourceEvent.sequenceIndex === null
+          ? undefined
+          : rally.submission.ballEvents.find(
+              event => event.ordinal === sourceEvent.sequenceIndex! + 1,
+            )
       return {
         ordinal: index + 1,
         // What the engine saw beats the place in the order: a serve can be missed.
@@ -801,7 +812,7 @@ export async function getCoachMatchAnalytics(
   const actionEvents = humanBallEvents.map(event => {
     const rally = rallyById.get(event.rallyId)
     const analysis = analyzedByRally.get(event.rallyId)
-    const sourceEvent = eventBySequence.get(`${event.rallyId}:${event.ordinal - 1}`)
+    const sourceEvent = eventAt(event.rallyId, event.ordinal)
     const rosterEntryId = hitterOf(event, sourceEvent, analysis?.run.id)
     const trackId = sourceEvent?.actors[0]?.trackId ?? null
     const providerSemantic = providerContactSemantic(sourceEvent?.detectionEvidence)
@@ -822,6 +833,9 @@ export async function getCoachMatchAnalytics(
         )
       : null
     const actionKey =
+      (analysis && sourceEvent
+        ? kinds.get(analysis.run.id)?.get(sourceEvent.keyPointId)
+        : undefined) ??
       providerSemantic?.actionKey ??
       (event.kind === 'CONTACT'
         ? (hitterActionKey(sourceEvent?.actors[0]?.action) ?? 'hit')
@@ -907,7 +921,7 @@ export async function getCoachMatchAnalytics(
   const rosterById = new Map(match.rosterEntries.map(entry => [entry.id, entry]))
   for (const event of humanBallEvents) {
     const analysis = analyzedByRally.get(event.rallyId)
-    const sourceEvent = eventBySequence.get(`${event.rallyId}:${event.ordinal - 1}`)
+    const sourceEvent = eventAt(event.rallyId, event.ordinal)
     const rosterId = hitterOf(event, sourceEvent, analysis?.run.id)
     if (!rosterId) continue
     playerContacts.set(rosterId, (playerContacts.get(rosterId) ?? 0) + 1)

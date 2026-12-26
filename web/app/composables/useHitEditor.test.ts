@@ -1,0 +1,123 @@
+import { effectScope, shallowRef } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CoachRallyReplay } from '~/lib/coachDomain'
+import { useHitEditor } from './useHitEditor'
+
+const event = (id: string, frame: number, trackId: number) => ({
+  key_point_id: id,
+  anchor_origin: 'ai_detected',
+  sequence_index: frame,
+  anchor_frame_index: String(frame),
+  resolved_frame_index: null,
+  anchor_time_us: '0',
+  actors: [{ track_id: trackId, action: { label: 'Spiking' } }],
+  ball_event: null,
+})
+const replay = {
+  rally: { id: 'r', left_team: { id: 'L' }, right_team: { id: 'R' } },
+  analysis: {
+    id: 'run',
+    review_revision: '4',
+    tracks: [1, 2].map(id => ({
+      track_id: id,
+      court_side: 'left',
+      first_frame_index: '0',
+      last_frame_index: '100',
+      identity: null,
+    })),
+    contact_events: [event('a', 10, 1), event('b', 50, 1)],
+  },
+} as unknown as CoachRallyReplay
+
+function editor() {
+  const coach = {
+    setHitKind: vi.fn().mockResolvedValue(undefined),
+    assignTrackIdentity: vi.fn().mockResolvedValue({}),
+    clearTrackIdentity: vi.fn().mockResolvedValue({}),
+  }
+  const notify = vi.fn()
+  const scope = effectScope()
+  const made = scope.run(() =>
+    useHitEditor({
+      coach: coach as never,
+      replay: shallowRef(replay),
+      refresh: vi.fn().mockResolvedValue(undefined),
+      seekFrame: vi.fn(),
+      notify,
+    }),
+  )!
+  return { ...made, coach, notify }
+}
+const operations = () =>
+  vi.mocked(fetch).mock.calls.map(call => JSON.parse(String(call[1]?.body)).operations)
+const place = { x: 0, y: 0 }
+
+beforeEach(() => vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true })))
+afterEach(() => vi.unstubAllGlobals())
+
+describe('one-step changes of a hit', () => {
+  it('saves a kind at once and takes it back', async () => {
+    const it = editor()
+    it.open({ about: 'hit', hitId: 'a', ...place })
+    await it.setKind('block')
+    expect(it.coach.setHitKind).toHaveBeenCalledWith({
+      analysisRunId: 'run',
+      contactId: 'a',
+      kind: 'block',
+    })
+    await it.undo()
+    expect(it.coach.setHitKind).toHaveBeenLastCalledWith({
+      analysisRunId: 'run',
+      contactId: 'a',
+      kind: null,
+    })
+    expect(it.lastStep.value).toBeNull()
+  })
+
+  it('keeps the kind when somebody else is pointed at as the hitter', async () => {
+    const it = editor()
+    it.open({ about: 'hit', hitId: 'a', ...place })
+    await it.pointAt(2)
+    expect(it.coach.setHitKind).toHaveBeenCalledWith(expect.objectContaining({ kind: 'spike' }))
+    expect(operations()).toEqual([[{ op: 'set_contact_actor', key_point_id: 'a', track_id: 2 }]])
+    await it.choosePlayer('p9')
+    expect(it.coach.assignTrackIdentity).toHaveBeenCalledWith(
+      expect.objectContaining({ trackId: 2, rosterEntryId: 'p9' }),
+    )
+  })
+
+  it('adds and deletes, and offers to take a deletion back', async () => {
+    const it = editor()
+    it.open({ about: 'new', frame: 30, trackId: 2, ...place })
+    await it.add(30, 'set', 2)
+    expect(operations()[0]).toMatchObject([{ op: 'add_contact', frame_index: '30', track_id: 2 }])
+    expect(it.target.value).toMatchObject({ about: 'hit' })
+    it.open({ about: 'hit', hitId: 'b', ...place })
+    await it.remove()
+    expect(it.notify).toHaveBeenLastCalledWith(expect.objectContaining({ undo: true }))
+    await it.undo()
+    expect(operations().at(-1)).toEqual([{ op: 'restore_contact', contact_id: 'b' }])
+  })
+
+  it('never moves a hit past its neighbour', async () => {
+    const it = editor()
+    it.open({ about: 'hit', hitId: 'a', ...place })
+    await it.moveTo(50)
+    expect(fetch).not.toHaveBeenCalled()
+    await it.moveTo(11)
+    expect(operations()[0]).toMatchObject([
+      { op: 'set_contact_time', frame_index: '11' },
+      { op: 'set_contact_actor', track_id: 1 },
+    ])
+  })
+
+  it('says so and forgets the step when saving fails', async () => {
+    const it = editor()
+    it.coach.setHitKind.mockRejectedValue(new Error('no'))
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    it.open({ about: 'hit', hitId: 'a', ...place })
+    await it.setKind('set')
+    expect(it.notify).toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }))
+    expect(it.lastStep.value).toBeNull()
+  })
+})

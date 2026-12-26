@@ -30,7 +30,6 @@ function setup() {
     draftRallyIds: () => new Set(['draft-1']),
     seek,
     focusSegment,
-    openAnalysis: vi.fn(),
   })
   return {
     service,

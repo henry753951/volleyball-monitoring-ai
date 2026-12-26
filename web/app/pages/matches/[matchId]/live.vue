@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { doubtsOf } from '~/utils/rallyReview'
 import { SkipBack, SkipForward } from 'lucide-vue-next'
 import { useLocalStorage } from '@vueuse/core'
 import { pointReasons } from '~/utils/pointReason'
@@ -39,6 +40,20 @@ const startedAt = computed(
   () => match.value?.captures.find(item => item.id === captureId.value)?.started_at ?? null,
 )
 const stories = computed(() => (match.value ? rallyStories(match.value, analytics.data.value) : []))
+const checks = usePointChecks(match)
+const doubts = computed(() => {
+  const rallies = new Map((match.value?.rallies ?? []).map(rally => [rally.id, rally]))
+  return new Map(
+    [...doubtsOf([...rallies.values()], checks.value)].flatMap(([id, doubt]) => {
+      const rally = rallies.get(id)
+      return rally ? [[id, { rally, doubt }] as const] : []
+    }),
+  )
+})
+const teamName = (id: string) => {
+  const team = match.value?.teams.find(item => item.id === id)
+  return team?.shortName || team?.name || '—'
+}
 const reasons = computed(() =>
   match.value ? pointReasons(match.value, analytics.data.value) : new Map(),
 )
@@ -268,6 +283,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
             :stories="listed"
             :names="names"
             :reasons="reasons"
+            :doubts="doubts"
+            :name-of="teamName"
+            @answered="coach.refresh"
             :current="shown?.rallyId"
             :playing="playing"
             @pick="play"

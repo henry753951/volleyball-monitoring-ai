@@ -1,6 +1,15 @@
 <script setup lang="ts">
 /** Where every figure of the match comes from, in the words of a coach. */
 const open = ref(false)
+const TODO = [
+  ['比賽前', '填兩隊的名字和誰站左邊，選影片或開始推流。名單可以不填；有背號，AI 才寫得出名字。'],
+  ['比賽中', '不用做什麼。想放大螢幕，再開導播台。直播打完要按「比賽結束，停止錄影」。'],
+  ['比賽後', '在標記頁把「要檢查」按過一遍。得分、擊球的人或換場錯了，在那裡改。'],
+  [
+    '什麼都不做',
+    '每一球還是會自己切好、分析好，也會算比分。只是 AI 看錯的地方會留著，看不出誰得分的球不加分。',
+  ],
+] as const
 const ROWS = [
   ['每一球的開始和結束', 'AI 看球員移動、動作和球，影片一進來就自己切好。'],
   ['畫面上的黃色球路', 'AI 在每一格影片找到球，再連成線。'],
@@ -18,7 +27,7 @@ const ROWS = [
   ],
   [
     '左邊右邊是哪一隊',
-    '開場先當作建立比賽時填的第一隊在左邊，站反了就在標記頁按一次「對調左右」。之後 AI 比對兩邊的球衣，換場會自己跟著換。',
+    '開場照你新增場次時填的左邊和右邊。站反了，在「場次設定」按「反了，對調」。之後 AI 比對兩邊的球衣，換場會自己跟著換；換錯了，在標記頁從那一球對調。',
   ],
   [
     '誰得分',
@@ -34,13 +43,24 @@ const ROWS = [
     '得分那隊最後一次發球或殺球之後，對方最多只碰到一次球，而且球很快就落地，才算。對方有接起來再打，就不算。',
   ],
   ['畫面延遲', '從伺服器收到畫面，到你看到它。不含攝影機傳到伺服器的時間，這段這裡量不到。'],
-  ['球員名字', 'AI 看球衣背號，對照球員名單。看不清楚的只顯示隊名，可以自己指定。'],
+  [
+    '球員名字',
+    'AI 看球衣背號，對照球員名單，所以名單要有背號。看不清楚的只顯示隊名，可以自己指定。',
+  ],
 ] as const
 </script>
 
 <template>
   <UiButton variant="ghost" @click="open = true">AI 怎麼判斷</UiButton>
   <UiAnimatedModal :open="open" title="AI 怎麼判斷" @close="open = false">
+    <h3 class="explain__part">你要做的事</h3>
+    <dl class="explain">
+      <div v-for="[when, what] in TODO" :key="when">
+        <dt>{{ when }}</dt>
+        <dd>{{ what }}</dd>
+      </div>
+    </dl>
+    <h3 class="explain__part">AI 做的事</h3>
     <dl class="explain">
       <div v-for="[name, how] in ROWS" :key="name">
         <dt>{{ name }}</dt>
@@ -51,6 +71,12 @@ const ROWS = [
 </template>
 
 <style scoped>
+.explain__part {
+  margin: 0;
+  padding: var(--s4) var(--s4) 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+}
 .explain {
   display: grid;
   gap: var(--s3);

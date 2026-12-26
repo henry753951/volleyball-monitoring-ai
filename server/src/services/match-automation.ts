@@ -21,7 +21,9 @@ import {
 } from '../domain/rally-outcome.js'
 import {
   loadCanonicalMatchProjection,
+  isDecidedByHand,
   NOT_PLAYED,
+  NOT_PLAYED_BY_HAND,
   POINT_BY_HAND,
   type CanonicalMatchProjection,
 } from './canonical-match-projection.js'
@@ -456,6 +458,8 @@ export async function automateMatch(
   )
   for (const rally of outcomeRallies)
     if (rally.human !== null || rally.noPoint) notPlayed.delete(rally.id)
+  for (const rally of rallies)
+    if (rally.activeSubmission!.autoScoringBasis === NOT_PLAYED_BY_HAND) notPlayed.add(rally.id)
   const infer = () => inferOutcomes(playedRallies(outcomeRallies, notPlayed), ended)
   let results = infer()
   const unread = new Set<string>()
@@ -487,7 +491,7 @@ export async function automateMatch(
   let changed = false
   for (const rally of rallies) {
     const submission = rally.activeSubmission!
-    if (submission.autoScoringBasis === POINT_BY_HAND) continue
+    if (isDecidedByHand(submission.autoScoringBasis)) continue
     const result = notPlayed.has(rally.id)
       ? { side: null, basis: NOT_PLAYED }
       : (results.get(rally.id) ?? null)
@@ -503,7 +507,10 @@ export async function automateMatch(
       database.rallySubmission.updateMany({
         where: {
           id: submission.id,
-          OR: [{ autoScoringBasis: null }, { autoScoringBasis: { not: POINT_BY_HAND } }],
+          OR: [
+            { autoScoringBasis: null },
+            { autoScoringBasis: { notIn: [POINT_BY_HAND, NOT_PLAYED_BY_HAND] } },
+          ],
         },
         data: {
           autoScoringCourtSide: result?.side ?? null,

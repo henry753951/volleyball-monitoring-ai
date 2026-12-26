@@ -3,11 +3,12 @@ import type { PrismaClient } from '@volleyball-monitoring/db'
 import type { ResolvedMediaAnchor } from '@volleyball-monitoring/contracts'
 import { UserRole } from '@volleyball-monitoring/db/client'
 import { domainError } from '../graphql/errors.js'
-import { POINT_BY_HAND } from './canonical-match-projection.js'
+import { NOT_PLAYED_BY_HAND, POINT_BY_HAND } from './canonical-match-projection.js'
 import type { AnnotationCommandService } from './annotation-command.js'
 import { cancelCorrectionDraft, createCorrectionDraft } from './correction-draft.js'
 
-export type RallyPoint = 'left' | 'right' | 'none'
+/** `pause`: it was no rally at all, so it has no number and no point. */
+export type RallyPoint = 'left' | 'right' | 'none' | 'pause'
 const EDIT_ROLES = new Set<UserRole>([
   UserRole.ADMIN,
   UserRole.OPERATOR,
@@ -82,8 +83,8 @@ async function resubmit(
   try {
     await change?.()
     await send('SET_RALLY_OUTCOME', {
-      score_resolution: point === 'none' ? 'unknown' : 'resolved',
-      scoring_court_side: point === 'none' ? null : point,
+      score_resolution: point === 'none' || point === 'pause' ? 'unknown' : 'resolved',
+      scoring_court_side: point === 'none' || point === 'pause' ? null : point,
     })
     await send('SUBMIT_RALLY', {})
   } catch (error) {
@@ -110,7 +111,7 @@ export async function setRallyPoint(
         data: {
           autoScoringCourtSide:
             input.point === 'left' ? 'LEFT' : input.point === 'right' ? 'RIGHT' : null,
-          autoScoringBasis: POINT_BY_HAND,
+          autoScoringBasis: input.point === 'pause' ? NOT_PLAYED_BY_HAND : POINT_BY_HAND,
         },
       }),
       database.rally.update({ where: { id: rally.id }, data: { updatedAt: new Date() } }),

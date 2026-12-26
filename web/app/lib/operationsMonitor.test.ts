@@ -1,12 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  activeAiWorkForDashboard,
+  activeWork,
   deleteAiWorker,
   deleteAiWorkerToken,
   fetchOperationsSnapshot,
-  visibleStreamsForMatches,
   type AiWorkSnapshot,
-  type StreamSnapshot,
 } from './operationsMonitor'
 
 describe('operations monitor client', () => {
@@ -25,7 +23,7 @@ describe('operations monitor client', () => {
     })
 
     expect(
-      activeAiWorkForDashboard([
+      activeWork([
         job('SUPERSEDED'),
         job('RUNNING'),
         job('CANCELLED'),
@@ -33,29 +31,6 @@ describe('operations monitor client', () => {
         job('COMPLETED'),
       ]),
     ).toEqual([job('RUNNING'), job('QUEUED')])
-  })
-
-  it('keeps dashboard media sources scoped to visible matches', () => {
-    const stream = (matchId: string): StreamSnapshot => ({
-      captureSessionId: `capture-${matchId}`,
-      matchId,
-      matchTitle: matchId,
-      sourceKind: 'RTMP',
-      sourceLabel: null,
-      sourceDurationUs: null,
-      status: 'LIVE',
-      health: 'HEALTHY',
-      startedAt: null,
-      updatedAt: '2026-08-08T00:00:00.000Z',
-      completionExpectedSegments: null,
-      completionRequestedAt: null,
-      epochCount: 0,
-      sourceWork: null,
-      program: null,
-    })
-    expect(
-      visibleStreamsForMatches([stream('visible'), stream('smoke-fixture')], new Set(['visible'])),
-    ).toEqual([stream('visible')])
   })
 
   it('loads the same-origin operations summary without caching credentials elsewhere', async () => {
@@ -87,7 +62,7 @@ describe('operations monitor client', () => {
       async () => new Response(null, { status: 403 }),
     ) as unknown as typeof fetch
     await expect(fetchOperationsSnapshot('/api/v1', fetchImpl)).rejects.toThrow(
-      '目前帳號沒有系統監控權限',
+      '沒有權限看這一頁',
     )
   })
 
@@ -141,7 +116,7 @@ describe('operations monitor client', () => {
         }),
     ) as unknown as typeof fetch
     await expect(deleteAiWorker('/api/v1', 'worker-1', fetchImpl)).rejects.toThrow(
-      'Worker 已恢復連線，無法刪除',
+      '這台電腦又連上了，所以沒有移除',
     )
   })
 })

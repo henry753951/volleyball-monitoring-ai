@@ -1,5 +1,5 @@
 import { computed, readonly, ref } from 'vue'
-import type { CoachRally, createCoachDomainClient } from '~/lib/coachDomain'
+import type { CoachRally, createCoachDomainClient, RallyPoint } from '~/lib/coachDomain'
 import { GraphQLRequestError, type createCoreDomainClient } from '~/lib/coreDomain'
 import type { createAnnotationRoomService } from './annotation-room.service'
 import type { createTimelineSelectionService } from './timeline-selection.service'
@@ -235,17 +235,19 @@ export function createSegmentManagementService(options: SegmentManagementService
     })
   }
 
-  async function setPoint(rallyId: string, point: 'left' | 'right' | 'none') {
-    if (pointPending.value) return
+  async function setPoint(rallyId: string, point: RallyPoint) {
+    if (pointPending.value) return false
     pointPending.value = rallyId
     try {
       await options.coach.setRallyPoint(rallyId, point)
       await options.refreshCoach()
+      return true
     } catch (cause) {
       options.feedback.notify({
         level: 'error',
         title: cause instanceof Error ? cause.message : '無法更改得分',
       })
+      return false
     } finally {
       pointPending.value = null
     }

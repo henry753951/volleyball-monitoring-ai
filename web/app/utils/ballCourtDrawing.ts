@@ -245,11 +245,15 @@ export function drawBallCourt(
     context.ellipse(down.x, down.y, 13 * size, 7 * size, 0, 0, 7)
     context.strokeStyle = BALL
     context.lineWidth = 2.5 * size
+    // Not seen, only calculated: that has to be told at once from a place that was measured.
+    const { guessed } = path.landing!
+    if (guessed) context.setLineDash([5 * size, 4 * size])
     context.stroke()
+    context.setLineDash([])
     context.fillStyle = '#ffffff'
     context.font = `600 ${20 * size}px system-ui, sans-serif`
     context.textAlign = 'center'
-    context.fillText('落點', down.x, down.y + 28 * size)
+    context.fillText(guessed ? '推估落點' : '落點', down.x, down.y + 28 * size)
   }
   const ball = ballSpot(path, at)
   if (!ball) return

@@ -371,6 +371,33 @@ async function swapOpening(tx: Prisma.TransactionClient, matchId: string) {
   return true
 }
 
+/** Which team begins on the left, before or after the first rally was found. */
+export async function swapStartingSides(actor: AuthenticatedUser, matchId: string): Promise<Match> {
+  requireSetupRole(actor)
+  requireUuid(matchId, 'matchId')
+  return db.$transaction(async tx => {
+    await tx.$queryRaw<Array<{ locked: string }>>`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`court-side-match:${matchId}`}, 0))::text AS locked
+    `
+    const match = await tx.match.findFirst({
+      where: {
+        deletionRequestedAt: null,
+        id: matchId,
+        ...(actor.role === UserRole.ADMIN
+          ? {}
+          : { members: { some: { role: UserRole.OPERATOR, userId: actor.id } } }),
+      },
+    })
+    if (!match) domainError('Match was not found', 'NOT_FOUND')
+    if (!(await swapOpening(tx, matchId)))
+      domainError(
+        '已經有人改過得分或換場。請在標記頁選那一球，再按「從這球起左右對調」。',
+        'BAD_USER_INPUT',
+      )
+    return match
+  })
+}
+
 export async function startNextSet(
   actor: AuthenticatedUser,
   input: StartNextSetInput,

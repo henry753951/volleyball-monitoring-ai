@@ -1,15 +1,30 @@
-import type { CoachRally } from '~/lib/coachDomain'
+import type { CoachRally, RallyPoint } from '~/lib/coachDomain'
+import type { PointCheck } from './pointCheck'
 
-/** Why a person should look at a rally the AI made; null when there is nothing to do. */
-export function reviewReason(rally: CoachRally, isNewest = false): string | null {
-  const { analysis, scoring_court_side: side } = rally.submission
-  if (rally.processing_status === 'failed') return '處理失敗'
-  if (analysis?.status !== 'completed') return null
-  if (rally.not_played) return '像是練習或空檔，不算分'
-  if (!analysis.contact_count) return '沒抓到擊球'
-  if (rally.scoring_basis === 'team_activity') return '看不到誰發下一球，是看球員慶祝判的'
+/** Something about a rally the system is not sure of. A person answers it once and for all. */
+export interface Doubt {
+  text: string
+  /** For one narrow line. */
+  short: string
+  /** What holds now: to say yes gives this point by hand, so nothing works it out again. */
+  yes: RallyPoint | null
+}
+
+export function doubtOf(rally: CoachRally, isNewest = false, check?: PointCheck): Doubt | null {
+  const { analysis, scoring_court_side } = rally.submission
+  const side =
+    scoring_court_side === 'left' || scoring_court_side === 'right' ? scoring_court_side : null
+  if (rally.processing_status === 'failed')
+    return { text: '處理失敗', short: '處理失敗', yes: null }
+  if (analysis?.status !== 'completed' || rally.point_by_hand) return null
+  if (rally.not_played) return { text: '像是練習或空檔，不算分', short: '練習或空檔', yes: 'pause' }
+  if (!analysis.contact_count)
+    return { text: '沒抓到擊球', short: '沒抓到擊球', yes: side ?? 'pause' }
+  if (check?.state === 'conflict') return { text: check.text, short: '落點不一致', yes: side }
+  if (rally.scoring_basis === 'team_activity')
+    return { text: '看不到誰發下一球，是看球員慶祝判的', short: '看慶祝判的', yes: side }
   // The newest rally waits for the next serve; that is not a fault.
-  if (!side && !rally.point_by_hand && !isNewest) return '不知道誰得分'
+  if (!side && !isNewest) return { text: '不知道誰得分', short: '不知道誰得分', yes: 'none' }
   return null
 }
 
@@ -24,27 +39,50 @@ const byPlace = (left: CoachRally, right: CoachRally) =>
   left.display_ordinal - right.display_ordinal ||
   startOf(left) - startOf(right)
 
-export function reviewReasons(rallies: readonly CoachRally[]) {
+type Checks = ReadonlyMap<string, PointCheck>
+/** What does not count is no doubt about the score; it has a list of its own. */
+export function doubtsOf(rallies: readonly CoachRally[], checks?: Checks): Map<string, Doubt> {
   const ordered = rallies.toSorted(byPlace)
   const newest = ordered.at(-1)?.id
   return new Map(
     ordered.flatMap(rally => {
-      const reason = reviewReason(rally, rally.id === newest)
-      return reason ? [[rally.id, reason] as const] : []
+      const doubt = rally.not_played
+        ? null
+        : doubtOf(rally, rally.id === newest, checks?.get(rally.id))
+      return doubt ? [[rally.id, doubt] as const] : []
     }),
   )
 }
+export const reviewReasons = (rallies: readonly CoachRally[], checks?: Checks) =>
+  new Map([...doubtsOf(rallies, checks)].map(([id, doubt]) => [id, doubt.text]))
 
 /** The next rally to look at after this one; it starts over at the end. */
-export function nextToReview(rallies: readonly CoachRally[], currentId: string | null) {
-  const reasons = reviewReasons(rallies)
+export function nextToReview(
+  rallies: readonly CoachRally[],
+  currentId: string | null,
+  checks?: Checks,
+) {
+  const doubts = doubtsOf(rallies, checks)
   const ordered = rallies.toSorted(byPlace)
   const at = ordered.findIndex(rally => rally.id === currentId)
   return (
     [...ordered.slice(at + 1), ...ordered.slice(0, Math.max(0, at))].find(rally =>
-      reasons.has(rally.id),
+      doubts.has(rally.id),
     ) ?? null
   )
+}
+
+/** The answers to a doubt in words, the one that holds now first. */
+export function doubtAnswers(rally: CoachRally, doubt: Doubt, nameOf: (teamId: string) => string) {
+  const words: Record<RallyPoint, string> = {
+    left: `${nameOf(rally.submission.left_team_id)} 得分`,
+    right: `${nameOf(rally.submission.right_team_id)} 得分`,
+    none: '沒人得分',
+    pause: '不是比賽',
+  }
+  return (['left', 'right', 'none', 'pause'] as const)
+    .map(point => ({ point, label: words[point], yes: point === doubt.yes }))
+    .toSorted((left, right) => Number(right.yes) - Number(left.yes))
 }
 
 /** What decided the point, in words. */
@@ -55,8 +93,8 @@ export const POINT_BASIS: Record<string, string> = {
 }
 
 export function pointSource(rally: CoachRally) {
-  if (rally.point_by_hand) return '人工改的'
+  if (rally.point_by_hand) return '人確認過'
   if (!rally.submission.scoring_court_side) return ''
-  if (!rally.scoring_basis) return '人工改的'
+  if (!rally.scoring_basis) return '人確認過'
   return POINT_BASIS[rally.scoring_basis] ?? '自動'
 }

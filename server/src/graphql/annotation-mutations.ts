@@ -245,8 +245,8 @@ builder.mutationField('setRallyPoint', t =>
         throw new GraphQLError('Authentication required', {
           extensions: { code: 'UNAUTHENTICATED' },
         })
-      if (!['left', 'right', 'none'].includes(args.point))
-        throw new GraphQLError('point must be left, right or none', {
+      if (!['left', 'right', 'none', 'pause'].includes(args.point))
+        throw new GraphQLError('point must be left, right, none or pause', {
           extensions: { code: 'BAD_USER_INPUT' },
         })
       const rally = await setRallyPoint(

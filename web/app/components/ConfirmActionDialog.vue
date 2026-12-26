@@ -43,7 +43,7 @@ defineEmits<{ close: []; confirm: []; secondary: [] }>()
   margin: 0;
   padding: 22px 18px;
   color: #d4d4d8;
-  font-size: 0.76rem;
+  font-size: var(--float-text);
   line-height: 1.65;
 }
 .confirm-actions {

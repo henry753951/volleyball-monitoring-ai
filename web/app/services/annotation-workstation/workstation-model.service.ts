@@ -277,7 +277,9 @@ export function createAnnotationWorkstationModelService(
           stateLabel: failed
             ? '處理失敗'
             : processingCompleted && analysis?.status === 'completed'
-              ? (reviews.get(rally.id) ?? '分析完成')
+              ? rally.not_played
+                ? '不算分'
+                : (reviews.get(rally.id) ?? '')
               : processingStateLabel(rally.processing_status),
           outcomeLabel: annotationOutcomeLabel({
             scoreResolution: rally.submission.score_resolution,

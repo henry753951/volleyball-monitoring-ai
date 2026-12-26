@@ -113,6 +113,11 @@ function compareSegments(left: CanonicalMatchSegmentInput, right: CanonicalMatch
 export const POINT_BY_HAND = 'manual'
 /** A piece of the recording that is no rally, such as warming up between the sets. */
 export const NOT_PLAYED = 'not_play'
+/** The same, and a person has said so. */
+export const NOT_PLAYED_BY_HAND = 'not_play_manual'
+/** A person decided it: the system never works it out again. */
+export const isDecidedByHand = (basis: string | null | undefined) =>
+  basis === POINT_BY_HAND || basis === NOT_PLAYED_BY_HAND
 
 function effectiveSides(segment: CanonicalMatchSegmentInput) {
   const leftTeamId = segment.baseLeftTeamId ?? null
@@ -247,7 +252,8 @@ export function projectCanonicalMatch(input: {
 
   ordered.forEach((segment, globalIndex) => {
     const notPlayed =
-      segment.autoScoringBasis === NOT_PLAYED &&
+      (segment.autoScoringBasis === NOT_PLAYED ||
+        segment.autoScoringBasis === NOT_PLAYED_BY_HAND) &&
       normalized(segment.scoreResolutionState) !== 'RESOLVED'
     if (!notPlayed) ordinal += 1
     const courtSideBoundary = courtSideBoundaryByRallyId.get(segment.id)

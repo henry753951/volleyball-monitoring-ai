@@ -21,14 +21,10 @@ import {
   type CanonicalMediaRange,
 } from '../utils/mediaBuffer'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '../utils/overlayFrameTimeline'
-import type { ReplayContactEvent } from '../lib/coachDomain'
-import type {
-  OverlayBallOverride,
-  OverlayFrameBBox,
-  OverlayTrackMetadata,
-  VolleyballOverlayLayers,
-  VolleyballOverlayMode,
-} from '../utils/volleyballOverlayRenderer'
+import type { SeenPerson } from '../utils/markedHits'
+import { DEFAULT_OVERLAY_LAYERS, type OverlayLayers } from '../utils/overlayPreferences'
+import type { OverlayHit } from './annotate/RallyOverlay.vue'
+import type RallyOverlay from './annotate/RallyOverlay.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -37,65 +33,31 @@ const props = withDefaults(
     controls?: boolean
     toggleOnClick?: boolean
     analysisRunId?: string | null
-    analysisDataEnabled?: boolean
     overlayFrame?: number
     overlayCaptureTimeUs?: string | null
     overlayClipStartCaptureTimeUs?: string | null
-    overlayMode?: VolleyballOverlayMode
-    overlayLayers?: VolleyballOverlayLayers
-    overlayInteractive?: boolean
-    ballRelabel?: boolean
-    bboxRelabel?: boolean
-    selectedTrackId?: number | null
-    ballCorrection?: OverlayBallOverride | null
-    ballCorrections?: Record<number, OverlayBallOverride>
-    actionCorrections?: Record<number, string>
-    playerBboxCorrections?: Record<number, Record<number, OverlayFrameBBox>>
-    contactActorCorrections?: Record<string, number | null>
-    contactActorProjections?: Record<string, number | null>
-    contactTimeCorrections?: Record<string, number>
-    identityLabels?: Record<number, string>
-    overlayEvents?: ReplayContactEvent[]
-    overlayTracks?: OverlayTrackMetadata[]
-    overlayTeamLabels?: { left: string; right: string }
+    layers?: OverlayLayers
+    hits?: readonly OverlayHit[]
+    people?: readonly SeenPerson[]
+    teamColors?: { left: string; right: string }
+    /** The hitter of the hit that is being changed. */
+    chosen?: number | null
+    picking?: boolean
   }>(),
   {
     controls: true,
     liveSource: null,
     toggleOnClick: false,
     analysisRunId: null,
-    analysisDataEnabled: true,
     overlayFrame: -1,
     overlayCaptureTimeUs: null,
     overlayClipStartCaptureTimeUs: null,
-    overlayMode: 'tracking',
-    overlayLayers: () => ({
-      bbox: true,
-      trackId: true,
-      playerLabel: true,
-      action: true,
-      ball: true,
-      trail: true,
-      footprint: true,
-      confidence: false,
-      court: true,
-      nextHit: true,
-    }),
-    overlayInteractive: false,
-    ballRelabel: false,
-    bboxRelabel: false,
-    selectedTrackId: null,
-    ballCorrection: null,
-    ballCorrections: () => ({}),
-    actionCorrections: () => ({}),
-    playerBboxCorrections: () => ({}),
-    contactActorCorrections: () => ({}),
-    contactActorProjections: () => ({}),
-    contactTimeCorrections: () => ({}),
-    identityLabels: () => ({}),
-    overlayEvents: () => [],
-    overlayTracks: () => [],
-    overlayTeamLabels: undefined,
+    layers: () => DEFAULT_OVERLAY_LAYERS,
+    hits: () => [],
+    people: () => [],
+    teamColors: () => ({ left: '#ffffff', right: '#ffffff' }),
+    chosen: null,
+    picking: false,
   },
 )
 const emit = defineEmits<{
@@ -122,13 +84,8 @@ const emit = defineEmits<{
   error: [Error]
   overlayError: [Error]
   toggle: []
-  ballPosition: [position: { x: number; y: number }]
-  playerBbox: [selection: { trackId: number; frameBBox: OverlayFrameBBox }]
-  trackSelect: [
-    selection: { trackId: number; clientX: number; clientY: number; action: string | null },
-  ]
+  person: [value: { trackId: number; x: number; y: number }]
   overlayFrame: [frame: number]
-  overlayVideo: [value: { width: number; height: number } | null]
 }>()
 
 const video = ref<HTMLVideoElement | null>(null)
@@ -209,7 +166,7 @@ const resolvedOverlayFrame = ref(props.overlayFrame)
 const overlay = useAnalysisFrameChunks(
   () => props.analysisRunId ?? null,
   resolvedOverlayFrame,
-  () => props.analysisDataEnabled && props.overlayMode !== 'off',
+  () => Boolean(props.analysisRunId),
 )
 watch(
   [
@@ -249,16 +206,6 @@ watch(
   { immediate: true },
 )
 watch(resolvedOverlayFrame, frame => emit('overlayFrame', frame), { immediate: true })
-watch(
-  overlay.manifest,
-  manifest =>
-    emit(
-      'overlayVideo',
-      manifest ? { width: manifest.video.width, height: manifest.video.height } : null,
-    ),
-  { immediate: true },
-)
-
 watch(cursor, value => {
   if (value && !liveSourceRef.value) emit('cursor', value)
 })
@@ -500,10 +447,23 @@ function overlayFrameCaptureTime(frame: number) {
     (BigInt(frame) * 1_000_000n * BigInt(manifest.video.fps.den)) / BigInt(manifest.video.fps.num)
   ).toString()
 }
-function seekOverlayFrameIfBuffered(frame: number) {
-  const captureTime = overlayFrameCaptureTime(frame)
-  return captureTime ? seekCaptureTimeIfBuffered(captureTime) : false
+/** The frame of the analysis at a moment, or null while its timing is not there. */
+function overlayFrameAt(captureTimeUs: string) {
+  const manifest = overlay.manifest.value
+  if (!manifest) return null
+  const timing = manifest.frame_timing
+  if (!timing && !props.overlayClipStartCaptureTimeUs) return null
+  const frame = timing
+    ? resolveFrameFromTimeline(captureTimeUs, timing.capture_time_us, timing.capture_end_time_us)
+    : resolveFrameFromRate(
+        (BigInt(captureTimeUs) - BigInt(props.overlayClipStartCaptureTimeUs!)).toString(),
+        manifest.video.fps,
+        manifest.video.total_frames,
+      )
+  return frame < 0 ? null : frame
 }
+const rally = useTemplateRef<InstanceType<typeof RallyOverlay>>('rally')
+const nearestToBall = (frame: number) => rally.value?.nearestToBall(frame) ?? null
 function recoverPlayback() {
   return liveSourceRef.value ? omePlayback.recover() : playback.recover()
 }
@@ -567,11 +527,9 @@ defineExpose({
   seekCaptureTimeInWindow,
   seekCaptureTimeIfBuffered,
   seekLiveEdge,
-  seekOverlayFrameIfBuffered,
+  overlayFrameAt,
+  nearestToBall,
 })
-
-// Canvas drawing must map the actual video content rectangle, including letterboxing.
-// It consumes lazy-loaded FlatBuffers chunks; it never draws the video pixels itself.
 </script>
 
 <template>
@@ -601,34 +559,22 @@ defineExpose({
       aria-hidden="true"
       class="pointer-events-none absolute inset-0 z-20 size-full object-contain"
     />
-    <VolleyballOverlayCanvas
+    <AnnotateRallyOverlay
       v-if="analysisRunId && resolvedOverlayFrame >= 0 && overlay.manifest.value"
-      :events="overlayEvents"
+      ref="rally"
       :frame="resolvedOverlayFrame"
+      :fps="overlay.manifest.value.video.fps.num / overlay.manifest.value.video.fps.den"
       :video-width="overlay.manifest.value.video.width"
       :video-height="overlay.manifest.value.video.height"
       :chunk="overlay.currentChunk.value"
-      :action-labels="overlay.actionLabels.value"
-      :mode="overlayMode"
-      :layers="overlayLayers"
-      :interactive="overlayInteractive"
-      :ball-relabel="ballRelabel"
-      :bbox-relabel="bboxRelabel"
-      :selected-track-id="selectedTrackId"
-      :ball-correction="ballCorrection"
-      :ball-corrections="ballCorrections"
-      :action-corrections="actionCorrections"
-      :player-bbox-corrections="playerBboxCorrections"
-      :contact-actor-corrections="contactActorCorrections"
-      :contact-actor-projections="contactActorProjections"
-      :contact-time-corrections="contactTimeCorrections"
-      :identity-labels="identityLabels"
-      :tracks="overlayTracks"
-      :team-labels="overlayTeamLabels"
-      @media-click="handleVideoClick"
-      @ball-position="emit('ballPosition', $event)"
-      @player-bbox="emit('playerBbox', $event)"
-      @track-select="emit('trackSelect', $event)"
+      :layers="layers"
+      :hits="hits"
+      :people="people"
+      :colors="teamColors"
+      :chosen="chosen"
+      :picking="picking"
+      @empty="handleVideoClick"
+      @person="emit('person', $event)"
     />
   </div>
 </template>

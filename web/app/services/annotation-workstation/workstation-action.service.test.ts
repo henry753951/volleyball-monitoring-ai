@@ -80,16 +80,16 @@ describe('createWorkstationActionManager', () => {
       execute: vi.fn(),
     })
     manager.register({
-      id: 'analysis.apply',
-      group: 'analysis',
-      label: '套用修改',
+      id: 'correction.create',
+      group: 'correction',
+      label: '建立修正版',
       execute: () => {
         throw new Error('同步失敗')
       },
     })
 
     await manager.execute('sync.resync')
-    await manager.execute('analysis.apply')
+    await manager.execute('correction.create')
 
     expect(feedback.messages.value.map(message => message.level)).toEqual(['warning', 'error'])
     expect(feedback.messages.value.at(-1)?.description).toBe('同步失敗')

@@ -150,15 +150,10 @@ export interface ProviderWorkSnapshot {
   updatedAt: string
 }
 
-const ACTIVE_AI_WORK_STATUSES = new Set(['QUEUED', 'RUNNING'])
-
-export function activeAiWorkForDashboard(items: readonly AiWorkSnapshot[]) {
-  return items.filter(item => ACTIVE_AI_WORK_STATUSES.has(item.status.toUpperCase()))
-}
-
-export function activeProviderWorkForDashboard(items: readonly ProviderWorkSnapshot[]) {
-  return items.filter(item => ACTIVE_AI_WORK_STATUSES.has(item.status.toUpperCase()))
-}
+const ACTIVE = new Set(['QUEUED', 'RUNNING'])
+/** What runs or waits; the list also has what is over. */
+export const activeWork = <T extends { status: string }>(items: readonly T[]) =>
+  items.filter(item => ACTIVE.has(item.status.toUpperCase()))
 
 export interface MatchMediaSnapshot {
   matchId: string
@@ -233,9 +228,9 @@ async function operationsWrite<T>(
   })
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { error?: string } | null
-    if (response.status === 401) throw new Error('無法確認操作身分，請重新整理後再試')
-    if (response.status === 403) throw new Error('目前無法管理 Worker Token')
-    throw new Error(payload?.error || `AI Worker 設定更新失敗（${response.status}）`)
+    if (response.status === 401) throw new Error('登入已過期，請重新登入。')
+    if (response.status === 403) throw new Error('沒有權限管理其他電腦')
+    throw new Error(payload?.error || `沒有成功，請再試一次（${response.status}）`)
   }
   return (await response.json()) as T
 }
@@ -297,13 +292,6 @@ export function deleteAiWorkerToken(
   )
 }
 
-export function visibleStreamsForMatches(
-  streams: readonly StreamSnapshot[],
-  matchIds: ReadonlySet<string>,
-): StreamSnapshot[] {
-  return streams.filter(stream => matchIds.has(stream.matchId))
-}
-
 export async function fetchOperationsSnapshot(
   basePath: string,
   fetchImpl: typeof fetch = fetch,
@@ -314,8 +302,8 @@ export async function fetchOperationsSnapshot(
   })
   if (!response.ok) {
     if (response.status === 401 || response.status === 403)
-      throw new Error('目前帳號沒有系統監控權限')
-    throw new Error(`監控資料讀取失敗（${response.status}）`)
+      throw new Error('沒有權限看這一頁')
+    throw new Error(`電腦的狀態讀不到（${response.status}）`)
   }
   return (await response.json()) as OperationsDashboardSnapshot
 }
@@ -335,13 +323,13 @@ export async function deleteAiWorker(
   )
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { code?: string } | null
-    if (payload?.code === 'AI_WORKER_ONLINE') throw new Error('Worker 已恢復連線，無法刪除')
+    if (payload?.code === 'AI_WORKER_ONLINE') throw new Error('這台電腦又連上了，所以沒有移除')
     if (payload?.code === 'AI_WORKER_HAS_ACTIVE_JOBS')
-      throw new Error('Worker 仍持有進行中的工作，無法刪除')
-    if (payload?.code === 'AI_WORKER_NOT_FOUND') throw new Error('Worker 紀錄已不存在')
+      throw new Error('這台電腦還在算，所以沒有移除')
+    if (payload?.code === 'AI_WORKER_NOT_FOUND') throw new Error('這台電腦已經移除了')
     if (response.status === 401 || response.status === 403)
-      throw new Error('目前帳號沒有移除 AI Worker 的權限')
-    throw new Error(`AI Worker 刪除失敗（${response.status}）`)
+      throw new Error('沒有權限移除電腦')
+    throw new Error(`沒有移除成功，請再試一次（${response.status}）`)
   }
   return (await response.json()) as DeleteAiWorkerReceipt
 }

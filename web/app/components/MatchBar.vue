@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { ChevronLeft, Ellipsis, MonitorPlay, MonitorUp, SlidersHorizontal } from 'lucide-vue-next'
+import {
+  ChevronLeft,
+  Ellipsis,
+  MonitorPlay,
+  MonitorUp,
+  Settings2,
+  SlidersHorizontal,
+} from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { openStageWindow } from '~/lib/stageWindow'
 import { barParent } from '~/utils/matchBar'
@@ -20,6 +27,7 @@ const active = computed(() =>
 
 // Shares the data of the page below; 0 means it asks for nothing on its own later.
 const state = useCoachMatchState(() => props.matchId, { refreshIntervalMs: 0 })
+watch(() => state.data.value?.match, noteMatchKits, { immediate: true })
 const listed = useMatches().matches
 const match = computed(
   () => state.data.value?.match ?? listed.value.find(item => item.id === props.matchId) ?? null,
@@ -115,6 +123,9 @@ async function openStage() {
           </p>
           <UiButton variant="ghost" block class="more__item more__desk" :to="desk"
             ><MonitorPlay :size="18" />導播台</UiButton
+          >
+          <UiButton variant="ghost" block class="more__item" :to="`/matches/${matchId}/setup`"
+            ><Settings2 :size="18" />場次設定</UiButton
           >
           <UiButton
             v-if="desktop"

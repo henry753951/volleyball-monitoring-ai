@@ -384,6 +384,8 @@ model Match {
   scheduledAt             DateTime?
   deletionRequestedAt     DateTime?
   layoutByHumanAt         DateTime?
+  /// The colours of both teams: { by, colors: { team id: colour } }. See match-kits.ts.
+  kitColors               Json?
   identityRevision        BigInt                         @default(0)
   createdAt               DateTime                       @default(now())
   updatedAt               DateTime                       @updatedAt

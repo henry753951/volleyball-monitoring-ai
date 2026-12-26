@@ -1,6 +1,8 @@
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import { IdentitySource, JobStatus } from '@volleyball-monitoring/db/client'
 import { loadCanonicalMatchProjection } from './canonical-match-projection.js'
+import { takeWanted } from './names-wanted.js'
+import { BY_ORDER, nameServers } from './serve-names.js'
 
 /** Analyses finished longer ago keep the names they have. */
 const LOOK_BACK_MS = 24 * 60 * 60_000
@@ -77,15 +79,42 @@ export function namesFromNumbers(
   return names
 }
 
+/**
+ * A number that is missing in the roster belongs to the player a person has given it to, so the
+ * same shirt is known in every other rally.
+ */
+export function numbersFromPeople(
+  said: readonly { teamId: string | null; number: string; rosterEntryId: string }[],
+  roster: readonly { id: string; teamId: string; jerseyNumber: string }[],
+) {
+  const found = new Map<string, Set<string>>()
+  for (const { teamId, number, rosterEntryId } of said) {
+    const listed = roster.some(
+      entry => entry.teamId === teamId && shirt(entry.jerseyNumber) === shirt(number),
+    )
+    const own = roster.some(entry => entry.id === rosterEntryId && entry.teamId === teamId)
+    if (!teamId || listed || !own) continue
+    const key = `${teamId}:${shirt(number)}`
+    found.set(key, (found.get(key) ?? new Set()).add(rosterEntryId))
+  }
+  return [...found].flatMap(([key, players]) => {
+    const [teamId, jerseyNumber] = key.split(':') as [string, string]
+    return players.size === 1 ? [{ id: [...players][0]!, teamId, jerseyNumber }] : []
+  })
+}
+
 export interface JerseyNameMemory {
   /** What was read of each analysis; it never changes. */
   numbers: Map<string, JerseyNumber[]>
   /** The players and sides the names of a match were last made with. */
   matches: Map<string, string>
+  /** Numbers that only people know, by match. */
+  people: Map<string, ReturnType<typeof numbersFromPeople>>
 }
 export const newJerseyNameMemory = (): JerseyNameMemory => ({
   numbers: new Map(),
   matches: new Map(),
+  people: new Map(),
 })
 
 const runSelect = {
@@ -103,6 +132,7 @@ export async function nameByNumbers(
   memory: JerseyNameMemory,
 ): Promise<string[]> {
   const { database } = deps
+  const wanted = takeWanted()
   const rallies = await database.rally.findMany({
     where: {
       voidedAt: null,
@@ -110,6 +140,7 @@ export async function nameByNumbers(
       activeSubmission: {
         is: {
           OR: [
+            { rally: { matchId: { in: wanted.inReach } } },
             {
               analysisRuns: {
                 some: {
@@ -160,7 +191,7 @@ export async function nameByNumbers(
         deps.onError(error, rally.matchId)
       }
     }
-    if (memory.numbers.get(run.id)?.length)
+    if (memory.numbers.get(run.id)?.length || wanted.fresh.has(rally.matchId))
       matches.set(rally.matchId, [
         ...(matches.get(rally.matchId) ?? []),
         { rallyId: rally.id, runId: run.id },
@@ -182,22 +213,27 @@ export async function nameByNumbers(
       }),
     ])
     const signature = JSON.stringify([roster, markers])
-    const all = memory.matches.get(matchId) !== signature
+    const all = memory.matches.get(matchId) !== signature || wanted.fresh.has(matchId)
     const work = all ? runs : runs.filter(run => fresh.has(run.runId))
     if (!work.length) continue
     try {
       const projection = await loadCanonicalMatchProjection(database, matchId)
       let written = false
+      const people = all
+        ? numbersFromPeople(await numbersSaid(database, runs, memory, projection), roster)
+        : (memory.people.get(matchId) ?? [])
+      memory.people.set(matchId, people)
       for (const { rallyId, runId } of work)
         if (
           await nameRun(database, {
             runId,
-            numbers: memory.numbers.get(runId)!,
-            roster,
+            numbers: memory.numbers.get(runId) ?? [],
+            roster: [...roster, ...people],
             sides: projection.segmentById.get(rallyId) ?? null,
           })
         )
           written = true
+      if (await nameServers(database, matchId)) written = true
       memory.matches.set(matchId, signature)
       if (written) changed.push(matchId)
     } catch (error) {
@@ -205,6 +241,43 @@ export async function nameByNumbers(
     }
   }
   return changed
+}
+
+/** The numbers read on the shirts of those whom a person has named. */
+async function numbersSaid(
+  database: PrismaClient,
+  runs: readonly { rallyId: string; runId: string }[],
+  memory: JerseyNameMemory,
+  projection: Awaited<ReturnType<typeof loadCanonicalMatchProjection>>,
+) {
+  const rows = await database.trackIdentityAssignment.findMany({
+    where: {
+      analysisRunId: { in: runs.map(run => run.runId) },
+      source: IdentitySource.MANUAL,
+    },
+    select: {
+      analysisRunId: true,
+      trackId: true,
+      rosterEntryId: true,
+      track: { select: { courtSide: true } },
+    },
+  })
+  return rows.flatMap(row => {
+    const read = memory.numbers
+      .get(row.analysisRunId)
+      ?.find(number => number.trackId === row.trackId)
+    const rally = runs.find(run => run.runId === row.analysisRunId)!.rallyId
+    const sides = projection.segmentById.get(rally)
+    const teamId =
+      row.track.courtSide === 'LEFT'
+        ? sides?.leftTeamId
+        : row.track.courtSide === 'RIGHT'
+          ? sides?.rightTeamId
+          : null
+    return read
+      ? [{ teamId: teamId ?? null, number: read.number, rosterEntryId: row.rosterEntryId }]
+      : []
+  })
 }
 
 async function nameRun(
@@ -252,8 +325,15 @@ async function nameRun(
       input.roster,
       settled,
     )
-    const automatic = assigned.filter(row => row.source !== IdentitySource.MANUAL)
-    const stale = automatic.filter(row => names.get(row.trackId) !== row.rosterEntryId)
+    // A name from the order of serve gives way to a number that was read on the same shirt.
+    const automatic = assigned.filter(
+      row =>
+        row.source !== IdentitySource.MANUAL &&
+        (row.confidence !== BY_ORDER || names.has(row.trackId)),
+    )
+    const stale = automatic.filter(
+      row => names.get(row.trackId) !== row.rosterEntryId || row.confidence === BY_ORDER,
+    )
     const known = new Set(automatic.filter(row => !stale.includes(row)).map(row => row.trackId))
     const missing = [...names].filter(([trackId]) => !known.has(trackId))
     if (stale.length)

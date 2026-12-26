@@ -70,6 +70,8 @@ export interface CoachDraft {
     capture_frame_index: string
   }>
 }
+/** Who gets the point; `pause` means that it was no rally at all. */
+export type RallyPoint = 'left' | 'right' | 'none' | 'pause'
 export interface CoachRally {
   id: string
   ordinal: number
@@ -156,6 +158,8 @@ export interface CoachMatchState {
     status: string
     /** Who said which team plays on which side: until a person does, the first team starts left. */
     sides_by?: 'default' | 'person'
+    /** The colours of both teams, for every device. A server from before that leaves it out. */
+    kits?: { by: 'person' | 'shirts'; colors: Record<string, string> } | null
     clip_pre_roll_us: string
     clip_post_roll_us: string
     teams: CoachTeam[]
@@ -239,10 +243,10 @@ export interface ReplayContactEvent {
   association_state: string
   ball_event?: {
     ordinal: number
-    kind: 'serve' | 'receive' | 'contact' | 'spike'
+    kind: 'serve' | 'receive' | 'contact' | 'spike' | 'set' | 'block'
     result: 'success' | 'failure' | null
     serve_style?: 'jump' | 'standing' | null
-    semantic_source: 'human' | 'system_default' | 'automatic' | 'correction_copy'
+    semantic_source: 'human' | 'human_review' | 'system_default' | 'automatic' | 'correction_copy'
     actor: {
       roster_entry_id: string
       jersey_number: string
@@ -255,6 +259,14 @@ export interface ReplayContactEvent {
   actors: ReplayActor[]
   candidates: Array<{ track_id: number; rank: number; confidence: number | null }>
   representative_court_positions: ReplayCourtPosition[]
+}
+/** Where the ball came down, and whose point that would be. */
+export interface BallLanding {
+  rally_id: string
+  x: number
+  y: number
+  place: 'in' | 'out'
+  winner_team_id: string
 }
 export interface ReplayPath {
   id: string
@@ -583,7 +595,7 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
       return result.deleteRallyAnalysis
     },
     /** Gives the point of a rally to one side; `none` when nobody won it. */
-    async setRallyPoint(rallyId: string, point: 'left' | 'right' | 'none') {
+    async setRallyPoint(rallyId: string, point: RallyPoint) {
       await transport.request<{ setRallyPoint: { id: string } }>(
         'mutation SetRallyPoint($rallyId: ID!, $point: String!) { setRallyPoint(rallyId: $rallyId, point: $point) { id } }',
         { rallyId, point },
@@ -648,6 +660,20 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
         'mutation AssignTrackIdentity($analysisRunId: ID!, $trackId: Int!, $rosterEntryId: ID!, $identityMode: String) { assignTrackIdentity(analysisRunId: $analysisRunId, trackId: $trackId, rosterEntryId: $rosterEntryId, identityMode: $identityMode) }',
         input,
       )
+    },
+    /** What kind of hit it was; null lets the AI decide again. */
+    async setHitKind(input: { analysisRunId: string; contactId: string; kind: string | null }) {
+      await transport.request<{ setHitKind: boolean }>(
+        'mutation SetHitKind($analysisRunId: ID!, $contactId: ID!, $kind: String) { setHitKind(analysisRunId: $analysisRunId, contactId: $contactId, kind: $kind) }',
+        input,
+      )
+    },
+    async ballLandings(matchId: string) {
+      const result = await transport.request<{ coachBallLandings: BallLanding[] | null }>(
+        'query CoachBallLandings($matchId: ID!) { coachBallLandings(matchId: $matchId) }',
+        { matchId },
+      )
+      return result.coachBallLandings ?? []
     },
     async clearTrackIdentity(input: { analysisRunId: string; trackId: number }) {
       return transport.request<{ clearTrackIdentity: { schema_version: '1.0.0' } }>(

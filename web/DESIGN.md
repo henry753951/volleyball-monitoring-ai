@@ -23,7 +23,7 @@ The signature is a continuous media rail: score, video, key points and analysis 
 
 ## Colors
 
-The tokens live in `app/assets/css/tokens.css`, and nowhere else. Everything is graphite, white and gray; the match picture brings the colour. Only four things may be coloured: the home kit (`--home`), the away kit (`--away`), the ball (`--ball`) and what is on air (`--onair`). The director sets both kit colours; on the big screen they arrive with the cue, and the coach pages on the same computer take them over (`useMatchKits`). Other devices show the usual two.
+The tokens live in `app/assets/css/tokens.css`, and nowhere else. Everything is graphite, white and gray; the match picture brings the colour. Only four things may be coloured: the home kit (`--home`), the away kit (`--away`), the ball (`--ball`) and what is on air (`--onair`). Both kit colours are kept on the server for every device (`useMatchKits`): what a person chose on the setup page or at the desk, else what was read from the shirts, else the usual two.
 
 **The Thin Colour Rule.** A kit colour is an edge, an underline, a bar or a route. It never fills a panel and is never text on paper (too little contrast).
 
@@ -51,6 +51,8 @@ The stage is always 1920x1080 and scaled to its window. Its language is solid: b
 - A picture comes and goes behind the doors (`StageStinger`): the colours of both teams close, each with its own name and score, the next picture is put in place, and they open when it can play. A slow line makes that moment longer, never jerky or black.
 - A point is told before anything else comes: the number of the team that scored travels to its own line in the corner and turns over there. The other number does not move.
 - While a video jumps, its last picture is held (`StageHeld`).
+- A replay never stops on its last picture. When its point has been told, the doors close and open on the live picture, or without one on the score of the sets, on the next rally, or on the same again (`app/utils/stageAfter.ts`).
+- The model of the court marks where the ball came down only when that is known: seen on the floor, or seen to bounce. A serve or attack lost just above the floor is followed down with a dashed ring and 「推估落點」; after anything less certain there is no mark. It never decides a point.
 - Boards stand on the footage of the match (`StageFootage`), which waits on a frame behind the live picture. From board to board only the figures change.
 - Landing zones show both halves, the balls that fly over the net, and only then the figure: whose balls they are has to be clear without a word.
 - The big screen decides when a replay starts and ends. The desk only asks and follows.
@@ -59,7 +61,7 @@ The stage is always 1920x1080 and scaled to its window. Its language is solid: b
 
 ## Director's desk
 
-Read from left to right: find it in one list, look at it (green, next), put it on air (red), control it. One press prepares, a second press on the same thing puts it on air. What acts on the picture on air stands under that picture: from the start, stop, the line of the clip, speed, what comes after. Without a big screen the right monitor is a rehearsal that behaves the same; when the window of the big screen is covered, the desk plays the scene by itself.
+Read from left to right: find it in one list, look at it (green, next), put it on air (red), control it. One press prepares, a second press on the same thing puts it on air. What acts on the picture on air stands under that picture: from the start, stop, the line of the clip, speed, what comes after. When a replay or the match has ended, that place says so (「精華播完了」) with the buttons for the next step. Without a big screen the right monitor is a rehearsal that behaves the same; when the window of the big screen is covered, the desk plays the scene by itself.
 
 ## A match for the coach
 

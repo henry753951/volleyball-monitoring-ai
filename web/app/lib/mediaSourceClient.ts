@@ -35,6 +35,48 @@ export interface MediaSourceClientOptions {
   fetcher?: typeof fetch
 }
 
+export interface MediaSourceCreateOptions {
+  /** How much of the film has been sent. */
+  onProgress?: (sent: number, total: number) => void
+  signal?: AbortSignal
+}
+
+/** `fetch` does not tell how much of a body has been sent. */
+export function sendWithProgress(
+  url: string,
+  body: FormData,
+  options: MediaSourceCreateOptions = {},
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    const stop = () => request.abort()
+    const settled = () => options.signal?.removeEventListener('abort', stop)
+    request.open('POST', url)
+    request.withCredentials = true
+    request.upload.addEventListener('progress', event => {
+      if (event.lengthComputable) options.onProgress?.(event.loaded, event.total)
+    })
+    request.addEventListener('load', () => {
+      settled()
+      resolve(new Response(request.responseText || null, { status: request.status }))
+    })
+    request.addEventListener('error', () => {
+      settled()
+      reject(new Error('連線中斷，影片沒有傳完。'))
+    })
+    request.addEventListener('abort', () => {
+      settled()
+      reject(new DOMException('上傳已取消', 'AbortError'))
+    })
+    if (options.signal?.aborted) {
+      reject(new DOMException('上傳已取消', 'AbortError'))
+      return
+    }
+    options.signal?.addEventListener('abort', stop)
+    request.send(body)
+  })
+}
+
 export interface YoutubeAuthStatus {
   browser: 'running' | 'offline' | 'unknown'
   cookieAvailable: boolean
@@ -105,6 +147,7 @@ export function createMediaSourceClient(options: MediaSourceClientOptions = {}) 
     async create(
       matchId: string,
       source: MatchMediaSourceDraft,
+      following?: MediaSourceCreateOptions,
     ): Promise<MediaSourceCreateResponse | null> {
       if (source.kind === 'later') return null
       if (source.kind === 'youtube') {
@@ -138,11 +181,10 @@ export function createMediaSourceClient(options: MediaSourceClientOptions = {}) 
       body.append('match_id', matchId)
       if (source.label) body.append('source_label', source.label)
       body.append('file', source.file, source.file.name)
-      const response = await fetcher(`${baseUrl}/media-sources/upload`, {
-        method: 'POST',
-        credentials: 'include',
-        body,
-      })
+      const url = `${baseUrl}/media-sources/upload`
+      const response = following
+        ? await sendWithProgress(url, body, following)
+        : await fetcher(url, { method: 'POST', credentials: 'include', body })
       if (!response.ok) throw await responseError(response)
       return (await response.json()) as MediaSourceCreateResponse
     },

@@ -1,3 +1,5 @@
+import { matchLandings } from '../services/ball-landings.js'
+import { loadCanonicalMatchProjection } from '../services/canonical-match-projection.js'
 import { db } from '@volleyball-monitoring/db'
 import { createAnalysisDomainReader } from '../media/analysis-domain-reader.js'
 import { createBallTrackReader } from '../services/ball-track.js'
@@ -24,6 +26,35 @@ builder.queryField('coachBallFlights', t =>
         profile: 'summary',
       })
       return analytics && matchFlights(analytics.action_events, ballTrack)
+    },
+  }),
+)
+
+builder.queryField('coachBallLandings', t =>
+  t.field({
+    args: { matchId: t.arg.id({ required: true }) },
+    nullable: true,
+    type: 'JSON',
+    resolve: async (_root, args, context) => {
+      const identity = requireIdentity(context)
+      const analytics = await getCoachMatchAnalytics(db, {
+        matchId: args.matchId,
+        userId: identity.id,
+        role: identity.role,
+        profile: 'summary',
+      })
+      if (!analytics) return null
+      const { segmentById } = await loadCanonicalMatchProjection(db, args.matchId)
+      return matchLandings(
+        analytics.action_events,
+        rallyId => {
+          const sides = segmentById.get(rallyId)
+          return sides?.leftTeamId && sides.rightTeamId
+            ? { left: sides.leftTeamId, right: sides.rightTeamId }
+            : null
+        },
+        ballTrack,
+      )
     },
   }),
 )

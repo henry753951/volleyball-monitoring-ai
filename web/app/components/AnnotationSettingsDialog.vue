@@ -19,7 +19,7 @@ import {
 } from '~/utils/annotationHotkeys'
 import { MEDIA_BUFFER_PROFILES, type MediaBufferPreset } from '~/utils/mediaPlaybackPreferences'
 import { useAnnotationWorkstationService } from '~/services/annotation-workstation/annotation-workstation.service'
-import type { VolleyballOverlayLayers } from '~/utils/volleyballOverlayRenderer'
+import { OVERLAY_LAYERS } from '~/utils/overlayPreferences'
 
 type SettingsPage = 'root' | 'media' | 'overlay' | 'clip' | 'hotkeys'
 type PageDirection = 'forward' | 'back'
@@ -33,7 +33,6 @@ const initialPage = preferences.settingsPage
 const clipPolicySaving = preferences.clipPolicySaving
 const clipPolicyError = preferences.clipPolicyError
 const overlayEnabled = preferences.overlayEnabled
-const analysisDownloadsEnabled = preferences.analysisDownloadsEnabled
 const overlayLayers = preferences.overlayLayers
 const model = workstation.annotation.model
 const { bindings, rebind, restoreDefaults } = useAnnotationHotkeys()
@@ -54,18 +53,6 @@ const commandGroups: ReadonlyArray<{
   { label: '標記', commands: ANNOTATION_COMMANDS },
   { label: '播放', commands: MEDIA_COMMANDS },
 ]
-const overlayLayerOptions: ReadonlyArray<readonly [keyof VolleyballOverlayLayers, string]> = [
-  ['bbox', '球員框'],
-  ['playerLabel', '球員名條'],
-  ['trackId', 'Local TID（無背號時顯示）'],
-  ['action', '動作'],
-  ['ball', '球'],
-  ['trail', '球軌跡'],
-  ['nextHit', '下一擊提示'],
-  ['court', '場地指示器'],
-  ['footprint', '腳點'],
-  ['confidence', '信心值'],
-]
 const mediaPresets = Object.entries(MEDIA_BUFFER_PROFILES) as Array<
   [MediaBufferPreset, (typeof MEDIA_BUFFER_PROFILES)[MediaBufferPreset]]
 >
@@ -75,7 +62,7 @@ const modalTitle = computed(() =>
     : page.value === 'media'
       ? '媒體播放設定'
       : page.value === 'overlay'
-        ? '疊圖設定'
+        ? '影片上的 AI 圖層'
         : page.value === 'clip'
           ? '片段範圍'
           : '按鍵設定',
@@ -86,7 +73,7 @@ const modalDescription = computed(() =>
     : page.value === 'media'
       ? '控制播放時保留的影音緩衝'
       : page.value === 'overlay'
-        ? '控制標記畫面中的 AI 疊圖；不影響人工球種資料'
+        ? '影片上要畫哪些東西'
         : page.value === 'clip'
           ? '套用到本場尚未送出的標記與後續修正版草稿'
           : '點選按鍵後直接輸入新的組合',
@@ -223,9 +210,7 @@ function savePresenceNickname() {
               </UiButton>
               <UiButton variant="ghost" class="settings-menu__item" @click="changePage('overlay')">
                 <span class="settings-menu__icon"><Eye :size="18" /></span>
-                <span
-                  ><strong>疊圖設定</strong><small>球員框、球與動作模型只供畫面輔助</small></span
-                >
+                <span><strong>影片上的 AI 圖層</strong><small>影片上要畫哪些東西</small></span>
                 <ChevronRight :size="17" />
               </UiButton>
               <UiButton variant="ghost" class="settings-menu__item" @click="changePage('clip')">
@@ -287,35 +272,24 @@ function savePresenceNickname() {
             <div v-else-if="page === 'overlay'" class="settings-child">
               <section class="buffer-settings">
                 <div class="buffer-settings__heading">
-                  <strong>分析疊圖</strong
-                  ><small>關閉時不下載或繪製 overlay；人工球種與時間點仍可照常編輯。</small>
+                  <strong>AI 圖層</strong
+                  ><small>平常只畫球和正在打球的人；其他的要看再打開。</small>
                 </div>
                 <div class="settings-toggle-row">
-                  <span><strong>顯示 AI 疊圖</strong><small>只影響此瀏覽器</small></span>
+                  <span><strong>顯示 AI 圖層</strong><small>只影響此瀏覽器</small></span>
                   <UiSwitch
                     :model-value="overlayEnabled"
-                    aria-label="顯示 AI 疊圖"
+                    aria-label="顯示 AI 圖層"
                     @update:model-value="preferences.setOverlayEnabled"
                   />
                 </div>
-                <div class="settings-toggle-row">
-                  <span
-                    ><strong>下載 AI 分析資料</strong
-                    ><small>關閉可省流量；不影響人工標記與球點編輯</small></span
-                  >
-                  <UiSwitch
-                    :model-value="analysisDownloadsEnabled"
-                    aria-label="下載 AI 分析資料"
-                    @update:model-value="preferences.setAnalysisDownloadsEnabled"
-                  />
-                </div>
                 <div class="settings-list settings-list--overlay" aria-label="疊圖顯示細項">
-                  <label v-for="option in overlayLayerOptions" :key="option[0]">
-                    <span>{{ option[1] }}</span>
+                  <label v-for="layer in OVERLAY_LAYERS" :key="layer.key">
+                    <span>{{ layer.label }}</span>
                     <UiSwitch
-                      :model-value="overlayLayers[option[0]]"
-                      :aria-label="option[1]"
-                      @update:model-value="value => preferences.setOverlayLayer(option[0], value)"
+                      :model-value="overlayLayers[layer.key]"
+                      :aria-label="layer.label"
+                      @update:model-value="value => preferences.setOverlayLayer(layer.key, value)"
                     />
                   </label>
                 </div>

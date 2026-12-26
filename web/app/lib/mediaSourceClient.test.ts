@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMediaSourceClient } from './mediaSourceClient'
 
 describe('match media source client', () => {
@@ -117,5 +117,61 @@ describe('match media source client', () => {
       createMediaSourceClient({ fetcher }).retryMediaSource('capture-3', 'youtube_vod'),
     ).resolves.toEqual({ attempt: 5 })
     expect(fetcher.mock.calls[0]?.[0]).toBe('/api/v1/media-sources/youtube/capture-3/retry')
+  })
+})
+
+describe('a film that is followed while it is sent', () => {
+  class Request extends EventTarget {
+    static last: Request
+    upload = new EventTarget()
+    status = 0
+    responseText = ''
+    withCredentials = false
+    open = vi.fn()
+    send = vi.fn()
+    abort = vi.fn(() => this.dispatchEvent(new Event('abort')))
+    constructor() {
+      super()
+      Request.last = this
+    }
+    answer(status: number, text: string) {
+      this.status = status
+      this.responseText = text
+      this.dispatchEvent(new Event('load'))
+    }
+  }
+  const film = {
+    kind: 'local_mp4' as const,
+    label: '',
+    file: new File(['video'], 'match.mp4', { type: 'video/mp4' }),
+  }
+  const send = (options: Parameters<ReturnType<typeof createMediaSourceClient>['create']>[2]) => {
+    vi.stubGlobal('XMLHttpRequest', Request)
+    return createMediaSourceClient().create('match-1', film, options)
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('tells how far it is and gives the answer', async () => {
+    const onProgress = vi.fn()
+    const done = send({ onProgress })
+    expect(Request.last.open).toHaveBeenCalledWith('POST', '/api/v1/media-sources/upload')
+    expect(Request.last.withCredentials).toBe(true)
+    Request.last.upload.dispatchEvent(
+      new ProgressEvent('progress', { lengthComputable: true, loaded: 3, total: 5 }),
+    )
+    expect(onProgress).toHaveBeenCalledWith(3, 5)
+    Request.last.answer(202, '{"capture_session":{"id":"capture-1"}}')
+    await expect(done).resolves.toMatchObject({ capture_session: { id: 'capture-1' } })
+  })
+  it('gives the words of the server when it refuses', async () => {
+    const done = send({})
+    Request.last.answer(415, '{"message":"目前僅支援 MP4 影片。"}')
+    await expect(done).rejects.toThrow('目前僅支援 MP4 影片。')
+  })
+  it('can be stopped', async () => {
+    const stop = new AbortController()
+    const done = send({ signal: stop.signal })
+    stop.abort()
+    await expect(done).rejects.toMatchObject({ name: 'AbortError' })
   })
 })

@@ -6,6 +6,7 @@ import UiSelect from '~/components/ui/Select.vue'
 import type { Match, RosterEditInput } from '~/lib/coreDomain'
 import { buildRosterResearchPrompt, parseRosterImportPaste } from '~/lib/rosterPromptImport'
 import { ROSTER_POSITION_SELECT_OPTIONS } from '~/lib/rosterPositions'
+import { cleanRoster, rosterProblem } from '~/utils/rosterText'
 
 const props = defineProps<{ open: boolean; match: Match }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
@@ -106,31 +107,14 @@ function removePlayer(index: number) {
 }
 
 function rosterForTeam(teamId: string) {
-  return (rowsByTeam[teamId] ?? []).map(({ rowKey: _rowKey, ...row }) => ({
-    ...(row.id ? { id: row.id } : {}),
-    jerseyNumber: row.jerseyNumber.trim(),
-    name: row.name.trim(),
-    position: row.position,
-  }))
+  return cleanRoster(rowsByTeam[teamId] ?? []).map(({ rowKey: _rowKey, ...row }) => row)
 }
 
 function validateRoster(teamId: string, roster: RosterEditInput[]) {
   const team = props.match.teams.find(item => item.id === teamId)
   const label = team?.shortName ?? '隊伍'
-  if (!roster.length) return `${label} 至少需要一位球員。`
-  if (roster.some(row => !row.name || !row.jerseyNumber))
-    return `請填寫 ${label} 所有球員的姓名與背號。`
-  if (roster.some(row => row.position === 'UNSPECIFIED')) return `請選擇 ${label} 所有球員的位置。`
-  const names = new Set<string>()
-  const jerseys = new Set<string>()
-  for (const row of roster) {
-    const name = row.name.normalize('NFKC').toLocaleLowerCase()
-    const jersey = row.jerseyNumber.normalize('NFKC').toLocaleLowerCase()
-    if (names.has(name) || jerseys.has(jersey)) return `${label} 有重複姓名或背號。`
-    names.add(name)
-    jerseys.add(jersey)
-  }
-  return null
+  const problem = rosterProblem(roster)
+  return problem && `${label}：${problem}`
 }
 
 function importRows(

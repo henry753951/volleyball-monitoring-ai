@@ -23,7 +23,6 @@ export interface TimelineSelectionServiceOptions {
   draftRallyIds: () => ReadonlySet<string>
   seek: (captureTimeUs: string) => Promise<unknown>
   focusSegment?: (segment: AnnotationSegmentRange) => void
-  openAnalysis: () => void
 }
 
 export function createTimelineSelectionService(options: TimelineSelectionServiceOptions) {
@@ -67,13 +66,6 @@ export function createTimelineSelectionService(options: TimelineSelectionService
     options.selection.selectRally(segmentId)
     selectedItem.value = 'segment'
     options.selection.clearDetail()
-  }
-
-  function selectAnalysis(segmentId: string) {
-    options.selection.selectRally(segmentId)
-    selectedItem.value = 'segment'
-    options.selection.clearDetail()
-    options.openAnalysis()
   }
 
   function selectRally(rally: CoachRally) {
@@ -217,7 +209,6 @@ export function createTimelineSelectionService(options: TimelineSelectionService
     selectMask,
     clear,
     selectHistorical,
-    selectAnalysis,
     selectRally,
     navigate,
     navigateSegment,

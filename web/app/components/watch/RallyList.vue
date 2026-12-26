@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { AudioLines } from 'lucide-vue-next'
 import { cueWord } from '~/utils/cueWord'
+import type { CoachRally } from '~/lib/coachDomain'
+import type { Doubt } from '~/utils/rallyReview'
 import type { PointReason } from '~/utils/pointReason'
 import { storyTitle, type RallyStory } from '~/utils/rallyStory'
 
@@ -14,8 +16,11 @@ const props = defineProps<{
   reasons?: ReadonlyMap<string, PointReason>
   /** For the desk: what is next and what is on air. */
   state?: (rallyId: string) => { next: boolean; air: boolean }
+  /** What the system is not sure of, with the rally it is about. */
+  doubts?: ReadonlyMap<string, { doubt: Doubt; rally: CoachRally }>
+  nameOf?: (teamId: string) => string
 }>()
-const emit = defineEmits<{ pick: [rallyId: string] }>()
+const emit = defineEmits<{ pick: [rallyId: string]; answered: [] }>()
 const why = (story: RallyStory) => props.reasons?.get(story.rallyId)?.short ?? ''
 const what = (story: RallyStory) =>
   storyTitle(story, props.names) +
@@ -58,7 +63,9 @@ onMounted(follow)
         >
         <span class="rallies__copy"
           ><strong>{{ what(story) }}</strong
-          ><small>{{ why(story) || `第 ${story.ordinal} 球` }}</small></span
+          ><small :class="{ doubted: doubts?.has(story.rallyId) }">{{
+            doubts?.get(story.rallyId)?.doubt.text || why(story) || `第 ${story.ordinal} 球`
+          }}</small></span
         >
         <AudioLines
           v-if="current === story.rallyId && !state"
@@ -74,6 +81,13 @@ onMounted(follow)
           ><template v-else>剪輯中</template></span
         >
       </button>
+      <WatchDoubtAnswer
+        v-if="nameOf && doubts?.get(story.rallyId)?.doubt.yes"
+        :rally="doubts.get(story.rallyId)!.rally"
+        :doubt="doubts.get(story.rallyId)!.doubt"
+        :name-of="nameOf"
+        @answered="emit('answered')"
+      />
     </li>
   </ol>
 </template>
@@ -86,6 +100,8 @@ onMounted(follow)
   list-style: none;
 }
 .rallies li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   content-visibility: auto;
   contain-intrinsic-size: auto 54px;
 }
@@ -228,5 +244,8 @@ onMounted(follow)
 }
 .rallies button:focus-visible {
   outline-offset: -2px;
+}
+.doubted {
+  color: var(--warn);
 }
 </style>

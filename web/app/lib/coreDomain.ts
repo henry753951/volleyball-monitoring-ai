@@ -157,6 +157,14 @@ export interface SwapCourtSidesInput {
   expectedRightTeamId: string
 }
 
+/** Without teams the colours are cleared. `read`: from the shirts, not chosen by a person. */
+export interface SetMatchKitsInput {
+  matchId: string
+  teamIds: string[]
+  colors: string[]
+  read: boolean
+}
+
 export interface UpdateMatchClipPolicyInput {
   matchId: string
   preRollSeconds: number
@@ -226,6 +234,9 @@ export interface CoreDomainClient {
   updateMatch(input: UpdateMatchInput): Promise<Match>
   updateMatchRoster(input: UpdateMatchRosterInput): Promise<Match>
   swapCourtSides(input: SwapCourtSidesInput): Promise<MatchSet>
+  /** The other team begins on the left. */
+  swapStartingSides(matchId: string): Promise<{ id: string }>
+  setMatchKits(input: SetMatchKitsInput): Promise<unknown>
   startCapture(input: StartCaptureInput): Promise<CaptureSession>
   stopCapture(captureSessionId: string): Promise<CaptureSession>
   retryProcessing(rallyId: string): Promise<ProcessingState>
@@ -244,6 +255,8 @@ export const CORE_OPERATIONS = {
   updateMatch: `mutation UpdateMatch($input: UpdateMatchInput!) { updateMatch(input: $input) { id title venue status scheduledAt clipPreRollUs clipPostRollUs teams { id name shortName } rosterEntries { id teamId name jerseyNumber position } sets { id setNumber status leftScore rightScore winningTeamId sideAssignments { id effectiveFromRallyOrdinal effectiveToRallyOrdinal leftTeamId rightTeamId } } } }`,
   updateMatchRoster: `mutation UpdateMatchRoster($input: UpdateMatchRosterInput!) { updateMatchRoster(input: $input) { id title venue status scheduledAt clipPreRollUs clipPostRollUs teams { id name shortName } rosterEntries { id teamId name jerseyNumber position } sets { id setNumber status leftScore rightScore winningTeamId sideAssignments { id effectiveFromRallyOrdinal effectiveToRallyOrdinal leftTeamId rightTeamId } } } }`,
   swapCourtSides: `mutation SwapCourtSides($input: SwapCourtSidesInput!) { swapCourtSides(input: $input) { id setNumber status leftScore rightScore winningTeamId sideAssignments { id effectiveFromRallyOrdinal effectiveToRallyOrdinal leftTeamId rightTeamId } } }`,
+  swapStartingSides: `mutation SwapStartingSides($matchId: ID!) { swapStartingSides(matchId: $matchId) { id } }`,
+  setMatchKits: `mutation SetMatchKits($matchId: ID!, $teamIds: [ID!]!, $colors: [String!]!, $read: Boolean!) { setMatchKits(matchId: $matchId, teamIds: $teamIds, colors: $colors, read: $read) }`,
   startCapture: `mutation StartCapture($input: StartCaptureInput!) { startCapture(input: $input) { id ingestPath matchId sourceKind sourceLabel sourceDurationUs status health startedAt endedAt timeline { captureSessionId captureStartTimeUs liveEdgeCaptureTimeUs timelineVersion availabilityComplete ingestFrontierCaptureTimeUs sourceEndCaptureTimeUs availableRanges { startUs endUs discontinuity } gapRanges { startUs endUs discontinuity } } } }`,
   stopCapture: `mutation StopCapture($captureSessionId: ID!) { stopCapture(captureSessionId: $captureSessionId) { id ingestPath matchId sourceKind sourceLabel sourceDurationUs status health startedAt endedAt timeline { captureSessionId captureStartTimeUs liveEdgeCaptureTimeUs timelineVersion availabilityComplete ingestFrontierCaptureTimeUs sourceEndCaptureTimeUs availableRanges { startUs endUs discontinuity } gapRanges { startUs endUs discontinuity } } } }`,
   retryProcessing: `mutation RetryProcessing($input: RetryProcessingInput!) { retryProcessing(input: $input) { rallyId submissionId status retriedStage } }`,
@@ -347,6 +360,20 @@ export function createCoreDomainClient(transport: GraphQLTransport): CoreDomainC
         { input },
       )
       return result.swapCourtSides
+    },
+    async swapStartingSides(matchId) {
+      const result = await transport.request<{ swapStartingSides: { id: string } }>(
+        CORE_OPERATIONS.swapStartingSides,
+        { matchId },
+      )
+      return result.swapStartingSides
+    },
+    async setMatchKits(input) {
+      const result = await transport.request<{ setMatchKits: unknown }>(
+        CORE_OPERATIONS.setMatchKits,
+        { ...input },
+      )
+      return result.setMatchKits
     },
     async startCapture(input) {
       const result = await transport.request<{ startCapture: CaptureSession }>(

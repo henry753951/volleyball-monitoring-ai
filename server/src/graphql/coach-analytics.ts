@@ -1,3 +1,5 @@
+import { wantNames } from '../services/names-wanted.js'
+import { setHitKind } from '../services/hit-kinds.js'
 import { db } from '@volleyball-monitoring/db'
 import {
   assignTrackIdentity,
@@ -68,6 +70,27 @@ builder.queryField('coachMatchAnalytics', t =>
     },
   }),
 )
+builder.mutationField('setHitKind', t =>
+  t.field({
+    args: {
+      analysisRunId: t.arg.id({ required: true }),
+      contactId: t.arg.id({ required: true }),
+      /** serve, receive, set, spike, block; without it the AI decides again. */
+      kind: t.arg.string(),
+    },
+    type: 'Boolean',
+    resolve: async (_root, args, context) => {
+      const matchId = await setHitKind(db, requireIdentity(context), {
+        analysisRunId: args.analysisRunId,
+        contactId: args.contactId,
+        kind: args.kind ?? null,
+      })
+      wantNames(matchId)
+      publishMatchInvalidation?.(matchId)
+      return true
+    },
+  }),
+)
 builder.mutationField('assignTrackIdentity', t =>
   t.field({
     args: {
@@ -87,6 +110,7 @@ builder.mutationField('assignTrackIdentity', t =>
         userId: identity.id,
         role: identity.role,
       })
+      wantNames(result.match_id)
       publishMatchInvalidation?.(result.match_id)
       return result
     },
@@ -104,6 +128,7 @@ builder.mutationField('clearTrackIdentity', t =>
         userId: identity.id,
         role: identity.role,
       })
+      wantNames(result.match_id)
       publishMatchInvalidation?.(result.match_id)
       return result
     },
@@ -120,6 +145,7 @@ builder.mutationField('applyReidAutomaticAssignments', t =>
         userId: identity.id,
         role: identity.role,
       })
+      wantNames(result.match_id)
       publishMatchInvalidation?.(result.match_id)
       return result
     },
@@ -144,6 +170,7 @@ builder.mutationField('swapTrackGidRosterBindings', t =>
         userId: identity.id,
         role: identity.role,
       })
+      wantNames(result.match_id)
       publishMatchInvalidation?.(result.match_id)
       return result
     },
@@ -167,6 +194,7 @@ builder.mutationField('requestReidFeatureRebuild', t =>
         userId: identity.id,
         role: identity.role,
       })
+      wantNames(result.match_id)
       publishMatchInvalidation?.(result.match_id)
       return result
     },
@@ -205,6 +233,7 @@ builder.mutationField('requestReidAssociationRerun', t =>
         userId: identity.id,
         role: identity.role,
       })
+      wantNames(result.match_id)
       publishMatchInvalidation?.(result.match_id)
       return result
     },
@@ -241,6 +270,7 @@ builder.mutationField('requestReidJerseySuggestions', t =>
         userId: identity.id,
         role: identity.role,
       })
+      wantNames(result.match_id)
       publishMatchInvalidation?.(result.match_id)
       return result
     },
@@ -274,6 +304,7 @@ builder.mutationField('applyReidJerseySuggestion', t =>
         userId: identity.id,
         role: identity.role,
       })
+      wantNames(result.match_id)
       publishMatchInvalidation?.(result.match_id)
       return result
     },

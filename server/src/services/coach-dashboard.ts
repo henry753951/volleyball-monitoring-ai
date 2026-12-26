@@ -1,3 +1,4 @@
+import { readMatchKits } from './match-kits.js'
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import { AnnotationStatus, type Prisma, UserRole } from '@volleyball-monitoring/db/client'
 import { segmentStartCaptureTimeUs } from '../domain/rally-display-order.js'
@@ -9,7 +10,7 @@ import {
 } from '../media/clip-timing-coverage.js'
 import type { MediaObjectReader } from '../media/playback-domain.js'
 import { resolveEffectiveContactFrame } from './effective-contact-frame.js'
-import { POINT_BY_HAND, projectCanonicalMatch } from './canonical-match-projection.js'
+import { isDecidedByHand, projectCanonicalMatch } from './canonical-match-projection.js'
 
 interface CoachDashboardDependencies {
   timingManifestReader?: MediaObjectReader
@@ -482,6 +483,7 @@ export async function getCoachMatchState(
       title: match.title,
       status: match.status.toLowerCase(),
       sides_by: match.layoutByHumanAt ? 'person' : 'default',
+      kits: await readMatchKits(database, match.id).catch(() => null),
       clip_pre_roll_us: match.clipPreRollUs.toString(),
       clip_post_roll_us: match.clipPostRollUs.toString(),
       teams: match.matchTeams.map(entry => entry.team),
@@ -582,7 +584,7 @@ export async function getCoachMatchState(
                   scoring_team_id: projection?.scoringTeamId ?? null,
                   scoring_basis: projection?.scoringBasis ?? null,
                   not_played: projection?.notPlayed ?? false,
-                  point_by_hand: rally.activeSubmission.autoScoringBasis === POINT_BY_HAND,
+                  point_by_hand: isDecidedByHand(rally.activeSubmission.autoScoringBasis),
                   set_id: rally.set.id,
                   set_number: projection?.setNumber ?? 1,
                   left_score_after: projection?.officialLeftScoreAfter ?? 0,

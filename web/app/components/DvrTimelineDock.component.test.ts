@@ -683,7 +683,7 @@ describe('DvrTimelineDock mounted interactions', () => {
     expect(marker.classes()).toContain('editable')
     expect(marker.classes()).toContain('selected')
     expect(marker.classes()).toContain('soft-locked')
-    expect(marker.attributes('title')).toContain('Remote Operator 正在調整（提示，不阻擋）')
+    expect(marker.attributes('title')).toContain('Remote Operator 正在調整')
     expect(marker.attributes('disabled')).toBeUndefined()
     await marker.trigger('click')
     expect(timelineSelection.selectKeyPoint).toHaveBeenCalledWith('point-1')
@@ -719,10 +719,32 @@ describe('DvrTimelineDock mounted interactions', () => {
       'historical-point-segment',
       '3500',
     )
-    expect(timelineSelection.selectKeyPoint).toHaveBeenCalledWith(
-      'historical-point',
-      'historical-point-segment',
-    )
+    // Its window opens beside the dot.
+    expect(w.emitted('openHit')?.[0]).toMatchObject([
+      { rallyId: 'historical-point-segment', id: 'historical-point', captureTimeUs: '3500' },
+    ])
+  })
+  it('takes a click in the open rally as the place for a new hit', async () => {
+    const open = {
+      id: 'open',
+      label: '第 1 局 · 回合 2',
+      startCaptureTimeUs: '3000',
+      endCaptureTimeUs: '3900',
+      status: 'analyzed' as const,
+      takesHits: true,
+      points: [],
+    }
+    const w = mount(DvrTimelineDock, {
+      props: {
+        timeline,
+        playhead: '3400',
+        annotation,
+        segments: [open],
+        selectedSegmentId: 'open',
+      },
+    })
+    await w.get('.timeline-mask.historical').trigger('click')
+    expect(w.emitted('openTime')?.[0]).toMatchObject([{ captureTimeUs: '3400' }])
   })
   it('previews a marker drag and emits a ready-range target with a non-blocking edit hint', async () => {
     const w = mount(DvrTimelineDock, {

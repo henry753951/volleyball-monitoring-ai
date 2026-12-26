@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { CoachRally } from '~/lib/coachDomain'
-import { nextToReview, pointSource, reviewReasons } from './rallyReview'
+import {
+  doubtAnswers,
+  doubtOf,
+  doubtsOf,
+  nextToReview,
+  pointSource,
+  reviewReasons,
+} from './rallyReview'
 
 const rally = (ordinal: number, facts: Record<string, unknown> = {}) =>
   ({
@@ -34,6 +41,22 @@ describe('what a person should look at', () => {
       ['r5', '沒抓到擊球'],
     ])
   })
+  it('also doubts a point that the landing of the ball contradicts, until somebody says yes', () => {
+    const checks = new Map([['r1', { state: 'conflict' as const, text: '落點不一致' }]])
+    expect(doubtsOf([rally(1), rally(2)], checks).get('r1')).toEqual({
+      text: '落點不一致',
+      short: '落點不一致',
+      yes: 'left',
+    })
+    expect(doubtsOf([rally(1, { point_by_hand: true }), rally(2)], checks).size).toBe(0)
+  })
+  it('puts the answer that holds now first', () => {
+    const pause = rally(1, { not_played: true })
+    const answers = doubtAnswers(pause, doubtOf(pause)!, () => 'IRI')
+    expect(doubtsOf([pause]).size).toBe(0)
+    expect(answers[0]).toEqual({ point: 'pause', label: '不是比賽', yes: true })
+    expect(answers).toHaveLength(4)
+  })
   it('goes to the next one and starts over', () => {
     expect(nextToReview(rallies, null)?.id).toBe('r2')
     expect(nextToReview(rallies, 'r3')?.id).toBe('r5')
@@ -45,7 +68,7 @@ describe('what a person should look at', () => {
       '看下一球由誰發球',
       '',
       '看哪隊在慶祝',
-      '人工改的',
+      '人確認過',
       '看下一球由誰發球',
       '',
     ])

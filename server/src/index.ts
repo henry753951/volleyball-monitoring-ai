@@ -1,3 +1,4 @@
+import { wantNames } from './services/names-wanted.js'
 import cors from '@fastify/cors'
 import multipart from '@fastify/multipart'
 import websocket from '@fastify/websocket'
@@ -245,7 +246,10 @@ await app.register(analysisMediaRoutesWithDependencies({ timingManifestReader })
 await app.register(coachHighlightExportRoutes)
 await app.register(
   analysisReviewRoutesWithDependencies({
-    onChanged: matchId => coachMatchEvents.publish(matchId, 'analysis_review_updated'),
+    onChanged: matchId => {
+      wantNames(matchId)
+      coachMatchEvents.publish(matchId, 'analysis_review_updated')
+    },
   }),
 )
 await app.register(

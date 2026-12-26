@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { namesFromNumbers, readJerseyNumbers } from '../src/services/jersey-names.js'
+import {
+  namesFromNumbers,
+  numbersFromPeople,
+  readJerseyNumbers,
+} from '../src/services/jersey-names.js'
 
 const track = (trackId: number, teamId: string | null, first = 0n, last = 100n) => ({
   trackId,
@@ -54,5 +58,31 @@ describe('names from shirt numbers', () => {
       [3, 'iran-7'],
       [1, 'iran-7'],
     ])
+  })
+})
+
+describe('numbers only a person knows', () => {
+  const roster = [
+    { id: 'p1', teamId: 'a', jerseyNumber: '1' },
+    { id: 'p2', teamId: 'a', jerseyNumber: '2' },
+  ]
+  it('gives a number that is not in the roster to the player who was named', () => {
+    expect(numbersFromPeople([{ teamId: 'a', number: '19', rosterEntryId: 'p1' }], roster)).toEqual(
+      [{ id: 'p1', teamId: 'a', jerseyNumber: '19' }],
+    )
+  })
+  it('keeps out of numbers that belong to somebody and of names that do not agree', () => {
+    expect(numbersFromPeople([{ teamId: 'a', number: '2', rosterEntryId: 'p1' }], roster)).toEqual(
+      [],
+    )
+    expect(
+      numbersFromPeople(
+        [
+          { teamId: 'a', number: '19', rosterEntryId: 'p1' },
+          { teamId: 'a', number: '19', rosterEntryId: 'p2' },
+        ],
+        roster,
+      ),
+    ).toEqual([])
   })
 })
