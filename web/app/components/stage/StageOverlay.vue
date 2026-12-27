@@ -223,7 +223,13 @@ type Call = InstanceType<typeof StageCall>['$props'] & { id: number }
 type Speed = InstanceType<typeof StageSpeed>['$props'] & { id: number }
 const call = shallowRef<Call | null>(null)
 const speed = shallowRef<Speed | null>(null)
-const showCalls = computed(() => !props.over && !props.highlight)
+const showingTwin = computed(
+  () =>
+    !!props.highlight ||
+    (frames.value.length > 0 &&
+      (motionSettings.value.view === 'figure' || motionSettings.value.view === 'split')),
+)
+const showCalls = computed(() => !props.over && !showingTwin.value)
 useStageGate().busy(() => (call.value !== null || speed.value !== null) && showCalls.value)
 let called = 0
 let callTimer: ReturnType<typeof setTimeout> | undefined
@@ -473,6 +479,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :video="video"
     :frame="motionFrame"
     :hits="motionHits"
+    :score-corner="corner === 'right' ? 'right' : 'left'"
     :kits="
       leftIsAway
         ? { left: colors.away, right: colors.home }
@@ -497,7 +504,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
   ></Transition>
   <Transition name="model"
     ><StagePlace
-      v-if="showCourt && replay && !highlight"
+      v-if="showCourt && replay && !showingTwin"
       :places="courtPlaces"
       :order="3"
       :smallest="0.52"

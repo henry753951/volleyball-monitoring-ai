@@ -30,13 +30,16 @@ const props = defineProps<{
   focus?: number | null
   color?: string
   kits?: { left: string; right: string }
+  scoreCorner?: 'left' | 'right'
   highlight?: { trackId: number; progress: number; impact?: number } | null
   showBall?: boolean
 }>()
 const opts = useMotionSettings(props.scope)
 const emit = defineEmits<{ ready: [frames: MotionFrame[]] }>()
 const enabled = computed(() => motionEnabled(opts.value) || !!props.highlight)
-const preload = computed(() => props.scope !== 'annotation' && opts.value.autoHighlight)
+const preload = computed(
+  () => props.scope !== 'annotation' && opts.value.autoHighlight && !dataSaverActive.value,
+)
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const size = useElementSize(canvas)
 type Polygons = number[][][]
@@ -247,7 +250,7 @@ function paint() {
       render: renderer.value,
     })
     ctx.restore()
-    captions(ctx, w, h, !!split, angle, p.height, impact, hit?.label)
+    captions(ctx, w, h, !!split, angle, p.height, impact, hit?.label, props.scoreCorner)
     ctx.restore()
     return
   }
@@ -370,6 +373,7 @@ watch(
     () => props.hits,
     () => props.color,
     () => props.kits,
+    () => props.scoreCorner,
     () => props.showBall,
     () => props.video,
     () => JSON.stringify(opts.value),

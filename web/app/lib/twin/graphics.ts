@@ -87,27 +87,32 @@ export function captions(
   height: number | null,
   impact?: number,
   tag?: string,
+  scoreCorner?: 'left' | 'right',
 ) {
   const unit = Math.min(h / 640, w / 900)
   ctx.save()
   ctx.scale(unit, unit)
   const right = w / unit,
-    bottom = h / unit
+    bottom = h / unit - (scoreCorner ? 44 : 0)
+  const titleEdge = scoreCorner === 'right' ? right / 2 + 28 : right - 28
   ctx.font = 'bold 18px sans-serif'
-  ctx.textAlign = 'right'
+  ctx.textAlign = scoreCorner === 'right' ? 'left' : 'right'
   ctx.fillStyle = '#c5e9ef'
-  ctx.fillText('DIGITAL TWIN', right - 28, 44)
+  ctx.fillText('DIGITAL TWIN', titleEdge, 44)
   ctx.fillStyle = '#83f8da'
   ctx.font = 'bold 16px sans-serif'
-  ctx.fillText('虛擬重建   /   ' + (angle === 0 ? '正側' : Math.round(angle) + '°'), right - 28, 70)
+  ctx.fillText('虛擬重建   /   ' + (angle === 0 ? '正側' : Math.round(angle) + '°'), titleEdge, 70)
   if (split) {
     ctx.fillStyle = '#abffe3'
-    ctx.fillRect(right / 2 - 1, 0, 2, bottom)
-    ctx.fillRect(28, 30, 5, 21)
-    ctx.fillStyle = '#fff'
+    ctx.fillRect(right / 2 - 1, 0, 2, h / unit)
+    if (scoreCorner !== 'left') {
+      ctx.fillRect(28, 30, 5, 21)
+      ctx.fillStyle = '#fff'
+      ctx.textAlign = 'left'
+      ctx.font = 'bold 20px sans-serif'
+      ctx.fillText('真人特寫', 45, 48)
+    }
     ctx.textAlign = 'left'
-    ctx.font = 'bold 20px sans-serif'
-    ctx.fillText('真人特寫', 45, 48)
     if (impact != null && tag) {
       ctx.save()
       ctx.translate(38, bottom - 48)
