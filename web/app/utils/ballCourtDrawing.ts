@@ -271,6 +271,19 @@ export function drawBallCourt(
   const flights = flownUntil(path, at)
   // A ball that came down has its whole way: the one that won the point stays bright.
   const landed = path.landing !== null && at >= path.landing.at
+  const ball = ballSpot(path, at)
+  // Leave the depth-tested ball visible even at the exact contact frame.
+  // Both the white contact disc and the tactical line would otherwise cover it.
+  const live = rendered && space && ball ? project(ball) : null
+  if (live) {
+    context.save()
+    context.beginPath()
+    context.rect(0, 0, context.canvas.width, context.canvas.height)
+    const radius = Math.max(3.5, 0.105 * live.scale) + 0.75
+    context.moveTo(live.x + radius, live.y)
+    context.arc(live.x, live.y, radius, 0, Math.PI * 2)
+    context.clip('evenodd')
+  }
   const newest = landed ? 1 : lineStrength(path, at)
   flights.forEach((spots, index) => {
     const age = flights.length - 1 - index
@@ -296,7 +309,7 @@ export function drawBallCourt(
     context.lineCap = 'butt'
     context.globalAlpha = 1
     const place = project(lift(spots[0]!))
-    if (!place) return
+    if (!place || (live && Math.hypot(live.x - place.x, live.y - place.y) < 10 * size)) return
     context.beginPath()
     context.arc(place.x, place.y, (age ? 3 : 4.5) * size, 0, 7)
     context.fillStyle = '#ffffff'
@@ -304,6 +317,7 @@ export function drawBallCourt(
     context.fill()
     context.globalAlpha = 1
   })
+  if (live) context.restore()
   const down = path.landing && at >= path.landing.at ? project({ ...path.landing, z: 0 }) : null
   if (down) {
     context.beginPath()
@@ -320,7 +334,6 @@ export function drawBallCourt(
     context.textAlign = 'center'
     context.fillText(guessed ? '推估落點' : '落點', down.x, down.y + 28 * size)
   }
-  const ball = ballSpot(path, at)
   if (!ball) return
   context.globalAlpha = ball.strength
   const ground = project({ ...ball, z: 0 })
