@@ -635,7 +635,7 @@ fc8acd033dd6ca0210bcd533122ca72834c03d19f96c233e4de251f10b161955  ./web/app/comp
 4c187006033d1228e0d9883fa3fe64f19aa868f2614bbd8c3ea0ed57b7725597  ./web/app/components/MatchDeleteDialog.vue
 0a4601560f5caa1d2e2941b3669c290b775c75d05f26e35b095b31d9cc803104  ./web/app/components/MatchRow.vue
 3258060efcee9ac6a29054cabd14afdc122116853b206e5112b89f1e3a7b58cc  ./web/app/components/MotionControls.vue
-0411cc47713e52f6ec7e6eba5c8d6e99070b84171fc5bce261e69a076dfe1fa1  ./web/app/components/MotionLayer.vue
+843b7bd6b2d873889441eee1b1d5cc6b234a1c21aeec69053d2872069af6f84c  ./web/app/components/MotionLayer.vue
 c3ed4e4d7366cd79c5f77856b0466bcd89848dadd3d72c460e110329249fe9c7  ./web/app/components/PwaInstallBanner.vue
 fb8b33f3c8fc583b48d071c6161b596ae0263d15007e06dca9e20bd3ab43440f  ./web/app/components/ReplayBar.vue
 53397cd52108c84aea5b2d0356ed29608914bd65bbaae7adbb2ab0fda7f1c46f  ./web/app/components/ReplayOverlay.vue
@@ -685,7 +685,7 @@ e2fe6e0075f0abad4ed63d84ca0bc954e61b07b635bf7bbd77c5d17415b5d83b  ./web/app/comp
 32537f3bdff46c3002b824defa63cdb4b91654df1c5d0e304939b0b0214c22ea  ./web/app/components/stage/StageLiveClip.vue
 58079b18291e718ba912c4b7d92765bba2baa55f785ee9657ab7c46d3890737d  ./web/app/components/stage/StageMatchup.vue
 809047ae4e55e062755433f7321877a778983f75e90641efb91117f0d17395aa  ./web/app/components/stage/StageMiniCourt.vue
-90c3f7611a19c8e4b42177ec06afdadd2beaffd39bd6397fcce85778db7b9e2c  ./web/app/components/stage/StageOverlay.vue
+56db51aa172085000084e486177477ba6624331f25f824e1bf5e7e4f4a7ac15f  ./web/app/components/stage/StageOverlay.vue
 609d69ac44310eb5fd93e16f275b42834f576f30db65e1380a964a4dbf0546bf  ./web/app/components/stage/StagePicture.vue
 d8e6a353071cbe07dcb050d930b8a3a91d9e503bb02ce7061b3611a0937304c2  ./web/app/components/stage/StagePlace.vue
 79ed7cee86914c2cd48e6bbafc4e98a6c3bf238f74e36e1c389c39cb348945ba  ./web/app/components/stage/StagePlayer.vue
@@ -875,7 +875,7 @@ b2db02fa0179c146b4ed842b882d9cb97db062f051037ae9aaed2b3e1cbc2ec7  ./web/app/lib/
 156606dbb99b2dc3e28fa92c785cea1ba73e302bc4a5463477c6898f404fe5a0  ./web/app/lib/twin/dress.ts
 76f2b8df446b468de4106ad8b4d153de44dd6aa9b368c4a897b97044515f9871  ./web/app/lib/twin/figure.ts
 3e82df843c1a1e5e15ada9c16d388668bf7f9c81b7dbdf312fb50bb3e096191b  ./web/app/lib/twin/finish.ts
-9c5fd3d46bbddbf18da886b5f893a539f2a51a613b2b3b2598843f45e54a3c46  ./web/app/lib/twin/graphics.ts
+7983452dce82ab26cd07622ee02ea86fcf148665de02e5a983847ee21bb9e617  ./web/app/lib/twin/graphics.ts
 178f2717aa790b06ca77f533056e3bdc18a765be0e193904a2197face065623b  ./web/app/lib/twin/loft.ts
 9abcf8a03d9ab44e607b1f7c1509e27650f2c938065da1b107eeff1f454abf2d  ./web/app/lib/twin/renderer.ts
 e99743ec4c318b73f96c4ea5837e24e642c1e62e3c15a989dc9e5e9a27343f44  ./web/app/lib/twin/rig.test.ts
