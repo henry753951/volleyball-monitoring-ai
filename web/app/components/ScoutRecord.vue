@@ -93,6 +93,10 @@ function save(next = false) {
     for (const k of ['attackerId', 'attackPosition', 'attackType', 'landing', 'result'] as const)
       delete note[k]
   }
+  if (note.targetId && note.targetId === row.value.setterId) {
+    warning.value = '實際舉球者和傳球對象相同，請確認球員或選未知。'
+    return
+  }
   const ids = note.lineup?.filter(Boolean) ?? []
   if (new Set(ids).size !== ids.length) {
     warning.value = '同一位球員不能佔兩個位置。'
@@ -112,6 +116,20 @@ const sections = [
 ] as const
 function setStage(key: (typeof stages)[number], v: string) {
   changes.value[key] = v === '' ? null : v === 'yes'
+  if (!v) {
+    const related = sections.find(section => section.step === key)
+    for (const k of related?.actors ?? []) changes.value[k] = null
+    if (key === 'hasSet') changes.value.organization = null
+  }
+}
+function setActor(k: (typeof actorFields)[number], id: string) {
+  if (k === 'setterId' && id && changes.value.targetId === id) changes.value.targetId = null
+  changes.value[k] = id || null
+  warning.value = ''
+  if (id)
+    changes.value[
+      k === 'receiverId' ? 'hasReception' : k === 'attackerId' ? 'hasAttack' : 'hasSet'
+    ] = true
 }
 function setPosition(index: number, id: string) {
   const lineup = [...row.value.lineup]
@@ -205,10 +223,15 @@ const value = (e: Event) => (e.target as HTMLInputElement).value
                   <select
                     :aria-label="scoutLabels[k]"
                     :value="row[k] ?? ''"
-                    @change="changes[k] = value($event) || null"
+                    @change="setActor(k, value($event))"
                   >
                     <option value="">未知</option>
-                    <option v-for="p in roster" :key="p.roster_entry_id" :value="p.roster_entry_id">
+                    <option
+                      v-for="p in roster"
+                      :disabled="k === 'targetId' && row.setterId === p.roster_entry_id"
+                      :key="p.roster_entry_id"
+                      :value="p.roster_entry_id"
+                    >
                       {{ p.jersey_number }} {{ p.name }}
                     </option>
                   </select>

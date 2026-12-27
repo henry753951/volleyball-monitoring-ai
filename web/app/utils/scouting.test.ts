@@ -355,3 +355,9 @@ it('uses clip-relative analysis anchors and converts capture stamps only for sub
   ).toBe(1.234567)
   expect(row({ hasReception: null }).seconds).toBeNull()
 })
+
+it('keeps a merged setter and target track out of the known choices', () => {
+  const invalid = row({}, [serve, pass, set, event(4, 'spike', 'a4')])
+  expect(invalid.targetId).toBeNull()
+  expect(scoutingDistribution([invalid])[0]).toMatchObject({ total: 1, known: 0, unknown: 1 })
+})

@@ -113,7 +113,7 @@ describe('stage pairing', () => {
         total: 4,
         known: 3,
         manual: 2,
-        first: { setter: 'p1', target: 'p2', count: 3, manual: 2 },
+        first: { setter: 'p1', target: 'p2', choices: 3, count: 3, manual: 2 },
         second: null,
         third: null,
         fourth: null,

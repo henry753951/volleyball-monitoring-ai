@@ -7,6 +7,7 @@ interface Pass {
   setter: string
   target: string
   count: number
+  choices: number
   manual: number
 }
 type TeamPasses = Record<(typeof positions)[number], Pass | null> & {
@@ -50,6 +51,7 @@ function validTeam(team: unknown): team is TeamPasses | null {
     team.manual > team.known
   )
     return false
+  const perSetter = new Map<string, { choices: number; shown: number }>()
   const seen = new Set<string>()
   let previous = team.known
   let known = 0
@@ -61,19 +63,26 @@ function validTeam(team: unknown): team is TeamPasses | null {
       continue
     }
     if (
-      !exact(p, ['setter', 'target', 'count', 'manual']) ||
+      !exact(p, ['setter', 'target', 'count', 'manual', 'choices']) ||
       !identifier(p.setter) ||
       !identifier(p.target) ||
       p.setter === p.target ||
       !count(p.count) ||
       p.count < 1 ||
       p.count > previous ||
+      !count(p.choices) ||
+      p.choices < p.count ||
+      p.choices > team.known ||
       !count(p.manual) ||
       p.manual > p.count
     )
       return false
     const pair = p.setter + '/' + p.target
     if (seen.has(pair)) return false
+    const totals = perSetter.get(p.setter) ?? { choices: p.choices, shown: 0 }
+    totals.shown += p.count
+    if (totals.choices !== p.choices || totals.shown > p.choices) return false
+    perSetter.set(p.setter, totals)
     seen.add(pair)
     known += p.count
     manual += p.manual
@@ -81,6 +90,7 @@ function validTeam(team: unknown): team is TeamPasses | null {
   }
   // Counts for pairs outside the four largest must fit both remaining subtotals.
   return (
+    [...perSetter.values()].reduce((sum, s) => sum + s.choices, 0) <= team.known &&
     (seen.size === positions.length || known === team.known) &&
     manual <= team.manual &&
     known - manual <= team.known - team.manual
@@ -112,6 +122,7 @@ export function distributionScene(
       return player?.team_id === team && !!(player?.jersey_number || player?.name?.trim())
     }
     const pairs = new Map<string, Pass>()
+    const choices = new Map<string, number>()
     let total = 0,
       known = 0,
       manual = 0
@@ -130,7 +141,8 @@ export function distributionScene(
       )
         continue
       const key = setter + '/' + target
-      const pass = pairs.get(key) ?? { setter, target, count: 0, manual: 0 }
+      const pass = pairs.get(key) ?? { setter, target, count: 0, manual: 0, choices: 0 }
+      choices.set(setter, (choices.get(setter) ?? 0) + 1)
       pass.count++
       known++
       if (confirmedPass(row)) {
@@ -140,6 +152,7 @@ export function distributionScene(
       pairs.set(key, pass)
     }
     if (!total) return null
+    for (const pair of pairs.values()) pair.choices = choices.get(pair.setter)!
     const [first = null, second = null, third = null, fourth = null] = [...pairs.values()].sort(
       (a, b) => b.count - a.count || b.manual - a.manual,
     )
@@ -181,7 +194,7 @@ export function distributionView(
       const setter = label(pass.setter),
         target = label(pass.target)
       if (!setter || !target) return empty
-      rows.push({ setter, target, count: pass.count, manual: pass.manual })
+      rows.push({ setter, target, count: pass.count, choices: pass.choices, manual: pass.manual })
     }
     return { side, name, stats, rows }
   })

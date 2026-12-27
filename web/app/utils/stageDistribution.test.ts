@@ -70,7 +70,7 @@ describe('stage distribution', () => {
       total: 10,
       known: 6,
       manual: 5,
-      first: { target: 'f', count: 2 },
+      first: { target: 'f', count: 2, choices: 6 },
     })
     expect(distributionView(data, match, analytics)[0]!.rows).toHaveLength(4)
   })
@@ -113,6 +113,8 @@ describe('stage distribution', () => {
         ...[
           { manual: 3 },
           { count: 3 },
+          { choices: 1 },
+          { choices: 3 },
           { count: 0 },
           { target: 'a' },
           { setter: 'a'.repeat(65) },

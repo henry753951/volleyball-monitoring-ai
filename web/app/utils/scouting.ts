@@ -290,6 +290,9 @@ function combine(
     (values.hasAttack !== true || values.targetId !== values.attackerId)
   )
     clear('targetId')
+  // Track merges sometimes attribute both touches to one player. Preserve the
+  // set, but don't count it as a pass to the same player in any view.
+  if (values.setterId && values.setterId === values.targetId) clear('targetId')
   const source = keys.some(k => sources[k] === 'manual')
     ? 'manual'
     : keys.some(k => sources[k] === 'machine')

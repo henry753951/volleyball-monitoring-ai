@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { fraction } from '~/utils/scoutDisplay'
 import { ArrowRight } from 'lucide-vue-next'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { distributionView, type DistributionScene } from '~/utils/stageDistribution'
@@ -16,7 +17,7 @@ const teams = computed(() => distributionView(props.scene, props.match, props.an
   <section class="distribution-picture" aria-label="舉球分配">
     <header>
       <h1>舉球分配</h1>
-      <p>接發後第一波 · 每隊最多列出四組</p>
+      <p>接發後第一波</p>
     </header>
     <div class="comparison">
       <section v-for="team in teams" :key="team.side" :class="team.side">
@@ -26,19 +27,22 @@ const teams = computed(() => distributionView(props.scene, props.match, props.an
         <template v-if="team.stats && team.rows.length">
           <div class="summary">
             <strong>已知 {{ team.stats.known }} / {{ team.stats.total }} 次</strong>
-            <span>球員未確認 {{ team.stats.total - team.stats.known }} 次</span>
+            <span
+              >人工 {{ team.stats.manual }} · 推測 {{ team.stats.known - team.stats.manual }} · 未知
+              {{ team.stats.total - team.stats.known }}</span
+            >
           </div>
           <div class="pass labels">
             <span>舉球者</span><span aria-hidden="true" /><span>傳給</span><span>次數</span
-            ><span>人工 / 推測</span>
+            ><span>占比</span>
           </div>
           <div v-for="(row, index) in team.rows" :key="index" class="pass row">
             <span>{{ row.setter }}</span>
             <ArrowRight aria-hidden="true" :size="32" />
             <span>{{ row.target }}</span>
-            <b>{{ row.count }}</b>
-            <span>{{ row.manual }} / {{ row.count - row.manual }}</span>
-            <i aria-hidden="true" :style="{ width: (100 * row.count) / team.stats.known + '%' }" />
+            <span>{{ row.count }} / {{ row.choices }}</span>
+            <b>{{ fraction(row.count / row.choices) }}</b>
+            <i aria-hidden="true" :style="{ width: (100 * row.count) / row.choices + '%' }" />
           </div>
         </template>
         <p v-else-if="team.stats" class="empty">
@@ -47,7 +51,7 @@ const teams = computed(() => distributionView(props.scene, props.match, props.an
         <p v-else class="empty">尚無可顯示的舉球資料</p>
       </section>
     </div>
-    <footer>兩位球員都經人工確認才列為「人工」，其餘已知組合列為「推測」。</footer>
+    <footer>每隊前四組 · 占比只計這位舉球者傳球對象已知的次數</footer>
   </section>
 </template>
 
@@ -128,7 +132,7 @@ h2 span,
 }
 .pass {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1fr) 105px 158px;
+  grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1fr) 146px 148px;
   gap: 10px;
   align-items: center;
   line-height: 1.2;
@@ -145,15 +149,23 @@ h2 span,
   position: relative;
   min-height: 106px;
   border-top: 2px solid var(--line-2);
-  font-size: 36px;
+  font-size: 34px;
   font-weight: 620;
 }
-.row > :nth-child(5) {
+.row > :is(:first-child, :nth-child(3)) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  text-wrap: balance;
+}
+.row > :nth-child(4) {
   color: var(--mist);
   font-size: 28px;
 }
 .row b {
-  font-size: 42px;
+  font-size: 38px;
 }
 .row svg {
   color: var(--kit);

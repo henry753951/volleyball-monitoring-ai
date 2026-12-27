@@ -30,7 +30,7 @@ const scene: DistributionScene = {
     total: 8,
     known: 5,
     manual: 3,
-    first: { setter: 'p1', target: 'p2', count: 5, manual: 3 },
+    first: { setter: 'p1', target: 'p2', choices: 5, count: 5, manual: 3 },
     second: null,
     third: null,
     fourth: null,
@@ -54,7 +54,8 @@ describe('stage distribution picture', () => {
     expect(view.get('.home .summary').text()).toContain('已知 5 / 8 次')
     expect(view.get('.home .row').text()).toContain('#2 舉球員')
     expect(view.get('.home .row').text()).toContain('#15 攻擊手')
-    expect(view.get('.home .row').text()).toContain('3 / 2')
+    expect(view.get('.home .row').text()).toContain('100%')
+    expect(view.get('.home .summary').text()).toContain('人工 3 · 推測 2')
     expect(view.get('.away .empty').text()).toContain('有 3 次舉球')
     await view.setProps({ analytics: null })
     expect(view.find('.row').exists()).toBe(false)
