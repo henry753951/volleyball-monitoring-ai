@@ -972,7 +972,7 @@ d13d143490a4bab72cabf1337ff995654dfc5132dc0d7badb165e1569bd7b1ce  ./web/app/util
 22118fb898d15f19dec9c97ee192effa73583c83521a0aa01a15fd5ccfe7bdbe  ./web/app/utils/annotationRouteSelection.ts
 b8c47c0c30aac6a7d68190ac60df1079a916154b57f1b0df2353224c8f6955a9  ./web/app/utils/authBoundary.test.ts
 982681385a8c94db33ca383a446bcd51a312996dc63ef2082c23c9f989b77ddf  ./web/app/utils/authBoundary.ts
-d60280fbcc06f0f8fdb08f69523a50e1a96561906deb80c1109c27361bb1da14  ./web/app/utils/ballCourtDrawing.ts
+3b8081688a5552660a73527f63e6ca05c7357051d33192ef75825edaf36d88c8  ./web/app/utils/ballCourtDrawing.ts
 dfa6443d315d265256d9b68f2612eb69084211435c2f0d80df401f2c5394d237  ./web/app/utils/coachEventReplay.test.ts
 e383191e37886535a59d45862c396d9e7a917f9c0c3ca174969b2c7ca49e0305  ./web/app/utils/coachEventReplay.ts
 a721e1dc62ca9b6275a528b66ae489ea74e20d862043a6a2bef25799f7f7b6b4  ./web/app/utils/coachHighlightFingerprint.test.ts
