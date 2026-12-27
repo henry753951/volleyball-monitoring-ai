@@ -159,3 +159,19 @@ it('keeps every close-up presentation at half rate', async () => {
   expect(motion.props('frame')).toBe(32)
   view.unmount()
 })
+
+it('retains the planned shot through an automatic bandwidth dip but respects explicit data saver', async () => {
+  const active = ref(false)
+  const mode = ref('auto')
+  vi.stubGlobal('useDataSaver', () => ({ active, mode }))
+  const { view, motion } = await overlay()
+  const shot = { hitFrame: 33, trackId: 2, progress: 0.5, impact: 0.45 }
+  await view.setProps({ highlight: shot })
+  active.value = true
+  await nextTick()
+  expect(motion.props('highlight')).toEqual(shot)
+  mode.value = 'on'
+  await nextTick()
+  expect(motion.props('highlight')).toBeNull()
+  view.unmount()
+})

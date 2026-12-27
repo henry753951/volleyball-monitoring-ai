@@ -81,9 +81,13 @@ const motionSettings = useMotionSettings('stage')
 const auto = computed(
   () =>
     props.layers.on &&
-    !saver.active.value &&
     !!props.allowHighlight &&
-    motionSettings.value.autoHighlight,
+    motionSettings.value.autoHighlight &&
+    // An automatic bandwidth dip should neither cancel an active camera move
+    // nor suppress a shot already covered by the selected motion layers.
+    // Explicitly opting into data saver still disables automatic highlights.
+    (!saver.active.value ||
+      (saver.mode.value === 'auto' && (motionEnabled(motionSettings.value) || !!props.highlight))),
 )
 const motionActive = computed(
   () => props.layers.on && (motionEnabled(motionSettings.value) || auto.value),
