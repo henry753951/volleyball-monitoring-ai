@@ -30,6 +30,7 @@ const SPEED_PLACES = [
 
 <template>
   <div class="over">
+    <slot name="playback" />
     <section>
       <label
         ><b>AI 圖層</b><UiSwitch v-model="on" aria-label="AI 圖層" aria-keyshortcuts="a"

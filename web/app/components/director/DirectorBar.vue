@@ -9,8 +9,9 @@ const props = defineProps<{
   desk: DirectorDesk
   canOpen: boolean
   compact?: boolean
+  picking?: boolean
 }>()
-const emit = defineEmits<{ open: []; raise: [] }>()
+const emit = defineEmits<{ open: []; raise: []; status: []; backToPreview: [] }>()
 const help = defineModel<boolean>('help', { required: true })
 const { link } = props.desk
 const menu = ref(false)
@@ -55,8 +56,11 @@ function raise() {
 
 <template>
   <header class="bar">
-    <UiIconButton label="返回" :to="back"><ChevronLeft :size="22" /></UiIconButton>
-    <h1>{{ title }}</h1>
+    <UiIconButton v-if="picking" label="返回預覽" data-own-enter @click="emit('backToPreview')"
+      ><ChevronLeft :size="22"
+    /></UiIconButton>
+    <UiIconButton v-else label="返回" :to="back"><ChevronLeft :size="22" /></UiIconButton>
+    <h1>{{ picking ? '選球與畫面' : title }}</h1>
     <p v-if="link.unanswered.value" class="bar__air warn" role="status">大螢幕沒有回應</p>
     <AiExplain v-if="!compact" />
     <DirectorPair v-if="compact || link.remote.status.value === 'paired'" :remote="link.remote" />
@@ -91,6 +95,7 @@ function raise() {
         ><UiIconButton label="更多"><Ellipsis :size="22" /></UiIconButton
       ></template>
       <nav class="menu" aria-label="開啟比賽頁面">
+        <UiRow v-if="compact" button title="效能與網路" @click="((menu = false), emit('status'))" />
         <AiExplain v-if="compact" />
         <small>在新分頁開啟</small>
         <UiRow

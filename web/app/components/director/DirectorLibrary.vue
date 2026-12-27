@@ -102,7 +102,12 @@ const reels = computed(() =>
 </script>
 
 <template>
-  <section class="library" :class="{ compact }" aria-label="可播出的影片">
+  <section
+    class="library"
+    :data-own-enter="compact || undefined"
+    :class="{ compact }"
+    aria-label="可播出的影片"
+  >
     <UiTabs v-model="tab" variant="line" :options="tabs" :fill="compact" aria-label="影片種類" />
     <template v-if="tab === 'rallies'">
       <div v-if="sheets.length" class="library__pick">
@@ -334,7 +339,27 @@ const reels = computed(() =>
   padding: 10px var(--side);
 }
 .compact .library__list :deep(.rallies button) {
-  height: 56px;
+  height: 68px;
+  column-gap: 12px;
+}
+.compact .library__list :deep(.rallies__copy strong) {
+  font-size: var(--text-base);
+  -webkit-line-clamp: 1;
+}
+.compact .library__list :deep(.rallies__copy small) {
+  display: block;
+  margin-top: 3px;
+}
+.compact .library__pick :deep(.ui-tabs__trigger) {
+  min-height: 44px;
+}
+.compact .library__pick :deep(.ui-select__trigger),
+.compact .library__pick :deep(.ui-tabs__list),
+.compact .library__latest {
+  min-height: 50px;
+}
+.compact .library__list :deep(.players__row button) {
+  min-height: 44px;
 }
 .compact .library__list :deep(.rallies__word) {
   display: none;

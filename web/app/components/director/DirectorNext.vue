@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useElementSize, useIntervalFn } from '@vueuse/core'
-import { Pause, Play } from 'lucide-vue-next'
+import { ListVideo, Pause, Play } from 'lucide-vue-next'
 import type StageRally from '~/components/stage/StageRally.vue'
 import { createReplayClock } from '~/utils/replayClock'
 
@@ -28,6 +28,7 @@ const props = defineProps<{
   analytics: CoachMatchAnalytics | null
   compact?: boolean
   expanded?: boolean
+  selected?: boolean
   desk: DirectorDesk
   status: DirectorStatusState
   asked: boolean
@@ -36,7 +37,7 @@ const props = defineProps<{
   sheets: readonly StageSheet[]
   live: boolean
 }>()
-const emit = defineEmits<{ take: []; preview: [] }>()
+const emit = defineEmits<{ take: []; browse: [] }>()
 const { link, next, air, transport, choose, setPlayback, startFrom, setNumber } = props.desk
 const { clip, health, waiting } = props.status
 
@@ -142,6 +143,7 @@ function press(event: Event) {
 function pressed(event: Event) {
   // The settings of the match itself are no pictures.
   if (
+    !props.compact &&
     next.value.kind !== 'live' &&
     !button.value.off &&
     chosenBefore &&
@@ -268,17 +270,8 @@ const few = computed(() => {
 
 <template>
   <section class="next" :class="{ compact }" aria-label="下一個">
-    <header>
+    <header v-if="!compact">
       <b>下一個</b><span>{{ title }}</span>
-      <button
-        v-if="compact"
-        class="peek"
-        type="button"
-        :aria-expanded="expanded"
-        @click="emit('preview')"
-      >
-        {{ expanded ? '看目前' : '預覽' }}
-      </button>
     </header>
     <Teleport defer to="#director-next-slot" :disabled="!compact">
       <div
@@ -356,7 +349,11 @@ const few = computed(() => {
         <p v-else>預覽中，按「{{ word }}」切換畫面</p>
       </div>
     </Teleport>
+    <button v-if="compact" type="button" class="browse" data-own-enter @click="emit('browse')">
+      <ListVideo :size="22" />選球
+    </button>
     <button
+      v-if="!compact || selected"
       type="button"
       class="next__take"
       :class="{ again }"
@@ -594,76 +591,62 @@ const few = computed(() => {
 }
 .next.compact {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0 10px;
+  grid-template-rows: auto;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   width: 100%;
   max-width: none;
-  padding: 6px 8px 6px 12px;
-  box-sizing: border-box;
-  background: color-mix(in srgb, var(--next) 7%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--next) 24%, var(--line));
-  border-radius: 14px;
+  gap: 12px;
 }
-.compact header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  height: auto;
-  gap: 2px 4px;
-}
-.compact header b {
-  background: none;
-  color: var(--next);
-  font-size: 12px;
-  line-height: 1.4;
-  padding: 0;
-}
-.compact header span {
-  grid-row: 2;
-  font-size: 15px;
-}
-.peek {
-  grid-column: 2;
-  grid-row: 1/3;
-  background: none;
-  border: 0;
-  color: var(--text-2);
-  cursor: pointer;
-  font-size: 14px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-}
+.browse,
 .compact .next__take {
   grid-row: 1;
-  grid-column: 2;
-  width: auto;
-  min-width: 74px;
-  max-width: 112px;
-  padding-inline: 13px;
-  height: 44px;
-  line-height: 1.2;
-  font-size: 16px;
-  border-radius: 10px;
-  margin: 0;
+  min-height: 58px;
+  height: auto;
+  display: flex;
+  justify-content: center;
+  align-items: center;
   flex-wrap: wrap;
-  align-content: center;
-  gap: 0 4px;
+  margin: 0;
+  gap: 0 8px;
+  border: 0;
+  padding: 8px;
+  border-radius: 15px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--weight-strong);
+  font-size: 18px;
+  cursor: pointer;
 }
-.compact .next__take:not(:disabled):not(.again) {
+.browse:only-of-type,
+.compact .next__take:not(:disabled) {
   background: var(--next);
   color: var(--ink);
 }
-.compact .next__picture,
-.compact .next__story,
+.compact .next__take:disabled {
+  color: var(--text-2);
+}
+.compact:has(.next__more:not(:empty)) > .browse,
+.compact:has(.next__more:not(:empty)) > .next__take {
+  grid-row: 2;
+}
 .compact .next__more {
-  grid-column: 1/-1;
   min-width: 0;
+  grid-column: 1 / span 2;
+  grid-row: 1;
+  margin: 0;
+}
+.compact .next__more:empty {
+  display: none;
+}
+.compact .next__more :deep(.ui-tabs__trigger) {
+  min-height: 44px;
 }
 .next__picture.mobile {
   margin: 0 auto;
   outline: none;
-  border-radius: 8px;
+  border-radius: 12px;
   width: var(--monitor-width);
 }
 .preview-film {
@@ -680,7 +663,8 @@ const few = computed(() => {
   color: white;
 }
 .preview-controls {
-  height: calc(44px + var(--monitor-line));
+  min-height: calc(134px + var(--transport-gap));
+  gap: var(--transport-gap);
   display: grid;
   align-content: center;
   color: var(--text-2);
@@ -697,7 +681,7 @@ const few = computed(() => {
   gap: 12px;
 }
 .preview-summary {
-  height: var(--monitor-line);
+  height: 58px;
   overflow: hidden;
   white-space: nowrap;
 }
@@ -718,7 +702,21 @@ const few = computed(() => {
 .preview-transport :deep(.replay-timeline__track) {
   height: 44px;
 }
-.compact .next__more:empty {
-  display: none;
+.preview-transport :deep(.ui-button) {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--on-fill);
+}
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 568px) {
+  .preview-controls {
+    min-height: 0;
+    position: absolute;
+    right: var(--side);
+    top: 50%;
+    width: clamp(276px, 38vw, 364px);
+    transform: translateY(-50%);
+  }
 }
 </style>

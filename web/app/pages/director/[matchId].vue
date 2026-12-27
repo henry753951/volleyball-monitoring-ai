@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import { liveCaptureId } from '~/utils/stagePresentation'
 import { useMediaQuery } from '@vueuse/core'
 import { readState } from '~/lib/readState'
@@ -96,10 +97,33 @@ const compact = useMediaQuery(
   { ssrWidth: 1280 },
 )
 // A single preview stays in place as the director selects and takes a shot.
-const monitor = ref<'air' | 'next' | null>('air')
+const monitor = ref<'air' | 'next'>('air')
+const picking = ref(false)
+const selected = ref(false)
+const libraryOpen = computed(() => compact.value && picking.value)
+function previewChoice() {
+  selected.value = true
+  picking.value = false
+  monitor.value = 'next'
+}
+// A tap in the phone library only previews a scene, even when it was already selected.
+const libraryDesk: DirectorDesk = {
+  ...desk,
+  pick(scene) {
+    if (!compact.value) return desk.pick(scene)
+    desk.choose(scene)
+    previewChoice()
+  },
+}
+watch(compact, () => (picking.value = false))
+onMounted(() => {
+  selected.value = desk.next.value.kind !== 'card'
+})
 watch(desk.next, () => {
   // Restoring the last choice on mount should leave the opening picture visible.
-  if (compact.value && desk.pickedAt.value) monitor.value = 'next'
+  if (!desk.pickedAt.value) return
+  selected.value = true
+  if (compact.value) previewChoice()
 })
 watch(desk.taken, scene => {
   if (scene && compact.value) monitor.value = 'air'
@@ -109,6 +133,7 @@ watch(link.remote.status, status => {
 })
 function take() {
   // Without a big screen the monitor on the right plays it, with every move.
+  if (compact.value && (!selected.value || picking.value)) return
   if (link.connected.value || asked.value) {
     desk.take()
     if (compact.value) monitor.value = 'air'
@@ -134,6 +159,7 @@ function chooseLatest() {
   if (!latest) return
   desk.setNumber.value = latest.display_set_number
   desk.choose({ kind: 'rally', rallyId: latest.id })
+  if (compact.value) previewChoice()
 }
 useDirectorKeys({
   take,
@@ -154,7 +180,8 @@ useDirectorKeys({
   restart: () => desk.control({ action: 'restart' }),
   help: () => (helpOpen.value = !helpOpen.value),
   close: () => {
-    const open = panelOpen.value || helpOpen.value
+    const open = panelOpen.value || helpOpen.value || picking.value
+    picking.value = false
     panelOpen.value = helpOpen.value = false
     return open
   },
@@ -169,6 +196,9 @@ useDirectorKeys({
   >
     <DirectorBar
       v-model:help="helpOpen"
+      :picking="libraryOpen"
+      @back-to-preview="picking = false"
+      @status="panelOpen = true"
       :match-id="matchId"
       :title="match ? title.label : '導播台'"
       :back="back"
@@ -194,8 +224,9 @@ useDirectorKeys({
     <template v-if="match">
       <div class="director__work">
         <DirectorLibrary
+          v-show="!compact || libraryOpen"
           :compact="compact"
-          :desk="desk"
+          :desk="libraryDesk"
           :match="match"
           :analytics="analytics.data.value"
           :failed="Boolean(analytics.error.value)"
@@ -208,17 +239,18 @@ useDirectorKeys({
           <DirectorBoards
             v-if="compact"
             compact
-            :desk="desk"
+            :desk="libraryDesk"
             :match="match"
             :analytics="analytics.data.value"
             :boards="boards"
           />
         </DirectorLibrary>
-        <div class="director__screens">
+        <div class="director__screens" :inert="libraryOpen" :class="{ obscured: libraryOpen }">
           <DirectorNext
             :compact="compact"
             :expanded="monitor === 'next'"
-            @preview="monitor = monitor === 'next' ? 'air' : 'next'"
+            :selected="selected"
+            @browse="picking = true"
             :match="match"
             :analytics="analytics.data.value"
             :desk="desk"
@@ -232,7 +264,8 @@ useDirectorKeys({
           />
           <DirectorAir
             :monitor="monitor"
-            :next-title="nextLabel"
+            :next-title="selected ? nextLabel : ''"
+            @browse="picking = true"
             @preview="monitor = $event"
             :match="match"
             :analytics="analytics.data.value"
@@ -263,7 +296,7 @@ useDirectorKeys({
           />
         </Transition>
       </div>
-      <DirectorStatusBar v-model:open="panelOpen" :status="status" />
+      <DirectorStatusBar v-if="!compact" v-model:open="panelOpen" :status="status" />
     </template>
     <UiState
       v-else-if="state.error.value"
@@ -380,72 +413,71 @@ useDirectorKeys({
   }
 }
 .compact {
-  --side: max(14px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --side: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+  padding-bottom: env(safe-area-inset-bottom);
 }
 .compact .director__work {
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scroll-padding-block: 10px;
 }
 .compact .director__screens {
-  --monitor-width: min(100%, 570px, 56dvh);
-  --monitor-line: 60px;
-  flex: none;
-  order: -1;
+  --monitor-width: 100%;
+  --transport-gap: clamp(0px, 16dvh - 92px, 52px);
   display: flex;
+  flex: 1;
+  width: 100%;
+  max-width: 800px;
+  margin-inline: auto;
   flex-direction: column;
-  gap: 4px;
-  padding: 0 var(--side) 6px;
-  overflow: visible;
-  border-bottom: 1px solid var(--line);
+  gap: 20px;
+  padding: 16px var(--side) max(16px, 3dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.compact .director__screens.obscured {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
 }
 .compact .director__screens > .air {
   order: -1;
+  flex: none;
+}
+.compact .director__screens > .next {
+  margin-top: auto;
+  flex: none;
 }
 .compact .director__work > .library {
-  min-height: 196px;
-  flex: 1 0 0;
+  flex: 1;
   min-width: 0;
   border-right: 0;
 }
-.compact .director__work > .library :deep(.library__pick) {
-  padding-block: 4px;
+.compact .director__work > .panel {
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: 20px;
 }
-@media (max-height: 780px) {
+@media (max-height: 650px) {
   .compact .director__screens {
-    --monitor-width: min(100%, max(248px, (100dvh - 539px) * 16 / 9));
-    --monitor-line: 44px;
-  }
-  .compact .director__work > .library :deep(.rallies button) {
-    height: 48px;
+    gap: 10px;
+    padding-block: 10px;
   }
 }
-@media (max-height: 675px) {
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 568px) {
   .compact .director__screens {
-    --monitor-width: min(100%, 41dvh);
-    --monitor-line: 0px;
-  }
-}
-@media (orientation: landscape) and (max-height: 560px) and (min-width: 600px) {
-  .compact .director__work {
+    --monitor-width: min(100%, (100dvh - 94px) * 16 / 9);
+    max-width: none;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) clamp(276px, 38vw, 364px);
+    grid-template-rows: auto auto 1fr auto;
+    gap: 8px 18px;
+    align-items: center;
   }
-  .compact .director__screens {
-    --monitor-width: min(100%, max(160px, (100dvh - 262px) * 16 / 9));
-    overflow-y: auto;
-    display: flex;
-    border-right: 1px solid var(--line);
+  .compact .director__screens > .air {
+    display: contents;
   }
-  .compact .director__screens > * {
-    flex: none;
-  }
-  .compact .director__work > .library {
-    grid-row: auto;
-    min-height: 0;
+  .compact .director__screens > .next {
+    grid-column: 2;
+    grid-row: 4;
   }
 }
 </style>
