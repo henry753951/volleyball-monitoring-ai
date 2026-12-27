@@ -36,7 +36,7 @@ watch(clip.state, state => {
 watch(
   [canRun, video],
   ([playing, element]) => {
-    if (playing && !paused.value && !done) void element?.play().catch(() => undefined)
+    if (playing && !paused.value && !done.value) void element?.play().catch(() => undefined)
     else element?.pause()
   },
   { flush: 'post' },
@@ -46,12 +46,12 @@ watch([() => props.rate, video, clip.state], () => setRate(video.value, props.ra
 })
 /** Stopped by the director. */
 const paused = ref(false)
-let done = false
+const done = ref(false)
 const gate = useStageGate()
 let round = 0
 async function over() {
-  if (done) return
-  done = true
+  if (done.value) return
+  done.value = true
   emit('decided')
   const mine = round
   if (!props.playing || (await gate.settled(() => mine === round))) emit('over')
@@ -65,7 +65,7 @@ function broken() {
   else over()
 }
 useStalledVideo(() => video.value, {
-  playing: () => canRun.value && clip.state.value === 'ready' && !done && !paused.value,
+  playing: () => canRun.value && clip.state.value === 'ready' && !done.value && !paused.value,
   patienceMs: 10_000,
   onStalled: over,
 })
@@ -79,7 +79,7 @@ defineExpose({
   seek: (at: number) => {
     if (!video.value) return
     calm()
-    done = false
+    done.value = false
     held.value?.hold(video.value)
     video.value.currentTime = Math.max(0, Math.min(video.value.duration || at, at))
     if (canRun.value && !paused.value) void video.value.play().catch(() => undefined)
@@ -88,14 +88,14 @@ defineExpose({
     at: video.value?.currentTime ?? 0,
     duration: video.value?.duration || 0,
     paused: paused.value,
-    ended: done,
+    ended: done.value,
   }),
   /** Says once more that it is over, when it has already ended. */
-  goOn: () => done && emit('over'),
+  goOn: () => done.value && emit('over'),
   /** The only clip of a match starts again. */
   restart: () => {
     calm()
-    done = false
+    done.value = false
     paused.value = false
     held.value?.hold(video.value)
     if (video.value) video.value.currentTime = 0
@@ -121,6 +121,7 @@ defineExpose({
       v-if="overlay"
       v-bind="overlay"
       :video="video"
+      :over="done"
       :wanted="clip.state.value === 'ready'"
     />
   </div>

@@ -34,7 +34,11 @@ const WATCHED_FOR_MS = 5_000
  * Links tabs locally. Cross-device control starts only on explicit pairing.
  * The stage decides what is on air, including when a replay ends by itself.
  */
-export function useStageLink(matchId: string, role: 'director' | 'stage') {
+export function useStageLink(
+  matchId: string,
+  role: 'director' | 'stage',
+  recordedBroadcast?: () => boolean,
+) {
   const cue = shallowRef<StageCue>(DEFAULT_CUE)
   const connected = ref(false)
   const showing = ref('')
@@ -331,7 +335,19 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
   }
 
   onMounted(() => {
-    const stored = parseStageCue(read(storageKey)) ?? cue.value
+    const saved = parseStageCue(read(storageKey))
+    // A recorded broadcast commonly has a scoreboard burned in. Respect every saved choice.
+    const stored = saved ?? (recordedBroadcast?.() ? { ...cue.value, scorebug: false } : cue.value)
+    if (!saved && recordedBroadcast && !recordedBroadcast()) {
+      watch(
+        recordedBroadcast,
+        recorded => {
+          if (recorded && cue.value.id === DEFAULT_CUE.id)
+            cue.value = { ...cue.value, scorebug: false }
+        },
+        { once: true },
+      )
+    }
     const lastAir = parseStageAir(read(airKey))
     if (role === 'stage') {
       const scene = openingScene(stored, lastAir, Date.now())

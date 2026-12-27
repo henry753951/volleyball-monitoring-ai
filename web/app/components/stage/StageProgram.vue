@@ -26,6 +26,7 @@ import { afterFor, rallyAfter, restScene } from '~/utils/stageAfter'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
 import {
   liveCaptureId,
+  recordedBroadcast,
   playableRallies,
   rallyClipUrl,
   sidesOf,
@@ -608,9 +609,7 @@ const scoreAbout = computed(() =>
 )
 // A broadcast recording commonly has the original scoreboard baked into the upper left.
 const sourceInset = computed(() =>
-  isPictureScene(look.value) && props.match.captures?.some(c => c.source_kind === 'youtube_vod')
-    ? 246
-    : 0,
+  isPictureScene(look.value) && recordedBroadcast(props.match) ? 246 : 0,
 )
 watch(
   sourceInset,
