@@ -107,7 +107,7 @@ f8dc2ea1b2de118e39e8dfbb04daa5383e9a5fda28b6c9eccc21f9e5d6c4865f  ./docs/adr/006
 e258c35a5eada4ac615ae74e4bfb26102601c4b68e8cca07cda38e43c573b2ef  ./docs/adr/0062-ai-follows-incoming-media.md
 e0482c076586698cb1a265c5bf25235bb12d6b57e15d6c67ca88a96ece7403a1  ./docs/adr/0063-court-locked-by-a-person.md
 dac180e8379ccc2bc2d9f9b81ec4d4b0d18139400c03b0b58cf6acb1a8608a65  ./docs/adr/0064-motion-replay-and-stage-remote.md
-c49990208deebb2567201ee5a10c39af9c94213c017384b1dbfb1c766bb1f491  ./docs/adr/0065-replay-registration.md
+d06d331a60547ccd2a069454da97ebb2a5deeecfde6d5a88a10789ebb44e68b2  ./docs/adr/0065-replay-registration.md
 1471a871f7a25b384d246420a5ce8b2c3fcb45c3691e40e1807be5dd8a276dd9  ./docs/open-decisions.md
 ea371b3583374623c9e2f70b4c1844bd70f0b5f3433ee88846e7807df4e99caa  ./docs/progress.md
 a163ed77cd3cdba34d8c137786b4c165516bd66e723836fd6e85341c7e03f610  ./docs/requirements-matrix.md
@@ -636,12 +636,12 @@ fc8acd033dd6ca0210bcd533122ca72834c03d19f96c233e4de251f10b161955  ./web/app/comp
 4c187006033d1228e0d9883fa3fe64f19aa868f2614bbd8c3ea0ed57b7725597  ./web/app/components/MatchDeleteDialog.vue
 0a4601560f5caa1d2e2941b3669c290b775c75d05f26e35b095b31d9cc803104  ./web/app/components/MatchRow.vue
 9edb566d8189927189a94a3149cdf726d5157cfddebf462868f27fb19a2a114c  ./web/app/components/MotionControls.vue
-49d029d103a74e5cf0a1243b18e8e84f73a254805e1567383420d23cf98926d2  ./web/app/components/MotionHud.vue
-8425efd21a9f2a984b797d2308c2f4d638db71ed2251ddbefb7c9a9e4c91971d  ./web/app/components/MotionLayer.vue
+9f3b1f2b95c48c59dacaa513a0a43c048dcf7fde8536cfaef9a59cc704d2058c  ./web/app/components/MotionHud.vue
+6ca444e2445158aa8b4facb8eb13e2f0255785f9f8c8401129ba8b594ae5ae3c  ./web/app/components/MotionLayer.vue
 c3ed4e4d7366cd79c5f77856b0466bcd89848dadd3d72c460e110329249fe9c7  ./web/app/components/PwaInstallBanner.vue
 fb8b33f3c8fc583b48d071c6161b596ae0263d15007e06dca9e20bd3ab43440f  ./web/app/components/ReplayBar.vue
-43bfc8056a6ed0db301e046b24e43e143be37f0e32285db6c3968bd59ab18802  ./web/app/components/ReplayLayerPicker.vue
-53397cd52108c84aea5b2d0356ed29608914bd65bbaae7adbb2ab0fda7f1c46f  ./web/app/components/ReplayOverlay.vue
+397927fb3c664edba05d2b73be0b45199b645039b93cf1387406d595667559e4  ./web/app/components/ReplayLayerPicker.vue
+8ea62033c11abea62577f65d3552eeff7ea3f3c57c6e7a18a4d86973211430c3  ./web/app/components/ReplayOverlay.vue
 aec64547dc85e453d1373c375f2732193e5d9d0f0a09e43a5d86bef36ce951d1  ./web/app/components/ReplayTimeline.vue
 38095bef950ea702aa0b57ea387933a6061ca513fbfe9136982bf38c3f6c1f0a  ./web/app/components/SideNames.vue
 ae47093450dc551186b00898ad4d308206d296c954689494c83441d6ed77ce23  ./web/app/components/VideoOverlayPlayer.vue
@@ -688,7 +688,7 @@ e2fe6e0075f0abad4ed63d84ca0bc954e61b07b635bf7bbd77c5d17415b5d83b  ./web/app/comp
 32537f3bdff46c3002b824defa63cdb4b91654df1c5d0e304939b0b0214c22ea  ./web/app/components/stage/StageLiveClip.vue
 58079b18291e718ba912c4b7d92765bba2baa55f785ee9657ab7c46d3890737d  ./web/app/components/stage/StageMatchup.vue
 809047ae4e55e062755433f7321877a778983f75e90641efb91117f0d17395aa  ./web/app/components/stage/StageMiniCourt.vue
-7c2262111bc8a33fa3e8926b7755b5395c13ab300c9fe3d2a9b340a18b9bf66a  ./web/app/components/stage/StageOverlay.vue
+515c60197dc3d24b843edab039208535810fb96f8ed87daed756a5b2cb7e337f  ./web/app/components/stage/StageOverlay.vue
 609d69ac44310eb5fd93e16f275b42834f576f30db65e1380a964a4dbf0546bf  ./web/app/components/stage/StagePicture.vue
 d8e6a353071cbe07dcb050d930b8a3a91d9e503bb02ce7061b3611a0937304c2  ./web/app/components/stage/StagePlace.vue
 b9a730a5a656e0f3d85d5c8d73cea106e2f4136ae43cd0e610fb69073afab2f4  ./web/app/components/stage/StagePlayer.vue
@@ -727,7 +727,7 @@ c7ef7a3342a6f0c6359b7371d315bc8335fb4f84c0af5aa361e23fc9b0e2cbc4  ./web/app/comp
 da42a97d8d173542b7086850643c2b51ece6e7567e7dc7ef9416bc6875023a51  ./web/app/components/watch/DoubtAnswer.vue
 393629210ef5d9f5ad53efa0681fb9814b4a9d8d3fb8711a6c770d0e82c13708  ./web/app/components/watch/LivePlayer.vue
 cd58fb3a88127ec53cc608d1fa7238171a6eff5acc4d848d737561e12a223c5a  ./web/app/components/watch/RallyList.vue
-04553e882454a8ce296899a35795d1debf404c28774df4a3e79edadc16551964  ./web/app/components/watch/RallyPlayer.vue
+6b7fb7fa272064c79aad96084facad8701785e8b4a2cc533fe60501773b85383  ./web/app/components/watch/RallyPlayer.vue
 1431e7352755b032d699814705a5893524954830f183695ecb8af2420514be32  ./web/app/components/watch/Scoreboard.vue
 54b9d8d32ff64849029cd8be3ffd36a17ce9a60b071398dd439910d1ad26812e  ./web/app/components/watch/SetFlow.vue
 2e5325f30cb3210a187370fb27ab5ca8b8599ad852678dfb198c685cf3ec0729  ./web/app/composables/useAiLayers.ts
@@ -751,8 +751,8 @@ a54a1ce1f4aee316e77efa946c45c475774bc5f72444c97784e1f4d965a70843  ./web/app/comp
 5904c78bfcbd04dcf0e7f15ba105b04a1ac9b0f48f501b99cbc3f895da577b2a  ./web/app/composables/useCoachAnalytics.ts
 dd3e380b1fd2fe03ec30eba7d32e950b90d06df1e0db473d109236aafc1715c7  ./web/app/composables/useCoachMatchState.test.ts
 f91d4af6956a64ca73cc35d35ba3f8bf075cce74a7b14093f900eef3407ceb6a  ./web/app/composables/useCoachMatchState.ts
-e19de6039b0aa0a929585a332bc659d84471ce967bff0986123af53bfd937fd1  ./web/app/composables/useCoachPlayback.test.ts
-7a2a2673442a31790fc039a77c24625cefa0d655b2f2cfbfe73c7559cc75361a  ./web/app/composables/useCoachPlayback.ts
+3f7d256a979a232684851e82c4a816068c744ebfa7c30c10a301c6008269a79f  ./web/app/composables/useCoachPlayback.test.ts
+49754309553de937b2b47b95321b86b503cca0623a09e96a615329c9bbb7171e  ./web/app/composables/useCoachPlayback.ts
 721c5e61c99a983ce0778b66d18634fe64d0f72e06eae1730982e6723e34200c  ./web/app/composables/useCoachRallyStatus.ts
 5712f7c8c145c4b3b5457f0c83f92f7753d7dc5851def2afc766ab6615cc7ce2  ./web/app/composables/useCoachSocket.ts
 01e40ca610ad2414469f0ce18bde6eb5f2077153b3a4bcca9ec9c17dc18c0463  ./web/app/composables/useCoalescedFrameNavigation.test.ts
@@ -788,6 +788,7 @@ debc6ca8559f37bb572b4328fa82fe4f4a84e082674781c100544fe19fbc6246  ./web/app/comp
 5b9399966b1b0d81ba018465461c6fa6e235c0189804133a8236647cade95ed4  ./web/app/composables/useMotionSettings.ts
 6940534dfdc6c3cfd32da47d08dcb43bc1aa04fed62ee07f88beb96f85bb6208  ./web/app/composables/useNetHealth.ts
 106716887d5ea1fee5144500ae3835ffbf884512e98026b7d3f57f6d5abb725c  ./web/app/composables/useOperationsMonitor.ts
+900f756ba4c3dc4db00415c5eed5ce137c600030acf6915c60e6858638008440  ./web/app/composables/usePictureLayout.ts
 c0f89ba72bedfa7e344dacfb50a6c354d10ac548db60ebcef628bca720ba1cec  ./web/app/composables/usePlaybackCursor.ts
 f42300c08b4874b8062c3199261a57253ca815e54523bbba2166a1a35b23712a  ./web/app/composables/usePointChecks.ts
 043c3ca5fe1aca92087b1a734f750fac71875e22b920dd8c2987336fe40731d3  ./web/app/composables/usePresentAnswer.ts
@@ -881,7 +882,7 @@ a23a8d9218bdfac2a46daa1ae308644e869e794c6b2c61f4f2fd9a8d86a16ed9  ./web/app/lib/
 3af183e75ad8441baa6d1620e5e5461d5d0b457e6954c3c9ac74e712b7ad342b  ./web/app/lib/stageLink.ts
 7f4e516469821ea4920c08550a1fd2a1d0b9523510723b40bdfced537f8d80ff  ./web/app/lib/stageMotion.ts
 b2db02fa0179c146b4ed842b882d9cb97db062f051037ae9aaed2b3e1cbc2ec7  ./web/app/lib/stageWindow.ts
-c51f2ab10f386c1b99c899f1973bc56adf86d8e8655f57c351fa08af3a56a81a  ./web/app/lib/twin/annotations.ts
+015f9c0d90fe6201f05d44aa2b970bca96c44f95e2dc2617854269a8400b2ec3  ./web/app/lib/twin/annotations.ts
 1b9178f6c94bc385e436462549d5a3ffbba7d09459930ce7842c4e7185e06ea4  ./web/app/lib/twin/ball.ts
 6eb5f5b542e96422c82c854caf1067ac3080a51dd71463dd10a614f00bc9b3ba  ./web/app/lib/twin/bones.ts
 122643d4f0eba8df92c14825d06e787c021bb53c11bef146d38fc0ec83cd5d5b  ./web/app/lib/twin/court.test.ts
@@ -894,7 +895,8 @@ c51f2ab10f386c1b99c899f1973bc56adf86d8e8655f57c351fa08af3a56a81a  ./web/app/lib/
 090fdf00b7852bafc38113fc4851d47cb188bc2c51e8ee378f101534b71df3b0  ./web/app/lib/twin/framing.test.ts
 c71cc1ba0c8f724c7cc16c3e2b3e8091a352b6742c7db266845b633b9fb8b548  ./web/app/lib/twin/framing.ts
 c5f41711a459464ea67cbb923d722a9e423e957a7088b63e5443506bd890bdb7  ./web/app/lib/twin/graphics.ts
-299f5c50a21272ea156a4228447daf552a02337ad5924daa52c7e40e9b7b6199  ./web/app/lib/twin/halo.ts
+531eda4cf91890877c45b85f3da73b01de4f752612fca8ace96c4cd5ac5733ec  ./web/app/lib/twin/halo.test.ts
+af6c79fe37f953488430092bf00dad14e274f959e3a2b5976bfe0229983698b0  ./web/app/lib/twin/halo.ts
 550358f0ee75a854ca004db42fccdbb66721250a60fa510114654ad070c7ce6f  ./web/app/lib/twin/lens.test.ts
 b5b5baf97967bd38568d6bdf1c769ce062933be32fcef4c60ffa7caff090f345  ./web/app/lib/twin/lens.ts
 178f2717aa790b06ca77f533056e3bdc18a765be0e193904a2197face065623b  ./web/app/lib/twin/loft.ts
@@ -903,7 +905,7 @@ b5b5baf97967bd38568d6bdf1c769ce062933be32fcef4c60ffa7caff090f345  ./web/app/lib/
 b75f2abfdcd12cc696590e87308bb86fddb623b209a3253d66faa5a00b3c0bd1  ./web/app/lib/twin/refine.test.ts
 e06ad4a168aea0dd87234b99a8ade0a5d8a61f577304172ba65122aaec60c1ba  ./web/app/lib/twin/refine.ts
 e5e7e935b63c3103108b9192829de5dc1b6f7954a8bc2b0638b3f08abe46f058  ./web/app/lib/twin/renderer.test.ts
-37bbe5fc0cabde14c6e658a3d9bdc74c7f364df44acfdeae7a5fc993fb1470d1  ./web/app/lib/twin/renderer.ts
+da54ddf469e9c1e8fed1d13127d2ad6c76ddc371205d80d4b9155ddacb5cb5f2  ./web/app/lib/twin/renderer.ts
 e99743ec4c318b73f96c4ea5837e24e642c1e62e3c15a989dc9e5e9a27343f44  ./web/app/lib/twin/rig.test.ts
 b6f3ab6b7f69c037582da909704fc31f3d700a0d417a0ca2a6d3f30f4b26e035  ./web/app/lib/twin/rig.ts
 ad4d5c44c51e2ab101e9915ba578d6fc61260b3fddfa524fc3bbf9cb9d658fcf  ./web/app/lib/twin/shadow.test.ts
@@ -925,7 +927,7 @@ b4062a16cb0297e59f145aab01a1a09d914fe5fbb7a1720caca48eabbf91a9f6  ./web/app/page
 69a0f7dd20a08ee17460b15c5d24c93b9150a59017c75e8ecc1b419f0a7cb9f3  ./web/app/pages/matches/[matchId]/paths.vue
 094136d7e774e3d42da800be54a3d5baa9e973a7acf7a3ef79d9875faaf2287c  ./web/app/pages/matches/[matchId]/players.vue
 2f77e3a0b9ca75ed27bc72a5dbbf769e6b8fd256a155c750cc86be9e55593f56  ./web/app/pages/matches/[matchId]/rallies.vue
-6ebc32974fdeb779ec7d977c512d358e438109c9f3267d5a32baed5e936b5827  ./web/app/pages/matches/[matchId]/replay/[rallyId].vue
+cca73f3a32268ca5d8663fffed5b4a8c56525b4eb54584610d4b269d4a08293f  ./web/app/pages/matches/[matchId]/replay/[rallyId].vue
 4f35e0a927c373ac28877737cca7f73d8d2ffa60d40ae4e31fa5edae627003e9  ./web/app/pages/matches/[matchId]/setup.vue
 ae257fd739c2efbcaab4f2e77e7f2ff35b349390273ac465b772a0214fbf82f2  ./web/app/pages/matches/[matchId]/stats.vue
 9e43a94b1cddb535ebc438ca4ee672fa453c63f9a67b25c2c08cd3181b202b39  ./web/app/pages/matches/new.vue
@@ -993,7 +995,7 @@ e383191e37886535a59d45862c396d9e7a917f9c0c3ca174969b2c7ca49e0305  ./web/app/util
 a721e1dc62ca9b6275a528b66ae489ea74e20d862043a6a2bef25799f7f7b6b4  ./web/app/utils/coachHighlightFingerprint.test.ts
 8253abe50997d36a1b67e0bfad509e80427fa22229a7a09cfba581c826015d75  ./web/app/utils/coachHighlightFingerprint.ts
 56c8c1f664a5ef3cf2dce3db1d300029b74be15bce5c3f1d3e49d796b98e7457  ./web/app/utils/coachLayers.test.ts
-1e243275fc94145927f44b5da665636cbaa717504fe049ec5408c29b34e36602  ./web/app/utils/coachLayers.ts
+9a5f41cee4da77ac3fb1b9147d1d2f19fb1ad6e07c0b9252b4c9ca4c737f4ed3  ./web/app/utils/coachLayers.ts
 cf3ba501061f5422ebdc49f9b8a660790009ad8f841db94c012ecfed0cdc9169  ./web/app/utils/coachMatchStatus.test.ts
 e45027ce706161023e09a60488cae74fe8c867e2b26728d6cdd0ac54f89d6923  ./web/app/utils/coachMatchStatus.ts
 0e387e790a2b394f9fd1ed546116e8afde30bc08d6c4161edbafbf30e11e2692  ./web/app/utils/coachPlayerActions.test.ts
@@ -1045,9 +1047,9 @@ d7b2655782bf5f33cfe998a8918f9dd54b95a42ad2a198018e8f69e0fe2797ad  ./web/app/util
 40a6d29dd45edf0c8cf358d0d22c798c4a732a8f67e2b9a549574a33ded0dcd8  ./web/app/utils/mediaPlaybackPreferences.ts
 62c12ebf7ec4362c079dff6e66fc7e365765e32be80dc831e96003aae02c176c  ./web/app/utils/motionFigure.test.ts
 76b13a45e495ae88b5bc00b9951d7997c94998957a14247cc986503977c82944  ./web/app/utils/motionFigure.ts
-6af1b3d49860fe837c33cfe4a1b4da436db2a3864c509a450b84072f12674da3  ./web/app/utils/motionLayers.test.ts
-67a4228428a461041858cf09ccd631e579814fb3c57288cee50f66bc26d4712a  ./web/app/utils/motionLayers.ts
-f7a5d0b6e799f33852f53d59a9392112d16676c318e3a88d581a8ee6cb36cd95  ./web/app/utils/motionSwitches.ts
+3a23a58ad16546524f02f3eacd991880f4cba14ce6a3dfd0ba47864db26db5aa  ./web/app/utils/motionLayers.test.ts
+e2912ee9463152783549ce0d9fca5e05e358a32b5356f788da521e05d112c4ac  ./web/app/utils/motionLayers.ts
+130d5c6f23ca7ae0d1fa6cc9e51cc16e8f9d70a2cf8eda32e0a2b8b883c61c05  ./web/app/utils/motionSwitches.ts
 a6cdd3c88824755f8e693e52f140c63bd9644f7804151cbb2860cda429539282  ./web/app/utils/overlayFrameTimeline.test.ts
 3d604c85fb824b50610b2438064c8aab201a0a14d5693a12bf786484f2c69fa2  ./web/app/utils/overlayFrameTimeline.ts
 3b5640e6decb008bb0091cb8366f3fd469407802c4963f53572e40f1e0f0acd1  ./web/app/utils/overlayPreferences.ts
@@ -1078,8 +1080,8 @@ fab57a0e693a7e58b0c071d2e97f54dfcbe35514173de6aada1dbcc51933b4b9  ./web/app/util
 75b8056ab62ced76a5de677e1f8894dca44bba7d0e33a714e51ad94346aa24b9  ./web/app/utils/replayBallEventPresentation.test.ts
 88d28e5f10a0d25d01c49fc2a8315a6077373c2ca5f1fe1f636daa993145ec43  ./web/app/utils/replayBallEventPresentation.ts
 8d0022a5252bc93cd0c7caa9c7d9e61a88e315592f99bef7279320e60caa8c31  ./web/app/utils/replayClock.ts
-91b4cea188a2dfa36e9997dfe536cf13b47ca3e12d0bf253936e3df42013d178  ./web/app/utils/replayOverlay.test.ts
-910a9a8d3796947467ddb6374b250b7d11a6903343c7de820df4ee40c42330f9  ./web/app/utils/replayOverlay.ts
+2ba97d185658390cfa196de9b13535cd719cc4dfce058e1fb46c072d7b500406  ./web/app/utils/replayOverlay.test.ts
+2be4f149ee685c88c43cb90e72ee14c93a0b5762d26f3898596cee72015e0e01  ./web/app/utils/replayOverlay.ts
 a1b207a24fe6ba04742adb4f6223fd9a32c07bc22acd9170055a4142878eaf33  ./web/app/utils/replayRoutes.ts
 2f05199b9a533e89fa1bcc559aced0a52cbc0410ced0ebd59f2523fdcb7ca1fd  ./web/app/utils/replayTouches.test.ts
 29cb8ed32fea4e2f555cb0769a9769a546e4238805eda9ead0d1d952ea9e47fe  ./web/app/utils/replayTouches.ts
@@ -1108,7 +1110,7 @@ f427ba0758a178392b6bc5955e751c5185e310003c67a0f62b137296205832a5  ./web/app/util
 5552fe951bc41965e5fa16506e2167af834fde1474075b894dd173411626a184  ./web/app/utils/stageLevel.ts
 a3ec39eabaa2b3b7a78204d3c90c0b50d14907d5de94820b42e8570c34c21104  ./web/app/utils/stageMeasure.ts
 cba34dc0f2ca100fee624215a9d1f43c6c9dffc30fdda6367d493fa3c7ddd43b  ./web/app/utils/stageOverlay.test.ts
-f0b82cb0cc175eda0a5f40fc566268469c0b75247c61dbb5d0925c0267315313  ./web/app/utils/stageOverlay.ts
+d92cd597d01657e7d8fdd86e267296edd5a5c957507f2b3feb26598ade8a1c16  ./web/app/utils/stageOverlay.ts
 4b0811558f46a0e4f93d7c2943532299de8259e17a2c5357eb350790909c8920  ./web/app/utils/stagePictureCopy.ts
 52fd10515be691c74c004561b679b0a7a48ca60c304966a9a356abd0792c89e9  ./web/app/utils/stagePresentation.test.ts
 008faed04ff0ab9c374b475e172cd475e44eae60f24cba5ab26a8c887eda9dbf  ./web/app/utils/stagePresentation.ts
