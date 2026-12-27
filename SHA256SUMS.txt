@@ -637,7 +637,7 @@ fc8acd033dd6ca0210bcd533122ca72834c03d19f96c233e4de251f10b161955  ./web/app/comp
 0a4601560f5caa1d2e2941b3669c290b775c75d05f26e35b095b31d9cc803104  ./web/app/components/MatchRow.vue
 9edb566d8189927189a94a3149cdf726d5157cfddebf462868f27fb19a2a114c  ./web/app/components/MotionControls.vue
 9f3b1f2b95c48c59dacaa513a0a43c048dcf7fde8536cfaef9a59cc704d2058c  ./web/app/components/MotionHud.vue
-b721436dc471e3027c31d4cbe59809f9c214beb0deb12e3cf13324e78031a06b  ./web/app/components/MotionLayer.vue
+560d6e460d245ee59b1a901cb256a15c57ba8bd1a830e8e4c2500c693d49cfa0  ./web/app/components/MotionLayer.vue
 c3ed4e4d7366cd79c5f77856b0466bcd89848dadd3d72c460e110329249fe9c7  ./web/app/components/PwaInstallBanner.vue
 fb8b33f3c8fc583b48d071c6161b596ae0263d15007e06dca9e20bd3ab43440f  ./web/app/components/ReplayBar.vue
 397927fb3c664edba05d2b73be0b45199b645039b93cf1387406d595667559e4  ./web/app/components/ReplayLayerPicker.vue
@@ -895,8 +895,8 @@ b2db02fa0179c146b4ed842b882d9cb97db062f051037ae9aaed2b3e1cbc2ec7  ./web/app/lib/
 156606dbb99b2dc3e28fa92c785cea1ba73e302bc4a5463477c6898f404fe5a0  ./web/app/lib/twin/dress.ts
 76f2b8df446b468de4106ad8b4d153de44dd6aa9b368c4a897b97044515f9871  ./web/app/lib/twin/figure.ts
 93466b91415fce74380950d269e6f861d97865a1e35a1cd70d7c6229a7e93be3  ./web/app/lib/twin/finish.ts
-1f231a23d2556a1f895a5d24404017a043829e88a1d704496d7a617f175dc412  ./web/app/lib/twin/framing.test.ts
-2bef93d709b403bffe0bc85d64013daf648fbcbd4231f464bca6afdf9d70a4fd  ./web/app/lib/twin/framing.ts
+25e518d966badaecc0ce51b94c3eeb78dd8e619c1b89793b223f7b5bef530cb6  ./web/app/lib/twin/framing.test.ts
+323cc5ee087b8c2ca7dbefbdb01a256df20834e92162abcc3a46c220c75cca62  ./web/app/lib/twin/framing.ts
 78c6b675a3f46820e92034982e1ab733959137eee16f347ec0331624b8ddbac5  ./web/app/lib/twin/graphics.ts
 531eda4cf91890877c45b85f3da73b01de4f752612fca8ace96c4cd5ac5733ec  ./web/app/lib/twin/halo.test.ts
 4e4468ffad108f69b9dcf903413c021b76e073f3f3729e80a611063870000237  ./web/app/lib/twin/halo.ts
