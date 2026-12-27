@@ -34,6 +34,22 @@ describe('display time between presented samples', () => {
     video.ended = true
     expect(at()).toBe(1)
   })
+  it('keeps the planned camera moving through a late callback without advancing player identity', () => {
+    const video = clip()
+    const timeline = ['0', '40000', '80000', '100000']
+    const at = (index: number) =>
+      motionFrameTime(video as HTMLVideoElement, index, timeline, 30, 'camera')
+    video.currentTime = 0.09
+    expect(at(1)).toBeCloseTo(2.5)
+    expect(motionFrameTime(video as HTMLVideoElement, 1, timeline, 30)).toBe(2)
+    video.currentTime = 0.07
+    expect(at(3)).toBeCloseTo(1.75)
+    video.currentTime = 6
+    expect(at(0)).toBe(2)
+    expect(at(2)).toBe(3)
+    video.seeking = true
+    expect(at(1)).toBe(1)
+  })
   it('uses rate only without sample timing, and holds at a damaged or last sample', () => {
     const video = clip() as HTMLVideoElement
     expect(motionFrameTime(video, 1, null, 30)).toBeCloseTo(1.8)

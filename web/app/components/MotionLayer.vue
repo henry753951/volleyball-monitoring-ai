@@ -196,7 +196,13 @@ function paint() {
   const at =
     props.highlight?.impact !== undefined || reduced.value === 'reduce'
       ? idx
-      : motionFrameTime(props.video, idx, props.timeline, props.fps)
+      : motionFrameTime(
+          props.video,
+          idx,
+          props.timeline,
+          props.fps,
+          props.cameraShot || (!props.highlight && o.view === 'follow') ? 'camera' : 'sample',
+        )
   const destination = (edit: Edit) =>
     props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ??
     videoBall(props.chunk, edit.flightEndFrame)

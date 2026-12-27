@@ -6,6 +6,7 @@ export function motionFrameTime(
   frame: number,
   timeline: readonly string[] | null | undefined,
   fps?: number,
+  target: 'sample' | 'camera' = 'sample',
 ) {
   if (!video || video.paused || video.ended || video.seeking || frame < 0) return frame
   const seconds = video.currentTime
@@ -20,10 +21,22 @@ export function motionFrameTime(
       delta < 0 ? start - Number(timeline[frame - 1]) : Number(timeline[frame + 1]) - start
     if (!Number.isFinite(duration) || duration <= 0) return frame
     fraction = delta / duration
+    // A late decoder notification must not stall the precomputed follow path.
+    // Only the camera may read one further interval. Poses still use the
+    // immediate neighbour and cannot bridge an identity change this way.
+    if (target === 'camera' && Math.abs(fraction) > 1) {
+      const direction = Math.sign(fraction)
+      const next = Number(timeline[frame + direction])
+      const other = Number(timeline[frame + 2 * direction])
+      const span = (other - next) * direction
+      if (Number.isFinite(span) && span > 0) fraction = direction + (seconds * 1e6 - next) / span
+      else fraction = direction
+    }
   } else if (fps && Number.isFinite(fps) && fps > 0) {
     fraction = seconds * fps - frame
   }
-  return Math.max(0, frame + Math.max(-1, Math.min(1, fraction)))
+  const limit = target === 'camera' ? 2 : 1
+  return Math.max(0, frame + Math.max(-limit, Math.min(limit, fraction)))
 }
 
 /** Combine media callbacks, props and resize events into at most one draw per display refresh.
