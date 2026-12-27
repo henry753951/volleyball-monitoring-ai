@@ -2,6 +2,7 @@ import { highlightWindow, IMPACT_MS } from './rallyHighlight'
 
 export interface StageHit {
   seconds: number
+  freezeAt?: number
   trackId: number
   bounds?: { start: number; end: number }
 }
@@ -70,8 +71,9 @@ export function playCloseUp(
     } else if (!struck && video.currentTime >= hit.seconds) {
       struck = true
       video.pause()
-      // A busy browser may have passed the intended frame before the callback arrived.
-      if (video.currentTime - hit.seconds > 1 / 60) video.currentTime = hit.seconds
+      // The playback clock can cross contact while the preceding frame is still displayed.
+      // Seek inside the resolved sample, including when the clock only just crossed it.
+      video.currentTime = Math.min(hit.freezeAt ?? hit.seconds, hit.end)
       previous = now
       options.show({ trackId: hit.trackId, progress: 0.5, impact: 0 })
     } else if (struck && elapsed < IMPACT_MS) {

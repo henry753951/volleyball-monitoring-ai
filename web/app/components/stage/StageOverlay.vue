@@ -116,12 +116,17 @@ const candidate = computed(() => {
             (reelTrack == null || touch.trackId === reelTrack),
         )
   const fps = data.manifest.value.video.fps
-  return pickRallyHighlight(
+  const selected = pickRallyHighlight(
     touches,
     frames.value,
     fps.num / fps.den,
     data.manifest.value.frame_timing?.clip_time_us,
   )
+  if (!selected) return null
+  const next = data.manifest.value.frame_timing?.clip_time_us?.[selected.frame + 1]
+  const span = next ? Number(next) / 1e6 - selected.seconds : 0
+  const step = span > 0 ? span : fps.den / fps.num
+  return { ...selected, freezeAt: selected.seconds + step * 0.25 }
 })
 watch(candidate, value => emit('candidate', value))
 /** The block before stays, so the trail does not break where a new one begins. */

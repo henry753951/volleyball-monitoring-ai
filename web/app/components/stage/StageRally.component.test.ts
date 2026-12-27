@@ -69,7 +69,8 @@ async function rally(allowHighlight = true) {
   return {
     view,
     video: video.element,
-    select: () => overlay.vm.$emit('candidate', { seconds: 4, trackId: 3 }),
+    select: (freezeAt?: number) =>
+      overlay.vm.$emit('candidate', { seconds: 4, trackId: 3, freezeAt }),
     clear: () => overlay.vm.$emit('candidate', null),
     highlight: () => overlay.props('highlight') as StageCloseUp | null,
     end: () => video.trigger('ended'),
@@ -178,5 +179,16 @@ it('keeps the reel moving through contact and falls back to its original slow mo
   expect(await at(4.46)).toBeNull()
   expect(video.playbackRate).toBe(1)
   expect(video.pause).not.toHaveBeenCalled()
+  view.unmount()
+})
+
+it('seeks inside the contact frame even if the playback clock just crossed its timestamp', async () => {
+  const { view, select, control, video, highlight } = await rally()
+  select(4 + 0.25 / 30)
+  control({ action: 'next' })
+  video.currentTime = 4.001
+  await vi.advanceTimersByTimeAsync(50)
+  expect(video.currentTime).toBeCloseTo(4 + 0.25 / 30, 6)
+  expect(highlight()?.impact).toBeDefined()
   view.unmount()
 })
