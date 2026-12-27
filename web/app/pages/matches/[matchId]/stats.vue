@@ -13,6 +13,19 @@ import {
 } from '~/utils/stagePresentation'
 
 const route = useRoute()
+const report = computed({
+  get: () => (route.query.report === 'summary' ? 'summary' : 'scouting'),
+  set: (value: string) => {
+    void navigateTo(
+      { path: route.path, query: { ...route.query, report: value } },
+      { replace: true },
+    )
+  },
+})
+const reports = [
+  { value: 'scouting', label: '接發分配' },
+  { value: 'summary', label: '全場比較' },
+]
 const matchId = computed(() => String(route.params.matchId))
 const analyticsState = useCoachAnalytics(matchId, { profile: 'summary' })
 const analytics = computed(() => analyticsState.data.value)
@@ -126,136 +139,147 @@ useKeptScroll(`${matchId.value}:stats`, page)
   <section ref="page" class="stats">
     <h1 class="page-heading" tabindex="-1">統計</h1>
     <template v-if="ready">
-      <UiState v-if="!rows.length" title="還沒有統計" line="回合分析完成後會出現在這裡。" />
-      <div v-else class="stats__body">
-        <div class="stats__top" :class="{ 'has-balls': flights.length }">
-          <WatchScoreboard
-            class="stats__score"
-            v-if="score"
-            v-model="chosenSet"
-            :score="score"
-            :sets="sets"
-            :playing="inPlay ? score.setNumber : null"
-            @update:model-value="openSet"
-          />
-          <section v-if="flights.length" class="balls">
-            <header>
-              <h2>全部球路</h2>
-              <UiTabs v-model="ballSide" as="filter" :options="ballSides" aria-label="哪一隊" />
-              <UiTabs v-model="ballKind" as="filter" :options="KINDS" aria-label="哪些球" />
-            </header>
-            <div class="balls__court">
-              <FlightsCourt
-                :flights="shownBalls"
-                :color-of="ballColor"
-                :colors="matchKits"
-                :names="{ left: match?.teams[0]?.name ?? '', right: match?.teams[1]?.name ?? '' }"
-                :active="pickedBall"
-                interactive
-                @pick="pickedBall = pickedBall === $event ? null : $event"
-              />
-              <p v-if="picked" class="balls__picked">
-                第 {{ picked.hit.set_number }} 局 第 {{ picked.hit.rally_ordinal }} 球
-                {{ picked.kind === 'serve' ? '發球' : '殺球'
-                }}<b v-if="picked.kmh">約 {{ picked.kmh }} km/h</b
-                ><UiButton variant="secondary" @click="watchBall(picked)">看這一球</UiButton>
-              </p>
-              <p v-else class="balls__hint">拖曳旋轉 · 滾輪縮放 · 點一條球路</p>
-            </div>
-            <h2>球速<small>由 3D 球路預測估算</small></h2>
-            <div class="fast">
+      <div class="stats__body" :class="{ switching: report === 'summary' }">
+        <UiTabs v-model="report" :options="reports" aria-label="統計內容" />
+        <ScoutAnalysis
+          v-if="report === 'scouting' && match && analytics"
+          :key="matchId"
+          :match="match"
+          :analytics="analytics"
+        />
+      </div>
+      <template v-if="report === 'summary'">
+        <UiState v-if="!rows.length" title="還沒有統計" line="回合分析完成後會出現在這裡。" />
+        <div v-else class="stats__body">
+          <div class="stats__top" :class="{ 'has-balls': flights.length }">
+            <WatchScoreboard
+              class="stats__score"
+              v-if="score"
+              v-model="chosenSet"
+              :score="score"
+              :sets="sets"
+              :playing="inPlay ? score.setNumber : null"
+              @update:model-value="openSet"
+            />
+            <section v-if="flights.length" class="balls">
+              <header>
+                <h2>全部球路</h2>
+                <UiTabs v-model="ballSide" as="filter" :options="ballSides" aria-label="哪一隊" />
+                <UiTabs v-model="ballKind" as="filter" :options="KINDS" aria-label="哪些球" />
+              </header>
+              <div class="balls__court">
+                <FlightsCourt
+                  :flights="shownBalls"
+                  :color-of="ballColor"
+                  :colors="matchKits"
+                  :names="{ left: match?.teams[0]?.name ?? '', right: match?.teams[1]?.name ?? '' }"
+                  :active="pickedBall"
+                  interactive
+                  @pick="pickedBall = pickedBall === $event ? null : $event"
+                />
+                <p v-if="picked" class="balls__picked">
+                  第 {{ picked.hit.set_number }} 局 第 {{ picked.hit.rally_ordinal }} 球
+                  {{ picked.kind === 'serve' ? '發球' : '殺球'
+                  }}<b v-if="picked.kmh">約 {{ picked.kmh }} km/h</b
+                  ><UiButton variant="secondary" @click="watchBall(picked)">看這一球</UiButton>
+                </p>
+                <p v-else class="balls__hint">拖曳旋轉 · 滾輪縮放 · 點一條球路</p>
+              </div>
+              <h2>球速<small>由 3D 球路預測估算</small></h2>
+              <div class="fast">
+                <div
+                  v-for="item in speeds"
+                  :key="item.side"
+                  :style="{ '--kit': `var(--${item.side})` }"
+                >
+                  <strong>{{ item.name }}</strong>
+                  <button
+                    v-for="kind in ['serve', 'spike'] as const"
+                    :key="kind"
+                    type="button"
+                    :disabled="!item[kind].top"
+                    @click="item[kind].top && watchBall(item[kind].top!)"
+                  >
+                    <span>最快{{ kind === 'serve' ? '發球' : '殺球' }}</span
+                    ><b>{{ item[kind].top?.kmh ?? '–' }}<em v-if="item[kind].top">km/h</em></b
+                    ><small v-if="item[kind].average"
+                      >平均 {{ item[kind].average }}，共 {{ item[kind].count }} 球</small
+                    >
+                  </button>
+                </div>
+              </div>
+            </section>
+            <section v-if="sources?.length" class="sources" aria-label="得分怎麼來的">
+              <h2>得分怎麼來的</h2>
               <div
-                v-for="item in speeds"
+                v-for="item in sources"
                 :key="item.side"
                 :style="{ '--kit': `var(--${item.side})` }"
               >
-                <strong>{{ item.name }}</strong>
-                <button
-                  v-for="kind in ['serve', 'spike'] as const"
-                  :key="kind"
-                  type="button"
-                  :disabled="!item[kind].top"
-                  @click="item[kind].top && watchBall(item[kind].top!)"
-                >
-                  <span>最快{{ kind === 'serve' ? '發球' : '殺球' }}</span
-                  ><b>{{ item[kind].top?.kmh ?? '–' }}<em v-if="item[kind].top">km/h</em></b
-                  ><small v-if="item[kind].average"
-                    >平均 {{ item[kind].average }}，共 {{ item[kind].count }} 球</small
+                <p>
+                  <strong>{{ item.name }}</strong
+                  ><span>{{ item.total }} 分裡，{{ item.earned }} 分是自己打下來的</span>
+                </p>
+                <div class="sources__bar">
+                  <component
+                    :is="part.show ? 'a' : 'span'"
+                    v-for="part in item.parts.filter(entry => entry.count)"
+                    :key="part.label"
+                    :href="part.show ? `/matches/${matchId}/live?show=${part.show}` : undefined"
+                    :style="{ flexGrow: part.count, '--tone': part.tone }"
+                    @click.prevent="
+                      part.show &&
+                      navigateTo({ path: `/matches/${matchId}/live`, query: { show: part.show } })
+                    "
+                    ><i /><b>{{ part.count }}</b
+                    ><small>{{ part.label }}</small></component
                   >
-                </button>
+                </div>
               </div>
-            </div>
-          </section>
-          <section v-if="sources?.length" class="sources" aria-label="得分怎麼來的">
-            <h2>得分怎麼來的</h2>
-            <div
-              v-for="item in sources"
-              :key="item.side"
-              :style="{ '--kit': `var(--${item.side})` }"
-            >
-              <p>
-                <strong>{{ item.name }}</strong
-                ><span>{{ item.total }} 分裡，{{ item.earned }} 分是自己打下來的</span>
-              </p>
-              <div class="sources__bar">
-                <component
-                  :is="part.show ? 'a' : 'span'"
-                  v-for="part in item.parts.filter(entry => entry.count)"
-                  :key="part.label"
-                  :href="part.show ? `/matches/${matchId}/live?show=${part.show}` : undefined"
-                  :style="{ flexGrow: part.count, '--tone': part.tone }"
-                  @click.prevent="
-                    part.show &&
-                    navigateTo({ path: `/matches/${matchId}/live`, query: { show: part.show } })
-                  "
-                  ><i /><b>{{ part.count }}</b
-                  ><small>{{ part.label }}</small></component
-                >
-              </div>
-            </div>
-          </section>
-        </div>
-        <ul class="compare" aria-label="兩隊比較">
-          <li v-for="(row, index) in rows" :key="row.label">
-            <em>{{ row.label }}</em>
-            <div
-              v-for="side in SIDES"
-              :key="side"
-              :class="[side, { ahead: (leadingSide(row) ?? side) === side }]"
-            >
-              <b
-                >{{ row[side] }}<small v-if="row.unit">{{ row.unit }}</small></b
-              ><span
-                ><i
-                  :style="{
-                    transform: `scaleX(${rowShare(row, side)})`,
-                    animationDelay: `${index * 40}ms`,
-                  }"
-              /></span>
-            </div>
-          </li>
-        </ul>
-
-        <template v-if="hasLeaders">
-          <h2>球員得分</h2>
-          <p v-if="known" class="stats__known">{{ known }}，其他的沒有算進來。</p>
-          <div class="leaders">
-            <ol v-for="side in SIDES" :key="side">
-              <li v-for="player in leaders?.[side] ?? []" :key="player.id">
-                <UiRow
-                  :number="player.jersey"
-                  :title="player.name"
-                  :sub="`殺球 ${player.spikes} · 發球 ${player.aces}`"
-                  :figure="player.points"
-                  :edge="`var(--${side})`"
-                  :to="{ path: `/matches/${matchId}/players`, query: { player: player.id } }"
-                />
-              </li>
-              <li v-if="!leaders?.[side].length" class="none">還沒有得分</li>
-            </ol>
+            </section>
           </div>
-        </template>
-      </div>
+          <ul class="compare" aria-label="兩隊比較">
+            <li v-for="(row, index) in rows" :key="row.label">
+              <em>{{ row.label }}</em>
+              <div
+                v-for="side in SIDES"
+                :key="side"
+                :class="[side, { ahead: (leadingSide(row) ?? side) === side }]"
+              >
+                <b
+                  >{{ row[side] }}<small v-if="row.unit">{{ row.unit }}</small></b
+                ><span
+                  ><i
+                    :style="{
+                      transform: `scaleX(${rowShare(row, side)})`,
+                      animationDelay: `${index * 40}ms`,
+                    }"
+                /></span>
+              </div>
+            </li>
+          </ul>
+
+          <template v-if="hasLeaders">
+            <h2>球員得分</h2>
+            <p v-if="known" class="stats__known">{{ known }}，其他的沒有算進來。</p>
+            <div class="leaders">
+              <ol v-for="side in SIDES" :key="side">
+                <li v-for="player in leaders?.[side] ?? []" :key="player.id">
+                  <UiRow
+                    :number="player.jersey"
+                    :title="player.name"
+                    :sub="`殺球 ${player.spikes} · 發球 ${player.aces}`"
+                    :figure="player.points"
+                    :edge="`var(--${side})`"
+                    :to="{ path: `/matches/${matchId}/players`, query: { player: player.id } }"
+                  />
+                </li>
+                <li v-if="!leaders?.[side].length" class="none">還沒有得分</li>
+              </ol>
+            </div>
+          </template>
+        </div>
+      </template>
     </template>
     <UiState
       v-else-if="error"
@@ -283,6 +307,9 @@ useKeptScroll(`${matchId.value}:stats`, page)
   max-width: 1080px;
   margin: 0 auto;
   padding: var(--s3) var(--s5) var(--s6);
+}
+.switching {
+  padding-bottom: 0;
 }
 .compare,
 .leaders ol {
@@ -588,6 +615,10 @@ useKeptScroll(`${matchId.value}:stats`, page)
 }
 /* On a phone the name stands above the bars, which would have no room beside it. */
 @media (max-width: 620px) {
+  .fast {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
   .stats__body {
     padding-inline: var(--s4);
   }

@@ -497,16 +497,26 @@ watch([list, subjectKey], () => {
   focusedId.value = null
   requestAnimationFrame(settle)
 })
+const listOpen = ref(false)
 function openPlayer(id: string) {
+  listOpen.value = false
   playerChoice.value = id
   view.value = 'players'
 }
 </script>
 
 <template>
-  <section class="players">
+  <section class="players" :class="{ browsing: listOpen }">
     <h1 class="page-heading" tabindex="-1">球員</h1>
     <template v-if="analytics">
+      <button
+        class="list-toggle"
+        type="button"
+        :aria-expanded="listOpen"
+        @click="listOpen = !listOpen"
+      >
+        {{ listOpen ? '回到球員資料' : '選擇球員' }} <ChevronRight :size="16" aria-hidden="true" />
+      </button>
       <aside class="players__list" aria-label="球員名單">
         <header>
           <UiTabs
@@ -526,7 +536,7 @@ function openPlayer(id: string) {
                   type="button"
                   :aria-pressed="view === 'teams' && team?.id === item.id"
                   :class="{ 'is-active': view === 'teams' && team?.id === item.id }"
-                  @click="((teamChoice = item.id), (view = 'teams'))"
+                  @click="((teamChoice = item.id), (view = 'teams'), (listOpen = false))"
                 >
                   {{ item.name }}<small>全隊</small>
                 </button>
@@ -593,7 +603,7 @@ function openPlayer(id: string) {
                 :figure="person.hits.length || null"
                 :active="selectedTrackKey === person.key"
                 :edge="kitOf(person.teamId)"
-                @click="personChoice = person.key"
+                @click="((personChoice = person.key), (listOpen = false))"
               />
             </section>
             <UiSkeleton v-if="peopleComing" :count="8" row="61px" />
@@ -623,6 +633,15 @@ function openPlayer(id: string) {
             :loading="!coachMatch.data.value"
           />
         </header>
+
+        <ScoutPlayer
+          v-if="view === 'players' && player && coachMatch.data.value?.match"
+          :match="coachMatch.data.value.match"
+          :analytics="analytics"
+          :player-id="player.roster_entry_id"
+          :team-id="player.team_id"
+          :set-number="setNumber"
+        />
 
         <CoachTrackIdentityEditor
           v-if="view === 'unnamed' && track"
@@ -716,6 +735,14 @@ function openPlayer(id: string) {
     />
     <!-- The frame of the page is there from the start; only what is inside is on its way. -->
     <template v-else-if="analyticsState.pending.value">
+      <button
+        class="list-toggle"
+        type="button"
+        :aria-expanded="listOpen"
+        @click="listOpen = !listOpen"
+      >
+        {{ listOpen ? '回到球員資料' : '選擇球員' }} <ChevronRight :size="16" aria-hidden="true" />
+      </button>
       <aside class="players__list"><UiSkeleton :count="12" row="53px" /></aside>
       <div class="players__detail" aria-hidden="true">
         <div class="wait__subject"><UiSkeleton :count="1" row="64px" /></div>
@@ -1035,6 +1062,54 @@ function openPlayer(id: string) {
   }
   .players__board {
     margin-top: var(--s3);
+  }
+}
+.list-toggle {
+  display: none;
+}
+@media (max-width: 760px) {
+  .players {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .list-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font: inherit;
+    color: var(--text);
+    background: var(--surface);
+    border: 0;
+    padding: 10px var(--s4);
+    min-height: 44px;
+  }
+  .players:not(.browsing):has(.players__detail) .players__list,
+  .players.browsing .players__detail {
+    display: none;
+  }
+  .players__detail {
+    min-width: 0;
+    padding-inline: 12px;
+  }
+  .subject {
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .subject__name {
+    min-width: min(180px, 65%);
+  }
+  .subject__name p {
+    font-size: var(--text-sm);
+  }
+  .subject__number {
+    font-size: var(--text-xl);
+  }
+  .players__board {
+    min-width: 0;
+  }
+  .players__video {
+    --wide: 100cqw;
   }
 }
 </style>

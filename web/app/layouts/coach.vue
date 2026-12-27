@@ -13,7 +13,7 @@ const fills = computed(
     ['/', '/control', '/matches/new'].includes(route.path) ||
     ['live', 'players', 'stats', 'replay', 'setup'].includes(page.value),
 )
-const needsWidth = computed(() => isReplay.value || page.value === 'players')
+const needsWidth = isReplay
 
 useHead({ bodyAttrs: { class: 'coach-viewport-body' } })
 
