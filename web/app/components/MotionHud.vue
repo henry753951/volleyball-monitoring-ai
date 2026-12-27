@@ -6,6 +6,7 @@ const props = defineProps<{
   panels: MotionPanel[]
   stage: boolean
   width: number
+  playerSide?: 'left' | 'right' | null
   scoreCorner?: 'left' | 'right'
   map?: boolean
   inset?: { w: number; h: number; top: number; left: number } | null
@@ -33,14 +34,19 @@ watchEffect(() => {
   const margin = Math.min(210, Math.max(105, 34 * k))
   layout.block('names', { x: 0, y: 1080 - margin, width: 1920, height: margin })
 })
+usePictureZone('data', () =>
+  [...(layout?.placed.value.values() ?? [])].map(p => {
+    const k = scale.value
+    return { x: p.x * k, y: p.y * k, width: p.width * k, height: p.height * k }
+  }),
+)
 const preferences = computed<Record<MotionPanel['kind'], Anchor[]>>(() => {
   const edge = props.scoreCorner === 'right' ? 'right' : 'left'
   const other = edge === 'left' ? 'right' : 'left'
   return {
     group: [`top-${edge}`, `bottom-${edge}`],
     ball: [`top-${other}`, `bottom-${other}`],
-    player: [`bottom-${edge}`, 'bottom'],
-    pose: [`bottom-${other}`, 'bottom'],
+    player: props.playerSide ? [`bottom-${props.playerSide}`, 'bottom'] : ['bottom'],
   }
 })
 </script>
@@ -59,7 +65,7 @@ const preferences = computed<Record<MotionPanel['kind'], Anchor[]>>(() => {
     >
       <div :data-hud="panel.kind" data-copy="text">
         <div v-for="([label, value], i) in panel.rows" :key="i" class="pair">
-          <span>{{ label }}</span
+          <span v-if="label">{{ label }}</span
           ><b>{{ value }}</b>
         </div>
       </div>
@@ -74,58 +80,37 @@ const preferences = computed<Record<MotionPanel['kind'], Anchor[]>>(() => {
   height: 1080px;
   transform-origin: top left;
   pointer-events: none;
-  font-size: 24px;
+  font-size: 22px;
   line-height: 1.3;
   font-variant-numeric: tabular-nums;
   color: white;
 }
 .hud.compact {
-  font-size: 31px;
+  font-size: 29px;
 }
 [data-hud] {
-  --tone: #83f1cd;
-  padding: 10px 18px;
-  background: linear-gradient(110deg, #0a1728f5, #0b1423de);
-  border-left: 5px solid var(--tone);
-  border-radius: 5px;
+  padding: 0.29em 0.58em;
+  background: rgb(10 15 21 / 84%);
+  border-radius: 0.23em;
   display: grid;
-  gap: 6px;
-  box-shadow: 0 3px 10px #0002;
-}
-[data-hud='ball'] {
-  --tone: #ffd672;
-  border-left: none;
-  border-right: 5px solid var(--tone);
-}
-[data-hud='pose'] {
-  --tone: #b5ceff;
-  border-left: none;
-  border-right: 5px solid var(--tone);
-}
-[data-hud='player'] {
-  --tone: #a9d8ff;
+  gap: 0.1em;
 }
 .pair {
   display: flex;
   align-items: baseline;
-  gap: 0.7em;
+  gap: 0.5em;
   justify-content: space-between;
   white-space: nowrap;
 }
 .pair span {
-  font-size: 0.86em;
-  color: var(--tone);
-  font-weight: 600;
+  color: #dee4eb;
+  font-weight: 500;
+  font-size: 0.93em;
 }
 .pair b {
   font-weight: 650;
-  letter-spacing: 0.015em;
 }
-.pair + .pair {
-  font-size: 0.88em;
-  color: #f2f6fa;
-}
-.hud:not(.compact) [data-hud='pose'] {
-  font-size: 21px;
+.hud :deep(.place.stands) {
+  transition: none;
 }
 </style>

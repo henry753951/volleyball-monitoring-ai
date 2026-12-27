@@ -219,24 +219,32 @@ function finish() {
   ended.value = true
   playing.value = waiting.value = false
 }
-const { reel, motionVisible, loadMotion, wholeCourt, pictureLayers, motionProps, pickerProps } =
-  useCoachPlayback({
-    video,
-    run: analysisId,
-    fps,
-    clipTimeUs: () => overlay.manifest.value?.frame_timing?.clip_time_us,
-    chunk: overlay.currentChunk,
-    kits: colors,
-    layers,
-    motion,
-    court: { saveData: saver.active },
-    clock,
-    touches,
-    playing,
-    ended,
-    rate,
-    finish,
-  })
+const {
+  reel,
+  showCentrePlay,
+  motionVisible,
+  loadMotion,
+  wholeCourt,
+  pictureLayers,
+  motionProps,
+  pickerProps,
+} = useCoachPlayback({
+  video,
+  run: analysisId,
+  fps,
+  clipTimeUs: () => overlay.manifest.value?.frame_timing?.clip_time_us,
+  chunk: overlay.currentChunk,
+  kits: colors,
+  layers,
+  motion,
+  court: { saveData: saver.active },
+  clock,
+  touches,
+  playing,
+  ended,
+  rate,
+  finish,
+})
 const { highlight, available, motionFrames } = reel
 let callback = 0
 function follow(element: HTMLVideoElement) {
@@ -523,7 +531,7 @@ const touchDetail = (touch: ReplayTouch) =>
             <span v-if="!shown || (waiting && !motionVisible)" class="replay__wait" role="status"
               >影片載入中</span
             >
-            <div v-else-if="ended && !motionVisible" class="replay__end">
+            <div v-else-if="ended && showCentrePlay" class="replay__end">
               <UiButton variant="secondary" size="lg" @click="play"
                 ><RotateCcw :size="20" />重播</UiButton
               >
@@ -536,7 +544,7 @@ const touchDetail = (touch: ReplayTouch) =>
               >
             </div>
             <button
-              v-else-if="!playing && !motionVisible"
+              v-else-if="!playing && showCentrePlay"
               type="button"
               class="replay__play"
               aria-label="播放"

@@ -19,6 +19,7 @@ export interface ReplayOverlayScene {
   frame: number
   /** Frames in a second. */
   fps: number
+  avoid?: readonly Area[]
   layers: ReplayLayers & {
     motion?: {
       frames: readonly MotionFrame[]
@@ -26,7 +27,6 @@ export interface ReplayOverlayScene {
       everyone: boolean
       boxes: boolean
       labels: boolean
-      teamLabels: boolean
     }
   }
   touches: readonly ReplayTouch[]
@@ -46,8 +46,7 @@ export function replayVideoLayers(
 ): ReplayOverlayScene['layers'] {
   if (!layers.on) return layers
   const picture = motion.view === 'window' ? { ...layers, map: false } : layers
-  const { trackIds, action, lift, body, groundXY, confidence } = motion
-  const labels = !!(trackIds || action || lift || body || groundXY || confidence)
+  const labels = !!(motion.action || motion.lift || motion.body || motion.info)
   if (!frames.length || !(motion.motionBoxes || labels)) return picture
   return {
     ...picture,
@@ -57,7 +56,6 @@ export function replayVideoLayers(
       everyone: motion.everyone && focus == null,
       boxes: !!motion.motionBoxes,
       labels,
-      teamLabels: !!(trackIds || action),
     },
   }
 }
@@ -69,12 +67,12 @@ function motionTracks({ layers, frame, touches }: ReplayOverlayScene) {
   if (!motion || !people?.length) return null
   const id = motionFocus(touches, frame, motion.focus)
   const primary = id != null && motionPerson(motion.frames, frame, id) ? new Set([id]) : null
-  // Only tracking IDs and action labels extend to teammates. The detailed card follows one player.
+  // Only the focused player has a detail panel.
   const players = motion.everyone ? new Set(people.map(person => person.id)) : primary
   if (primary && id != null) players?.add(id)
   return {
     boxes: motion.boxes ? players : null,
-    labels: motion.teamLabels ? players : motion.labels ? primary : null,
+    labels: motion.labels ? primary : null,
   }
 }
 
@@ -174,6 +172,7 @@ export function drawPlate(
   if (!parts.length) return
   const width = 3 + parts.reduce((sum, part) => sum + part.width + pad, pad)
   const { x, y } = place(width, height)
+  if (y < 0 || x < 0 || x + width > (context.canvas?.width ?? Infinity)) return
   context.fillStyle = '#14171ce6'
   context.fillRect(x, y, width, height)
   context.fillStyle = plate.edge
@@ -197,7 +196,7 @@ interface Area {
 /** Moves a plate up until it no longer lies on another one. */
 export function freeSpot(wanted: Area, taken: readonly Area[]): Area {
   const place = { ...wanted }
-  for (let tries = 0; tries < 4; tries += 1) {
+  for (let tries = 0; tries <= taken.length; tries += 1) {
     const hit = taken.find(
       other =>
         place.x < other.x + other.width &&
@@ -322,7 +321,21 @@ export function createReplayOverlay() {
     if (layers.actions && now) drawRing(context, scene, now)
 
     const size = clamp(Math.round(width / 70), 13, 17)
-    const taken: Area[] = []
+    const taken: Area[] = (scene.avoid ?? []).map(r => ({
+      x: r.x - 4,
+      y: r.y - 4,
+      width: r.width + 8,
+      height: r.height + 8,
+    }))
+    if (layers.map) {
+      const mapWidth = clamp(width * 0.2, 130, 220)
+      taken.push({
+        x: width - mapWidth * 1.22 - 16,
+        y: 0,
+        width: mapWidth * 1.22 + 16,
+        height: mapWidth * 0.72 + 16,
+      })
+    }
     const speed = layers.speed && speedNow(scene)
     if (speed) {
       drawPlate(
@@ -332,7 +345,10 @@ export function createReplayOverlay() {
           edge: hitColor(speed.group),
         },
         (w, h) => {
-          const place = { x: 12, y: Math.max(6, height - h - 34), width: w, height: h }
+          const place = freeSpot(
+            { x: 12, y: Math.max(6, height - h - 44), width: w, height: h },
+            taken,
+          )
           taken.push(place)
           return place
         },

@@ -210,7 +210,7 @@ describe('sharing the original picture with the motion overlay', () => {
     ).toHaveBeenCalledOnce()
     expect(original.map).toBe(true)
   })
-  it.each(['trackIds', 'action', 'lift', 'body', 'groundXY', 'confidence'] as const)(
+  it.each(['action', 'lift', 'body'] as const)(
     'keeps the other players and contact ring when the hitter has a motion label for %s',
     key => {
       const options = view({ [key]: true })
@@ -227,7 +227,7 @@ describe('sharing the original picture with the motion overlay', () => {
     expect(onlyBox.text).toContain('林')
     const all = draw(view({ motionBoxes: true, action: true, everyone: true }))
     expect(all.stroke).toHaveBeenCalledOnce()
-    expect(all.text).toEqual([])
+    expect(all.text).toEqual(['7', '黃'])
     const detailed = draw(view({ confidence: true, lift: true, everyone: true }))
     expect(detailed.text).toEqual(['7', '黃'])
     const locked = draw(view({ action: true, everyone: true }, 1))

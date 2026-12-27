@@ -66,3 +66,14 @@ When adding an overlay, check both replay surfaces and the paired programme
 with all overlays on. Include a seek during the first frame, pause at contact,
 skip the reprise, change rallies and inspect the final restored frame. A new
 camera or a pending clip must not inherit graphics from the outgoing shot.
+
+## Graphic hierarchy
+
+Use the same compact field layout across the three clients. The coach's
+optional inspector owns tracking numbers, probabilities and metric coordinate
+tables. The picture reserves space for the scoreboard, team names, court,
+inset, ball state and the selected player's action. A lower priority label
+that cannot fit is omitted. Keep exactly one typographic accent in the
+programme's impact hold. The render pass isolates the actor and ball from
+the background veil. An ordinary replay and the annotation canvas never
+request that typography.

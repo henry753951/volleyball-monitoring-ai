@@ -25,11 +25,11 @@ export function coachProfile(name: LayerProfile): CoachLayers {
       smooth: false,
       skeleton: true,
       everyone: true,
-      trackIds: true,
+      projection: true,
       phase: true,
       group: true,
-      ballXYZ: true,
-      confidence: true,
+      ballHeight: true,
+      lift: true,
       action: true,
     })
     Object.assign(layers, { lines: true, names: false, actions: false, speed: false })
@@ -58,6 +58,8 @@ export function coachMotion(raw: Partial<MotionOptions>): MotionOptions {
       ? Math.max(-180, Math.min(180, raw.angle))
       : 0
   if (motion.info) Object.assign(motion, motionDetailSettings(motion, 'coach'))
+  motion.ballHeight = !!(motion.ballHeight || motion.ballXYZ)
+  motion.trackIds = motion.groundXY = motion.ballXYZ = motion.joints3d = motion.confidence = false
   motion.autoHighlight = false
   return motion
 }

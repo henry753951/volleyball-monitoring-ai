@@ -4,7 +4,7 @@ import type { BallPlace } from '../../utils/stageBallRoute'
 import { matchBall } from './ball'
 import { createShadows } from './shadow'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
-import { createHalo } from './halo'
+import { createHalo, impactTitle } from './halo'
 import { stableCourt } from './stableCourt'
 import { solveLens, fromFilm, place, register, type Take, type Lens } from './lens'
 import * as T from 'three'
@@ -84,7 +84,7 @@ function cinema(view: View) {
   const actor = createAthlete('#009d77')
   const { orb } = view
   const shade = createShadows(1)
-  const halo = createHalo(actor.mesh)
+  const halo = createHalo(actor.mesh, orb.mesh)
   const { cameraAt, camera, draw, project, scene } = view
   scene.add(actor.group, shade.mesh)
   let jersey = ''
@@ -97,6 +97,7 @@ function cinema(view: View) {
     index: number,
     edit?: Edit | null,
     take?: Take,
+    title?: ReturnType<typeof impactTitle>,
   ) => {
     const next = input.jersey?.match(/^\d{1,2}$/)?.[0] ?? ''
     if (next !== jersey) {
@@ -179,9 +180,12 @@ function cinema(view: View) {
         })
       }
     view.team.draw(others, media.frames, index, [])
+    const torso = title
+      ? aim.clone().add(actor.group.position).sub(world(ground)).project(camera)
+      : undefined
     if (
       !draw(ctx, w, h, Math.min(1, 1440 / w, 900 / h), () =>
-        halo.draw(view.renderer, camera, move?.edge ?? 0),
+        halo.draw(view.renderer, camera, move?.edge ?? 0, title, torso),
       )
     )
       return false
@@ -359,12 +363,17 @@ export function canOrbit(
 }
 
 interface Playback {
+  programme?: boolean
   chunk?: AnalysisFrameChunk | null
   media: MotionMedia
   index: number
   edit?: Edit | null
   video: HTMLVideoElement | null
-  hit?: Contact & { person?: { jersey: string | null } | null; side?: 'left' | 'right' | null }
+  hit?: Contact & {
+    label?: string
+    person?: { jersey: string | null } | null
+    side?: 'left' | 'right' | null
+  }
   kits?: { left: string; right: string }
   color: string
   mode: { angle: number; zoom: boolean; skeleton: boolean; projection: boolean; smooth: boolean }
@@ -450,7 +459,8 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
   ctx.save()
   try {
     ctx.globalAlpha = move?.blend ?? 1
-    return !!closeUp()?.(ctx, w, h, input, media, index, edit, take) || !!edit
+    const title = impactTitle(options.programme, hit, edit?.impact)
+    return !!closeUp()?.(ctx, w, h, input, media, index, edit, take, title) || !!edit
   } catch {
     main = null
     return !!edit

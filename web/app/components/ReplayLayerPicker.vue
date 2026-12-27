@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import {
   motionSwitches,
   allowsMotionOption,
@@ -8,6 +9,7 @@ import {
 import { showsOriginalView } from '~/utils/motionLayers'
 import { Check, ChevronDown, Layers, Save } from 'lucide-vue-next'
 import { useLocalStorage, useTimeoutFn } from '@vueuse/core'
+import type { CoachFrameData } from '~/composables/useCoachPlayback'
 import type { ReplayLayers } from '~/composables/useReplayLayers'
 import type { MotionOptions } from '~/utils/motionLayers'
 import {
@@ -27,13 +29,19 @@ const props = defineProps<{
   replaying?: boolean
   hasMotion?: boolean
   repriseNote?: string
+  technical?: CoachFrameData
 }>()
 const motion = defineModel<MotionOptions>('motion', { required: true })
-const emit = defineEmits<{ apply: [value: ReplayLayers] }>()
+const emit = defineEmits<{ apply: [value: ReplayLayers]; inspect: [open: boolean] }>()
 const open = ref(false)
 const after = { off: '不重播', slow: '放大慢動作', orbit: '3D 環繞' } as const
 const groups = ['比賽', '球員', '數據', '分割'] as const
 const tab = ref<(typeof groups)[number]>('比賽')
+const inspecting = ref(false)
+watch([open, tab, () => props.replaying], () => {
+  inspecting.value = false
+})
+watch(inspecting, value => emit('inspect', value))
 const saved = useLocalStorage('volley-coach-profile-v1', '', { initOnMounted: true })
 const custom = computed(() => {
   try {
@@ -293,14 +301,85 @@ function usable(key: MotionSwitch) {
           </button>
         </div>
       </template>
-      <p v-if="!original && tab !== '數據'">
-        灰色項目暫停顯示，切回實拍會恢復。{{
-          view === 'figure' ? '骨架與地面投影可在球員特寫中查看。' : ''
-        }}
+      <div v-if="tab === '數據'" class="technical">
+        <button
+          type="button"
+          :aria-expanded="inspecting"
+          :disabled="!available"
+          @click="inspecting = !inspecting"
+        >
+          <ChevronDown :size="15" :style="{ transform: inspecting ? 'rotate(180deg)' : '' }" />
+          技術資料
+          <span v-if="inspecting && technical"
+            >{{ technical.player }} · 影格 {{ technical.index }}</span
+          >
+        </button>
+        <div v-if="inspecting && technical" class="measurements">
+          <table aria-label="場地座標，公尺">
+            <thead>
+              <tr>
+                <th scope="col">位置（公尺）</th>
+                <th scope="col">長向 X</th>
+                <th scope="col">寬向 Y</th>
+                <th scope="col">高度 Z</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">球員投影</th>
+                <td v-for="(n, i) in technical.ground" :key="i">{{ n }}</td>
+              </tr>
+              <tr>
+                <th scope="row">球（Mono）</th>
+                <td v-for="(n, i) in technical.ball" :key="i">{{ n }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <table aria-label="關節高度，公尺">
+            <thead>
+              <tr>
+                <th scope="col">高度（公尺）</th>
+                <th scope="col">左</th>
+                <th scope="col">右</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">手腕</th>
+                <td v-for="(n, i) in technical.wrists" :key="i">{{ n }}</td>
+              </tr>
+              <tr>
+                <th scope="row">腳踝</th>
+                <td v-for="(n, i) in technical.ankles" :key="i">{{ n }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <table aria-label="球員追蹤和動作">
+            <tbody>
+              <tr>
+                <th scope="row">追蹤編號</th>
+                <td>{{ technical.track ?? '—' }}</td>
+              </tr>
+              <tr>
+                <th scope="row">來源編號</th>
+                <td>{{ technical.source ?? '—' }}</td>
+              </tr>
+              <tr>
+                <th scope="row">動作機率</th>
+                <td>{{ technical.action }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p v-else-if="inspecting && hasMotion !== false">
+          {{ hasMotion ? '這一幀沒有動作資料' : '尚未收到動作資料' }}
+        </p>
+      </div>
+      <p v-else-if="view === 'figure' && !configured.closeView && tab === '球員'">
+        切到球員特寫可看骨架與地面投影。
       </p>
       <p v-else-if="view === 'window' && tab === '比賽'">同步小窗已取代小球場。</p>
-      <p v-else-if="tab === '數據'">球座標來自 Mono，球階段與動作來自逐幀模型。</p>
-      <p v-else-if="tab === '分割'">首次開啟時載入逐幀遮罩。</p>
+      <p v-else-if="tab === '分割' && original">首次開啟時載入逐幀遮罩。</p>
     </section>
   </div>
 </template>
@@ -579,6 +658,54 @@ button:disabled {
   }
   .layer-picker .tools label {
     flex-basis: 100%;
+  }
+}
+.technical {
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.technical button {
+  color: var(--text);
+  padding-inline: 6px;
+  max-width: 100%;
+}
+.technical button span {
+  color: var(--text-2);
+  font-size: 13px;
+  margin-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.measurements {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  gap: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.measurements table {
+  border-collapse: collapse;
+  background: #ffffff08;
+}
+.measurements td,
+.measurements th {
+  text-align: right;
+  padding: 5px 6px;
+}
+.measurements th {
+  color: var(--text-2);
+  font-weight: 500;
+}
+.measurements th:first-child {
+  text-align: left;
+}
+.measurements tr + tr,
+.measurements thead + tbody {
+  border-top: 1px solid var(--line);
+}
+@container (max-width: 720px) {
+  .measurements {
+    grid-template-columns: 1fr;
   }
 }
 @media (pointer: coarse) {

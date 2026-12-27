@@ -320,7 +320,7 @@ function draw() {
   const { width, height } = pixels.value
   context.setTransform(width / STAGE_WIDTH, 0, 0, height / STAGE_HEIGHT, 0, 0)
   const rect = coverRect(video.videoWidth, video.videoHeight)
-  const taken: Parameters<typeof drawTag>[4] = []
+  const taken: Parameters<typeof drawTag>[4] = stage.taken()
   if (showLines.value)
     drawFoundCourt(
       context,
@@ -481,6 +481,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
   <MotionLayer
     v-if="motionActive && wanted"
     scope="stage"
+    :announcing="!!(call && showCalls)"
     :run-id="runId"
     :video="video"
     :frame="motionFrame"

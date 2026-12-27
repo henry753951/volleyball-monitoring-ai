@@ -1,6 +1,5 @@
 import type { Segments, Polygons } from '../../composables/useMotionMedia'
 import {
-  motionLabels,
   motionSegments,
   type MotionPerson,
   type MotionMedia,
@@ -32,8 +31,6 @@ export function drawAnnotations(
     scale,
     dx,
     dy,
-    w,
-    h,
     ratio,
     m,
     idx,
@@ -43,14 +40,10 @@ export function drawAnnotations(
     scope,
     seg,
     focus,
-    hasPanels,
-    inset,
   }: {
     scale: number
     dx: number
     dy: number
-    w: number
-    h: number
     ratio: number
     m: MotionMedia
     idx: number
@@ -60,8 +53,6 @@ export function drawAnnotations(
     scope: MotionScope
     seg?: Segments | null
     focus?: number | null
-    hasPanels: boolean
-    inset: { left: number; top: number; w: number; h: number } | null
   },
 ) {
   ctx.save()
@@ -92,7 +83,6 @@ export function drawAnnotations(
     if (masks.net) polygon(seg.net, '#a5cfff35', true)
     if (masks.ball) polygon(seg.ball, '#ffe186', false)
   }
-  const labels: { lines: string[]; color: string; x: number; top: number; bottom: number }[] = []
   function person(person: MotionPerson) {
     const selected = person.sourceId === p?.sourceId
     const color = selected ? '#ffe58d' : '#7fffe1'
@@ -104,37 +94,11 @@ export function drawAnnotations(
       } else polygon(seg.people[person.sourceId], color + '52', true)
       polygon(seg.people[person.sourceId], color, false)
     }
-    {
+    if (o.motionBoxes) {
       const [l = 0, t = 0, r = 0, b = 0] = person.box
-      if (o.motionBoxes) {
-        ctx.strokeStyle = color
-        ctx.lineWidth = unit
-        ctx.strokeRect(l, t, r - l, b - t)
-      }
-      // The focus has a dedicated card. Use compact identities for the rest
-      // of the team instead of multiplying five rows of text by twelve.
-      const lines =
-        o.everyone && o.view === 'video'
-          ? motionLabels(person, {
-              ...o,
-              body: false,
-              lift: false,
-              groundXY: false,
-              confidence: false,
-              action: !selected && o.action && w / ratio > 950,
-            }).slice(0, 2)
-          : []
-      if (lines.length) {
-        const label = {
-          lines,
-          color,
-          x: dx + ((l + r) * scale) / 2,
-          top: dy + t * scale,
-          bottom: dy + b * scale,
-        }
-        if (selected) labels.unshift(label)
-        else labels.push(label)
-      }
+      ctx.strokeStyle = color
+      ctx.lineWidth = unit
+      ctx.strokeRect(l, t, r - l, b - t)
     }
     if (o.skeleton) {
       ctx.lineWidth = unit * 1.45
@@ -172,81 +136,5 @@ export function drawAnnotations(
     const smooth = o.smooth && (o.skeleton || o.projection || o.motionBoxes || o.groundXY || o.lift)
     for (const other of fr.people) person(smooth ? stablePose(m.frames, idx, other) : other)
   } else if (p) person(p)
-  ctx.restore()
-  if (!labels.length) return
-  // Labels stay the same size when the camera follows a player. Place the
-  // focused player first, moving crowded neighbours to a free row.
-  ctx.save()
-  const font = Math.max(11 * ratio, w / 95)
-  const row = Math.ceil(font * 1.3)
-  const gap = Math.ceil(font * 0.32)
-  ctx.font = '600 ' + font + 'px system-ui, sans-serif'
-  ctx.textBaseline = 'middle'
-  const taken: { left: number; right: number; top: number; bottom: number }[] = []
-  const limit = hasPanels ? h * 0.75 : h
-  if (inset) {
-    const { left, top, w: mw, h: mh } = inset
-    taken.push({
-      left: left * ratio,
-      top: top * ratio,
-      right: (left + mw) * ratio,
-      bottom: (top + mh) * ratio,
-    })
-  }
-  for (const label of labels) {
-    const width =
-      Math.ceil(Math.max(...label.lines.map(line => ctx.measureText(line).width))) + gap * 2
-    const height = label.lines.length * row + gap
-    const center = Math.max(gap, Math.min(w - width - gap, label.x - width / 2))
-    if (width + 2 * gap > w || label.bottom < 0 || label.top > h) continue
-    const above = label.top - height - gap
-    const below = label.bottom + gap
-    const side = Math.max(gap, Math.min(limit - height, label.top))
-    const candidates: [number, number][] = [
-      [center, above],
-      [center, below],
-      [center, above - height - gap],
-      [center, below + height + gap],
-      [center, above - 2 * (height + gap)],
-      [label.x + row * 2, side],
-      [label.x - row * 2 - width, side],
-      [center, gap],
-    ]
-    const place = candidates.find(
-      ([x, y]) =>
-        x >= gap &&
-        x + width <= w - gap &&
-        y >= (hasPanels ? h * 0.23 : gap) &&
-        y + height <= limit &&
-        !taken.some(
-          r =>
-            r.right + gap > x &&
-            r.left < x + width + gap &&
-            r.bottom + gap > y &&
-            r.top < y + height + gap,
-        ),
-    )
-    if (!place) continue
-    const [left, top] = place
-    taken.push({ left, right: left + width, top, bottom: top + height })
-    const anchor = top >= label.bottom ? label.bottom : label.top
-    ctx.beginPath()
-    ctx.moveTo(label.x, anchor)
-    ctx.lineTo(
-      Math.max(left, Math.min(label.x, left + width)),
-      Math.max(top, Math.min(anchor, top + height)),
-    )
-    ctx.strokeStyle = label.color
-    ctx.lineWidth = Math.max(1, ratio)
-    ctx.stroke()
-    ctx.fillStyle = '#071923e8'
-    ctx.beginPath()
-    ctx.roundRect(left, top, width, height, gap)
-    ctx.fill()
-    ctx.fillStyle = label.color
-    label.lines.forEach((line, i) =>
-      ctx.fillText(line, left + gap, top + gap / 2 + (i + 0.5) * row),
-    )
-  }
   ctx.restore()
 }

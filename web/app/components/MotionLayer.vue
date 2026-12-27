@@ -38,11 +38,13 @@ const props = defineProps<{
   focus?: number | null
   color?: string
   kits?: { left: string; right: string }
+  announcing?: boolean
   scoreCorner?: 'left' | 'right'
   highlight?: Edit | null
   cameraShot?: Edit | null
   timeline?: readonly string[] | null
   chunk?: AnalysisFrameChunk | null
+  inspect?: boolean
   forCourt?: boolean
   showBall?: boolean
 }>()
@@ -57,7 +59,8 @@ const enabled = computed(() => motionEnabled(opts.value) || !!props.highlight ||
 const preload = computed(
   () =>
     props.scope !== 'annotation' &&
-    ((props.scope === 'coach' && !!opts.value.reprise && opts.value.reprise !== 'off') ||
+    ((props.scope === 'coach' && !!props.inspect) ||
+      (props.scope === 'coach' && !!opts.value.reprise && opts.value.reprise !== 'off') ||
       (((props.scope === 'stage' && opts.value.autoHighlight) || props.forCourt) &&
         !dataSaverActive.value)),
 )
@@ -83,9 +86,14 @@ const { media: segments, status: segmentStatus } = useMotionMedia<SegmentMedia>(
       : null,
   true,
 )
+usePictureZone('inset', () => {
+  const b = mini.box.value
+  return floating.value && media.value ? [{ x: b.left, y: b.top, width: b.w, height: b.h }] : []
+})
 watch(media, m => emit('ready', m?.frames ?? []))
 const info = ref('')
 const panels = shallowRef<MotionPanel[]>([])
+const playerSide = ref<'left' | 'right' | null>()
 const insetReady = ref(false)
 const canOrbit = shallowRef<typeof import('~/lib/twin/renderer').canOrbit>()
 const reduced = usePreferredReducedMotion()
@@ -176,7 +184,9 @@ function paint() {
   const tone = props.color ?? '#29b18c'
   const seg = segments.value?.sha256 === m.sha256 ? segments.value.frames[idx] : null
   if (!props.highlight) {
-    const jersey = props.hits.find(q => q.trackId === id && q.person?.jersey)?.person?.jersey
+    const contact = props.hits.find(q => q.trackId === id)
+    playerSide.value = contact?.side
+    const jersey = contact?.person?.jersey
     panels.value = motionPanels(fr, p, o, props.showBall !== false, jersey)
   }
   const orbit = !!o.autoOrbit && reduced.value !== 'reduce'
@@ -255,6 +265,7 @@ function paint() {
         video: props.video,
         mode: !edit && orbit ? { ...o, angle: o.angle + 48 * Math.sin(time * 0.52) } : o,
         ball: props.showBall !== false,
+        programme: props.scope === 'stage',
         reduced: reduced.value === 'reduce',
         imageBall: videoBall(props.chunk, idx),
         destination: edit ? destination(edit) : undefined,
@@ -317,8 +328,6 @@ function paint() {
       scale,
       dx,
       dy,
-      w,
-      h,
       ratio,
       m,
       idx,
@@ -328,8 +337,6 @@ function paint() {
       scope: props.scope,
       seg,
       focus: props.focus,
-      hasPanels: !!panels.value.length,
-      inset: insetReady.value ? mini.box.value : null,
     })
 }
 useEventListener(() => props.video, ['loadeddata', 'seeked'], paint)
@@ -383,7 +390,8 @@ watch(
     />
     <MotionHud
       v-if="!highlight && !cameraShot && panels.length"
-      :panels="panels"
+      :panels="announcing ? panels.filter(p => p.kind !== 'group') : panels"
+      :player-side="playerSide"
       :stage="scope === 'stage'"
       :score-corner="scoreCorner"
       :width="size.width.value"

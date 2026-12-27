@@ -231,6 +231,7 @@ export function drawBox(context: CanvasRenderingContext2D, box: StageBox, color:
 const TAG_HEIGHT = 36
 const TAG_STEP = TAG_HEIGHT + 3
 interface Area {
+  height?: number
   x: number
   y: number
   width: number
@@ -238,12 +239,13 @@ interface Area {
 /** Moves a tag up until it no longer lies on another one. */
 export function freePlace(wanted: Area, taken: readonly Area[]): Area {
   const place = { ...wanted }
-  for (let tries = 0; tries < 4; tries += 1) {
+  for (let tries = 0; tries <= taken.length; tries += 1) {
     const hit = taken.find(
       other =>
         place.x < other.x + other.width &&
         other.x < place.x + place.width &&
-        Math.abs(place.y - other.y) < TAG_STEP,
+        place.y < other.y + (other.height ?? TAG_STEP) &&
+        other.y < place.y + TAG_STEP,
     )
     if (!hit) return place
     place.y = hit.y - TAG_STEP
@@ -292,6 +294,7 @@ export function drawTag(
     },
     taken,
   )
+  if (place.y < 0) return
   taken.push(place)
   const { x, y } = place
   context.fillStyle = color

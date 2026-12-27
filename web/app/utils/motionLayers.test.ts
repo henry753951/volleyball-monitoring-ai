@@ -6,7 +6,6 @@ import {
   motionPerson,
   motionFocus,
   motionPanels,
-  motionLabels,
   motionSegments,
   needsSegments,
   smoothedPerson,
@@ -91,55 +90,33 @@ describe('optional motion layers', () => {
       })
     }
   })
-  it('keeps provider IDs distinct, preserves off-court values and separates confidence from labels', () => {
-    const p = {
-      ...person(0, 14, -1.2),
-      action: 'digging',
-      detail: 'serve reception',
-      skill: 'receiving',
-      prob: 0.923,
-    }
-    expect(motionLabels(p, motionDefaults)).toEqual([])
-    expect(motionLabels(p, { ...motionDefaults, trackIds: true })).toEqual(['T0 / M14'])
-    expect(motionLabels({ ...p, id: null }, { ...motionDefaults, trackIds: true })).toEqual([
-      'T— / M14',
-    ])
-    expect(motionLabels(p, { ...motionDefaults, action: true })).toEqual(['接救球 / 接發球 / 接球'])
-    expect(motionLabels(p, { ...motionDefaults, confidence: true })).toEqual(['動作 92%'])
-    expect(motionLabels(p, { ...motionDefaults, body: true })).toEqual(['姿態 站立'])
-    expect(motionLabels(p, { ...motionDefaults, lift: true })).toEqual(['離地 0 cm'])
-    expect(motionLabels(p, { ...motionDefaults, groundXY: true })).toEqual(['XY -1.20, 1.00 m'])
-    expect(
-      motionLabels(
-        { ...p, ground: null, height: null },
-        { ...motionDefaults, groundXY: true, lift: true },
-      ),
-    ).toEqual(['離地 —', 'XY —'])
-  })
-  it('distinguishes the Mono coordinates, predicted ball phase and focused joint heights', () => {
-    const p = { ...person(0, 1), xyz: Array.from({ length: 17 }, (_, i) => [5, 6, i / 10]) }
-    const fr = { ...frame(p), group: 'left set', phase: 'spike', ball: [3, 2, 1] }
+  it('keeps raw diagnostics off the picture and suppresses duplicate or empty observations', () => {
+    const p = { ...person(0, 1), action: 'spiking', detail: 'spike', height: 0.52, body: 'jumping' }
+    const fr = { ...frame(p), group: 'right spike', phase: 'spike', ball: [2, 6, 2.67] }
     expect(motionPanels(fr, p, motionDefaults, true)).toEqual([])
-    expect(motionPanels(fr, p, { ...motionDefaults, group: true }, true)).toEqual([
-      { kind: 'group', rows: [['團隊預測', '左隊舉球']] },
-    ])
-    const all = motionPanels(
-      fr,
-      p,
-      { ...motionPresets.技術, trackIds: true, ballXYZ: true, joints3d: true },
-      true,
-      '8',
-    )
-    expect(all.map(item => item.kind)).toEqual(['group', 'ball', 'player', 'pose'])
-    expect(all[1]?.rows[0]).toEqual(['球階段', '扣球'])
-    expect(all[1]?.rows[1]?.[0]).toBe('Mono XYZ')
-    expect(all[2]?.rows[0]).toEqual(['追蹤', 'T0 / M1'])
-    expect(all[2]?.rows[1]?.[0]).toBe('#8')
-    expect(all[3]?.rows).toHaveLength(4)
-    expect(motionPanels(fr, p, motionPresets.技術, false)[1]?.rows).toHaveLength(1)
     expect(
-      motionPanels(frame(), null, { ...motionDefaults, joints3d: true }, true)[0]?.rows,
-    ).toEqual([['3D 骨架', '—']])
+      motionPanels(
+        fr,
+        p,
+        {
+          ...motionPresets.技術,
+          joints3d: true,
+          trackIds: true,
+          ballXYZ: true,
+          groundXY: true,
+          confidence: true,
+        },
+        true,
+      ),
+    ).toEqual([
+      { kind: 'group', rows: [['', '右隊扣球']] },
+      { kind: 'ball', rows: [['球高', '2.7 m']] },
+      { kind: 'player', rows: [['離地', '52 cm']] },
+    ])
+    expect(motionPanels(frame(), null, motionPresets.技術, true)).toEqual([])
+    expect(motionPanels(fr, p, { ...motionDefaults, action: true }, false, '8')).toEqual([
+      { kind: 'player', rows: [['#8', '扣球']] },
+    ])
   })
   it('preserves track zero and a selected highlight over a nearer touch', () => {
     const hits = [

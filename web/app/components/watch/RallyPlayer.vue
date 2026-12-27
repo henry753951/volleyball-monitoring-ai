@@ -130,25 +130,33 @@ function finish() {
   limited = false
   emit('ended')
 }
-const { reel, motionVisible, loadMotion, wholeCourt, pictureLayers, motionProps, pickerProps } =
-  useCoachPlayback({
-    video,
-    run: analysisId,
-    fps,
-    clipTimeUs: () => frames.manifest.value?.frame_timing?.clip_time_us,
-    chunk: frames.currentChunk,
-    kits: colors,
-    layers,
-    motion,
-    focus: () => (props.focus ? named.value.keys().next().value : null),
-    singleTouch: () => !!props.until,
-    clock,
-    touches,
-    playing,
-    ended,
-    rate,
-    finish,
-  })
+const {
+  reel,
+  showCentrePlay,
+  motionVisible,
+  loadMotion,
+  wholeCourt,
+  pictureLayers,
+  motionProps,
+  pickerProps,
+} = useCoachPlayback({
+  video,
+  run: analysisId,
+  fps,
+  clipTimeUs: () => frames.manifest.value?.frame_timing?.clip_time_us,
+  chunk: frames.currentChunk,
+  kits: colors,
+  layers,
+  motion,
+  focus: () => (props.focus ? named.value.keys().next().value : null),
+  singleTouch: () => !!props.until,
+  clock,
+  touches,
+  playing,
+  ended,
+  rate,
+  finish,
+})
 const { highlight, available } = reel
 let callback = 0
 function follow(element: HTMLVideoElement) {
@@ -332,7 +340,7 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
         影片載入中
       </p>
       <button
-        v-else-if="!playing && !motionVisible"
+        v-else-if="!playing && showCentrePlay"
         type="button"
         class="player__play"
         :aria-label="ended ? '重播' : '播放'"

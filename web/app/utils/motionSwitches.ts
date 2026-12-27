@@ -7,20 +7,16 @@ import {
 export const motionSwitches = {
   球員: [
     ['motionBoxes', '逐幀人物框'],
-    ['trackIds', '追蹤編號'],
     ['skeleton', '骨架'],
     ['projection', '地面投影'],
     ['action', '個人動作'],
-    ['confidence', '動作信心值'],
     ['body', '身體姿態'],
     ['lift', '離地高度'],
   ],
   數據: [
-    ['group', '團隊活動'],
-    ['phase', '球階段'],
-    ['groundXY', '球員場地座標'],
-    ['joints3d', '3D 關節座標'],
-    ['ballXYZ', 'Mono 球座標'],
+    ['group', '兩隊動作'],
+    ['phase', '球況'],
+    ['ballHeight', '球高'],
   ],
   分割: [
     ['masks', '球員輪廓'],
@@ -68,7 +64,7 @@ export function motionDetailSettings(o: MotionOptions, scope: MotionScope) {
           confidence: true,
           lift: true,
           body: true,
-          ballXYZ: true,
+          ballHeight: true,
         }
       : {}),
   }
