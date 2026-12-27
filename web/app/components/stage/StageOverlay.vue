@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { replayTouches } from '~/utils/replayTouches'
-import { motionEnabled, type MotionFrame } from '~/utils/motionLayers'
+import { motionEnabled, showsOriginalView, type MotionFrame } from '~/utils/motionLayers'
 import { pickRallyHighlight } from '~/utils/rallyHighlight'
 import type { StageCloseUp, StageHit } from '~/utils/stageCloseUp'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
@@ -53,7 +53,7 @@ const props = defineProps<{
   reelTrack?: number | null
   highlight?: StageCloseUp | null
 }>()
-const emit = defineEmits<{ candidate: [hit: StageHit | null] }>()
+const emit = defineEmits<{ candidate: [hit: StageHit | null]; orbitReady: [value: boolean] }>()
 
 const BIG = new Set(['發球', '殺球', '攔網'])
 /** How long a label stays at the place of the hit. */
@@ -221,9 +221,11 @@ const call = shallowRef<Call | null>(null)
 const speed = shallowRef<Speed | null>(null)
 const showingTwin = computed(
   () =>
-    !!props.highlight ||
-    (frames.value.length > 0 &&
-      (motionSettings.value.view === 'figure' || motionSettings.value.view === 'split')),
+    !showsOriginalView(
+      motionSettings.value.view,
+      motionActive.value && frames.value.length > 0,
+      !!props.highlight,
+    ),
 )
 const showCalls = computed(() => !props.over && !showingTwin.value)
 useStageGate().busy(() => (call.value !== null || speed.value !== null) && showCalls.value)
@@ -309,7 +311,7 @@ function draw() {
   if (frame < 0 || !size || !video) return clear(context)
   block.value = Math.floor(frame / size) * size
   clear(context)
-  if (props.highlight) {
+  if (showingTwin.value) {
     called = count.value
     call.value = speed.value = null
     return
@@ -437,7 +439,7 @@ watch(() => props.video, follow, { immediate: true, flush: 'post' })
 watch(
   [
     motionActive,
-    () => !!props.highlight,
+    showingTwin,
     data.manifest,
     showBoxes,
     showTrail,
@@ -482,6 +484,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :run-id="runId"
     :video="video"
     :frame="motionFrame"
+    :timeline="data.manifest.value?.frame_timing?.clip_time_us"
     :hits="motionHits"
     :score-corner="corner === 'right' ? 'right' : 'left'"
     :kits="
@@ -492,42 +495,36 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :focus="only?.trackId"
     :show-ball="layers.ball"
     :chunk="data.currentChunk.value"
-    :highlight="auto ? (highlight ?? null) : null"
+    :highlight="auto && !highlight?.slow ? (highlight ?? null) : null"
+    :camera-shot="auto && highlight?.slow ? highlight : null"
+    @orbit-ready="emit('orbitReady', $event)"
     @ready="frames = $event"
   />
-  <Transition name="call"
-    ><StageCall v-if="call && layers.on && showCalls" v-bind="call" :key="call.id"
-  /></Transition>
-  <Transition name="call"
-    ><StagePlace
-      v-if="speed && layers.on && showCalls"
-      :key="speed.id"
-      :places="speedPlaces"
-      :order="4"
-      :smallest="0.52"
-      ><StageSpeed v-bind="speed" /></StagePlace
-  ></Transition>
-  <Transition name="model"
-    ><StagePlace
-      v-if="showCourt && replay && !showingTwin"
-      :places="courtPlaces"
-      :order="3"
-      :smallest="0.52"
-      ><StageMiniCourt
-        :replay="replay"
-        :clock="clock"
-        :colors="colors"
-        :turned="leftIsAway"
-        :class="layers.courtSize" /></StagePlace
-  ></Transition>
+  <!-- Remove the whole transition group on a camera cut, including any leaving callouts. -->
+  <template v-if="!showingTwin">
+    <Transition name="call"
+      ><StageCall v-if="call && layers.on && showCalls" v-bind="call" :key="call.id"
+    /></Transition>
+    <Transition name="call"
+      ><StagePlace
+        v-if="speed && layers.on && showCalls"
+        :key="speed.id"
+        :places="speedPlaces"
+        :order="4"
+        :smallest="0.52"
+        ><StageSpeed v-bind="speed" /></StagePlace
+    ></Transition>
+    <Transition name="model"
+      ><StagePlace v-if="showCourt && replay" :places="courtPlaces" :order="3" :smallest="0.52"
+        ><StageMiniCourt
+          :replay="replay"
+          :clock="clock"
+          :colors="colors"
+          :turned="leftIsAway"
+          :class="layers.courtSize" /></StagePlace
+    ></Transition>
+  </template>
 </template>
-
-<style>
-/* The programme's score, side names and player caption sit above the active curtain. */
-.stage:has(canvas[data-stage-highlight]) > .above {
-  visibility: hidden;
-}
-</style>
 
 <style scoped>
 .overlay {

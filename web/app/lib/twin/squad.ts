@@ -4,14 +4,15 @@ import { createAthlete } from './rig'
 import { print } from './figure'
 import { matte } from './finish'
 import { createShadows } from './shadow'
-import type { MotionFrame } from '../../utils/motionLayers'
+import type { MotionFrame, MotionPerson } from '../../utils/motionLayers'
 
 export interface Player {
   x: number
   y: number
   color: string
   active?: boolean
-  trackId: number
+  trackId: number | null
+  observed?: MotionPerson
   jersey?: string | null
 }
 
@@ -135,9 +136,15 @@ export function squad() {
         playersOnCourt.push(figure)
         group.add(figure.group)
       }
-      const hit = hits.find(t => t.trackId === p.trackId && Math.abs(t.frame - at) < 25)
+      const hit =
+        p.trackId == null
+          ? undefined
+          : hits.find(t => t.trackId === p.trackId && Math.abs(t.frame - at) < 25)
       const number =
-        p.jersey ?? hits.find(t => t.trackId === p.trackId && t.person?.jersey)?.person?.jersey
+        p.trackId == null
+          ? undefined
+          : (p.jersey ??
+            hits.find(t => t.trackId === p.trackId && t.person?.jersey)?.person?.jersey)
       const { geometry, material } = outfit(rig, p.color, number)
       figure.mesh.geometry = geometry
       figure.mesh.material = material
@@ -147,7 +154,7 @@ export function squad() {
       // Only the authoritative court track translates the player. The pose
       // contributes offsets relative to its own ground point, just as in close-up.
       figure.group.position.set(x, 0, z)
-      const raw = people?.find(q => q.id === p.trackId)
+      const raw = p.observed ?? people?.find(q => q.id === p.trackId)
       const pose =
         raw?.xyz && raw.xyz.length >= 17 && raw.ground ? alignedPose(frames, at, raw, hit) : null
       if (pose?.xyz && pose.ground) figure.pose(pose.xyz, pose.ground)

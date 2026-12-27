@@ -1,8 +1,17 @@
 import { ANALYSIS_PLAYER_FLAG, type AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import type { ReplayLayers } from '~/composables/useReplayLayers'
 import { hitColor } from './hitColors'
+import { motionFocus, motionPerson, type MotionFrame, type MotionOptions } from './motionLayers'
 import type { CourtSide, ReplayPerson, ReplayTouch } from './replayTouches'
-import { boxesAt, drawBox, drawTrail, steadyBoxes, trailAt, type StageBox } from './stageOverlay'
+import {
+  boxesAt,
+  drawBox,
+  drawFoundCourt,
+  drawTrail,
+  steadyBoxes,
+  trailAt,
+  type StageBox,
+} from './stageOverlay'
 
 /** The AI layers over the coach's replay: the drawing of the big screen, made for a small one. */
 export interface ReplayOverlayScene {
@@ -10,13 +19,63 @@ export interface ReplayOverlayScene {
   frame: number
   /** Frames in a second. */
   fps: number
-  layers: ReplayLayers
+  layers: ReplayLayers & {
+    motion?: {
+      frames: readonly MotionFrame[]
+      focus?: number | null
+      everyone: boolean
+      boxes: boolean
+      labels: boolean
+      teamLabels: boolean
+    }
+  }
   touches: readonly ReplayTouch[]
   sides: ReadonlyMap<number, CourtSide>
   named: ReadonlyMap<number, ReplayPerson>
   colors: Record<CourtSide, string>
   width: number
   height: number
+}
+
+/** Derive drawing options only. The saved switches must survive a change of view. */
+export function replayVideoLayers(
+  layers: ReplayLayers,
+  motion: MotionOptions,
+  frames: readonly MotionFrame[],
+  focus?: number | null,
+): ReplayOverlayScene['layers'] {
+  if (!layers.on) return layers
+  const picture = motion.view === 'window' ? { ...layers, map: false } : layers
+  const { trackIds, action, lift, body, groundXY, confidence } = motion
+  const labels = !!(trackIds || action || lift || body || groundXY || confidence)
+  if (!frames.length || !(motion.motionBoxes || labels)) return picture
+  return {
+    ...picture,
+    motion: {
+      frames,
+      focus,
+      everyone: motion.everyone && focus == null,
+      boxes: !!motion.motionBoxes,
+      labels,
+      teamLabels: !!(trackIds || action),
+    },
+  }
+}
+
+/** Match MotionLayer's selected player, including short gaps. A missing track keeps its usual plate. */
+function motionTracks({ layers, frame, touches }: ReplayOverlayScene) {
+  const motion = layers.motion
+  const people = motion?.frames[frame]?.people
+  if (!motion || !people?.length) return null
+  const id = motionFocus(touches, frame, motion.focus)
+  const primary = id != null && motionPerson(motion.frames, frame, id) ? new Set([id]) : null
+  // Only tracking IDs and action labels extend to teammates. The detailed card follows one player.
+  const players = motion.everyone ? new Set(people.map(person => person.id)) : primary
+  if (primary && id != null) players?.add(id)
+  return {
+    boxes: motion.boxes ? players : null,
+    labels: motion.teamLabels ? players : motion.labels ? primary : null,
+  }
 }
 
 /** A name stays with its touch: the tracking may give the same track to another player later. */
@@ -156,8 +215,17 @@ export function freeSpot(wanted: Area, taken: readonly Area[]): Area {
 const unitOf = (width: number) => Math.max(0.5, Math.min(1, width / 1500))
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
 
-const withSpeed = (touch: ReplayTouch) =>
-  touch.kmh ? `${touch.label} 約 ${touch.kmh} km/h` : touch.label
+/** A quick reception must not erase the preceding serve's speed. Never show it before contact. */
+function speedNow(scene: ReplayOverlayScene) {
+  return scene.touches.findLast(
+    touch =>
+      touch.kmh != null &&
+      Number.isFinite(touch.kmh) &&
+      touch.kmh > 0 &&
+      touch.frame <= scene.frame &&
+      scene.frame - touch.frame <= 1.5 * scene.fps,
+  )
+}
 
 function drawRing(context: CanvasRenderingContext2D, scene: ReplayOverlayScene, now: ReplayTouch) {
   const since = (scene.frame - now.frame) / scene.fps
@@ -213,6 +281,8 @@ function drawMap(
 export function createReplayOverlay() {
   let boxes = new Map<number, StageBox>()
   let lastFrame = -1
+  let previous: AnalysisFrameChunk | null = null
+  let previousRect = { width: 0, height: 0 }
 
   return function draw(context: CanvasRenderingContext2D, scene: ReplayOverlayScene) {
     const { frame, layers, width, height } = scene
@@ -221,20 +291,31 @@ export function createReplayOverlay() {
     const rect = { x: 0, y: 0, width: width / unit, height: height / unit }
     const chunk = chunkAt(scene.chunks, frame)
     const now = touchNow(scene.touches, frame, scene.fps)
-
-    if (chunk && frame !== lastFrame) {
-      const measured = boxesAt(chunk, frame, rect).filter(box => scene.sides.has(box.trackId))
-      boxes = steadyBoxes(Math.abs(frame - lastFrame) > 6 ? new Map() : boxes, measured)
+    const covered = motionTracks(scene)
+    const motionBoxes = covered?.boxes
+    const motionLabels = covered?.labels
+    const resized = previousRect.width !== rect.width || previousRect.height !== rect.height
+    if (frame !== lastFrame || previous !== chunk || resized) {
+      const measured = chunk ? boxesAt(chunk, frame, rect) : []
+      const reset =
+        resized || chunk?.analysisId !== previous?.analysisId || Math.abs(frame - lastFrame) > 6
+      boxes = steadyBoxes(reset ? new Map() : boxes, measured)
       lastFrame = frame
-    } else if (!chunk) boxes = new Map()
-
+      previous = chunk
+      previousRect = rect
+    }
     context.save()
     context.scale(unit, unit)
+    if (layers.lines) drawFoundCourt(context, scene.chunks, frame, rect, scene.colors, true)
     // Farther players first, so nearer ones lie over them.
-    const order = [...boxes.values()].toSorted((a, b) => a.y + a.height - b.y - b.height)
-    for (const box of order)
-      if (layers.boxes || now?.trackId === box.trackId)
-        drawBox(context, box, scene.colors[scene.sides.get(box.trackId)!])
+    const order = [...boxes.values()]
+      .filter(box => scene.sides.has(box.trackId))
+      .sort((a, b) => a.y + a.height - b.y - b.height)
+    if (layers.boxes)
+      for (const box of order) {
+        if (!motionBoxes?.has(box.trackId))
+          drawBox(context, box, scene.colors[scene.sides.get(box.trackId)!])
+      }
     if (layers.ball) drawTrail(context, trailAt(scene.chunks, frame, rect), frame)
     context.restore()
 
@@ -242,22 +323,37 @@ export function createReplayOverlay() {
 
     const size = clamp(Math.round(width / 70), 13, 17)
     const taken: Area[] = []
-    for (const box of order.toReversed()) {
-      const played = now?.trackId === box.trackId ? now : null
-      // Only who plays the ball; everybody at once comes with the boxes.
-      if (!played && !layers.boxes) continue
-      const person = scene.named.get(box.trackId) ?? played?.person ?? null
-      const action =
-        played && layers.actions && !played.landing
-          ? { text: withSpeed(played), color: hitColor(played.group) }
-          : null
-      if (!(layers.names && person) && !action) continue
+    const speed = layers.speed && speedNow(scene)
+    if (speed) {
       drawPlate(
         context,
         {
-          number: layers.names ? person?.jersey : null,
-          name: layers.names ? person?.name : null,
-          action,
+          action: { text: `約 ${speed.kmh} km/h`, color: '#ffffff' },
+          edge: hitColor(speed.group),
+        },
+        (w, h) => {
+          const place = { x: 12, y: Math.max(6, height - h - 34), width: w, height: h }
+          taken.push(place)
+          return place
+        },
+        size,
+      )
+    }
+    const action = layers.actions && now ? { text: now.label, color: hitColor(now.group) } : null
+    for (const box of order.toReversed()) {
+      if (motionLabels?.has(box.trackId)) continue
+      const played = now?.trackId === box.trackId ? now : null
+      const person =
+        layers.names && (played || layers.allNames)
+          ? (played?.person ?? scene.named.get(box.trackId))
+          : null
+      if (!person && !(played && action)) continue
+      drawPlate(
+        context,
+        {
+          number: person?.jersey,
+          name: person?.name,
+          action: played ? action : null,
           edge: scene.colors[scene.sides.get(box.trackId)!],
         },
         (plateWidth, plateHeight) => {
@@ -278,18 +374,29 @@ export function createReplayOverlay() {
         size,
       )
     }
-    // Nobody was recognized as the hitter: the word then stands beside the ball itself.
-    const tagged = now && order.some(box => box.trackId === now.trackId)
-    if (layers.actions && now && !now.landing && !tagged) {
-      const spot = trailAt(scene.chunks, frame, rect).at(-1)?.at(-1)
+    // A touch may have a name or an event even when the player's box is missing.
+    const tagged =
+      now &&
+      now.trackId != null &&
+      (motionLabels?.has(now.trackId) || order.some(box => box.trackId === now.trackId))
+    const person =
+      layers.names && now
+        ? (now.person ?? (now.trackId == null ? null : scene.named.get(now.trackId)))
+        : null
+    if (now && !tagged && (person || action)) {
+      const spot = now.ball ? null : trailAt(scene.chunks, frame, rect).at(-1)?.at(-1)
       const ball = now.ball
         ? { x: now.ball.x * width, y: now.ball.y * height }
-        : spot && { x: spot.x * unit, y: spot.y * unit }
+        : spot && Math.abs(frame - spot.frame) <= 1
+          ? { x: spot.x * unit, y: spot.y * unit }
+          : null
       if (ball)
         drawPlate(
           context,
           {
-            action: { text: withSpeed(now), color: hitColor(now.group) },
+            number: person?.jersey,
+            name: person?.name,
+            action,
             edge: now.side ? scene.colors[now.side] : '#98a2ae',
           },
           (plateWidth, plateHeight) =>

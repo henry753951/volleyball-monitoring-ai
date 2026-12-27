@@ -2,9 +2,8 @@ import { flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref, shallowRef } from 'vue'
 import { createReplayClock } from '~/utils/replayClock'
-import type { MotionFrame, MotionPerson } from '~/utils/motionLayers'
+import type { MotionFrame, MotionOptions, MotionPerson } from '~/utils/motionLayers'
 import type { ReplayTouch } from '~/utils/replayTouches'
-import { highlightWindow, pickRallyHighlight } from '~/utils/rallyHighlight'
 import { useRallyHighlight } from './useRallyHighlight'
 
 const player: MotionPerson = {
@@ -47,94 +46,19 @@ const frame = (person = player): MotionFrame => ({
   group: null,
 })
 const frames = Array.from({ length: 300 }, () => frame())
-describe('choosing a rally highlight', () => {
-  it('prefers the last playable attack to a later block, even for track zero', () => {
-    const touches = [hit(40, 'serve'), hit(140), hit(130), hit(150, 'block'), hit(180, 'set')]
-    expect(pickRallyHighlight(touches, frames)).toMatchObject(hit(140))
-    expect(
-      pickRallyHighlight(
-        touches.filter(t => t.group !== 'attack'),
-        frames,
-      ),
-    ).toMatchObject(hit(150, 'block'))
-  })
-  it('does not confuse provider ids for assigned tracks or show an incomplete twin', () => {
-    for (const person of [
-      { ...player, id: 5, sourceId: 0 },
-      { ...player, xyz: null },
-      { ...player, xyz: [[1, 2, 3]] },
-      { ...player, ground: null },
-      { ...player, box: [0, 1, 0, 1] },
-    ]) {
-      const damaged = frames.slice()
-      damaged[120] = frame(person)
-      expect(pickRallyHighlight([hit(120)], damaged)).toBeNull()
-    }
-    expect(pickRallyHighlight([hit(80, 'serve'), hit(298, 'set')], frames)).toMatchObject(
-      hit(80, 'serve'),
-    )
-    expect(pickRallyHighlight([hit(0, 'set'), { ...hit(0), trackId: null }], frames)).toBeNull()
-  })
-  it('only requires a continuous figure during the approach', () => {
-    const damaged = frames.slice()
-    damaged[136] = frame({ ...player, xyz: null })
-    const selected = pickRallyHighlight([hit(120)], damaged)
-    expect(selected?.bounds.end).toBeCloseTo(3.1)
-    expect(highlightWindow(2, 5, selected?.bounds).end).toBe(selected?.bounds.end)
-    damaged[111] = frame({ ...player, ground: null })
-    expect(pickRallyHighlight([hit(120)], damaged)).toBeNull()
-    expect(pickRallyHighlight([hit(70), hit(120)], damaged)?.frame).toBe(70)
-  })
-  it('seeks the resolved frame in the clip timeline even if the event anchor was earlier', () => {
-    const times = frames.map((_, index) => String(index * 33333 + 12000))
-    const selected = pickRallyHighlight([{ ...hit(120), seconds: 3.9 }], frames, 30, times)
-    expect(selected?.seconds).toBeCloseTo(4.01196, 5)
-    expect(selected?.bounds.start).toBeCloseTo(2.662, 3)
-  })
-  it('prefers an attack received on the next contact and never follows through it to the floor', () => {
-    const selected = pickRallyHighlight([hit(80), hit(110, 'receive'), hit(180)], frames)
-    expect(selected).toMatchObject({ hitFrame: 80, flightEndFrame: 110, landed: false })
-    expect(selected?.bounds.end).toBeCloseTo(110 / 60 + 0.1)
-    const reel = pickRallyHighlight(
-      [hit(80), hit(110, 'receive'), hit(180)],
-      frames,
-      60,
-      undefined,
-      h => h.frame === 80,
-    )
-    expect(reel?.flightEndFrame).toBe(110)
-  })
-  it('shows an observed descent and at least half a second of film after landing', () => {
-    const flight = frames.slice()
-    for (let i = 120; i <= 150; i++) flight[i] = { ...frame(), ball: [9, 4, 3.2 - (i - 120) / 10] }
-    const selected = pickRallyHighlight([hit(120)], flight)
-    expect(selected).toMatchObject({ hitFrame: 120, flightEndFrame: 150, landed: true })
-    expect(selected?.bounds.end).toBeGreaterThanOrEqual(3)
-    // A genuine touch before the low observation ends this flight instead.
-    expect(pickRallyHighlight([hit(120), hit(141, 'block')], flight)).toMatchObject({
-      hitFrame: 120,
-      flightEndFrame: 141,
-      landed: false,
-    })
-    flight.fill(frame(), 125, 140)
-    const missing = pickRallyHighlight([hit(120)], flight)
-    expect(missing?.landed).toBeUndefined()
-    expect(missing?.flightEndFrame).toBeUndefined()
-  })
-  it('clips both ends to the rally', () => {
-    expect(highlightWindow(0, 7)).toEqual({ start: 0, end: 1.1 })
-    expect(highlightWindow(4.1, 5).end).toBe(5)
-  })
-})
 
 function setup() {
   const scope = effectScope()
   const run = ref('one')
   const clock = createReplayClock()
-  const auto = ref(true),
+  const touches = shallowRef<ReplayTouch[]>([hit(120)])
+  const reprise = ref<MotionOptions['reprise']>('orbit'),
     playing = ref(false),
     ended = ref(false)
+  const events = new EventTarget()
   const media = {
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
     currentTime: 5,
     duration: 5,
     playbackRate: 1.5,
@@ -159,11 +83,11 @@ function setup() {
       clock,
       run,
       fps: ref(60),
-      touches: shallowRef([hit(120)]),
+      touches,
       rate: ref('1.5'),
       playing,
       ended,
-      auto: () => auto.value,
+      reprise: () => reprise.value,
       finish,
     }),
   )!
@@ -172,19 +96,95 @@ function setup() {
     clock.frame.value = Math.round(60 * seconds)
     await nextTick()
   }
-  return { run, auto, playing, finish, reel, media, advance, scope }
+  return { run, touches, reprise, playing, ended, events, finish, reel, media, advance, scope }
 }
 
 afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('why a highlight is missing', () => {
+  it.each(['slow', 'orbit'] as const)(
+    'distinguishes pending, unavailable and incomplete data in %s',
+    async mode => {
+      const { reel, run, touches, reprise, scope } = setup()
+      reprise.value = mode
+      expect(reel.repriseNote.value).toBe('尚未收到動作資料')
+      reel.hasMotion.value = false
+      expect(reel.repriseNote.value).toContain('沒有動作資料')
+      reel.ready(frames)
+      expect(reel.repriseNote.value).toBe('')
+      touches.value = [hit(120, 'set')]
+      expect(reel.repriseNote.value).toContain('未偵測到攻擊、攔網或發球')
+      touches.value = [{ ...hit(120), trackId: null }]
+      expect(reel.repriseNote.value).toContain('找不到擊球球員')
+      touches.value = [hit(8)]
+      expect(reel.repriseNote.value).toContain('連續動作資料不足')
+      reprise.value = 'off'
+      expect(reel.repriseNote.value).toBe('')
+      run.value = 'next'
+      await nextTick()
+      reprise.value = mode
+      expect(reel.hasMotion.value).toBeUndefined()
+      expect(reel.repriseNote.value).toBe('尚未收到動作資料')
+      scope.stop()
+    },
+  )
+  it('explains a missed automatic replay after late data arrives, keeping manual replay available', async () => {
+    const { reel, finish, media, scope } = setup()
+    reel.onEnded()
+    await nextTick()
+    expect(finish).toHaveBeenCalledOnce()
+    reel.ready(frames)
+    expect(reel.repriseNote.value).toContain('播完時尚未收到')
+    expect(reel.available.value).toBe(true)
+    expect(media.play).not.toHaveBeenCalled()
+    reel.replayHighlight()
+    expect(reel.repriseNote.value).toBe('')
+    expect(media.play).toHaveBeenCalledOnce()
+    scope.stop()
+  })
+  it('only reports an orbit fallback at contact and keeps the reason until the next pass', async () => {
+    const { reel, advance, ended, scope } = setup()
+    reel.ready(frames)
+    reel.onEnded()
+    await advance(1.9)
+    expect(reel.repriseNote.value).toBe('')
+    await advance(2.04)
+    expect(reel.repriseNote.value).toContain('改用放大慢動作')
+    await advance(3.11)
+    expect(ended.value).toBe(true)
+    expect(reel.repriseNote.value).toContain('改用放大慢動作')
+    ended.value = false
+    await nextTick()
+    expect(reel.repriseNote.value).toBe('')
+    scope.stop()
+  })
+  it('never reports an unavailable orbit during a normal slow or successful 3D replay', async () => {
+    vi.useFakeTimers()
+    for (const mode of ['slow', 'orbit'] as const) {
+      const { reel, reprise, advance, scope } = setup()
+      reprise.value = mode
+      reel.ready(frames)
+      reel.onEnded()
+      if (mode === 'orbit') reel.orbitReady(true)
+      await advance(2)
+      expect(reel.repriseNote.value).toBe('')
+      if (mode === 'orbit') {
+        reel.orbitReady(false)
+        expect(reel.repriseNote.value).toContain('改用放大慢動作')
+      }
+      scope.stop()
+    }
+  })
+})
+
 describe('highlight transport', () => {
   it('finishes normally if motion is absent or automatic replay was switched off', () => {
     for (const disabled of [true, false]) {
-      const { auto, reel, finish, scope } = setup()
+      const { reprise, reel, finish, scope } = setup()
       if (disabled) {
-        auto.value = false
+        reprise.value = 'off'
         reel.ready(frames)
       }
       reel.onEnded()
@@ -193,10 +193,92 @@ describe('highlight transport', () => {
       scope.stop()
     }
   })
+  it.each([undefined, 'off'] as const)(
+    'does not replay or offer a manual highlight in mode %s',
+    mode => {
+      const { reprise, reel, media, finish, scope } = setup()
+      reprise.value = mode
+      reel.ready(frames)
+      reel.replayHighlight()
+      reel.onEnded()
+      expect(reel.available.value).toBe(false)
+      expect(media.play).not.toHaveBeenCalled()
+      expect(media.currentTime).toBe(5)
+      expect(finish).toHaveBeenCalledOnce()
+      scope.stop()
+    },
+  )
+  it('plays slow motion only after the original, without a freeze or backwards seek at contact', async () => {
+    const { reprise, reel, media, finish, advance, scope } = setup()
+    reprise.value = 'slow'
+    reel.ready(frames)
+    await advance(2)
+    expect(reel.highlight.value).toBeNull()
+    expect(media.playbackRate).toBe(1.5)
+    reel.onEnded()
+    await flushPromises()
+    expect(reel.slow.value).toBe(true)
+    expect(media.playbackRate).toBe(0.4)
+    await advance(2.04)
+    expect(reel.highlight.value?.progress).toBeGreaterThan(0.5)
+    expect(reel.highlight.value?.impact).toBeUndefined()
+    expect(media.pause).not.toHaveBeenCalled()
+    expect(media.currentTime).toBe(2.04)
+    reprise.value = 'orbit'
+    await advance(2.3)
+    expect(media.pause).not.toHaveBeenCalled()
+    expect(media.currentTime).toBe(2.3)
+    expect(finish).not.toHaveBeenCalled()
+    await advance(3.11)
+    reel.onEnded()
+    expect(finish).toHaveBeenCalledOnce()
+    expect(media.playbackRate).toBe(1.5)
+    scope.stop()
+  })
+  it.each([true, false])('switching off exits a paused orbit, automatic=%s', async automatic => {
+    vi.useFakeTimers()
+    const { reprise, reel, media, finish, advance, scope } = setup()
+    media.currentTime = 1
+    reel.ready(frames)
+    reel.orbitReady(true)
+    if (automatic) reel.onEnded()
+    else reel.replayHighlight()
+    await advance(2)
+    reel.toggleImpact()
+    reprise.value = 'off'
+    await nextTick()
+    vi.advanceTimersByTime(2000)
+    expect(reel.highlight.value).toBeNull()
+    expect(reel.available.value).toBe(false)
+    expect(media.playbackRate).toBe(1.5)
+    expect(media.play).toHaveBeenCalledOnce()
+    expect(finish).toHaveBeenCalledTimes(automatic ? 1 : 0)
+    if (!automatic) expect(media.currentTime).toBe(1)
+    scope.stop()
+  })
+  it.each([true, false])('changing the orbit to slow motion respects paused=%s', async paused => {
+    vi.useFakeTimers()
+    const { reprise, reel, media, finish, advance, scope } = setup()
+    reel.ready(frames)
+    reel.orbitReady(true)
+    reel.onEnded()
+    await flushPromises()
+    await advance(2)
+    if (paused) reel.toggleImpact()
+    reprise.value = 'slow'
+    await nextTick()
+    vi.advanceTimersByTime(2000)
+    expect(reel.highlight.value?.impact).toBeUndefined()
+    expect(media.paused).toBe(paused)
+    expect(media.play).toHaveBeenCalledTimes(paused ? 1 : 2)
+    expect(finish).not.toHaveBeenCalled()
+    scope.stop()
+  })
   it('defers the playlist, pauses its impact orbit on demand, and advances exactly once', async () => {
     vi.useFakeTimers()
     const { reel, media, finish, playing, advance, scope } = setup()
     reel.ready(frames)
+    reel.orbitReady(true)
     reel.onEnded()
     await nextTick()
     expect(media.playbackRate).toBe(0.4)
@@ -242,6 +324,7 @@ describe('highlight transport', () => {
     reel.onEnded()
     await flushPromises()
     expect(finish).toHaveBeenCalledOnce()
+    expect(reel.repriseNote.value).toContain('無法播放')
     expect(media.playbackRate).toBe(1.5)
     scope.stop()
   })
@@ -258,12 +341,115 @@ describe('highlight transport', () => {
     expect(finish).not.toHaveBeenCalled()
     scope.stop()
   })
+  it.each(['pending', 'new run', 'unloaded'])(
+    'continues in slow motion when the orbit is unavailable (%s)',
+    async reason => {
+      const { reel, run, media, advance, scope } = setup()
+      if (reason !== 'pending') {
+        reel.orbitReady(true)
+        if (reason === 'new run') run.value = 'two'
+        else reel.ready([])
+        await nextTick()
+      }
+      reel.ready(frames)
+      reel.onEnded()
+      await flushPromises()
+      await advance(2.08)
+      expect(reel.slow.value).toBe(true)
+      expect(media.pause).not.toHaveBeenCalled()
+      expect(media.currentTime).toBe(2.08)
+      expect(media.playbackRate).toBe(0.4)
+      reel.orbitReady(true)
+      await advance(2.18)
+      expect(reel.highlight.value?.impact).toBeUndefined()
+      expect(reel.slow.value).toBe(true)
+      scope.stop()
+    },
+  )
+  it.each([true, false])('releases a failed orbit and respects paused=%s', async paused => {
+    vi.useFakeTimers()
+    const { reel, media, advance, scope } = setup()
+    reel.ready(frames)
+    reel.orbitReady(true)
+    reel.onEnded()
+    await flushPromises()
+    await advance(2)
+    if (paused) reel.toggleImpact()
+    reel.orbitReady(false)
+    await nextTick()
+    vi.advanceTimersByTime(2000)
+    expect(reel.slow.value).toBe(true)
+    expect(reel.highlight.value?.impact).toBeUndefined()
+    expect(media.paused).toBe(paused)
+    scope.stop()
+  })
+  it.each(['orbit', 'slow'] as const)(
+    'keeps the original paused after a viewer pauses a manual %s replay',
+    async mode => {
+      vi.useFakeTimers()
+      const { reel, media, reprise, advance, scope } = setup()
+      media.currentTime = 1
+      await media.play()
+      reprise.value = mode
+      reel.ready(frames)
+      reel.orbitReady(true)
+      reel.replayHighlight()
+      await advance(2)
+      if (mode === 'orbit') expect(reel.toggleImpact()).toBe(true)
+      else {
+        media.pause()
+        reel.onPause()
+      }
+      reprise.value = 'off'
+      await nextTick()
+      expect(media.currentTime).toBe(1)
+      expect(media.paused).toBe(true)
+      expect(media.play).toHaveBeenCalledOnce()
+      scope.stop()
+    },
+  )
+  it('resumes normal playback when the orbit alone paused the video', async () => {
+    vi.useFakeTimers()
+    const { reel, media, advance, scope } = setup()
+    media.currentTime = 1
+    await media.play()
+    reel.ready(frames)
+    reel.orbitReady(true)
+    reel.replayHighlight()
+    await advance(2)
+    expect(media.paused).toBe(true)
+    reel.skip()
+    await flushPromises()
+    expect(media.paused).toBe(false)
+    expect(media.currentTime).toBe(1)
+    scope.stop()
+  })
+  it('restores a finished clip after a manual preview without starting it again', async () => {
+    const { reel, media, ended, events, finish, scope } = setup()
+    ended.value = true
+    media.currentTime = 3.1 // The last automatic replay ended before the original clip.
+    reel.ready(frames)
+    reel.replayHighlight()
+    await flushPromises()
+    expect(media.currentTime).toBeLessThan(5)
+    reel.skip()
+    expect(media.currentTime).toBe(5)
+    ended.value = false
+    events.dispatchEvent(new Event('seeked'))
+    reel.onEnded()
+    expect(ended.value).toBe(true)
+    expect(media.paused).toBe(true)
+    expect(media.play).toHaveBeenCalledOnce()
+    expect(finish).not.toHaveBeenCalled()
+    scope.stop()
+  })
   it.each(['seek', 'run'])(
     'drops a frozen replay on %s without starting the new clip',
     async action => {
       vi.useFakeTimers()
       const { reel, media, run, finish, advance, scope } = setup()
       reel.ready(frames)
+      reel.orbitReady(true)
       reel.onEnded()
       await advance(2.04)
       expect(media.currentTime).toBeCloseTo(2 + 0.25 / 60)

@@ -49,7 +49,7 @@ function validControl(control: StageControl | undefined) {
 export function stageMotion(value: MotionOptions): MotionOptions {
   const opts = { ...motionDefaults }
   for (const key of Object.keys(opts) as (keyof MotionOptions)[]) {
-    if (key === 'view' || key === 'angle' || key === 'rate') continue
+    if (key === 'reprise' || key === 'view' || key === 'angle' || key === 'rate') continue
     if (typeof value[key] === 'boolean') opts[key] = value[key]
   }
   if (['video', 'follow', 'figure', 'split'].includes(value.view)) opts.view = value.view

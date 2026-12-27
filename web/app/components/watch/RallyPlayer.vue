@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { Maximize2, Minimize2, Pause, Play, RotateCcw, Route } from 'lucide-vue-next'
 import type { CoachMatchState } from '~/lib/coachDomain'
-import { HIGHLIGHT_RATE } from '~/utils/rallyHighlight'
-import { motionEnabled } from '~/utils/motionLayers'
 import { requestMediaPause, requestMediaPlay } from '~/utils/mediaPlaybackIntent'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import { createReplayClock } from '~/utils/replayClock'
@@ -51,18 +49,16 @@ const length = ref(0)
 const videoSize = shallowRef({ width: 0, height: 0 })
 const mediaSize = shallowRef({ width: 0, height: 0 })
 const rate = useState('replay-rate', () => '1')
-const motionOpen = ref(false)
 const rateOpen = ref(false)
 watch(playing, value => emit('playing', value))
 
 /* The AI layers, the same as in the full replay */
-const { layers, set: setLayer } = useReplayLayers()
-const highlightActive = ref(false)
+const { layers, apply: applyLayers } = useReplayLayers()
 const analysisId = computed(() => replay.value?.analysis?.id ?? null)
 const frames = useAnalysisFrameChunks(
   analysisId,
   clock.frame,
-  computed(() => Boolean(analysisId.value) && (layers.value.on || highlightActive.value)),
+  computed(() => Boolean(analysisId.value) && layers.value.on),
 )
 const touches = computed(() => replayTouches(replay.value))
 const sides = computed(() => trackSides(replay.value))
@@ -115,7 +111,6 @@ function showFrame(seconds: number) {
 }
 /** Only after a pick: whoever moves on the line wants to see more. */
 let limited = false
-const saver = useDataSaver()
 function stopHere(seconds: number) {
   if (!limited || !props.until || seconds < props.until) return
   limited = false
@@ -128,43 +123,33 @@ function onTime() {
   if (!video.value.paused) stopHere(video.value.currentTime)
 }
 const motion = useMotionSettings('coach')
-const reel = useRallyHighlight({
-  video,
-  run: analysisId,
-  fps,
-  clipTimeUs: () => frames.manifest.value?.frame_timing?.clip_time_us,
-  clock,
-  touches,
-  playing,
-  ended,
-  rate,
-  auto: () => motion.value.autoHighlight && !limited && !props.until,
-  finish() {
-    ended.value = true
-    playing.value = waiting.value = false
-    limited = false
-    emit('ended')
-  },
-})
+function finish() {
+  if (ended.value) return
+  ended.value = true
+  playing.value = waiting.value = false
+  limited = false
+  emit('ended')
+}
+const { reel, motionVisible, loadMotion, wholeCourt, pictureLayers, motionProps, pickerProps } =
+  useCoachPlayback({
+    video,
+    run: analysisId,
+    fps,
+    clipTimeUs: () => frames.manifest.value?.frame_timing?.clip_time_us,
+    chunk: frames.currentChunk,
+    kits: colors,
+    layers,
+    motion,
+    focus: () => (props.focus ? named.value.keys().next().value : null),
+    singleTouch: () => !!props.until,
+    clock,
+    touches,
+    playing,
+    ended,
+    rate,
+    finish,
+  })
 const { highlight, available } = reel
-watch(
-  () => !!highlight.value,
-  active => {
-    highlightActive.value = active
-  },
-)
-const motionVisible = computed(
-  () => !!highlight.value || (layers.value.on && motionEnabled(motion.value)),
-)
-const wholeCourt = computed(
-  () => !highlight.value && (!layers.value.on || motion.value.view === 'video'),
-)
-const loadMotion = computed(
-  () => motionVisible.value || (motion.value.autoHighlight && !saver.active.value && !props.until),
-)
-watch(loadMotion, load => {
-  if (!load) reel.ready([])
-})
 let callback = 0
 function follow(element: HTMLVideoElement) {
   if (typeof element.requestVideoFrameCallback !== 'function') return
@@ -299,7 +284,7 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
 
 <template>
   <section ref="root" class="player surface-dark" aria-label="回合影片">
-    <div ref="media" class="player__media">
+    <div ref="media" :aria-busy="waiting || !shown" class="player__media">
       <video
         ref="video"
         :class="{ shown }"
@@ -323,38 +308,29 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
       />
       <div v-if="replay?.analysis && shown" class="player__layers" :style="place">
         <ReplayOverlay
-          v-show="!highlight"
+          v-if="wholeCourt && layers.on"
+          :key="analysisId ?? undefined"
           :clock="clock"
           :chunk="frames.currentChunk.value"
-          :layers="layers"
+          :layers="pictureLayers"
           :touches="touches"
           :sides="sides"
           :named="named"
           :colors="colors"
           :fps="fps"
         />
-        <MotionLayer
-          v-if="loadMotion"
-          v-show="motionVisible"
-          :highlight="highlight"
-          @ready="reel.ready"
-          scope="coach"
-          :run-id="analysisId"
-          :frame="clock.frame.value"
-          :hits="touches"
-          :video="video"
-          :show-ball="layers.ball"
-          :chunk="frames.currentChunk.value"
-          :kits="colors"
-          :focus="focus ? named.keys().next().value : null"
-        />
+        <MotionLayer v-if="loadMotion" v-show="motionVisible" v-bind="motionProps" />
       </div>
       <div v-if="sideNames && shown && wholeCourt" class="player__sides" :style="place">
         <SideNames :left="sideNames.left" :right="sideNames.right" />
       </div>
-      <div v-if="$slots.corner && !highlight" class="player__corner"><slot name="corner" /></div>
+      <div v-if="$slots.corner && !motionVisible" class="player__corner">
+        <slot name="corner" />
+      </div>
       <p v-if="failed && !shown" class="player__word" role="status">影片暫時讀不到，會自動再試</p>
-      <p v-else-if="waiting || !shown" class="player__word late" role="status">影片載入中</p>
+      <p v-else-if="!shown || (waiting && !motionVisible)" class="player__word late" role="status">
+        影片載入中
+      </p>
       <button
         v-else-if="!playing && !motionVisible"
         type="button"
@@ -374,44 +350,28 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
       @pick="pick"
     />
     <div class="player__bar" role="group" aria-label="播放控制">
-      <UiIconButton variant="primary" :label="playing ? '暫停' : '播放'" @click="toggle"
-        ><Pause v-if="playing" :size="20" fill="currentColor" /><Play
-          v-else
+      <UiIconButton
+        variant="primary"
+        :label="ended ? '重播' : playing ? '暫停' : '播放'"
+        @click="toggle"
+        ><RotateCcw v-if="ended" :size="20" /><Pause
+          v-else-if="playing"
           :size="20"
-          fill="currentColor"
+          fill="currentColor" /><Play v-else :size="20" fill="currentColor"
       /></UiIconButton>
       <slot name="bar" />
+      <slot v-if="motionVisible" name="corner" />
       <UiButton
-        v-if="highlight || (available && loadMotion && !until)"
+        v-if="highlight || available"
         class="player__highlight"
         :variant="highlight ? 'secondary' : 'ghost'"
-        :aria-label="highlight ? '跳過精華' : '重看精華'"
+        :aria-label="highlight ? '跳過精彩重播' : '精彩重播'"
         @click="highlight ? reel.skip() : reel.replayHighlight()"
       >
-        {{ highlight ? '跳過' : '精華' }}
+        <template v-if="highlight">跳過</template>
+        <template v-else><span>精彩</span>重播</template>
       </UiButton>
       <span class="player__space" />
-      <label class="player__ai"
-        ><span>AI 圖層</span
-        ><UiSwitch
-          :model-value="layers.on"
-          aria-label="AI 圖層"
-          @update:model-value="setLayer('on', $event)"
-      /></label>
-      <UiPopover
-        v-if="analysisId"
-        v-model:open="motionOpen"
-        side="top"
-        align="end"
-        aria-label="球員動作"
-      >
-        <template #trigger
-          ><UiButton variant="ghost" aria-label="球員動作">動作</UiButton></template
-        >
-        <div class="motion-menu">
-          <MotionControls scope="coach" @activate="setLayer('on', true)" />
-        </div>
-      </UiPopover>
       <UiPopover v-model:open="rateOpen" side="top" align="end" aria-label="播放速度">
         <template #trigger
           ><UiButton
@@ -419,7 +379,7 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
             class="player__rate"
             :disabled="!!highlight"
             aria-label="播放速度"
-            >{{ highlight ? HIGHLIGHT_RATE : rate }}×</UiButton
+            >{{ highlight ? reel.highlightRate : rate }}×</UiButton
           ></template
         >
         <UiTabs v-model="rate" :options="RATES" aria-label="播放速度" />
@@ -435,6 +395,15 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
         ><Minimize2 v-if="large" :size="19" /><Maximize2 v-else :size="19"
       /></UiIconButton>
     </div>
+    <div
+      class="player__picker"
+      @keydown.left.stop
+      @keydown.right.stop
+      @keydown.up.stop
+      @keydown.down.stop
+    >
+      <ReplayLayerPicker v-model:motion="motion" v-bind="pickerProps" @apply="applyLayers" />
+    </div>
   </section>
 </template>
 
@@ -445,11 +414,12 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: auto;
   background: var(--bg);
 }
 .player__media {
   position: relative;
-  min-height: 0;
+  min-height: min(110px, 30%);
   flex: 1;
   overflow: hidden;
   background: #000;
@@ -500,15 +470,6 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
     opacity: 0;
   }
 }
-.motion-menu {
-  width: min(342px, 76vw);
-  max-height: 62dvh;
-  overflow: auto;
-}
-.player__highlight {
-  min-width: var(--tap);
-  padding-inline: var(--s1);
-}
 .player__play {
   position: absolute;
   top: 50%;
@@ -536,31 +497,30 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
   align-items: center;
   gap: var(--s1);
   padding: 0 var(--s3) var(--s1);
+  overflow-x: auto;
 }
 .player__space {
   flex: 1;
 }
-.player__ai {
-  min-height: var(--tap);
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  padding: 0 var(--s2);
-  font-size: var(--text-md);
-  white-space: nowrap;
-  cursor: pointer;
+.player__picker {
+  flex: 0 1 auto;
+  min-height: 48px;
+  max-height: min(35dvh, 40%);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.player__highlight {
+  min-width: var(--tap);
+  padding-inline: var(--s1);
+  gap: 0;
 }
 .player__rate {
   min-width: 58px;
   font-variant-numeric: tabular-nums;
 }
 @container (max-width: 760px) {
+  .player__highlight span,
   .player__deep span {
-    display: none;
-  }
-}
-@container (max-width: 500px) {
-  .player__ai span {
     display: none;
   }
 }
@@ -572,9 +532,6 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
   }
   .player__bar :deep(.ui-button--icon:not(.ui-button--primary)) {
     width: 40px;
-  }
-  .player__ai {
-    padding: 0;
   }
   .player__rate {
     min-width: 40px;

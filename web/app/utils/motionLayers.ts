@@ -32,7 +32,10 @@ export interface MotionMedia {
 }
 export type MotionScope = 'stage' | 'coach' | 'annotation'
 export interface MotionOptions {
-  view: 'video' | 'follow' | 'figure' | 'split'
+  view: 'video' | 'follow' | 'figure' | 'split' | 'window'
+  reprise?: 'off' | 'slow' | 'orbit'
+  autoOrbit?: boolean
+  closeView?: boolean
   autoHighlight: boolean
   skeleton: boolean
   projection: boolean
@@ -43,6 +46,21 @@ export interface MotionOptions {
   zoom: boolean
   masks: boolean
   parts: boolean
+  individualMasks?: boolean
+  maskNet?: boolean
+  maskCourt?: boolean
+  maskBall?: boolean
+  motionBoxes?: boolean
+  trackIds?: boolean
+  action?: boolean
+  confidence?: boolean
+  body?: boolean
+  lift?: boolean
+  groundXY?: boolean
+  group?: boolean
+  phase?: boolean
+  ballXYZ?: boolean
+  joints3d?: boolean
   rate: number
 }
 export const motionDefaults: MotionOptions = {
@@ -57,8 +75,35 @@ export const motionDefaults: MotionOptions = {
   zoom: false,
   masks: false,
   parts: false,
+  individualMasks: false,
+  maskNet: false,
+  maskCourt: false,
+  maskBall: false,
+  motionBoxes: false,
+  trackIds: false,
+  action: false,
+  confidence: false,
+  body: false,
+  lift: false,
+  groundXY: false,
+  group: false,
+  phase: false,
+  ballXYZ: false,
+  joints3d: false,
   rate: 0.4,
 }
+export const coachDefaults: MotionOptions = {
+  ...motionDefaults,
+  autoHighlight: false,
+  autoOrbit: true,
+  closeView: false,
+  reprise: 'off',
+}
+/** Source-space graphics are valid only while the original camera fills the picture. */
+export function showsOriginalView(view: MotionOptions['view'], ready: boolean, replaying: boolean) {
+  return !replaying && (!ready || view === 'video' || view === 'window')
+}
+
 export const motionPresets = {
   關閉: motionDefaults,
   對外: { ...motionDefaults, view: 'follow' },
@@ -72,8 +117,41 @@ export const motionPresets = {
     smooth: false,
   },
 } satisfies Record<string, MotionOptions>
+export function motionSegments(o: MotionOptions, scope: MotionScope) {
+  // Preserve existing whole-scene presets until the first per-mask edit.
+  const whole = scope !== 'coach' && !o.individualMasks && o.masks
+  return {
+    people: o.masks,
+    court: whole || !!o.maskCourt,
+    net: whole || !!o.maskNet,
+    ball: whole || !!o.maskBall,
+  }
+}
+export function needsSegments(o: MotionOptions) {
+  return (
+    (o.view === 'video' || o.view === 'window') &&
+    !!(o.masks || o.maskNet || o.maskCourt || o.maskBall)
+  )
+}
 export function motionEnabled(o: MotionOptions) {
-  return o.view !== 'video' || o.skeleton || o.projection || o.info || o.masks
+  return !!(
+    o.view !== 'video' ||
+    o.skeleton ||
+    o.projection ||
+    o.info ||
+    needsSegments(o) ||
+    o.motionBoxes ||
+    o.trackIds ||
+    o.action ||
+    o.confidence ||
+    o.body ||
+    o.lift ||
+    o.groundXY ||
+    o.group ||
+    o.phase ||
+    o.ballXYZ ||
+    o.joints3d
+  )
 }
 export function motionFocus(
   hits: readonly { frame: number; trackId: number | null }[],
@@ -97,7 +175,30 @@ export function motionPerson(frames: readonly MotionFrame[], frame: number, id: 
   const people = frames[frame]?.people
   if (!people) return null
   const direct = people.find(p => p.id === id)
-  if (direct) return direct
+  if (direct) {
+    // Suppress an isolated association across the court. Keep real transfers
+    // and sustained reassignments, and never borrow another known identity.
+    const cx = (q: MotionPerson) => (q.box[0]! + q.box[2]!) * 0.5
+    const height = Math.max(1, direct.box[3]! - direct.box[1]!)
+    for (const [left, right] of [
+      [1, 1],
+      [2, 1],
+      [1, 2],
+    ] as const) {
+      const a = frames[frame - left]?.people.find(q => q.id === id)
+      const b = frames[frame + right]?.people.find(q => q.id === id)
+      if (!a || !b || a.sourceId !== b.sourceId) continue
+      const limit = Math.max(height, a.box[3]! - a.box[1]!, b.box[3]! - b.box[1]!)
+      if (Math.abs(cx(a) - cx(b)) > 0.55 * limit || Math.abs(cx(direct) - cx(a)) < 1.15 * limit)
+        continue
+      return (
+        people.find(
+          q => q.sourceId === a.sourceId && q.id === null && Math.abs(cx(q) - cx(a)) < 0.6 * limit,
+        ) ?? null
+      )
+    }
+    return direct
+  }
   // Only bridge short gaps in the frame-to-frame match. Never override a different assignment.
   for (let n = 1; n <= 4; n++)
     for (const f of [frame - n, frame + n]) {
@@ -187,6 +288,93 @@ export function motionTerm(term: string | null): string {
   if (term.startsWith('left ')) return '左隊' + motionTerm(term.slice(5))
   if (term.startsWith('right ')) return '右隊' + motionTerm(term.slice(6))
   return terms[term] ?? term
+}
+
+function metres(point: number[] | null, count: number) {
+  if (!point || point.length < count || !point.slice(0, count).every(Number.isFinite)) return '—'
+  return (
+    point
+      .slice(0, count)
+      .map(n => n.toFixed(2))
+      .join(', ') + ' m'
+  )
+}
+
+/** T is local to the site analysis run, M is the provider track. Neither is a jersey. */
+export function motionLabels(p: MotionPerson, o: MotionOptions) {
+  const lines = []
+  const first = []
+  if (o.trackIds) first.push('T' + (p.id ?? '—') + ' / M' + p.sourceId)
+  if (o.confidence) first.push('動作 ' + Math.round(p.prob * 100) + '%')
+  if (first.length) lines.push(first.join(' · '))
+  if (o.action) {
+    const actions = [motionTerm(p.action), motionTerm(p.detail)]
+    if (p.skill !== 'none') actions.push(motionTerm(p.skill))
+    lines.push([...new Set(actions)].join(' / '))
+  }
+  const posture = []
+  if (o.body) posture.push('姿態 ' + motionTerm(p.body))
+  if (o.lift) posture.push('離地 ' + (p.height == null ? '—' : Math.round(p.height * 100) + ' cm'))
+  if (posture.length) lines.push(posture.join(' · '))
+  if (o.groundXY) lines.push('XY ' + metres(p.ground, 2))
+  return lines
+}
+
+export interface MotionPanel {
+  kind: 'group' | 'ball' | 'player' | 'pose'
+  rows: [string, string][]
+}
+/** Emit facts once, grouped by subject. Tracking IDs never stand for jersey numbers. */
+export function motionPanels(
+  fr: MotionFrame,
+  p: MotionPerson | null,
+  o: MotionOptions,
+  showBall: boolean,
+  jersey?: string | null,
+) {
+  const panels: MotionPanel[] = []
+  const add = (kind: MotionPanel['kind'], rows: MotionPanel['rows']) => {
+    if (rows.length) panels.push({ kind, rows })
+  }
+  if (o.info || o.group) add('group', [['團隊預測', motionTerm(fr.group)]])
+  const ball: MotionPanel['rows'] = []
+  if (o.phase || o.info) ball.push(['球階段', motionTerm(fr.phase)])
+  if (o.ballXYZ) ball.push(['Mono XYZ', metres(fr.ball, 3)])
+  else if (o.info && showBall && fr.ball) ball.push(['球高', fr.ball[2]!.toFixed(2) + ' m'])
+  add('ball', ball)
+  const person: MotionPanel['rows'] = []
+  if (p) {
+    if (o.trackIds) person.push(['追蹤', 'T' + (p.id ?? '—') + ' / M' + p.sourceId])
+    if (o.action || o.info) {
+      const terms = [p.action, p.detail, p.skill].filter(x => x && x !== 'none').map(motionTerm)
+      const detail = [...new Set(terms)].join(' · ') || '—'
+      person.push([
+        jersey ? '#' + jersey : '動作',
+        detail + (o.info || o.confidence ? '  ' + Math.round(p.prob * 100) + '%' : ''),
+      ])
+    } else if (o.confidence) person.push(['動作信心值', Math.round(p.prob * 100) + '%'])
+    if ((o.body || o.info) && !person.some(([, v]) => v.includes(motionTerm(p.body))))
+      person.push(['姿態', motionTerm(p.body)])
+    if (o.lift || o.info)
+      person.push(['離地', p.height == null ? '—' : Math.round(p.height * 100) + ' cm'])
+    if (o.groundXY) person.push(['場地 XY', metres(p.ground, 2)])
+  }
+  add('player', person)
+  if (o.joints3d) {
+    const z = (i: number) => p?.xyz?.[i]?.[2]?.toFixed(2) ?? '—'
+    add(
+      'pose',
+      p?.xyz
+        ? [
+            ['左腕 XYZ', metres(p.xyz[9] ?? null, 3)],
+            ['右腕 XYZ', metres(p.xyz[10] ?? null, 3)],
+            ['左右肩高', z(5) + ' / ' + z(6) + ' m'],
+            ['左右踝高', z(15) + ' / ' + z(16) + ' m'],
+          ]
+        : [['3D 骨架', '—']],
+    )
+  }
+  return panels
 }
 export function monoTrail(frames: MotionFrame[], frame: number) {
   const trail: number[][] = []

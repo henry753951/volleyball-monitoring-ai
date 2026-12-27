@@ -1,5 +1,12 @@
 <script setup lang="ts">
 import { motionPresets, type MotionScope } from '~/utils/motionLayers'
+import {
+  motionDetailSettings,
+  motionSwitches,
+  allowsMotionOption,
+  toggleMotion,
+  type MotionSwitch,
+} from '~/utils/motionSwitches'
 const props = defineProps<{ scope: MotionScope }>()
 const emit = defineEmits<{ activate: [] }>()
 const opts = useMotionSettings(props.scope)
@@ -31,7 +38,24 @@ function changeView(view: (typeof options)[number]['value']) {
   emit('activate')
 }
 function toggle(key: (typeof switches)[number][0]) {
-  opts.value[key] = !opts.value[key]
+  if (key === 'info') opts.value.info = !opts.value.info
+  else if (key === 'masks') {
+    const next = !opts.value.masks
+    opts.value = {
+      ...opts.value,
+      masks: next,
+      maskBall: next,
+      maskNet: next,
+      maskCourt: next,
+      individualMasks: true,
+      parts: next && opts.value.parts,
+    }
+  } else opts.value = toggleMotion(opts.value, key)
+  emit('activate')
+}
+const details = computed(() => motionDetailSettings(opts.value, props.scope))
+function detail(key: MotionSwitch) {
+  opts.value = toggleMotion(details.value, key)
   emit('activate')
 }
 </script>
@@ -63,13 +87,7 @@ function toggle(key: (typeof switches)[number][0]) {
     <div class="motion-line">
       <template v-for="[key, label] in switches" :key="key">
         <button
-          v-if="
-            key === 'everyone' || key === 'masks'
-              ? opts.view === 'video'
-              : key === 'zoom'
-                ? opts.view !== 'video'
-                : true
-          "
+          v-if="key === 'info' || allowsMotionOption(opts, scope, key)"
           type="button"
           :aria-pressed="opts[key]"
           @click="toggle(key)"
@@ -78,11 +96,25 @@ function toggle(key: (typeof switches)[number][0]) {
         </button>
       </template>
     </div>
-    <div v-if="opts.masks && opts.view === 'video'" class="motion-line">
-      <button type="button" :aria-pressed="opts.parts" @click="opts.parts = !opts.parts">
-        身體分區</button
-      ><span>頭、軀幹、左右手腳</span>
-    </div>
+    <details class="details">
+      <summary>逐項調整</summary>
+      <div class="motion-line" v-for="(options, group) in motionSwitches" :key="group">
+        <span>{{ group }}</span>
+        <template v-for="[key, label] in options" :key="key">
+          <button
+            v-if="
+              (key === 'masks' || !switches.some(([k]) => k === key)) &&
+              allowsMotionOption(opts, scope, key)
+            "
+            type="button"
+            :aria-pressed="!!details[key]"
+            @click="detail(key)"
+          >
+            {{ label }}
+          </button>
+        </template>
+      </div>
+    </details>
     <div v-if="opts.view === 'figure' || opts.view === 'split'" class="motion-line">
       <button type="button" @click="opts.angle = 0">正側面</button>
       <input
@@ -120,6 +152,15 @@ function toggle(key: (typeof switches)[number][0]) {
   </section>
 </template>
 <style scoped>
+.details summary {
+  cursor: pointer;
+  color: var(--text-2);
+  padding-block: 6px;
+}
+.details .motion-line {
+  margin: 6px 0;
+}
+
 .motion-controls {
   display: grid;
   gap: 6px;

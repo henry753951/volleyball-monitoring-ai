@@ -1,7 +1,6 @@
 import { motionPerson, type MotionFrame } from './motionLayers'
 import type { ReplayTouch } from './replayTouches'
 
-export const HIGHLIGHT_RATE = 0.4
 export const IMPACT_MS = 1500
 const LEAD_S = 1.35
 const FOLLOW_S = 1.1

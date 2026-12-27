@@ -7,13 +7,8 @@ import type {
   StageTransport,
   TeamColors,
 } from '~/lib/stageLink'
-import {
-  highlightAt,
-  playCloseUp,
-  replayWindow,
-  type StageCloseUp,
-  type StageHit,
-} from '~/utils/stageCloseUp'
+import { highlightAt, replayWindow, type StageHit } from '~/utils/stageCloseUp'
+import { useStageCloseUp } from '~/composables/useStageCloseUp'
 import { setRate } from '~/utils/stageClipReady'
 import { rallyClipUrl } from '~/utils/stagePresentation'
 
@@ -43,6 +38,7 @@ const emit = defineEmits<{
   decided: []
   /** It plays from the start once more. */
   restarted: []
+  closeUp: [visible: boolean]
   ended: []
 }>()
 
@@ -69,9 +65,13 @@ const allowHighlight = computed(() =>
   ),
 )
 const candidate = shallowRef<StageHit | null>(null)
-const highlight = shallowRef<StageCloseUp | null>(null)
-const frozen = computed(() => highlight.value?.impact !== undefined && highlight.value.impact < 1)
-let stopReplay: (() => void) | null = null
+const {
+  highlight,
+  frozen,
+  start: startReplay,
+  clear: cancelReplay,
+  orbitReady,
+} = useStageCloseUp(visible => emit('closeUp', visible))
 let consumed = false
 const rate = computed(() => (highlight.value ? motionSettings.value.rate : props.rate))
 /** Counts up when somebody goes elsewhere, so an old end cannot end it again. */
@@ -114,19 +114,10 @@ function endOfFilm() {
   paused.value = false
   emit('decided')
   held.value?.hold(element)
-  highlight.value = highlightAt(hit, 0)
-  stopReplay = playCloseUp(element, hit, {
+  startReplay(element, hit, highlightAt(hit, 0), {
     paused: () => paused.value || !props.playing,
-    show: frame => {
-      highlight.value = frame
-    },
     done: finish,
   })
-}
-function cancelReplay() {
-  stopReplay?.()
-  stopReplay = null
-  highlight.value = null
 }
 watch([allowHighlight, candidate], ([allow, hit]) => {
   if (highlight.value && (!allow || !hit || hit.trackId !== highlight.value.trackId)) void finish()
@@ -236,6 +227,7 @@ useStalledVideo(() => video.value, {
       :over="finished"
       :allow-highlight="allowHighlight"
       :highlight="highlight"
+      @orbit-ready="orbitReady"
       @candidate="candidate = $event"
     />
   </div>

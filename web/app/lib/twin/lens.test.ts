@@ -46,3 +46,69 @@ it('completes the fade before turning, holds the angle on resume and returns to 
   expect(shot({ ...edit, progress: 0.72 }, 72).follow).toBe(1)
   expect(shot({ ...edit, progress: 0.9 }, 76)).toMatchObject({ orbit: 0, blend: 0, edge: 0 })
 })
+
+it('changes framing by equal ratios, holds an off-axis anchor and turns once on a long dolly', () => {
+  const lens = solveLens(marks, aspect)!
+  const target = new T.Vector3(3, 1.9, 2.2)
+  const crop = { x: -390, top: -750, width: 3584, height: 2016 }
+  const end = new T.PerspectiveCamera(34, aspect, 0.1, 150)
+  end.position.set(-1, 2.4, 5.2)
+  end.lookAt(target)
+  end.updateMatrixWorld()
+  const steps = 60
+  const angle = lens.rotation.angleTo(end.quaternion)
+  const start = target.clone().project(source)
+  const x = (2 * crop.x + crop.width * (start.x + 1)) / 1280 - 1
+  const y = 1 - (2 * crop.top + crop.height * (1 - start.y)) / 720
+  const distance = (camera: T.PerspectiveCamera) =>
+    -target.clone().applyMatrix4(camera.matrixWorldInverse).z
+  const initialDepth = distance(source)
+  const endDepth = distance(end)
+  const startScale = (lens.focal * crop.width) / initialDepth
+  const endScale = (360 * end.projectionMatrix.elements[5]!) / endDepth
+  for (let i = 0; i <= steps; i++) {
+    const camera = end.clone()
+    const t = i / steps
+    fromFilm(camera, target, { lens, crop }, 1280, 720, t)
+    const depth = distance(camera)
+    const scale = (360 * camera.projectionMatrix.elements[5]!) / depth
+    const anchor = target.clone().project(camera)
+    expect(anchor.x).toBeCloseTo((1 - t) * x, 5)
+    expect(anchor.y).toBeCloseTo((1 - t) * y, 5)
+    expect(camera.quaternion.angleTo(lens.rotation)).toBeCloseTo(t * angle, 5)
+    expect(depth).toBeCloseTo(initialDepth * (endDepth / initialDepth) ** t, 4)
+    expect(scale).toBeCloseTo(startScale * (endScale / startScale) ** t, 5)
+    expect(anchor.unproject(camera).distanceTo(target)).toBeLessThan(1e-7)
+    if (i === steps) expect(camera.position.distanceTo(end.position)).toBeLessThan(1e-8)
+  }
+})
+
+it('does not flash on a rounded contact frame, and only crossfades when aligned to the film', () => {
+  const edit = { trackId: 1, hitFrame: 60, flightEndFrame: 76, progress: 0.5 }
+  const early = shot({ ...edit, progress: 0.4999 }, 60)
+  expect(early).toMatchObject({ blend: 0, orbit: 0, follow: 0 })
+  expect(early.approach).toBeCloseTo(shot({ ...edit, impact: 0 }, 60).approach, 8)
+  for (let i = 0; i <= 100; i++) {
+    const t = i / 100
+    const enter = shot({ ...edit, impact: t }, 60)
+    const exit = shot({ ...edit, progress: 0.5 + t * 0.3, frameTime: 60 + 16 * t }, 60)
+    if (enter.orbit > 0) expect(enter.blend).toBe(1)
+    if (exit.orbit > 0) expect(exit.blend).toBe(1)
+    expect(exit.follow + exit.orbit).toBeCloseTo(1, 9)
+  }
+  expect(shot({ ...edit, progress: 1 }, 67)).toMatchObject({ blend: 0, orbit: 0, pullout: 1 })
+})
+
+it('eases both ends of the turn, with continuous movement between two video samples', () => {
+  const edit = { trackId: 1, hitFrame: 60, flightEndFrame: 76, progress: 0.5 }
+  const enter = (impact: number) => shot({ ...edit, impact }, 60).orbit
+  const exit = (frameTime: number) =>
+    shot({ ...edit, progress: 0.51, frameTime }, Math.round(frameTime)).orbit
+  expect(enter(0.281)).toBeLessThan(1e-7)
+  expect(1 - enter(0.999)).toBeLessThan(1e-7)
+  const steps = Array.from({ length: 9 }, (_, i) => exit(65 + i / 8))
+  for (let i = 1; i < steps.length; i++) {
+    expect(steps[i]).toBeLessThan(steps[i - 1]!)
+    expect(steps[i - 1]! - steps[i]!).toBeCloseTo((steps[0]! - steps[8]!) / 8, 8)
+  }
+})

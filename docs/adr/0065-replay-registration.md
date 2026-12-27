@@ -37,3 +37,32 @@ and a missing frame. Check the same action in a portrait, wide court and
 close-up. Report image reprojection, frame-to-frame jitter, hand-to-ball
 distance and the number of rejected associations separately. Residuals
 after fitting are not a measurement of real-world 3D accuracy.
+
+## Views and replay transitions
+
+MotionLayer is the shared compositor for annotation, coaching and presentation.
+useMotionMedia loads the selected run and discards superseded requests.
+The renderer accepts the same poses in every view. The framing functions work
+in clip time, so scrubbing and slow playback reproduce the same camera path.
+They never write to the analysis. A brief isolated ball excursion can be
+interpolated for the virtual court. The numerical display retains the original
+Mono position. Keep the selected clip, analysis run and shot together when
+reusing a canvas.
+
+| Surface               | Source view                                          | Follow or 3D                                                        | At a replay boundary                                        |
+| --------------------- | ---------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Annotation            | Source geometry for picking                          | Picking uses the original camera                                    | Never advances the programme                                |
+| Match and replay      | Source annotations and optional movable court        | Crop and annotations use the same transform, or render the 3D scene | No reprise by default. Manual replay restores the transport |
+| Programme and preview | Score, calls and data register with the stage layout | Source-space calls and court give way to the active camera          | Only the on-air shot can suppress programme graphics        |
+
+Use showsOriginalView and allowsMotionOption for visibility decisions.
+The replay pages share useCoachPlayback and ReplayLayerPicker. The stage owns
+its playlist and useStageCloseUp. It never inherits coach playback choices.
+A failed orbit check must allow playback to continue. The viewport, selected
+subject and layout are display decisions. They do not establish the accuracy
+of the underlying measurements.
+
+When adding an overlay, check both replay surfaces and the paired programme
+with all overlays on. Include a seek during the first frame, pause at contact,
+skip the reprise, change rallies and inspect the final restored frame. A new
+camera or a pending clip must not inherit graphics from the outgoing shot.

@@ -15,14 +15,27 @@ export interface ReplayLayers extends StageLayers {
   actions: boolean
   /** A small court in the corner of the picture. */
   map: boolean
+  allNames: boolean
 }
-export const DEFAULT_REPLAY_LAYERS: ReplayLayers = { ...DEFAULT_LAYERS, actions: true, map: false }
+export const DEFAULT_REPLAY_LAYERS: ReplayLayers = {
+  ...DEFAULT_LAYERS,
+  actions: true,
+  map: false,
+  allNames: false,
+  lines: false,
+}
 
 export function parseReplayLayers(value: unknown): ReplayLayers {
   const stored = value && typeof value === 'object' ? (value as Partial<ReplayLayers>) : {}
-  const own = (key: 'actions' | 'map') =>
+  const own = (key: 'actions' | 'map' | 'lines' | 'allNames') =>
     typeof stored[key] === 'boolean' ? stored[key] : DEFAULT_REPLAY_LAYERS[key]
-  return { ...parseStageLayers(value), actions: own('actions'), map: own('map') }
+  return {
+    ...parseStageLayers(value),
+    actions: own('actions'),
+    map: own('map'),
+    lines: own('lines'),
+    allNames: own('allNames'),
+  }
 }
 
 /**
@@ -36,8 +49,14 @@ export function useReplayLayers() {
     { initOnMounted: true, mergeDefaults: true },
   )
   const layers = computed(() => parseReplayLayers(stored.value))
-  const set = (key: StageSwitch | 'actions' | 'map', value: boolean) => {
+  const set = (key: StageSwitch | 'actions' | 'map' | 'allNames', value: boolean) => {
     stored.value = { ...layers.value, [key]: value }
   }
-  return { layers, set }
+  return {
+    layers,
+    set,
+    apply(value: ReplayLayers) {
+      stored.value = parseReplayLayers(value)
+    },
+  }
 }

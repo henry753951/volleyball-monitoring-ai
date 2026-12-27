@@ -9,7 +9,7 @@ import StageRally from './StageRally.vue'
 const { defineComponent, h, nextTick, ref } = vue
 const Overlay = defineComponent({
   props: ['highlight', 'allowHighlight'],
-  emits: ['candidate'],
+  emits: ['candidate', 'orbitReady'],
   setup: () => () => h('div'),
 })
 const Held = defineComponent({
@@ -72,6 +72,7 @@ async function rally(allowHighlight = true) {
     select: (freezeAt?: number) =>
       overlay.vm.$emit('candidate', { seconds: 4, trackId: 3, hitFrame: 120, freezeAt }),
     clear: () => overlay.vm.$emit('candidate', null),
+    orbitReady: (value = true) => overlay.vm.$emit('orbitReady', value),
     highlight: () => overlay.props('highlight') as StageCloseUp | null,
     end: () => video.trigger('ended'),
     transport: player.transport,
@@ -80,10 +81,12 @@ async function rally(allowHighlight = true) {
 }
 
 it('replays just the hit, holds the impact through a manual pause and then ends once', async () => {
-  const { view, video, select, highlight, end, control, transport } = await rally()
+  const { view, video, select, highlight, end, control, transport, orbitReady } = await rally()
   select()
   expect(transport()).toMatchObject({ part: 0, parts: 2 })
   await end()
+  orbitReady()
+  expect(view.emitted('closeUp')).toEqual([[true]])
   expect(video.currentTime).toBeCloseTo(2.65)
   expect(video.playbackRate).toBe(0.4)
   expect(transport()).toMatchObject({ part: 1, parts: 2, ended: false })
@@ -104,20 +107,23 @@ it('replays just the hit, holds the impact through a manual pause and then ends 
   expect(video.playbackRate).toBe(1)
   expect(view.emitted('decided')).toHaveLength(1)
   expect(view.emitted('ended')).toHaveLength(1)
+  expect(view.emitted('closeUp')).toEqual([[true], [false]])
   await end()
   expect(view.emitted('ended')).toHaveLength(1)
   view.unmount()
 })
 
 it('does not append another replay after a seek during impact', async () => {
-  const { view, video, select, control, end, highlight, transport } = await rally()
+  const { view, video, select, control, end, highlight, transport, orbitReady } = await rally()
   select()
   control({ action: 'next' })
+  orbitReady()
   video.currentTime = 4
   await vi.advanceTimersByTimeAsync(200)
   control({ action: 'seek', at: 8 })
   await vi.advanceTimersByTimeAsync(1300)
   expect(highlight()).toBeNull()
+  expect(view.emitted('closeUp')).toEqual([[true], [false]])
   expect(transport()).toMatchObject({ at: 8, parts: 1, part: 0, ended: false })
   expect(video.playbackRate).toBe(1)
   await end()
@@ -182,6 +188,7 @@ it('falls back to the original slow motion and joins the selected reel contact i
     landed: true,
   })
   expect(await at(4)).toMatchObject({ trackId: 0, hitFrame: 120, progress: 0.5 })
+  overlay.vm.$emit('orbitReady', true)
   await vi.advanceTimersByTimeAsync(250)
   expect(overlay.props('highlight')).toMatchObject({
     hitFrame: 120,
@@ -197,12 +204,63 @@ it('falls back to the original slow motion and joins the selected reel contact i
 })
 
 it('seeks inside the contact frame even if the playback clock just crossed its timestamp', async () => {
-  const { view, select, control, video, highlight } = await rally()
+  const { view, select, control, video, highlight, orbitReady } = await rally()
   select(4 + 0.25 / 30)
   control({ action: 'next' })
+  orbitReady()
   video.currentTime = 4.001
   await vi.advanceTimersByTimeAsync(50)
   expect(video.currentTime).toBeCloseTo(4 + 0.25 / 30, 6)
   expect(highlight()?.impact).toBeDefined()
+  view.unmount()
+})
+
+it('keeps slow footage moving without a freeze or a backwards seek when the renderer is late', async () => {
+  const { view, video, select, control, highlight, orbitReady } = await rally()
+  select()
+  control({ action: 'next' })
+  video.currentTime = 4.05
+  await vi.advanceTimersByTimeAsync(60)
+  expect(highlight()).toMatchObject({ slow: true })
+  expect(highlight()?.impact).toBeUndefined()
+  expect(video.currentTime).toBe(4.05)
+  expect(video.pause).not.toHaveBeenCalled()
+  orbitReady()
+  video.currentTime = 4.2
+  await vi.advanceTimersByTimeAsync(80)
+  expect(highlight()?.slow).toBe(true)
+  expect(video.pause).not.toHaveBeenCalled()
+  control({ action: 'next' })
+  await nextTick()
+  expect(view.emitted('closeUp')).toEqual([[true], [false]])
+  expect(view.emitted('ended')).toHaveLength(1)
+  view.unmount()
+})
+
+it('releases a failed impact only after the director resumes, and forgets readiness on restart', async () => {
+  const { view, video, select, control, highlight, orbitReady } = await rally()
+  select()
+  control({ action: 'next' })
+  orbitReady()
+  video.currentTime = 4.01
+  await vi.advanceTimersByTimeAsync(120)
+  expect(highlight()?.impact).toBeDefined()
+  control({ action: 'toggle' })
+  const count = vi.mocked(video.play).mock.calls.length
+  orbitReady(false)
+  await vi.advanceTimersByTimeAsync(150)
+  expect(video.play).toHaveBeenCalledTimes(count)
+  control({ action: 'toggle' })
+  await vi.advanceTimersByTimeAsync(90)
+  expect(video.play).toHaveBeenCalledTimes(count + 1)
+  expect(highlight()?.slow).toBe(true)
+  orbitReady()
+  control({ action: 'previous' })
+  await nextTick()
+  expect(view.emitted('closeUp')).toEqual([[true], [false]])
+  control({ action: 'next' })
+  video.currentTime = 4.01
+  await vi.advanceTimersByTimeAsync(80)
+  expect(highlight()?.slow).toBe(true)
   view.unmount()
 })

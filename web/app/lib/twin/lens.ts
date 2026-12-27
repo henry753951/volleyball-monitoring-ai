@@ -143,8 +143,9 @@ export interface Take {
   imageBall?: Mark
 }
 
-/** Orbit about the subject, interpolating the optical offset and focal length
- * with the dolly. At zero the film and WebGL use the same off-axis frustum. */
+/** Follow the framed subject, not a line between the camera positions. Depth
+ * and projected pixels/metre both change by a constant ratio along the path.
+ * This avoids a final rush towards the subject on a long dolly. */
 export function fromFilm(
   camera: T.PerspectiveCamera,
   subject: T.Vector3,
@@ -154,15 +155,29 @@ export function fromFilm(
   t: number,
 ) {
   const { lens, crop } = take
-  const dest = subject
+  const end = subject
     .clone()
     .sub(camera.position)
     .applyQuaternion(camera.quaternion.clone().invert())
   const start = subject.clone().sub(lens.eye).applyQuaternion(lens.rotation.clone().invert())
+  if (start.z >= 0 || end.z >= 0) return
+  t = T.MathUtils.clamp(t, 0, 1)
+  const f0 = lens.focal * crop.width
+  const f1 = h / (2 * Math.tan((camera.fov * Math.PI) / 360))
+  const scale0 = f0 / -start.z
+  const scale1 = f1 / -end.z
+  const depth = -start.z * Math.pow(end.z / start.z, t)
+  const scale = scale0 * Math.pow(scale1 / scale0, t)
+  const f = depth * scale
+  // Interpolate the anchor in pixels. A camera-space lerp would drag an
+  // off-centre player sideways as the focal length and depth change.
+  const ray = new T.Vector3(
+    T.MathUtils.lerp(start.x * scale0, end.x * scale1, t) / scale,
+    T.MathUtils.lerp(start.y * scale0, end.y * scale1, t) / scale,
+    -depth,
+  )
   camera.quaternion.slerp(lens.rotation, 1 - t)
-  camera.position.copy(subject).sub(start.lerp(dest, t).applyQuaternion(camera.quaternion))
-  const f =
-    (1 - t) * lens.focal * crop.width + (t * h) / (2 * Math.tan((camera.fov * Math.PI) / 360))
+  camera.position.copy(subject).sub(ray.applyQuaternion(camera.quaternion))
   camera.fov = (Math.atan(h / (2 * f)) * 360) / Math.PI
   camera.updateProjectionMatrix()
   camera.projectionMatrix.elements[8] = (1 - t) * (1 - (2 * crop.x + crop.width) / w)

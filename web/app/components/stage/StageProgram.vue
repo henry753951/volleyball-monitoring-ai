@@ -152,6 +152,13 @@ const opening: StageScene = isOverlay(props.cue.scene) ? { kind: 'live' } : prop
 
 /** What the audience reads: it changes when a new picture reaches the score in the corner. */
 const front = shallowRef<{ scene: StageScene; id: number | null }>({ scene: opening, id: null })
+// A hidden preview or departing curtain must not hide the captions of the picture on air.
+const closeUps = reactive(new Set<number>())
+const inCloseUp = computed(() => front.value.id !== null && closeUps.has(front.value.id))
+function onCloseUp(id: number, visible: boolean) {
+  if (visible) closeUps.add(id)
+  else closeUps.delete(id)
+}
 const scene = computed(() => front.value.scene)
 /** Where the player stands who the scene is about; they set off as soon as the move begins. */
 const place = shallowRef<StageScene>(opening)
@@ -200,6 +207,7 @@ function dropOverlays(gone: (overlay: Overlay) => boolean) {
       loads.delete(overlay.id)
       played.delete(overlay.id)
       automatic.delete(overlay.id)
+      closeUps.delete(overlay.id)
     }
   overlays.value = left
 }
@@ -766,7 +774,7 @@ defineExpose({
   <div ref="frame" class="stage-frame">
     <div
       class="stage stage-type"
-      :class="{ still }"
+      :class="{ still, 'in-close-up': inCloseUp }"
       :style="{
         ...STAGE_TIMES,
         transform: `translate(-50%, -50%) scale(${scale})`,
@@ -850,6 +858,7 @@ defineExpose({
           :rate="cue.playback.rate"
           :again="repeats(overlay)"
           @restarted="decided.delete(overlay.id)"
+          @close-up="onCloseUp(overlay.id, $event)"
           :playing="played.has(overlay.id) && !still"
           :stored="overlay.stored"
           :wait="wait"
@@ -879,6 +888,7 @@ defineExpose({
           @state="onLoad(overlay.id, { state: $event })"
           @progress="onLoad(overlay.id, { progress: $event })"
           @moment="onMoment(overlay.id, $event)"
+          @close-up="onCloseUp(overlay.id, $event)"
           @decided="decided.add(overlay.id)"
           @ended="ended(overlay.id)"
         />
@@ -936,6 +946,9 @@ defineExpose({
 }
 .above {
   z-index: 1000000;
+}
+.stage.in-close-up > .above {
+  visibility: hidden;
 }
 .stage {
   position: absolute;

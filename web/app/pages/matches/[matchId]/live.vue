@@ -328,6 +328,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
   display: flex;
   flex-direction: column;
 }
+.watch__main:has(:deep(.layer-picker.expanded)) :is(.watch__flow, .watch__story) {
+  display: none;
+}
 .watch__picture {
   min-height: 0;
   flex: 1;

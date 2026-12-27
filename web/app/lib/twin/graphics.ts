@@ -1,4 +1,4 @@
-import { ease, type Edit } from './refine'
+import type { Edit } from './refine'
 
 export function spotlight(ctx: CanvasRenderingContext2D, w: number, h: number) {
   const field = ctx.createLinearGradient(0, 0, 0, h)
@@ -8,25 +8,38 @@ export function spotlight(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.fillRect(0, 0, w, h)
 }
 
-/** Progress before contact uses film time. The turn only starts after the
- * actor has faded in on the source camera, while the video frame is held. */
+/** Integrate a smoothstep velocity ramp at either end of a steady glide.
+ * Both velocity and acceleration meet the held frames at zero. */
+function glide(t: number) {
+  if (t <= 0 || t >= 1) return t <= 0 ? 0 : 1
+  const ramp = 0.32
+  const d = Math.min(t, 1 - t)
+  const u = d / ramp
+  const travel = d < ramp ? d * u * u * (1 - u / 2) : d - ramp / 2
+  const part = travel / (1 - ramp)
+  return t < 0.5 ? part : 1 - part
+}
+
+/** Fade between film and the twin only on the matched camera. Never let a
+ * rounded video frame start the return while still approaching contact. */
 export function shot(edit: Edit, index: number) {
   const { progress, hitFrame, flightEndFrame: end, impact } = edit
-  const after = index >= hitFrame || progress > 0.5
-  const approach = after || impact != null ? 1 : ease(progress * 2)
-  const held = impact ?? (after ? 1 : 0)
-  const release = after && impact == null
-  const flight = release
-    ? end != null && end > hitFrame
-      ? Math.min(1, (index - hitFrame) / (end - hitFrame))
-      : ease((progress - 0.5) * 2.9)
-    : 0
-  const back = ease((flight - 0.56) / 0.4)
-  const blend = ease((approach - 0.88 + held * 0.72) / 0.32) * (1 - back)
-  const orbit = ease((held - 0.29) / 0.71) * (1 - ease(flight / 0.74))
-  const edge = ease((held - 0.19) / 0.18) * (1 - ease((held - 0.74) / 0.25))
-  const follow = ease(flight * 1.75)
-  const pullout = release ? ease((progress - 0.5) * 2) : 0
+  const release = impact == null && progress >= 0.5
+  const approach = impact == null ? glide(progress * 2) : 1
+  const held = impact ?? (release ? 1 : 0)
+  const tail = release ? (progress - 0.5) * 2 : 0
+  const travel =
+    end != null && end > hitFrame
+      ? ((edit.frameTime ?? index) - hitFrame) / (end - hitFrame)
+      : tail * 1.45
+  // A reel can cut off the flight. Get back to the uncropped film by its out point.
+  const flight = release ? Math.min(1, Math.max(tail, travel)) : 0
+  const back = glide((flight - 0.74) / 0.26)
+  const blend = glide(held / 0.28) * (1 - back)
+  const orbit = glide((held - 0.28) / 0.72) * (1 - glide(flight / 0.74))
+  const edge = glide((held - 0.19) / 0.18) * (1 - glide((held - 0.74) / 0.25))
+  const follow = glide(flight / 0.74)
+  const pullout = glide(tail)
   return { approach, blend, orbit, edge, follow, flight, back, pullout }
 }
 

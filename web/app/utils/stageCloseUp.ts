@@ -10,6 +10,8 @@ export interface StageCloseUp extends HighlightFlight {
   progress: number
   /** Camera time while the film is held at contact. */
   impact?: number
+  /** Continue the real camera crop when the contact cannot be rendered in 3D. */
+  slow?: boolean
 }
 
 export function highlightAt(hit: HighlightFlight, progress: number, impact?: number): StageCloseUp {
@@ -56,6 +58,7 @@ export function playCloseUp(
   options: {
     inPlace?: boolean
     paused: () => boolean
+    canOrbit: () => boolean
     show: (frame: StageCloseUp) => void
     done: () => void
   },
@@ -64,15 +67,29 @@ export function playCloseUp(
   let elapsed = 0
   let previous: number | null = null
   let struck = false
+  let slow = false
   let cancelled = false
   const play = () =>
     void video.play().catch(error => {
       if (!cancelled && !options.paused() && error?.name !== 'AbortError') options.done()
     })
   function tick(now: number) {
+    if (cancelled) return
     if (options.paused() || video.seeking) {
       previous = null
-    } else if (!struck && video.currentTime >= hit.seconds) {
+    } else if (
+      !slow &&
+      elapsed < IMPACT_MS &&
+      (struck || video.currentTime >= hit.seconds) &&
+      !options.canOrbit()
+    ) {
+      // Decide once, at contact. Never rewind for a renderer that came up late.
+      // If it failed during the hold, release the media clock as well.
+      slow = true
+      if (struck) play()
+      const view = closeUpAt(hit, video.currentTime, hit.start, hit.end)
+      if (view) options.show({ ...view, slow: true })
+    } else if (!slow && !struck && video.currentTime >= hit.seconds) {
       struck = true
       video.pause()
       // The playback clock can cross contact while the preceding frame is still displayed.
@@ -80,7 +97,7 @@ export function playCloseUp(
       video.currentTime = Math.min(hit.freezeAt ?? hit.seconds, hit.end)
       previous = now
       options.show(highlightAt(hit, 0.5, 0))
-    } else if (struck && elapsed < IMPACT_MS) {
+    } else if (!slow && struck && elapsed < IMPACT_MS) {
       if (previous !== null) elapsed += now - previous
       previous = now
       options.show(highlightAt(hit, 0.5, Math.min(1, elapsed / IMPACT_MS)))
@@ -90,7 +107,7 @@ export function playCloseUp(
       return
     } else {
       const view = closeUpAt(hit, video.currentTime, hit.start, hit.end)
-      if (view) options.show(view)
+      if (view) options.show(slow ? { ...view, slow: true } : view)
     }
     frame = requestAnimationFrame(tick)
   }

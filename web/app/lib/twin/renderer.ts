@@ -1,3 +1,5 @@
+import { broadcastBall, broadcastCamera } from './director'
+import { rallyCrop } from './framing'
 import type { BallPlace } from '../../utils/stageBallRoute'
 import { matchBall } from './ball'
 import { createShadows } from './shadow'
@@ -17,6 +19,7 @@ import {
   motionPerson,
   monoTrail,
   type MotionMedia,
+  type MotionPerson,
   type MotionFrame,
 } from '../../utils/motionLayers'
 import type { MotionFigureInput } from '../../utils/motionFigure'
@@ -131,7 +134,10 @@ function cinema(view: View) {
     shade.reset()
     shade.add(actor.group.position, joints, ground)
     orb.draw(ball, input.trail, index, registration, take)
-    const turn = move ? move.orbit * (x < 9 ? -58 : 58) : input.angle
+    const side = edit
+      ? (motionPerson(media.frames, edit.hitFrame, edit.trackId)?.ground?.[0] ?? x)
+      : x
+    const turn = move ? (side < 9 ? -54 : 54) : input.angle
     const aim = world(joints[11]!)
       .lerp(world(joints[12]!), 0.5)
       .lerp(world(joints[5]!).lerp(world(joints[6]!), 0.5), 0.42)
@@ -139,11 +145,17 @@ function cinema(view: View) {
     const peak = Math.max(...joints.map(q => q[2]!))
     const focus = aim.clone()
     focus.y = mix(Math.max(1.02, peak * 0.54), aim.y, move?.approach ?? 0)
-    if (move && ball) focus.lerp(world(ball), follow)
-    const pitch = move ? mix(13, 4, move.orbit) + follow * 9 : 12
-    const range = move ? mix(10, 5.55, move.orbit) + follow * 1.8 : 6.3
-    const span =
-      (move ? mix(3.65, 3.25, move.orbit) + 1.15 * follow : Math.max(2.8, peak * 1.29)) / input.zoom
+    if (move && ball) {
+      const at = edit?.frameTime ?? index
+      const next = media.frames[index + 1]?.ball
+      const destination = world(ball)
+      if (next && world(next).distanceTo(destination) < 1.5)
+        destination.lerp(world(next), Math.min(1, Math.max(0, at - index)))
+      focus.lerp(destination, follow)
+    }
+    const pitch = move ? 4 + follow * 9 : 12
+    const range = move ? 5.55 + follow * 1.8 : 6.3
+    const span = (move ? 3.25 + 1.15 * follow : Math.max(2.8, peak * 1.29)) / input.zoom
     cameraAt(focus, turn, pitch, range, w, h, (h * range) / span)
     if (take) {
       fromFilm(camera, focus, take, w, h, orbit)
@@ -219,10 +231,19 @@ function cinema(view: View) {
     return true
   }
 }
-// Keep the two resolutions independent. Resizing the backbuffer on every
-// small-court redraw stalls the main replay on mobile GPUs.
-let wide: View | null | undefined
-let main: ReturnType<typeof cinema> | null | undefined
+// The programme and the tactical rail redraw at independent resolutions.
+// Keep a bounded pair of surfaces instead of reallocating a GPU backbuffer
+// twice per video frame. The close-up owns its own actor and mask passes.
+const courts: Partial<Record<'rail' | 'programme', View | null>> = {}
+let main: { render: ReturnType<typeof cinema>; renderer: T.WebGLRenderer } | null | undefined
+
+function closeUp() {
+  if (main === undefined) {
+    const view = surface()
+    main = view ? { render: cinema(view), renderer: view.renderer } : null
+  }
+  return main && !main.renderer.getContext().isContextLost() ? main.render : null
+}
 export function courtView(
   ctx: Ctx,
   w: number,
@@ -233,9 +254,11 @@ export function courtView(
   index: number,
   hits: readonly Contact[],
   ball: BallPlace | null,
+  target: 'rail' | 'programme' = 'rail',
 ) {
   try {
-    if (wide === undefined) wide = surface()
+    if (courts[target] === undefined) courts[target] = surface()
+    const wide = courts[target]
     if (!wide) return false
     wide.cameraAt(
       new T.Vector3(9 + (cam.look?.x ?? 0), 0, 4.5 - (cam.look?.y ?? 0)),
@@ -277,7 +300,7 @@ export function courtView(
     )
     return wide.draw(ctx, w, h, Math.min(1.5, 1024 / w, 980 / h))
   } catch {
-    wide = null
+    courts[target] = null
     return false
   }
 }
@@ -285,13 +308,54 @@ export function courtView(
 const lenses = new WeakMap<MotionFrame, Lens | null>()
 function capture(chunk: AnalysisFrameChunk | null | undefined, media: MotionMedia, index: number) {
   const key = media.frames[index]
-  if (!key || !chunk) return null
+  if (!key) return null
   if (lenses.has(key)) return lenses.get(key)
+  if (!chunk) return null
   const local = index - Number(chunk.startFrameIndex)
   if (local < 0 || local >= chunk.frameCount) return null
   const lens = solveLens(stableCourt(chunk, local), media.width / media.height)
   lenses.set(key, lens)
   return lens
+}
+
+function complete(point: number[] | null | undefined, dimensions = 3) {
+  return !!point && point.length >= dimensions && point.slice(0, dimensions).every(Number.isFinite)
+}
+
+/** Use the exact same pose and hand-to-ball tolerance for the pause decision
+ * and for the render itself. Missing evidence should just play through. */
+function orbitLens(media: MotionMedia, hit: Contact, chunk: AnalysisFrameChunk | null | undefined) {
+  const { frames, width, height } = media
+  const actor = motionPerson(frames, hit.frame, hit.trackId)
+  const ball = frames[hit.frame]?.ball
+  if (
+    !actor?.xyz ||
+    actor.xyz.length < 17 ||
+    !complete(actor.ground) ||
+    !actor.xyz.every(p => complete(p)) ||
+    !ball ||
+    !complete(ball) ||
+    ![5, 6, 9, 10, 11, 12].every(i => complete(actor.uv[i], 2))
+  )
+    return null
+  const pose = alignedPose(frames, hit.frame, actor, hit, width, height)
+  if (!pose.xyz || ![9, 10].some(i => world(pose.xyz![i]!).distanceTo(world(ball)) <= 0.62))
+    return null
+  return capture(chunk, media, hit.frame)
+}
+
+export function canOrbit(
+  media: MotionMedia,
+  hit: Contact,
+  chunk: AnalysisFrameChunk | null | undefined,
+  reduced: boolean,
+): boolean {
+  if (reduced || typeof document === 'undefined') return false
+  try {
+    return !!orbitLens(media, hit, chunk) && !!closeUp()
+  } catch {
+    return false
+  }
 }
 
 interface Playback {
@@ -308,6 +372,7 @@ interface Playback {
   reduced: boolean
   track: number | null
   imageBall?: { x: number; y: number }
+  destination?: { x: number; y: number }
   landing?: { x: number; y: number }
 }
 export function render(ctx: Ctx, w: number, h: number, options: Playback) {
@@ -325,35 +390,9 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
       : actor
     : null
   const ball = options.ball ? frames[index]?.ball : null
-  const focus = raw ? alignedPose(frames, k, raw, hit, width, height) : pose
   if (edit && video && move) {
-    const hips = focus?.uv
-    const torso = (i: number) =>
-      hips ? [5, 6, 11, 12].reduce((a, j) => a + hips[j]![i]! * 0.25, 0) : 0
-    const u = hips ? torso(0) / width : 0.5,
-      v = hips ? torso(1) / height : 0.5
-    // Choose a single magnification from contact. A changing arm span must
-    // not pump the zoom during the approach.
-    const at = motionPerson(frames, edit.hitFrame, track)
-    const subject = at ? stablePose(frames, edit.hitFrame, at) : focus
-    const pixelHeight = subject ? Math.max(40, subject.box[3]! - subject.box[1]!) : height * 0.35
-    const shotHeight = subject?.xyz
-      ? Math.max(...subject.xyz.map(q => q[2]!)) - Math.min(...subject.xyz.map(q => q[2]!)) + 0.26
-      : 2
-    const zoom = Math.max(1, Math.min(4.4, (height / pixelHeight) * (shotHeight / 3.65)))
-    const lead = move.approach * (1 - move.pullout)
-    const ballPx = options.imageBall ?? options.landing
-    const follow = ballPx ? move.follow : 0
-    const scale = options.reduced ? 1 : mix(1, mix(zoom, 1.84, move.follow), lead)
-    const framing = film(
-      ctx,
-      video,
-      w,
-      h,
-      mix(u, ballPx?.x ?? u, follow),
-      mix(v, ballPx?.y ?? v, follow),
-      scale,
-    )
+    const crop = rallyCrop(media, edit.frameTime ?? index, edit, true, options.destination)
+    const framing = film(ctx, video, w, h, crop.x, crop.y, options.reduced ? 1 : crop.zoom)
     const landing = options.landing
     if (
       landing &&
@@ -383,17 +422,13 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
       }
     }
     if (!move.blend || options.reduced || !pose?.xyz || !pose.ground) return true
-    const lens =
-      capture(options.chunk, media, edit.hitFrame) ?? capture(options.chunk, media, index)
+    const lens = orbitLens(
+      media,
+      { ...hit, frame: edit.hitFrame, trackId: edit.trackId },
+      options.chunk,
+    )
     if (!lens) return true
     take = { lens, crop: framing, imageBall: options.imageBall }
-    // Do not zoom in on an irreconcilable association. Keep the film crop instead.
-    const contact = frames[edit.hitFrame]?.ball
-    if (at && contact) {
-      const xyz = alignedPose(frames, edit.hitFrame, at, hit, width, height).xyz
-      if (!xyz || Math.min(...[9, 10].map(i => world(xyz[i]!).distanceTo(world(contact)))) > 0.62)
-        return true
-    }
   }
   if (!pose?.xyz || !pose.ground || pose.xyz.length < 17) return false
   const input: MotionFigureInput = {
@@ -414,16 +449,90 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
   }
   ctx.save()
   try {
-    if (main === undefined) {
-      const view = surface()
-      main = view ? cinema(view) : null
-    }
     ctx.globalAlpha = move?.blend ?? 1
-    return !!main?.(ctx, w, h, input, media, index, edit, take) || !!edit
+    return !!closeUp()?.(ctx, w, h, input, media, index, edit, take) || !!edit
   } catch {
     main = null
     return !!edit
   } finally {
     ctx.restore()
   }
+}
+
+function duplicate(a: MotionPerson, b: MotionPerson) {
+  if (a.sourceId >= 0 && a.sourceId === b.sourceId) return true
+  const area = (p: number[]) => Math.max(0, p[2]! - p[0]!) * Math.max(0, p[3]! - p[1]!)
+  const x = a.box,
+    y = b.box
+  const intersection = area([
+    Math.max(x[0]!, y[0]!),
+    Math.max(x[1]!, y[1]!),
+    Math.min(x[2]!, y[2]!),
+    Math.min(x[3]!, y[3]!),
+  ])
+  return intersection > 0.8 * (area(x) + area(y) - intersection)
+}
+
+/** The same virtual court can fill the player or run in a draggable inset.
+ * The projection uses a fixed 1080p reference even in the small window. */
+export function broadcast(
+  ctx: Ctx,
+  w: number,
+  h: number,
+  media: MotionMedia,
+  index: number,
+  at: number,
+  hits: readonly Contact[],
+  kits: { left: string; right: string } | undefined,
+  angle: number,
+  auto: boolean,
+  zoom: boolean,
+  showBall: boolean,
+) {
+  const frames = media.frames
+  const frame = frames[index]
+  if (!frame) return false
+  const players: Player[] = []
+  // Prefer linked roster tracks. An unlinked observation is still a real
+  // pose, but must not inherit a jersey or touch from another player.
+  const people = frame.people.filter(p => complete(p.ground))
+  const selected = people.filter(p => p.id !== null)
+  for (const p of people) {
+    if (p.id !== null || !p.xyz || p.xyz.length < 17 || selected.some(q => duplicate(p, q)))
+      continue
+    selected.push(p)
+  }
+  for (const p of selected) {
+    const pose = stablePose(frames, index, p)
+    const x = pose.ground![0]!,
+      z = pose.ground![1]!
+    players.push({
+      x: x - 9,
+      y: 4.5 - z,
+      color: x < 9 ? (kits?.left ?? '#1dbe89') : (kits?.right ?? '#f1f6fc'),
+      trackId: p.id,
+      observed: p,
+    })
+  }
+  if (!players.length) return false
+  const width = 1920,
+    height = (width * h) / w
+  const camera = broadcastCamera(media, at, hits, width, height, angle, auto, zoom)
+  const q = showBall && broadcastBall(media, at)
+  ctx.save()
+  ctx.scale(w / width, h / height)
+  const rendered = courtView(
+    ctx,
+    width,
+    height,
+    camera,
+    players,
+    frames,
+    index,
+    hits,
+    q ? { x: q[0]! - 9, y: 4.5 - q[1]!, z: q[2]!, strength: 1, guessed: false } : null,
+    'programme',
+  )
+  ctx.restore()
+  return rendered
 }

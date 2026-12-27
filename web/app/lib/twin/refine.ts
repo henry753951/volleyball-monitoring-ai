@@ -14,6 +14,7 @@ export interface Contact {
 export interface Edit {
   trackId: number
   hitFrame: number
+  frameTime?: number
   progress: number
   impact?: number
   flightEndFrame?: number

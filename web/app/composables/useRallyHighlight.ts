@@ -1,25 +1,27 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { requestMediaPause, requestMediaPlay } from '~/utils/mediaPlaybackIntent'
 import {
-  HIGHLIGHT_RATE,
   IMPACT_MS,
   highlightWindow,
   pickRallyHighlight,
   type RallyHighlight,
 } from '~/utils/rallyHighlight'
 import { closeUpAt, highlightAt } from '~/utils/stageCloseUp'
-import type { MotionFrame } from '~/utils/motionLayers'
+import type { MotionFrame, MotionOptions } from '~/utils/motionLayers'
 import type { ReplayClock } from '~/utils/replayClock'
 import type { ReplayTouch } from '~/utils/replayTouches'
 
-interface HighlightPlayer {
+const HIGHLIGHT_RATE = 0.4
+const PLAYBACK_FAILED = '這球的重播片段無法播放'
+
+export interface HighlightPlayer {
   video: Readonly<Ref<HTMLVideoElement | null>>
   run: Readonly<Ref<string | null>>
   touches: Readonly<Ref<readonly ReplayTouch[]>>
   clock: ReplayClock
   fps: Readonly<Ref<number>>
   clipTimeUs?: () => readonly string[] | undefined
-  auto: () => boolean
+  reprise: () => MotionOptions['reprise']
   rate: Ref<string>
   playing: Ref<boolean>
   ended: Ref<boolean>
@@ -31,7 +33,7 @@ interface Session {
   start: number
   end: number
   hit: RallyHighlight
-  held: boolean
+  passedHit: boolean
   /** A manual preview returns to where the viewer was. Only automatic ones advance a playlist. */
   previous: { seconds: number; playing: boolean; ended: boolean } | null
 }
@@ -40,12 +42,42 @@ interface Session {
 export function useRallyHighlight(player: HighlightPlayer) {
   const { video, clock, rate, playing, ended } = player
   const frames = shallowRef<MotionFrame[]>([])
+  const hasMotion = ref<boolean>()
+  const finishedNote = ref('')
+  // Old saved autoHighlight preferences do not opt the viewer into a replay.
+  const enabled = computed(() => player.reprise() === 'slow' || player.reprise() === 'orbit')
+  let canOrbit = false
+  const fallback = ref(false)
+  const slow = computed(() => player.reprise() === 'slow' || fallback.value)
   const hit = computed(() =>
-    pickRallyHighlight(player.touches.value, frames.value, player.fps.value, player.clipTimeUs?.()),
+    enabled.value && player.run.value
+      ? pickRallyHighlight(
+          player.touches.value,
+          frames.value,
+          player.fps.value,
+          player.clipTimeUs?.(),
+        )
+      : null,
   )
   const active = shallowRef<Session | null>(null)
+  const repriseNote = computed(() => {
+    if (!enabled.value || !player.run.value) return ''
+    if (hasMotion.value === false) return '這球沒有動作資料，略過重播'
+    if (ended.value && finishedNote.value) return finishedNote.value
+    if (!frames.value.length) return '尚未收到動作資料'
+    // Readiness is only checked at impact. A renderer loading on approach is normal.
+    if (player.reprise() === 'orbit' && fallback.value) return '3D 環繞未能顯示，改用放大慢動作'
+    if (active.value || hit.value) return ''
+    const contacts = player.touches.value.filter(
+      t => !t.landing && ['attack', 'serve', 'block'].includes(t.group),
+    )
+    if (!contacts.length) return '未偵測到攻擊、攔網或發球，略過重播'
+    if (!contacts.some(t => t.trackId != null)) return '找不到擊球球員，略過重播'
+    return '擊球時的連續動作資料不足，略過重播'
+  })
   const impact = ref<number>()
   let raf = 0
+  let clearEndRestore: (() => void) | undefined
   // Scrubbing out of an automatic reprise must not start another when that same pass ends.
   let consumed = false
   const highlight = computed(() => {
@@ -58,35 +90,60 @@ export function useRallyHighlight(player: HighlightPlayer) {
 
   function ready(value: MotionFrame[]) {
     frames.value = value
-    if (!value.length) skip()
+    if (value.length) hasMotion.value = true
+    if (!value.length) {
+      canOrbit = false
+      skip()
+    }
+  }
+  function orbitReady(value: boolean) {
+    canOrbit = value
+    if (!value && impact.value !== undefined) fallback.value = true
   }
   function cancel() {
+    clearEndRestore?.()
     const session = active.value
     if (!session) return
     active.value = null
+    fallback.value = false
     if (raf) cancelAnimationFrame(raf)
     raf = 0
     impact.value = undefined
     session.element.playbackRate = Number(rate.value)
     playing.value = !session.element.paused
   }
-  function skip() {
+  function skip(notice?: string) {
     const session = active.value
     if (!session) return
     const { element, previous } = session
+    if (!previous || previous.ended) finishedNote.value = notice ?? repriseNote.value
+    // During the orbit the video itself is paused even while its animation plays.
+    const pausedByViewer = !playing.value && !element.ended
     cancel()
     requestMediaPause(element)
     playing.value = false
     if (!previous) return player.finish()
-    if (previous.ended) ended.value = true
-    else if (!element.error) {
-      element.currentTime = previous.seconds
-      if (previous.playing) void requestMediaPlay(element).catch(() => undefined)
+    if (element.error) return
+    if (previous.ended) {
+      // The player's seeking handler clears ended. Restore it only for our own seek.
+      const restore = () => {
+        clearEndRestore?.()
+        if (Math.abs(element.currentTime - previous.seconds) < 0.001) ended.value = true
+      }
+      element.addEventListener?.('seeked', restore, { once: true })
+      clearEndRestore = () => {
+        element.removeEventListener?.('seeked', restore)
+        clearEndRestore = undefined
+      }
+      ended.value = true
     }
+    element.currentTime = previous.seconds
+    if (previous.playing && !previous.ended && !pausedByViewer)
+      void requestMediaPlay(element).catch(() => undefined)
   }
   function resume(session: Session) {
     void requestMediaPlay(session.element).catch(() => {
-      if (active.value === session) skip()
+      if (active.value === session) skip(PLAYBACK_FAILED)
     })
   }
   function start(automatic: boolean) {
@@ -104,12 +161,18 @@ export function useRallyHighlight(player: HighlightPlayer) {
     const session: Session = {
       element,
       hit: selected,
-      held: false,
+      passedHit: false,
       ...highlightWindow(selected.seconds, element.duration, selected.bounds),
       previous: automatic
         ? null
-        : { seconds: element.currentTime, playing: !element.paused, ended: ended.value },
+        : {
+            seconds: ended.value ? element.duration : element.currentTime,
+            playing: !element.paused,
+            ended: ended.value,
+          },
     }
+    clearEndRestore?.()
+    finishedNote.value = ''
     active.value = session
     if (automatic) consumed = true
     ended.value = false
@@ -119,8 +182,15 @@ export function useRallyHighlight(player: HighlightPlayer) {
     return true
   }
   function onEnded() {
+    if (clearEndRestore) return
     if (active.value) skip()
-    else if (!ended.value && (consumed || !player.auto() || !start(true))) player.finish()
+    else if (!ended.value && (consumed || !start(true))) {
+      // A late response enables a manual replay, but did not arrive in time for this pass.
+      if (!consumed && enabled.value && player.run.value && !frames.value.length)
+        finishedNote.value = '播完時尚未收到動作資料，已略過重播'
+      else if (!consumed && hit.value) finishedNote.value = PLAYBACK_FAILED
+      player.finish()
+    }
   }
 
   // The media is paused for the orbit. The transport still controls the animation itself.
@@ -159,8 +229,13 @@ export function useRallyHighlight(player: HighlightPlayer) {
   watch([clock.frame, clock.seconds], ([frame, seconds]) => {
     const session = active.value
     if (!session || session.element.seeking || session.element.paused) return
-    if (!session.held && frame >= session.hit.frame) {
-      session.held = true
+    // A mode change after contact must never rewind a slow replay for a late orbit.
+    const crossed = !session.passedHit && frame >= session.hit.frame
+    if (crossed) session.passedHit = true
+    // The renderer may still be loading, or this player may not have a usable
+    // camera registration. Never stop the video for an invisible animation.
+    if (crossed && !slow.value && !canOrbit) fallback.value = true
+    if (crossed && !slow.value) {
       impact.value = 0
       requestMediaPause(session.element)
       // A dropped frame or timeupdate fallback may have passed contact. Seek back to the hit.
@@ -173,26 +248,47 @@ export function useRallyHighlight(player: HighlightPlayer) {
   })
   watch(ended, done => {
     if (done) consumed = false
+    else finishedNote.value = ''
+  })
+  watch(player.reprise, () => {
+    finishedNote.value = ''
   })
   watch(player.run, () => {
+    hasMotion.value = undefined
+    finishedNote.value = ''
     consumed = false
+    canOrbit = false
     cancel()
     frames.value = []
   })
   watch(video, cancel)
-  watch(player.auto, enabled => {
-    if (!enabled && active.value?.previous === null) skip()
+  watch(enabled, on => {
+    if (!on) skip()
+  })
+  watch(slow, useSlow => {
+    // Switching away from the orbit must release its hold, respecting a manual pause.
+    if (!useSlow || !active.value || impact.value === undefined) return
+    if (raf) cancelAnimationFrame(raf)
+    raf = 0
+    impact.value = undefined
+    if (playing.value) resume(active.value)
   })
   onScopeDispose(cancel)
   return {
     highlight,
+    enabled,
+    slow,
+    highlightRate: HIGHLIGHT_RATE,
     ready,
+    orbitReady,
     onPause,
     onEnded,
     skip,
     cancel,
     toggleImpact,
     motionFrames: frames,
+    hasMotion,
+    repriseNote,
     available: computed(() => !!hit.value),
     replayHighlight: () => start(false),
   }

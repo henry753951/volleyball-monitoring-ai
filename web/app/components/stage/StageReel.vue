@@ -38,6 +38,7 @@ const emit = defineEmits<{
   moment: [value: StageMoment | null]
   /** The point of the clip on screen is over. */
   decided: []
+  closeUp: [visible: boolean]
 }>()
 
 /** With no other clip ready the last picture stays for a while; then the reel is over. */
@@ -57,6 +58,9 @@ type ClipState = Exclude<StageClipState, 'none'>
 const states = reactive(new Map<number, ClipState>())
 const unreadable = reactive(new Set<number>())
 const onScreen = ref(0)
+const closeUpClip = ref<number | null>(null)
+const inCloseUp = computed(() => closeUpClip.value === onScreen.value)
+watch(inCloseUp, visible => emit('closeUp', visible))
 /** The reel ends here. Going back means going on into one more round. */
 const limit = ref(moments.length)
 /** Asked for by the director; it comes as soon as it can play. */
@@ -259,13 +263,14 @@ onBeforeUnmount(() => clearTimeout(waiting))
               }
         "
         @state="onState(item.at, $event)"
+        @close-up="item.at === onScreen && (closeUpClip = $event ? item.at : null)"
         @progress="item.at === onScreen && emit('progress', $event)"
         @decided="item.at === onScreen && emit('decided')"
         @done="next(item.at)"
       />
     </StageCurtain>
-    <div class="reel__shade" />
-    <StagePlace :places="titlePlaces" :order="1" :smallest="0.7">
+    <div v-if="!inCloseUp" class="reel__shade" />
+    <StagePlace v-if="!inCloseUp" :places="titlePlaces" :order="1" :smallest="0.7">
       <div class="reel__title" :class="{ left: corner === 'right' }">
         <strong>{{ title }}</strong
         ><span aria-hidden="true"

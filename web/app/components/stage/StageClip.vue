@@ -1,12 +1,7 @@
 <script setup lang="ts">
 import type { StageClipState, StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
-import {
-  closeUpAt,
-  playCloseUp,
-  replayWindow,
-  type StageCloseUp,
-  type StageHit,
-} from '~/utils/stageCloseUp'
+import { closeUpAt, replayWindow, type StageHit } from '~/utils/stageCloseUp'
+import { useStageCloseUp } from '~/composables/useStageCloseUp'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 
 /** One stretch of a rally clip. It slows down around the hit that matters. */
@@ -45,21 +40,24 @@ const emit = defineEmits<{
   progress: [value: number]
   /** The hit that matters has been seen. */
   decided: []
+  closeUp: [visible: boolean]
   done: []
 }>()
 const motionSettings = useMotionSettings('stage')
 const candidate = shallowRef<StageHit | null>(null)
-const highlight = shallowRef<StageCloseUp | null>(null)
-const frozen = computed(() => highlight.value?.impact !== undefined && highlight.value.impact < 1)
+const {
+  highlight,
+  frozen,
+  start: startCloseUp,
+  clear,
+  orbitReady,
+} = useStageCloseUp(visible => emit('closeUp', visible))
 const SLOW_BEFORE_S = 0.3
 const SLOW_AFTER_S = 0.45
-let stopCloseUp: (() => void) | null = null
 let consumed = false
 
 function clearCloseUp() {
-  stopCloseUp?.()
-  stopCloseUp = null
-  highlight.value = null
+  clear()
   if (video.value) video.value.playbackRate = 1
 }
 
@@ -68,13 +66,9 @@ function showHit(element: HTMLVideoElement, at: number) {
   // A reel already contains the approach. Join that shot without seeking back or replaying it twice.
   if (!consumed && hit && at >= hit.start && at <= hit.seconds) {
     consumed = true
-    highlight.value = closeUpAt(hit, at, hit.start, hit.end)
-    stopCloseUp = playCloseUp(element, hit, {
+    startCloseUp(element, hit, closeUpAt(hit, at, hit.start, hit.end), {
       inPlace: true,
       paused: () => paused.value || !props.active,
-      show: view => {
-        highlight.value = view
-      },
       done: clearCloseUp,
     })
   }
@@ -241,6 +235,7 @@ onBeforeUnmount(() => {
       :reel-hit="hit"
       :reel-track="hitTrack"
       :highlight="highlight"
+      @orbit-ready="orbitReady"
       @candidate="candidate = $event"
       :wanted="clip.state.value === 'ready'"
     />
