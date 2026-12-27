@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { captions, closeUp } from '~/lib/twin/graphics'
-import { useElementSize, usePreferredReducedMotion } from '@vueuse/core'
+import { useElementSize, useEventListener, usePreferredReducedMotion } from '@vueuse/core'
 import { drawMotionFigure } from '~/utils/motionFigure'
 import {
   motionEnabled,
@@ -164,6 +164,14 @@ function paint() {
   const c = canvas.value,
     ctx = c?.getContext('2d')
   if (!c || !ctx) return
+  // During a seek the browser can briefly drop to HAVE_METADATA. Hold the
+  // previous composite until the camera frame arrives instead of cutting to full 3D.
+  if (
+    (props.highlight || opts.value.view === 'split') &&
+    props.video &&
+    (props.video.seeking || props.video.readyState < 2)
+  )
+    return
   const ratio = Math.min(2, window.devicePixelRatio || 1, 1920 / Math.max(1, size.width.value))
   const w = Math.round(size.width.value * ratio),
     h = Math.round(size.height.value * ratio)
@@ -358,6 +366,7 @@ function paint() {
   } else if (p) person(p)
   ctx.restore()
 }
+useEventListener(() => props.video, ['loadeddata', 'seeked'], paint)
 watch(
   [
     canvas,
