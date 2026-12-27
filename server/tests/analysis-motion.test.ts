@@ -46,7 +46,7 @@ describe('optional analysis motion media', () => {
   beforeEach(() => {
     vi.resetAllMocks()
     authenticate.mockResolvedValue({ role: UserRole.COACH, userId: 'member' })
-    findRun.mockResolvedValue({ id, inputClipSha256: hash })
+    findRun.mockResolvedValue({ id, inputClipSha256: hash, createdAt: new Date(0) })
     getObject.mockImplementation(async () => Readable.from([packed]))
   })
 
@@ -70,6 +70,7 @@ describe('optional analysis motion media', () => {
     const response = await app.inject(url)
     expect(response.statusCode).toBe(404)
     expect(response.json()).toEqual({ code: 'NOT_FOUND' })
+    expect(response.headers['retry-after']).toBeUndefined()
     expect(findRun).toHaveBeenCalledWith({
       where: {
         id,
@@ -78,7 +79,7 @@ describe('optional analysis motion media', () => {
           rally: { voidedAt: null, match: { members: { some: { userId: 'member' } } } },
         },
       },
-      select: { id: true, inputClipSha256: true },
+      select: { id: true, inputClipSha256: true, createdAt: true },
     })
     expect(getObject).not.toHaveBeenCalled()
   })
@@ -115,6 +116,41 @@ describe('optional analysis motion media', () => {
     expect(response.body).toBe(payload)
   })
 
+  it.each(['', '?layer=segments'])(
+    'allows a short retry window for missing media %s',
+    async query => {
+      findRun.mockResolvedValue({
+        id,
+        inputClipSha256: hash,
+        createdAt: new Date(Date.now() - 10_000),
+      })
+      getObject.mockRejectedValueOnce({ code: 'NoSuchKey' })
+      const missing = await app.inject(url + query)
+      expect(missing.statusCode).toBe(404)
+      expect(missing.json()).toEqual({ code: 'NOT_FOUND' })
+      expect(missing.headers['cache-control']).toBe('private, no-store')
+      expect(missing.headers['retry-after']).toBe('4')
+      const ready = await app.inject(url + query)
+      expect(ready.statusCode).toBe(200)
+      expect(ready.headers['retry-after']).toBeUndefined()
+    },
+  )
+
+  it('keeps expired runs and other storage errors out of the retry window', async () => {
+    findRun.mockResolvedValueOnce({
+      id,
+      inputClipSha256: hash,
+      createdAt: new Date(Date.now() - 90_000),
+    })
+    getObject.mockRejectedValueOnce({ code: 'NotFound' })
+    expect((await app.inject(url)).headers['retry-after']).toBeUndefined()
+    findRun.mockResolvedValueOnce({ id, inputClipSha256: hash, createdAt: new Date() })
+    getObject.mockRejectedValueOnce({ code: 'AccessDenied' })
+    const unavailable = await app.inject(url)
+    expect(unavailable.statusCode).toBe(503)
+    expect(unavailable.headers['retry-after']).toBeUndefined()
+  })
+
   it.each([
     ['NoSuchKey', 404, 'NOT_FOUND'],
     ['NoSuchObject', 404, 'NOT_FOUND'],
@@ -125,5 +161,6 @@ describe('optional analysis motion media', () => {
     const response = await app.inject(url)
     expect(response.statusCode).toBe(status)
     expect(response.json()).toEqual({ code: publicCode })
+    expect(response.headers['retry-after']).toBeUndefined()
   })
 })

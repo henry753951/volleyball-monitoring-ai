@@ -1019,7 +1019,7 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
               },
             },
           },
-          select: { id: true, inputClipSha256: true },
+          select: { id: true, inputClipSha256: true, createdAt: true },
         })
         if (!run || !/^[a-f0-9]{64}$/u.test(run.inputClipSha256))
           return reply.status(404).send({ code: 'NOT_FOUND' })
@@ -1037,8 +1037,13 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
           if (
             isRecord(error) &&
             ['NoSuchKey', 'NoSuchObject', 'NotFound'].includes(String(error.code))
-          )
+          ) {
+            // Optional media may arrive just after the main result. Only hint at
+            // retrying a missing object after checking this user's access to the run.
+            const age = Date.now() - run.createdAt.getTime()
+            if (age >= 0 && age < 90_000) reply.header('Retry-After', '4')
             return reply.status(404).send({ code: 'NOT_FOUND' })
+          }
           return reply.status(503).send({ code: 'MEDIA_UNAVAILABLE' })
         }
         reply.type('application/json; charset=utf-8').header('Vary', 'accept-encoding')
