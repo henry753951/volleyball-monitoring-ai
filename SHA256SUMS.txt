@@ -625,7 +625,7 @@ ec36ac33153f7c9ee833f50c2189a46e5870194f287ba603b9ae77085600f95c  ./web/app/comp
 1d3e5db345c4855df48821c92a7b879f50ea30c92fa6ba8e1bad838dd371c57c  ./web/app/components/CourtFloor.vue
 c0788ef7b0597579439046bf809172ac0ad8045ba9001306f24645711ea76107  ./web/app/components/CourtLandings.vue
 40436bf4ce4de870c2da3382ebe005a3402dfa0d21c2577031c73274d69a9e98  ./web/app/components/CourtPathView.component.test.ts
-24b0e31a734206401d09ce1dc2e1f5571a66df37273d06cfd0d5cec55f771e62  ./web/app/components/CourtPathView.vue
+57dcb3b441cf33b52a5801e6e5319f678a2ab7b85dd32c6bcfe9c6f6d54d524c  ./web/app/components/CourtPathView.vue
 48d1a2e6f03bef43617400c7d7513bf181f779bfda7f5f1e7ce9dcb56f4923d1  ./web/app/components/CourtZones.vue
 30a90be121d17667c5e4e65cb327cf25cc722ba60c65d58e88b575c5f11d093c  ./web/app/components/DvrTimelineDock.component.test.ts
 bc918147fb8c0e58aaab12d291d007d08899c6ff9ae4ec4e612e36dd8f9bbd85  ./web/app/components/DvrTimelineDock.test.ts
@@ -689,7 +689,7 @@ e2fe6e0075f0abad4ed63d84ca0bc954e61b07b635bf7bbd77c5d17415b5d83b  ./web/app/comp
 e719e4167d8e2f75ee06262116ca350b82775015957808dd8bbbd9c4ae6ed72f  ./web/app/components/stage/StageOverlay.vue
 609d69ac44310eb5fd93e16f275b42834f576f30db65e1380a964a4dbf0546bf  ./web/app/components/stage/StagePicture.vue
 d8e6a353071cbe07dcb050d930b8a3a91d9e503bb02ce7061b3611a0937304c2  ./web/app/components/stage/StagePlace.vue
-6ae2512f34b0bb5dd406f083df2e88a824e8e0288fa7035c86284d6fe0d30a66  ./web/app/components/stage/StagePlayer.vue
+b9a730a5a656e0f3d85d5c8d73cea106e2f4136ae43cd0e610fb69073afab2f4  ./web/app/components/stage/StagePlayer.vue
 0a23ca6fcfee2c52db5ea9055119c6cf73605e81f337641f009c0c75a14cbb28  ./web/app/components/stage/StageProgram.vue
 85866c1bb544f6fc8e80c960561b212d9077c40d28634a66fb9d8fa00463a12a  ./web/app/components/stage/StageRally.component.test.ts
 8ec5d8c65bd09cd85c9f2d2bb23c7f46ecc150792a91a2285c1eb80e1349d67a  ./web/app/components/stage/StageRally.vue
@@ -872,7 +872,7 @@ a23a8d9218bdfac2a46daa1ae308644e869e794c6b2c61f4f2fd9a8d86a16ed9  ./web/app/lib/
 3af183e75ad8441baa6d1620e5e5461d5d0b457e6954c3c9ac74e712b7ad342b  ./web/app/lib/stageLink.ts
 7f4e516469821ea4920c08550a1fd2a1d0b9523510723b40bdfced537f8d80ff  ./web/app/lib/stageMotion.ts
 b2db02fa0179c146b4ed842b882d9cb97db062f051037ae9aaed2b3e1cbc2ec7  ./web/app/lib/stageWindow.ts
-a33315eb4af155d061f0c1518befe685a00dce08b4bf965d394ca07ce88ae3fb  ./web/app/lib/twin/ball.ts
+1b9178f6c94bc385e436462549d5a3ffbba7d09459930ce7842c4e7185e06ea4  ./web/app/lib/twin/ball.ts
 6eb5f5b542e96422c82c854caf1067ac3080a51dd71463dd10a614f00bc9b3ba  ./web/app/lib/twin/bones.ts
 122643d4f0eba8df92c14825d06e787c021bb53c11bef146d38fc0ec83cd5d5b  ./web/app/lib/twin/court.test.ts
 630cf24dcbabe670d301aa06c7350a439439a7feba3a6f3b7774adde8982a8d6  ./web/app/lib/twin/court.ts
@@ -888,7 +888,7 @@ c2cad390ac261139bca9056975122715f17d5bb412557a60010a02ac2cc39008  ./web/app/lib/
 25e1cb21136cb9c342df13e2cc113eb9a258d9c5ac4f709a7082f693615d15de  ./web/app/lib/twin/portrait.ts
 b75f2abfdcd12cc696590e87308bb86fddb623b209a3253d66faa5a00b3c0bd1  ./web/app/lib/twin/refine.test.ts
 d92d7ae677271e273c38a6361a023dbd04860fe9a6a4876aa469983dcd4bec56  ./web/app/lib/twin/refine.ts
-869b2de7a13f851adfcd00d41f759eab3e3b4706228148c5177452cc2e6df4cd  ./web/app/lib/twin/renderer.ts
+8e4a497cd71d57ba034eb5103b8a5acd40007c304cdc254aaab769ff4a240f82  ./web/app/lib/twin/renderer.ts
 e99743ec4c318b73f96c4ea5837e24e642c1e62e3c15a989dc9e5e9a27343f44  ./web/app/lib/twin/rig.test.ts
 b6f3ab6b7f69c037582da909704fc31f3d700a0d417a0ca2a6d3f30f4b26e035  ./web/app/lib/twin/rig.ts
 ad4d5c44c51e2ab101e9915ba578d6fc61260b3fddfa524fc3bbf9cb9d658fcf  ./web/app/lib/twin/shadow.test.ts
@@ -972,7 +972,7 @@ d13d143490a4bab72cabf1337ff995654dfc5132dc0d7badb165e1569bd7b1ce  ./web/app/util
 22118fb898d15f19dec9c97ee192effa73583c83521a0aa01a15fd5ccfe7bdbe  ./web/app/utils/annotationRouteSelection.ts
 b8c47c0c30aac6a7d68190ac60df1079a916154b57f1b0df2353224c8f6955a9  ./web/app/utils/authBoundary.test.ts
 982681385a8c94db33ca383a446bcd51a312996dc63ef2082c23c9f989b77ddf  ./web/app/utils/authBoundary.ts
-d54eb8f0d51bcef84d6d641d4dead1dc941d5f78b084991c2c61d9ac5aad98e4  ./web/app/utils/ballCourtDrawing.ts
+d60280fbcc06f0f8fdb08f69523a50e1a96561906deb80c1109c27361bb1da14  ./web/app/utils/ballCourtDrawing.ts
 dfa6443d315d265256d9b68f2612eb69084211435c2f0d80df401f2c5394d237  ./web/app/utils/coachEventReplay.test.ts
 e383191e37886535a59d45862c396d9e7a917f9c0c3ca174969b2c7ca49e0305  ./web/app/utils/coachEventReplay.ts
 a721e1dc62ca9b6275a528b66ae489ea74e20d862043a6a2bef25799f7f7b6b4  ./web/app/utils/coachHighlightFingerprint.test.ts
