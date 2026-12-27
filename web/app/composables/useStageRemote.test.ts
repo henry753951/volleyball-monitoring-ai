@@ -99,6 +99,38 @@ describe('stage pairing', () => {
     vi.useRealTimers()
   })
 
+  it('previews and takes the same distribution remotely without forwarding unexpected fields', () => {
+    const { link, remote } = open('director')
+    remote.join('12345678')
+    const ws = Socket.all[0]!
+    ws.onopen?.()
+    ws.receive({ type: 'paired' })
+    ws.receive({ type: 'snapshot', snapshot })
+    const scene = {
+      kind: 'distribution',
+      home: {
+        team: 'a',
+        total: 4,
+        known: 3,
+        manual: 2,
+        first: { setter: 'p1', target: 'p2', count: 3, manual: 2 },
+        second: null,
+        third: null,
+        fourth: null,
+      },
+      away: null,
+    } as const
+    link.prepare(scene)
+    link.send({ ...DEFAULT_CUE, scene, sceneId: 'ok' })
+    expect(ws.sent.at(-2)).toEqual({ type: 'prepare', scene })
+    expect(ws.sent.at(-1)).toMatchObject({ type: 'cue', cue: { scene, sceneId: 'ok' } })
+    const before = ws.sent.length
+    const invalid = { ...scene, notes: 'private' }
+    link.prepare(invalid)
+    link.send({ ...DEFAULT_CUE, scene: invalid, sceneId: 'invalid' })
+    expect(ws.sent).toHaveLength(before)
+    expect(link.cue.value.scene).toEqual(scene)
+  })
   it('takes the stage snapshot first without replaying the local rehearsal or echoing its settings', async () => {
     localStorage.setItem(stageChannelName(match), JSON.stringify(saved))
     const { link, remote, ai, motion } = open('director')

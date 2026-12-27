@@ -48,10 +48,10 @@ const cueOf = (item: DirectorBoard): StageCue => {
       v-for="(item, index) in boards"
       :key="item.label"
       type="button"
-      :class="stateOf(item)"
+      :class="[stateOf(item), { distribution: item.scene.kind === 'distribution' }]"
       :disabled="item.empty"
       :title="item.detail"
-      :aria-keyshortcuts="String(index + 1)"
+      :aria-keyshortcuts="String((index + 1) % 10)"
       @click="pick(stateOf(item).next ? next : item.scene)"
     >
       <span v-if="tall && !item.empty" class="boards__look" aria-hidden="true">
@@ -67,8 +67,15 @@ const cueOf = (item: DirectorBoard): StageCue => {
       <span v-else-if="tall" class="boards__look none">{{ item.detail }}</span>
       <em>{{ boardWord(item) }}</em>
       <strong
-        ><small>{{ index + 1 }}</small
+        ><small>{{ (index + 1) % 10 }}</small
         >{{ item.label }}</strong
+      >
+      <span
+        v-if="
+          compact && item.scene.kind === 'distribution' && !stateOf(item).next && !stateOf(item).air
+        "
+        class="distribution-note"
+        >{{ item.detail }}</span
       >
     </button>
   </nav>
@@ -233,5 +240,14 @@ const cueOf = (item: DirectorBoard): StageCue => {
 }
 .boards.compact button.air:after {
   content: '目前畫面';
+}
+.boards.compact button.distribution {
+  grid-column: 1/-1;
+  gap: 0;
+}
+.distribution-note {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  margin-bottom: var(--s1);
 }
 </style>

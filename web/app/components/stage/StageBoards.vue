@@ -34,7 +34,13 @@ const other = (side: Side): Side => (side === 'home' ? 'away' : 'home')
 
 <template>
   <div class="boards">
-    <template v-if="scene.kind === 'sets' && teams && won">
+    <StageDistribution
+      v-if="scene.kind === 'distribution'"
+      :match="match"
+      :analytics="analytics"
+      :scene="scene"
+    />
+    <template v-else-if="scene.kind === 'sets' && teams && won">
       <div class="sets" :style="{ '--sets': sets.length }">
         <span />
         <em>局數</em>

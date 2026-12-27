@@ -156,6 +156,7 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
   )
   function send(next: Omit<StageCue, 'id' | 'takenAt'> & { takenAt?: number }) {
     if (remoteDesk() && relay.remote.status.value !== 'paired') return
+    if (!parseStageScene(next.scene)) return
     const taken = next.sceneId !== cue.value.sceneId
     cue.value = plain({
       ...next,
@@ -186,6 +187,7 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
   }
   /** Loads the picture of a scene on the big screen, so taking it only has to play it. */
   function prepare(scene: StageScene | null) {
+    if (scene && !parseStageScene(scene)) return
     prepared.value = scene && plain(scene)
     failed.value = null
     post({ type: 'prepare', scene: prepared.value })

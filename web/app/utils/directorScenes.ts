@@ -10,6 +10,7 @@ import {
   stageSets,
   stageTeams,
 } from './stagePresentation'
+import type { DistributionScene } from './stageDistribution'
 import { routesTitle } from './stageSubject'
 
 type Match = CoachMatchState['match']
@@ -34,6 +35,7 @@ export function directorBoards(
   setNumber: number,
   leaders: { home: StageLeader[]; away: StageLeader[] } | null,
   points: { named: number; total: number; enough: boolean } = { named: 0, total: 0, enough: true },
+  distribution: DistributionScene | null = null,
 ): DirectorBoard[] {
   const teams = stageTeams(match)
   if (!teams) return []
@@ -102,6 +104,14 @@ export function directorBoards(
           : `${points.total} 分只認得 ${points.named} 分是誰`,
       empty: !best || !points.enough,
     },
+    {
+      scene: distribution ?? { kind: 'distribution', home: null, away: null },
+      label: '舉球分配',
+      detail: distribution
+        ? `共 ${(distribution.home?.known ?? 0) + (distribution.away?.known ?? 0)} 次知道舉球者和對象`
+        : '還沒有能確認舉球者和對象的資料',
+      empty: !distribution,
+    },
   ]
 }
 
@@ -111,6 +121,7 @@ const BOARD_LABELS = {
   sets: '局數比分',
   flow: '本局走勢',
   teams: '兩隊比較',
+  distribution: '舉球分配',
   leaders: '得分排行',
   zones: '落點',
   routes: '全部球路',

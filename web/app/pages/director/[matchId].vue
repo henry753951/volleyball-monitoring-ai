@@ -3,7 +3,8 @@ import { directorOptions, type DirectorOption } from '~/utils/directorPlayback'
 import type DirectorNext from '~/components/director/DirectorNext.vue'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import { liveCaptureId } from '~/utils/stagePresentation'
-import { useMediaQuery } from '@vueuse/core'
+import { distributionScene } from '~/utils/stageDistribution'
+import { useEventListener, useMediaQuery } from '@vueuse/core'
 import { readState } from '~/lib/readState'
 import { openStageWindow, raiseStageWindow } from '~/lib/stageWindow'
 import { directorBoards, directorReturnPath, sceneLabel } from '~/utils/directorScenes'
@@ -40,6 +41,19 @@ const leaders = computed(() =>
     ? stageLeaders(match.value, analytics.data.value, moments.value)
     : null,
 )
+const scouting = useScouting(
+  () => match.value,
+  () => analytics.data.value,
+)
+useEventListener('focus', () => {
+  if (match.value && !scouting.loading.value) void scouting.refresh()
+})
+// Keep the already rehearsed scene frozen. New notes only change the next board selection.
+const distribution = computed(() =>
+  match.value && !scouting.loading.value && !scouting.error.value
+    ? distributionScene(match.value, analytics.data.value, scouting.rows.value)
+    : null,
+)
 const boards = computed(() =>
   match.value
     ? directorBoards(
@@ -49,6 +63,7 @@ const boards = computed(() =>
         setNumber.value,
         leaders.value,
         namedPoints(moments.value),
+        distribution.value,
       )
     : [],
 )

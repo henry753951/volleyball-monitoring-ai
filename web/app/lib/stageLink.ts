@@ -1,4 +1,5 @@
 import type { InjectionKey, Ref } from 'vue'
+import { validDistribution, type DistributionScene } from '../utils/stageDistribution'
 import type { CoachRally } from './coachDomain'
 
 /** What the big screen shows, and how the director's window tells it. */
@@ -24,6 +25,7 @@ export type StageScene =
   | { kind: 'card' }
   | { kind: 'sets' }
   | { kind: 'teams' }
+  | DistributionScene
   | { kind: 'flow'; setNumber: number | null }
   | { kind: 'leaders' }
   /** Where balls come down: attacks or serves, or where a team loses its points. */
@@ -260,6 +262,7 @@ const SCENE_KINDS = new Set([
   'card',
   'sets',
   'teams',
+  'distribution',
   'flow',
   'leaders',
   'zones',
@@ -315,7 +318,14 @@ export function parsePlayback(value: unknown): StagePlayback {
 
 export function parseStageScene(value: unknown): StageScene | null {
   const scene = value as Record<string, unknown> | null | undefined
-  if (!scene || typeof scene !== 'object' || !SCENE_KINDS.has(String(scene.kind))) return null
+  if (
+    !scene ||
+    typeof scene !== 'object' ||
+    typeof scene.kind !== 'string' ||
+    !SCENE_KINDS.has(scene.kind)
+  )
+    return null
+  if (scene.kind === 'distribution') return validDistribution(scene) ? scene : null
   if (
     scene.kind === 'zones' &&
     ((scene.side !== 'home' && scene.side !== 'away') ||

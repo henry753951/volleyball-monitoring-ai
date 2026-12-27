@@ -117,6 +117,14 @@ describe('useDirectorKeys', () => {
     return { keys, press }
   }
 
+  it('uses zero for the tenth board without changing the first nine shortcuts', () => {
+    const { keys, press } = openKeys('<p></p>')
+    press('1')
+    press('9')
+    press('0')
+    expect(keys.board.mock.calls).toEqual([[0], [8], [9]])
+    expect(keys.take).not.toHaveBeenCalled()
+  })
   it('takes with Enter while a tab has the focus, and does not press the tab too', () => {
     const { keys, press } = openKeys('<button role="tab">回合</button>')
     expect(press('Enter')).toBe(false)

@@ -324,9 +324,9 @@ export function useDirectorKeys(keys: DirectorKeys) {
       if (covered) return
       done()
       if (!keys.close()) keys.live()
-    } else if (key >= '1' && key <= '9') {
+    } else if (/^[0-9]$/.test(key)) {
       done()
-      keys.board(Number(key) - 1)
+      keys.board(key === '0' ? 9 : Number(key) - 1)
     } else if (key in LAYER_KEYS) {
       done()
       keys.layer(LAYER_KEYS[key as keyof typeof LAYER_KEYS])
