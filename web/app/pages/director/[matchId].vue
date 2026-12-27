@@ -95,16 +95,23 @@ const compact = useMediaQuery(
   '(max-width: 740px), (max-width: 1000px) and (max-height: 560px), (orientation: portrait) and (max-width: 1100px)',
   { ssrWidth: 1280 },
 )
-const monitor = ref<'air' | 'next' | null>(null)
-function preview(which: 'air' | 'next') {
-  monitor.value = monitor.value === which ? null : which
-}
+// A single preview stays in place as the director selects and takes a shot.
+const monitor = ref<'air' | 'next' | null>('air')
+watch(desk.next, () => {
+  // Restoring the last choice on mount should leave the opening picture visible.
+  if (compact.value && desk.pickedAt.value) monitor.value = 'next'
+})
+watch(desk.taken, scene => {
+  if (scene && compact.value) monitor.value = 'air'
+})
+watch(link.remote.status, status => {
+  if (status === 'paired' && monitor.value) monitor.value = 'air'
+})
 function take() {
   // Without a big screen the monitor on the right plays it, with every move.
   if (link.connected.value || asked.value) {
     desk.take()
-    if (compact.value && monitor.value === 'next')
-      monitor.value = link.connected.value ? null : 'air'
+    if (compact.value) monitor.value = 'air'
   }
 }
 const layers = useAiLayers()
@@ -211,7 +218,7 @@ useDirectorKeys({
           <DirectorNext
             :compact="compact"
             :expanded="monitor === 'next'"
-            @preview="preview('next')"
+            @preview="monitor = monitor === 'next' ? 'air' : 'next'"
             :match="match"
             :analytics="analytics.data.value"
             :desk="desk"
@@ -224,8 +231,9 @@ useDirectorKeys({
             @take="take"
           />
           <DirectorAir
-            :expanded="monitor === 'air'"
-            @preview="preview('air')"
+            :monitor="monitor"
+            :next-title="nextLabel"
+            @preview="monitor = $event"
             :match="match"
             :analytics="analytics.data.value"
             :desk="desk"
@@ -382,12 +390,14 @@ useDirectorKeys({
   scroll-padding-block: 10px;
 }
 .compact .director__screens {
+  --monitor-width: min(100%, 570px, 56dvh);
+  --monitor-line: 60px;
   flex: none;
   order: -1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 10px var(--side) 14px;
+  gap: 4px;
+  padding: 0 var(--side) 6px;
   overflow: visible;
   border-bottom: 1px solid var(--line);
 }
@@ -395,10 +405,28 @@ useDirectorKeys({
   order: -1;
 }
 .compact .director__work > .library {
-  min-height: min(296px, 44dvh);
+  min-height: 196px;
   flex: 1 0 0;
   min-width: 0;
   border-right: 0;
+}
+.compact .director__work > .library :deep(.library__pick) {
+  padding-block: 4px;
+}
+@media (max-height: 780px) {
+  .compact .director__screens {
+    --monitor-width: min(100%, max(248px, (100dvh - 539px) * 16 / 9));
+    --monitor-line: 44px;
+  }
+  .compact .director__work > .library :deep(.rallies button) {
+    height: 48px;
+  }
+}
+@media (max-height: 675px) {
+  .compact .director__screens {
+    --monitor-width: min(100%, 41dvh);
+    --monitor-line: 0px;
+  }
 }
 @media (orientation: landscape) and (max-height: 560px) and (min-width: 600px) {
   .compact .director__work {
@@ -407,6 +435,7 @@ useDirectorKeys({
     grid-template-rows: minmax(0, 1fr);
   }
   .compact .director__screens {
+    --monitor-width: min(100%, max(160px, (100dvh - 262px) * 16 / 9));
     overflow-y: auto;
     display: flex;
     border-right: 1px solid var(--line);

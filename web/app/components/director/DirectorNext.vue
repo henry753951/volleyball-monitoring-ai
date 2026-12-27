@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import { useElementSize, useIntervalFn } from '@vueuse/core'
+import { Pause, Play } from 'lucide-vue-next'
+import type StageRally from '~/components/stage/StageRally.vue'
+import { createReplayClock } from '~/utils/replayClock'
+
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { DirectorStatusState } from '~/composables/useDirectorStatus'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
@@ -61,13 +66,38 @@ const picture = computed(() =>
  */
 const ANSWER_MS = 3_000
 const stageLoads = computed(() => {
-  if (!link.connected.value || !health.value) return false
+  if (!link.connected.value || !health.value || link.remote.status.value === 'paired') return false
   const { state } = clip.value
   return (
     (air.value !== null && sameScene(air.value, next.value)) ||
     state === 'loading' ||
     (state === 'checking' && health.value.at - props.desk.pickedAt.value < ANSWER_MS)
   )
+})
+// Keep the queued rally and its controls local, even on a paired phone.
+const preview = useTemplateRef<InstanceType<typeof StageRally>>('preview')
+const frame = useTemplateRef<HTMLDivElement>('frame')
+const { width } = useElementSize(frame)
+const clock = createReplayClock()
+const paused = ref(false)
+const duration = ref(0)
+const failed = ref(false)
+function syncPreview() {
+  const current = preview.value?.transport()
+  paused.value = current?.paused ?? false
+  duration.value = current?.duration ?? 0
+  clock.seconds.value = current?.at ?? 0
+}
+function togglePreview() {
+  preview.value?.control({ action: 'toggle' })
+  syncPreview()
+}
+const poll = useIntervalFn(syncPreview, 200, { immediate: false })
+watch(preview, player => {
+  failed.value = false
+  if (player) poll.resume()
+  else poll.pause()
+  syncPreview()
 })
 const already = computed(() => air.value !== null && sameScene(air.value, next.value))
 const again = computed(() => already.value && transport.value?.kind !== 'still')
@@ -247,19 +277,85 @@ const few = computed(() => {
         :aria-expanded="expanded"
         @click="emit('preview')"
       >
-        {{ expanded ? '收合' : '預覽' }}
+        {{ expanded ? '看目前' : '預覽' }}
       </button>
     </header>
-    <div v-if="!compact || expanded" class="next__picture">
-      <StageProgram
-        :match="match"
-        :analytics="analytics"
-        :cue="cue"
-        :picture="picture"
-        :wait="stageLoads"
-        still
-      />
-    </div>
+    <Teleport defer to="#director-next-slot" :disabled="!compact">
+      <div
+        v-if="!compact || expanded"
+        ref="frame"
+        class="next__picture"
+        :class="{ mobile: compact }"
+      >
+        <div
+          v-if="compact && next.kind === 'rally'"
+          class="preview-film"
+          :style="{ transform: 'scale(' + width / 1920 + ')' }"
+        >
+          <StageRally
+            :key="next.rallyId"
+            ref="preview"
+            :rally-id="next.rallyId"
+            :match="match"
+            :analytics="analytics"
+            :colors="cue.colors"
+            :layers="link.layers.value"
+            :level="0"
+            playing
+            again
+            @state="failed = $event === 'failed'"
+          />
+        </div>
+        <StageProgram
+          v-else
+          :match="match"
+          :analytics="analytics"
+          :cue="cue"
+          :picture="picture"
+          :wait="stageLoads"
+          still
+        />
+        <span
+          v-if="compact && next.kind === 'rally' && !duration"
+          class="preview-loading"
+          role="status"
+        >
+          {{ failed ? '這段預覽讀不到' : '載入預覽中…' }}
+        </span>
+      </div>
+      <div v-if="compact && expanded" class="preview-controls">
+        <template v-if="next.kind === 'rally'">
+          <div class="preview-summary">
+            <template v-if="story"
+              ><b>{{ story.home }} : {{ story.away }}</b
+              ><span>{{ storyTitle(story, names) }}</span
+              ><small>{{ story.contacts }} 次觸球</small></template
+            >
+            <span v-else>{{ title }}</span>
+          </div>
+          <div class="preview-transport">
+            <UiIconButton
+              :label="paused ? '播放待播預覽' : '暫停待播預覽'"
+              :disabled="!duration"
+              @click="togglePreview"
+            >
+              <Play v-if="paused" :size="18" fill="currentColor" /><Pause
+                v-else
+                :size="18"
+                fill="currentColor"
+              />
+            </UiIconButton>
+            <ReplayTimeline
+              :clock="clock"
+              :duration="duration"
+              :touches="[]"
+              @seek="preview?.control({ action: 'seek', at: $event })"
+            />
+          </div>
+        </template>
+        <p v-else>預覽中，按「{{ word }}」切換畫面</p>
+      </div>
+    </Teleport>
     <button
       type="button"
       class="next__take"
@@ -273,7 +369,7 @@ const few = computed(() => {
         :style="{ transform: `scaleX(${Math.max(0.02, clip.progress)})` }"
       />
     </button>
-    <div v-if="story && (!compact || expanded)" class="next__story">
+    <div v-if="story && !compact" class="next__story">
       <p>
         <b>{{ story.home }}:{{ story.away }}</b
         ><strong>{{ storyTitle(story, names) }}</strong>
@@ -503,7 +599,7 @@ const few = computed(() => {
   gap: 0 10px;
   width: 100%;
   max-width: none;
-  padding: 10px 12px 10px 16px;
+  padding: 6px 8px 6px 12px;
   box-sizing: border-box;
   background: color-mix(in srgb, var(--next) 7%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--next) 24%, var(--line));
@@ -564,11 +660,63 @@ const few = computed(() => {
   grid-column: 1/-1;
   min-width: 0;
 }
-.compact .next__picture {
-  margin: 10px auto 2px;
+.next__picture.mobile {
+  margin: 0 auto;
   outline: none;
   border-radius: 8px;
-  width: min(100%, 440px);
+  width: var(--monitor-width);
+}
+.preview-film {
+  position: absolute;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: top left;
+}
+.preview-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: white;
+}
+.preview-controls {
+  height: calc(44px + var(--monitor-line));
+  display: grid;
+  align-content: center;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.preview-controls p {
+  text-align: center;
+  margin: 0;
+}
+.preview-summary,
+.preview-transport {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.preview-summary {
+  height: var(--monitor-line);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.preview-summary b {
+  color: var(--next);
+  font-variant-numeric: tabular-nums;
+}
+.preview-summary span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.preview-transport :deep(.replay-timeline) {
+  flex: 1;
+  padding: 0 4px 0 0;
+}
+.preview-transport :deep(.replay-timeline__track) {
+  height: 44px;
 }
 .compact .next__more:empty {
   display: none;

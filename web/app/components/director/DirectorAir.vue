@@ -34,7 +34,8 @@ const props = defineProps<{
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
   compact?: boolean
-  expanded?: boolean
+  monitor?: 'air' | 'next' | null
+  nextTitle?: string
   desk: DirectorDesk
   status: DirectorStatusState
   asked: boolean
@@ -43,7 +44,7 @@ const props = defineProps<{
   /** A live source is on, not the match played back. */
   live: boolean
 }>()
-const emit = defineEmits<{ open: []; preview: [] }>()
+const emit = defineEmits<{ open: []; preview: [value: 'air' | 'next' | null] }>()
 const {
   link,
   next,
@@ -110,10 +111,20 @@ const DRIFT_S = 0.8
 watch(now, (value, before) => {
   const own = follower.value?.transport()
   if (!own || !value || own.kind !== value.kind || own.rallyId !== value.rallyId) return
+  // A seek exits the automatic close-up. Cross its boundary using the player's own controls.
+  if (value.kind === 'rally' && own.part !== value.part) {
+    follower.value?.control({ action: own.part < value.part ? 'next' : 'previous' })
+    return
+  }
   if (own.paused !== value.paused && !value.ended) follower.value?.control({ action: 'toggle' })
   // A window that is covered may stand still; then its time says nothing.
   const moves = value.paused || (before && value.at !== before.at)
-  if (moves && !value.ended && Math.abs(own.at - value.at) > DRIFT_S)
+  if (
+    moves &&
+    !value.ended &&
+    !(value.kind === 'rally' && value.part > 0) &&
+    Math.abs(own.at - value.at) > (value.paused ? 0.04 : DRIFT_S)
+  )
     follower.value?.control({ action: 'seek', at: value.at })
 })
 const plays = computed(() => ['rally', 'reel', 'match'].includes(now.value?.kind ?? ''))
@@ -172,7 +183,16 @@ const corner = computed({
 const more = ref(false)
 const playSettings = ref(false)
 const paired = computed(() => link.remote.status.value === 'paired')
-const showMonitor = computed(() => !paired.value && (!props.compact || props.expanded))
+const showMonitor = computed(() => !props.compact || props.monitor === 'air')
+const queued = computed(() => props.compact && props.monitor === 'next')
+// Remote pairing carries controls only. The preview reads the same clip locally.
+// Keep the local player warm behind the queued preview, including its paused position.
+// The phone's queued rally already streams from the same URL. A second preparation
+// would compete with that stream and can block the follower from switching on take.
+const prepare = computed(() => (props.compact && next.value.kind === 'rally' ? null : next.value))
+const followingStage = computed(
+  () => (showMonitor.value || queued.value) && (covered.value || paired.value),
+)
 function cycleRate() {
   const value = rate.value
   rate.value = value === '1' ? '0.5' : value === '0.5' ? '0.25' : '1'
@@ -182,10 +202,11 @@ function cycleRate() {
 <template>
   <section class="air" :class="{ on: link.connected.value, compact }" aria-label="播出中">
     <header>
-      <b>{{
+      <b v-if="queued" class="queued">待播</b>
+      <b v-else>{{
         link.connected.value ? '播出中' : asked ? (compact ? '本機預演' : '預演') : '連線中'
       }}</b>
-      <span>{{ title }}</span>
+      <span>{{ queued ? nextTitle : title }}</span>
       <em
         v-if="covered && !compact"
         title="大螢幕視窗被蓋住或縮小了，觀眾看到的可能會卡。這裡由導播台自己播，不受影響。"
@@ -194,32 +215,34 @@ function cycleRate() {
       <UiButton v-if="asked && !link.connected.value && canOpen" @click="emit('open')"
         >開啟大螢幕</UiButton
       >
+      <div v-if="compact" class="monitor-tabs" role="group" aria-label="預覽畫面">
+        <button type="button" :aria-pressed="monitor === 'air'" @click="emit('preview', 'air')">
+          目前
+        </button>
+        <button type="button" :aria-pressed="queued" @click="emit('preview', 'next')">
+          下一個
+        </button>
+      </div>
       <button
-        v-if="compact && !paired"
+        v-if="compact"
         type="button"
         class="monitor"
-        :aria-expanded="expanded"
-        @click="emit('preview')"
+        :aria-label="monitor ? '收合預覽' : '展開預覽'"
+        :aria-expanded="!!monitor"
+        @click="emit('preview', monitor ? null : 'air')"
       >
-        {{ expanded ? '收合' : '看畫面' }}<ChevronUp v-if="expanded" :size="15" /><ChevronDown
-          v-else
-          :size="15"
-        />
+        <ChevronUp v-if="monitor" :size="18" /><ChevronDown v-else :size="18" />
       </button>
     </header>
-    <div
-      v-if="!paired"
-      class="air__picture"
-      :class="{ collapsed: !showMonitor }"
-      :inert="!showMonitor"
-    >
+    <div id="director-next-slot" v-show="queued"></div>
+    <div class="air__picture" :class="{ collapsed: !showMonitor }" :inert="!showMonitor">
       <StageProgram
-        v-if="covered && showMonitor"
+        v-if="followingStage"
         ref="follower"
         :match="match"
         :analytics="analytics"
         :cue="followCue"
-        :prepare="next"
+        :prepare="prepare"
         :layers="link.layers.value"
       />
       <StageProgram
@@ -237,12 +260,12 @@ function cycleRate() {
         :match="match"
         :analytics="analytics"
         :cue="ownCue"
-        :prepare="next"
+        :prepare="prepare"
         :layers="link.layers.value"
         @scene="rehearse"
       />
     </div>
-    <div v-if="!compact || old || done || plays" class="air__line">
+    <div v-if="!queued && (!compact || showMonitor || old || done || plays)" class="air__line">
       <p v-if="old">
         大螢幕還是舊版，重新載入才能控制播放。<UiButton variant="secondary" @click="emit('open')"
           >重新載入大螢幕</UiButton
@@ -268,10 +291,10 @@ function cycleRate() {
         @pick="control({ action: 'seek', at: Math.max(0, $event.seconds - 1) })"
       />
       <p v-else>
-        {{ now?.kind === 'live' ? '直播中，要回看就在左邊挑一球' : '這個畫面沒有播放中的影片' }}
+        {{ now?.kind === 'live' ? '直播中，可從回合列表挑一球回放' : '這個畫面沒有播放中的影片' }}
       </p>
     </div>
-    <div class="air__bar">
+    <div v-show="!queued" class="air__bar">
       <UiButton
         variant="secondary"
         class="air__again"
@@ -480,15 +503,14 @@ function cycleRate() {
   }
 }
 .compact.air {
-  padding: 4px 10px 8px;
-  border-radius: 14px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  padding: 0;
+  background: none;
+  border: 0;
 }
 .compact header {
   height: 44px;
-  gap: 10px;
-  padding-inline: 4px;
+  gap: 6px;
+  padding-inline: 0;
 }
 .compact header b {
   background: none;
@@ -537,9 +559,25 @@ function cycleRate() {
 }
 .compact .air__line {
   height: auto;
+  min-height: var(--monitor-line);
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   padding-inline: 4px;
+}
+@media (max-height: 780px) {
+  .compact .air__line :deep(.replay-timeline__track),
+  .compact .air__line :deep(.replay-timeline__mark) {
+    height: 44px;
+  }
+  .compact .air__line :deep(.replay-timeline__mark span) {
+    display: none;
+  }
+}
+@media (max-height: 675px) {
+  .compact .air__line:has(.replay-timeline),
+  .compact .air__line > p:not(.air__done):not(:has(button)) {
+    display: none;
+  }
 }
 .compact .air__done {
   flex-wrap: wrap;
@@ -567,9 +605,9 @@ function cycleRate() {
   background: none;
 }
 .compact .air__picture {
-  margin: 0 auto 8px;
-  border-radius: 8px;
-  width: min(100%, 440px);
+  margin: 0 auto;
+  border-radius: 10px;
+  width: var(--monitor-width);
   outline: none;
 }
 .air__picture.collapsed {
@@ -582,8 +620,14 @@ function cycleRate() {
   overflow: hidden;
 }
 @media (max-width: 370px) {
-  .compact.air {
-    padding-inline: 6px;
+  .compact .air__bar :deep(.ui-button),
+  .compact .air__bar .rate {
+    min-width: 36px;
+    padding-inline: 3px;
+    width: auto;
+  }
+  .compact .air__bar :deep(.ui-button--icon) {
+    width: 36px;
   }
   .compact .air__bar {
     gap: 1px;
@@ -591,8 +635,58 @@ function cycleRate() {
   .air__part {
     font-size: 12px;
   }
-  .rate {
-    min-width: 44px;
+}
+.compact.air header b.queued {
+  color: var(--next);
+}
+.compact.air header b.queued:before {
+  background: currentColor;
+}
+.compact header span {
+  font-size: 14px;
+}
+.monitor-tabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-radius: 9px;
+  padding: 3px;
+  background: var(--surface-2);
+}
+.monitor-tabs button {
+  padding: 0 9px;
+  height: 30px;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--text-2);
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.monitor-tabs button[aria-pressed='true'] {
+  color: var(--text);
+  font-weight: 600;
+  background: var(--line-2);
+}
+.monitor {
+  width: 28px;
+  justify-content: center;
+}
+.compact .air__bar {
+  min-height: 44px;
+}
+@media (max-width: 365px) {
+  .compact header {
+    gap: 4px;
+  }
+  .monitor-tabs button {
+    padding-inline: 6px;
+  }
+  .compact header b {
+    font-size: 12px;
+    gap: 4px;
   }
 }
 </style>
