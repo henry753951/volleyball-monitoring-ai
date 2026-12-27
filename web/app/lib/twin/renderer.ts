@@ -1,3 +1,4 @@
+import type { BallPlace } from '../../utils/stageBallRoute'
 import { matchBall } from './ball'
 import { createShadows } from './shadow'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
@@ -31,6 +32,8 @@ function surface() {
   scene.background = new T.Color('#102838')
   const court = createCourt()
   const team = squad()
+  const orb = matchBall()
+  scene.add(orb.group)
   scene.add(court.group, team.group)
   const camera = new T.PerspectiveCamera(40, 16 / 9, 0.05, 400)
   const cameraAt = (
@@ -71,16 +74,16 @@ function surface() {
     const v = world(p).project(camera)
     return { x: (w * (v.x + 1)) / 2, y: (h * (1 - v.y)) / 2, visible: v.z <= 1 && v.z >= -1 }
   }
-  return { cameraAt, camera, draw, project, team, scene, renderer, court }
+  return { cameraAt, camera, draw, project, team, scene, renderer, court, orb }
 }
 type View = NonNullable<ReturnType<typeof surface>>
 function cinema(view: View) {
   const actor = createAthlete('#009d77')
-  const orb = matchBall()
+  const { orb } = view
   const shade = createShadows(1)
   const halo = createHalo(actor.mesh)
   const { cameraAt, camera, draw, project, scene } = view
-  scene.add(actor.group, shade.mesh, orb.group)
+  scene.add(actor.group, shade.mesh)
   let jersey = ''
   return (
     ctx: Ctx,
@@ -229,6 +232,7 @@ export function courtView(
   frames: MotionFrame[],
   index: number,
   hits: readonly Contact[],
+  ball: BallPlace | null,
 ) {
   try {
     if (wide === undefined) wide = surface()
@@ -243,6 +247,16 @@ export function courtView(
       1700,
       cam.screenY / h,
     )
+    wide.orb.draw(ball ? [ball.x + 9, 4.5 - ball.y, Math.max(0.105, ball.z)] : null, [], index, 0)
+    if (ball) {
+      // Preserve a legible ball on the narrow rail without covering the hand
+      // with the much larger tactical marker used on a flat map.
+      const mesh = wide.orb.mesh
+      const depth = -mesh.position.clone().applyMatrix4(wide.camera.matrixWorldInverse).z
+      mesh.scale.setScalar(Math.max(1, (3.5 * depth) / (1700 * 0.105)))
+      mesh.material.transparent = true
+      mesh.material.opacity = ball.strength
+    }
     wide.team.draw(
       players.map(player => {
         const hit = hits.find(t => t.trackId === player.trackId && Math.abs(t.frame - index) < 25)

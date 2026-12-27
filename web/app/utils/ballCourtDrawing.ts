@@ -341,6 +341,10 @@ export function drawBallCourt(
     context.lineWidth = 1.5 * size
     context.stroke()
   }
+  if (rendered && space) {
+    context.globalAlpha = 1
+    return
+  }
   const old = ballSpot(path, at - TRAIL_S / 10)
   const tail = old && project(lift(old))
   if (tail) {

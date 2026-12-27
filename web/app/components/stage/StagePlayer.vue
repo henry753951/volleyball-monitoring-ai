@@ -159,7 +159,7 @@ watch(
         <canvas ref="portrait" width="768" height="960" aria-hidden="true" />
       </div>
       <figcaption v-if="contact && action">
-        <b>{{ contact.label }} · 3D 重建</b>
+        <b>{{ contact.label }}</b>
         <span>第 {{ action.set_number }} 局　第 {{ action.rally_ordinal }} 球</span>
       </figcaption>
     </figure>

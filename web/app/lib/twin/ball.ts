@@ -88,5 +88,5 @@ export function matchBall() {
       line.material.opacity = 0.76 * strength * (1 - registration)
     }
   }
-  return { group, draw }
+  return { group, mesh, draw }
 }

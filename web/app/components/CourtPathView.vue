@@ -252,6 +252,7 @@ function draw() {
         props.motionFrames ?? [],
         props.clock.frame.value,
         props.touches,
+        measured.value ? ballSpot(props.route, props.clock.seconds.value) : null,
       ) ?? false
     drawBallCourt(context, {
       route: props.route,
