@@ -33,7 +33,7 @@ function frame(...people: MotionPerson[]): MotionFrame {
   return { people, phase: null, group: null, ball: null }
 }
 describe('optional motion layers', () => {
-  it('makes no request by default or after switching off', () => {
+  it('leaves the original video visible outside the highlight by default', () => {
     expect(motionEnabled(motionDefaults)).toBe(false)
     expect(motionEnabled(motionPresets.關閉)).toBe(false)
     expect(motionEnabled({ ...motionDefaults, masks: true })).toBe(true)

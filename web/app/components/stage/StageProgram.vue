@@ -148,8 +148,7 @@ let turn = 0
 
 const isOverlay = (scene: StageScene): scene is OverlayScene =>
   !props.mirror && (scene.kind === 'rally' || scene.kind === 'reel')
-const opening: StageScene =
-  !props.still && isOverlay(props.cue.scene) ? { kind: 'live' } : props.cue.scene
+const opening: StageScene = isOverlay(props.cue.scene) ? { kind: 'live' } : props.cue.scene
 
 /** What the audience reads: it changes when a new picture reaches the score in the corner. */
 const front = shallowRef<{ scene: StageScene; id: number | null }>({ scene: opening, id: null })
@@ -847,6 +846,7 @@ defineExpose({
           :match="match"
           :analytics="analytics"
           :rally-id="overlay.scene.rallyId"
+          :allow-highlight="!automatic.has(overlay.id) && after(overlay.scene) !== 'next'"
           :rate="cue.playback.rate"
           :again="repeats(overlay)"
           @restarted="decided.delete(overlay.id)"

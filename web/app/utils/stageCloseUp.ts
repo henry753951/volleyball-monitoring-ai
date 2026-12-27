@@ -1,0 +1,102 @@
+import { highlightWindow, IMPACT_MS } from './rallyHighlight'
+
+export interface StageHit {
+  seconds: number
+  trackId: number
+  bounds?: { start: number; end: number }
+}
+export interface StageCloseUp {
+  trackId: number
+  /** Film time, with contact always at the midpoint. */
+  progress: number
+  /** Camera time while the film is held at contact. */
+  impact?: number
+}
+
+export function closeUpAt(
+  hit: StageHit,
+  at: number,
+  from: number,
+  to: number,
+): StageCloseUp | null {
+  const start = Math.max(from, hit.bounds?.start ?? from)
+  const end = Math.min(to, hit.bounds?.end ?? to)
+  if (at < start || at > end || hit.seconds < start || hit.seconds > end) return null
+  const progress =
+    at === hit.seconds
+      ? 0.5
+      : at < hit.seconds
+        ? (0.5 * (at - start)) / (hit.seconds - start)
+        : 0.5 + (0.5 * (at - hit.seconds)) / (end - hit.seconds)
+  return { trackId: hit.trackId, progress }
+}
+
+/** The reel has its own edit. A single rally can instead replay a short passage once. */
+export function replayWindow(hit: StageHit | null, duration: number) {
+  if (
+    !hit ||
+    !Number.isFinite(hit.seconds) ||
+    !Number.isFinite(duration) ||
+    hit.seconds < 0 ||
+    hit.seconds >= duration
+  )
+    return null
+  const { start, end } = highlightWindow(hit.seconds, duration, hit.bounds)
+  if (start > hit.seconds || end < hit.seconds || start >= end) return null
+  return { ...hit, start, end }
+}
+
+export function playCloseUp(
+  video: HTMLVideoElement,
+  hit: NonNullable<ReturnType<typeof replayWindow>>,
+  options: {
+    paused: () => boolean
+    show: (frame: StageCloseUp) => void
+    done: () => void
+  },
+) {
+  let frame = 0
+  let elapsed = 0
+  let previous: number | null = null
+  let struck = false
+  let cancelled = false
+  const play = () =>
+    void video.play().catch(error => {
+      if (!cancelled && !options.paused() && error?.name !== 'AbortError') options.done()
+    })
+  function tick(now: number) {
+    if (options.paused() || video.seeking) {
+      previous = null
+    } else if (!struck && video.currentTime >= hit.seconds) {
+      struck = true
+      video.pause()
+      // A busy browser may have passed the intended frame before the callback arrived.
+      if (video.currentTime - hit.seconds > 1 / 60) video.currentTime = hit.seconds
+      previous = now
+      options.show({ trackId: hit.trackId, progress: 0.5, impact: 0 })
+    } else if (struck && elapsed < IMPACT_MS) {
+      if (previous !== null) elapsed += now - previous
+      previous = now
+      options.show({
+        trackId: hit.trackId,
+        progress: 0.5,
+        impact: Math.min(1, elapsed / IMPACT_MS),
+      })
+      if (elapsed >= IMPACT_MS) play()
+    } else if (video.currentTime >= hit.end) {
+      options.done()
+      return
+    } else {
+      const view = closeUpAt(hit, video.currentTime, hit.start, hit.end)
+      if (view) options.show(view)
+    }
+    frame = requestAnimationFrame(tick)
+  }
+  video.currentTime = hit.start
+  play()
+  frame = requestAnimationFrame(tick)
+  return () => {
+    cancelled = true
+    cancelAnimationFrame(frame)
+  }
+}

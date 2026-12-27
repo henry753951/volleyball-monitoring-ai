@@ -1,3 +1,5 @@
+import { spotlight } from '../lib/twin/graphics'
+import type { paintMesh } from '../lib/twin/renderer'
 /** World metres. +x runs along the 18 m side, +y towards the sideline camera, +z up. */
 export interface MotionFigureInput {
   joints: number[][]
@@ -10,6 +12,10 @@ export interface MotionFigureInput {
   projection: boolean
   zoom: number
   color: string
+  jersey?: string | null
+  impact?: number
+  word?: string
+  render?: typeof paintMesh
 }
 
 type Point = [number, number, number]
@@ -64,16 +70,11 @@ function polygon(ctx: Context, vertices: Point[], paint: Paint) {
 }
 
 function floor(ctx: Context, width: number, height: number, project: Project, scale: number) {
-  const backdrop = ctx.createLinearGradient(0, 0, 0, height)
-  backdrop.addColorStop(0, '#091524')
-  backdrop.addColorStop(1, '#193d4c')
-  ctx.fillStyle = backdrop
-  ctx.fillRect(0, 0, width, height)
   const p = (x: number, y: number) => project([x, y, 0])
   const corners = [p(0, 0), p(18, 0), p(18, 9), p(0, 9)]
   const surface = ctx.createLinearGradient(0, 0, 0, height)
-  surface.addColorStop(0, '#142837')
-  surface.addColorStop(1, '#206169')
+  surface.addColorStop(0, '#163048')
+  surface.addColorStop(1, '#1c626c')
   polygon(ctx, corners, surface)
   for (let x = 1; x < 18; x++) line(ctx, p(x, 0), p(x, 9), '#97eef51c', scale * 0.006)
   for (let y = 1; y < 9; y++) line(ctx, p(0, y), p(18, y), '#97eef51c', scale * 0.006)
@@ -266,13 +267,15 @@ function athlete(
   if (ball) layers.push({ depth: ball[2], draw: () => volleyball(ctx, ball, 0.105 * scale) })
   layers.sort((a, b) => a.depth - b.depth)
   for (const part of layers) part.draw()
-  if (input.skeleton) {
-    for (const [a, b] of edges) line(ctx, p[a]!, p[b]!, '#abffed', 0.012 * scale)
-    line(ctx, head, shoulder, '#abffed', 0.012 * scale)
-    for (const q of [head, ...p.slice(5)]) {
-      oval(ctx, q, 0.025 * scale, 0.025 * scale, '#072836')
-      oval(ctx, q, 0.016 * scale, 0.016 * scale, '#cbfff4')
-    }
+}
+function skeleton(ctx: Context, p: Point[], scale: number) {
+  const head = mix(p[3]!, p[4]!),
+    shoulder = mix(p[5]!, p[6]!)
+  for (const [a, b] of edges) line(ctx, p[a]!, p[b]!, '#abffed', 0.012 * scale)
+  line(ctx, head, shoulder, '#abffed', 0.012 * scale)
+  for (const q of [head, ...p.slice(5)]) {
+    oval(ctx, q, 0.025 * scale, 0.025 * scale, '#072836')
+    oval(ctx, q, 0.016 * scale, 0.016 * scale, '#cbfff4')
   }
 }
 
@@ -297,7 +300,7 @@ export function drawMotionFigure(
   const zoom = Number.isFinite(input.zoom) && input.zoom > 0 ? input.zoom : 1
   const c = Math.cos(angle),
     s = Math.sin(angle)
-  const pitch = (14 * Math.PI) / 180
+  const pitch = (10 * Math.PI) / 180
   const rise = Math.sin(pitch),
     run = Math.cos(pitch)
   const [gx, gy] = input.ground
@@ -322,6 +325,7 @@ export function drawMotionFigure(
   }
   ctx.save()
   ctx.lineCap = 'round'
+  spotlight(ctx, width, height, input.impact, input.word)
   floor(ctx, width, height, project, scale)
   const p = joints.map(project)
   const foot = project(input.ground)
@@ -349,6 +353,9 @@ export function drawMotionFigure(
     }
     previous = current
   }
-  athlete(ctx, p, scale, input, ball)
+  if (input.render?.(ctx, width, height, scale, baseline, pitch, input)) {
+    if (ball) volleyball(ctx, ball, 0.105 * scale)
+  } else athlete(ctx, p, scale, input, ball)
+  if (input.skeleton) skeleton(ctx, p, scale)
   ctx.restore()
 }

@@ -15,6 +15,8 @@ import {
 } from 'lucide-vue-next'
 import { useLocalStorage } from '@vueuse/core'
 import type { ReplayLayers } from '~/composables/useReplayLayers'
+import { HIGHLIGHT_RATE } from '~/utils/rallyHighlight'
+import { motionEnabled } from '~/utils/motionLayers'
 import { requestMediaPause, requestMediaPlay } from '~/utils/mediaPlaybackIntent'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import { createReplayClock, formatClock } from '~/utils/replayClock'
@@ -220,6 +222,33 @@ function showFrame(seconds: number) {
   else if (rateOf?.num)
     clock.frame.value = resolveFrameFromRate(us, rateOf, String(Number.MAX_SAFE_INTEGER))
 }
+const motion = useMotionSettings('coach')
+const reel = useRallyHighlight({
+  video,
+  run: analysisId,
+  fps,
+  clipTimeUs: () => overlay.manifest.value?.frame_timing?.clip_time_us,
+  clock,
+  touches,
+  playing,
+  ended,
+  rate,
+  auto: () => motion.value.autoHighlight,
+  finish() {
+    ended.value = true
+    playing.value = waiting.value = false
+  },
+})
+const { highlight, available } = reel
+const motionVisible = computed(
+  () => !!highlight.value || (layers.value.on && motionEnabled(motion.value)),
+)
+const loadMotion = computed(
+  () => motionVisible.value || (motion.value.autoHighlight && !saver.active.value),
+)
+watch(loadMotion, load => {
+  if (!load) reel.ready([])
+})
 let callback = 0
 function follow(element: HTMLVideoElement) {
   if (typeof element.requestVideoFrameCallback !== 'function') return
@@ -236,16 +265,18 @@ function onTime() {
 async function play() {
   const element = video.value
   if (!element) return
-  if (element.ended) element.currentTime = 0
+  if (element.ended || ended.value) element.currentTime = 0
   await requestMediaPlay(element).catch(() => undefined)
 }
 function togglePlayback() {
+  if (reel.toggleImpact()) return
   if (video.value?.paused === false) requestMediaPause(video.value)
   else void play()
 }
 function seek(seconds: number) {
   const element = video.value
   if (!element || !Number.isFinite(seconds) || !element.readyState) return
+  reel.cancel()
   element.currentTime = Math.max(0, Math.min(duration.value || seconds, seconds))
   showFrame(element.currentTime)
 }
@@ -266,6 +297,8 @@ let resumeAt: number | null = null
 let clipFailures = 0
 let clipTimer: ReturnType<typeof setTimeout> | undefined
 watch(rallyId, () => {
+  reel.cancel()
+  reel.ready([])
   resume = playing.value || ended.value
   resumeAt = null
   clearTimeout(clipTimer)
@@ -301,6 +334,7 @@ function reloadClip() {
   video.value?.load()
 }
 function onClipError() {
+  reel.skip()
   if (!clip.src.value) return
   if (clip.onDevice.value) {
     // The copy on this device cannot be read; the same clip goes on from the network.
@@ -318,7 +352,7 @@ function onClipError() {
   clipTimer = setTimeout(reloadClip, delay)
 }
 watch(rate, value => {
-  if (video.value) video.value.playbackRate = Number(value)
+  if (video.value && !highlight.value) video.value.playbackRate = Number(value)
   rateOpen.value = false
 })
 watch(video, (element, before) => {
@@ -462,17 +496,18 @@ const touchDetail = (touch: ReplayTouch) =>
             @canplaythrough="smooth = true"
             @timeupdate="onTime"
             @play="((playing = true), (ended = false))"
-            @pause="playing = false"
+            @pause="reel.onPause"
             @playing="waiting = false"
             @waiting="waiting = true"
             @canplay="waiting = false"
-            @ended="((ended = true), (playing = false))"
+            @ended="reel.onEnded"
             @seeking="ended = false"
             @seeked="video && showFrame(video.currentTime)"
             @error="onClipError"
           />
           <div v-if="replay?.analysis && shown" class="replay__overlay" :style="picture">
             <ReplayOverlay
+              v-show="!highlight"
               :clock="clock"
               :chunk="overlay.currentChunk.value"
               :layers="layers"
@@ -483,13 +518,17 @@ const touchDetail = (touch: ReplayTouch) =>
               :fps="fps"
             />
             <MotionLayer
-              v-if="layers.on"
+              v-if="loadMotion"
+              v-show="motionVisible"
+              :highlight="highlight"
+              @ready="reel.ready"
               scope="coach"
               :run-id="analysisId"
               :frame="clock.frame.value"
               :hits="touches"
               :video="video"
               :show-ball="layers.ball"
+              :kits="colors"
             />
           </div>
           <UiState v-if="replay && !replay.clip" title="影片還在處理" line="好了就會出現在這裡。" />
@@ -516,7 +555,7 @@ const touchDetail = (touch: ReplayTouch) =>
               >
             </div>
             <button
-              v-else-if="!playing"
+              v-else-if="!playing && !motionVisible"
               type="button"
               class="replay__play"
               aria-label="播放"
@@ -573,6 +612,15 @@ const touchDetail = (touch: ReplayTouch) =>
               :size="22"
               fill="currentColor"
           /></UiIconButton>
+          <UiButton
+            v-if="highlight || (available && loadMotion)"
+            class="replay__highlight"
+            :variant="highlight ? 'secondary' : 'ghost'"
+            :aria-label="highlight ? '跳過精華' : '重看精華'"
+            @click="highlight ? reel.skip() : reel.replayHighlight()"
+          >
+            {{ highlight ? '跳過' : '精華' }}
+          </UiButton>
           <UiIconButton size="lg" label="前進 5 秒" @click="seek(clock.seconds.value + STEP_S)"
             ><RotateCw :size="22"
           /></UiIconButton>
@@ -617,8 +665,13 @@ const touchDetail = (touch: ReplayTouch) =>
           </UiPopover>
           <UiPopover v-model:open="rateOpen" side="top" align="end" aria-label="播放速度">
             <template #trigger
-              ><UiButton variant="ghost" size="lg" class="replay__rate" aria-label="播放速度"
-                ><Gauge :size="21" />{{ rate }}×</UiButton
+              ><UiButton
+                variant="ghost"
+                size="lg"
+                class="replay__rate"
+                :disabled="!!highlight"
+                aria-label="播放速度"
+                ><Gauge :size="21" />{{ highlight ? HIGHLIGHT_RATE : rate }}×</UiButton
               ></template
             >
             <UiTabs v-model="rate" :options="RATES" aria-label="播放速度" />
@@ -848,10 +901,9 @@ const touchDetail = (touch: ReplayTouch) =>
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-.replay__overlay:has(.motion-layer[data-ready='true']) ~ .replay__play {
-  left: 10%;
-  width: 48px;
-  height: 48px;
+.replay__highlight {
+  min-width: var(--tap);
+  padding-inline: var(--s1);
 }
 .replay-layers {
   width: min(342px, 76vw);

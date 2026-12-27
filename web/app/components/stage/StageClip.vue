@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { StageClipState, StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
+import { closeUpAt, type StageCloseUp, type StageHit } from '~/utils/stageCloseUp'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 
 /** One stretch of a rally clip. It slows down around the hit that matters. */
@@ -9,6 +10,7 @@ const props = withDefaults(
     from: number
     to: number
     hit?: number
+    hitTrack?: number | null
     /** When the point is over, in seconds; without it the clip never says so. */
     decidedAt?: number
     /** Loaded but standing still until it is on screen. */
@@ -40,8 +42,20 @@ const emit = defineEmits<{
   done: []
 }>()
 const motionSettings = useMotionSettings('stage')
+const candidate = shallowRef<StageHit | null>(null)
+const slowTime = ref<number | null>(null)
 const SLOW_BEFORE_S = 0.3
 const SLOW_AFTER_S = 0.45
+const highlight = computed<StageCloseUp | null>(() =>
+  slowTime.value !== null && candidate.value && props.hit !== undefined
+    ? closeUpAt(
+        candidate.value,
+        slowTime.value,
+        Math.max(props.from, props.hit - SLOW_BEFORE_S),
+        Math.min(props.to, props.hit + SLOW_AFTER_S),
+      )
+    : null,
+)
 /** The ball needs a moment to come down before the score may tell. */
 const DECIDED_AFTER_S = 0.4
 const video = useTemplateRef<HTMLVideoElement>('video')
@@ -101,6 +115,7 @@ function tick() {
     const slow =
       props.hit !== undefined && at > props.hit - SLOW_BEFORE_S && at < props.hit + SLOW_AFTER_S
     const rate = slow ? motionSettings.value.rate : 1
+    slowTime.value = slow ? at : null
     if (element.playbackRate !== rate) element.playbackRate = rate
     if (!decided && props.decidedAt !== undefined && at >= props.decidedAt + DECIDED_AFTER_S) {
       decided = true
@@ -118,6 +133,7 @@ defineExpose({
   },
   seek(at: number) {
     if (!video.value) return
+    slowTime.value = null
     done = settling = false
     round += 1
     held.value?.hold(video.value)
@@ -181,6 +197,11 @@ onBeforeUnmount(() => {
       v-if="overlay"
       v-bind="overlay"
       :video="video"
+      :allow-highlight="hit !== undefined && !loop"
+      :reel-hit="hit"
+      :reel-track="hitTrack"
+      :highlight="highlight"
+      @candidate="candidate = $event"
       :wanted="clip.state.value === 'ready'"
     />
   </div>

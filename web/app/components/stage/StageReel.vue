@@ -239,6 +239,7 @@ onBeforeUnmount(() => clearTimeout(waiting))
         :from="item.moment.from"
         :to="item.moment.to"
         :hit="item.moment.kind === 'long' ? undefined : item.moment.at"
+        :hit-track="item.moment.trackId"
         :decided-at="item.moment.at"
         :active="playing && item.at <= onScreen"
         :stored="early || item.at !== onScreen"

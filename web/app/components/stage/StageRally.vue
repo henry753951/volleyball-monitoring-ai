@@ -7,6 +7,7 @@ import type {
   StageTransport,
   TeamColors,
 } from '~/lib/stageLink'
+import { playCloseUp, replayWindow, type StageCloseUp, type StageHit } from '~/utils/stageCloseUp'
 import { setRate } from '~/utils/stageClipReady'
 import { rallyClipUrl } from '~/utils/stagePresentation'
 
@@ -27,6 +28,8 @@ const props = defineProps<{
   rate?: number
   /** Starts over instead of ending. */
   again?: boolean
+  /** A director-selected rally, independent of match playback. */
+  allowHighlight?: boolean
 }>()
 const emit = defineEmits<{
   state: [value: Exclude<StageClipState, 'none'>]
@@ -49,11 +52,27 @@ const finished = ref(false)
 /** Stopped by the director. */
 const paused = ref(false)
 const gate = useStageGate()
+const motionSettings = useMotionSettings('stage')
+const allowHighlight = computed(() =>
+  Boolean(
+    props.allowHighlight &&
+    !props.again &&
+    !props.still &&
+    props.layers.on &&
+    motionSettings.value.autoHighlight,
+  ),
+)
+const candidate = shallowRef<StageHit | null>(null)
+const highlight = shallowRef<StageCloseUp | null>(null)
+const frozen = computed(() => highlight.value?.impact !== undefined && highlight.value.impact < 1)
+let stopReplay: (() => void) | null = null
+let consumed = false
+const rate = computed(() => (highlight.value ? motionSettings.value.rate : props.rate))
 /** Counts up when somebody goes elsewhere, so an old end cannot end it again. */
 let round = 0
 
 watch(clip.state, value => emit('state', value), { immediate: true })
-watch([() => props.rate, video, clip.state], () => setRate(video.value, props.rate), {
+watch([rate, video, clip.state], () => setRate(video.value, rate.value), {
   flush: 'post',
 })
 watch(clip.progress, value => emit('progress', value))
@@ -61,7 +80,7 @@ watch(
   [() => props.playing, video],
   ([playing, element]) => {
     if (!element) return
-    if (playing && !finished.value && !paused.value) {
+    if (playing && !finished.value && !paused.value && !frozen.value) {
       void element.play().catch(() => undefined)
     } else element.pause()
   },
@@ -75,12 +94,46 @@ function failed() {
   if (clip.state.value === 'loading') clip.onError()
   else finish()
 }
-async function finish() {
+function available() {
+  return allowHighlight.value && !consumed && video.value
+    ? replayWindow(candidate.value, video.value.duration)
+    : null
+}
+function endOfFilm() {
+  if (finished.value || !props.playing || props.still) return
+  const hit = available()
+  const element = video.value
+  if (!hit || !element) return finish()
+  consumed = true
+  paused.value = false
+  emit('decided')
+  held.value?.hold(element)
+  highlight.value = { trackId: hit.trackId, progress: 0 }
+  stopReplay = playCloseUp(element, hit, {
+    paused: () => paused.value || !props.playing,
+    show: frame => {
+      highlight.value = frame
+    },
+    done: finish,
+  })
+}
+function cancelReplay() {
+  stopReplay?.()
+  stopReplay = null
+  highlight.value = null
+}
+watch([allowHighlight, candidate], ([allow, hit]) => {
+  if (highlight.value && (!allow || !hit || hit.trackId !== highlight.value.trackId)) void finish()
+})
+async function finish(skip = false) {
   if (finished.value || !props.playing || props.still) return
   finished.value = true
-  emit('decided')
+  if (highlight.value) {
+    video.value?.pause()
+    cancelReplay()
+  } else emit('decided')
   const mine = round
-  if (!(await gate.settled(() => mine === round))) return
+  if (!skip && !(await gate.settled(() => mine === round))) return
   if (props.again) return restart()
   stands = true
   emit('ended')
@@ -89,10 +142,12 @@ async function finish() {
 let stands = false
 function calm() {
   round += 1
+  cancelReplay()
 }
 const held = useTemplateRef<{ hold: (video: HTMLVideoElement | null) => void }>('held')
 function restart() {
   calm()
+  consumed = false
   paused.value = false
   stands = false
   finished.value = false
@@ -109,14 +164,22 @@ watch(
 function control(value: StageControl) {
   const element = video.value
   if (!element) return
-  if (value.action === 'restart' || (value.action === 'toggle' && finished.value)) restart()
+  if (value.action === 'next') {
+    if (highlight.value) void finish(true)
+    else if (available()) void endOfFilm()
+  } else if (
+    value.action === 'restart' ||
+    value.action === 'previous' ||
+    (value.action === 'toggle' && finished.value)
+  )
+    restart()
   else if (value.action === 'toggle') {
     paused.value = !paused.value
     if (paused.value) element.pause()
-    else void element.play().catch(() => undefined)
+    else if (!frozen.value) void element.play().catch(() => undefined)
   } else if (value.action === 'seek') {
+    if (finished.value || highlight.value) emit('restarted')
     calm()
-    if (finished.value) emit('restarted')
     finished.value = stands = false
     held.value?.hold(element)
     element.currentTime = Math.max(0, Math.min(element.duration || value.at, value.at))
@@ -130,12 +193,12 @@ const transport = (): StageTransport => ({
   duration: video.value?.duration || 0,
   paused: paused.value,
   ended: finished.value,
-  part: 0,
-  parts: 1,
+  part: highlight.value ? 1 : 0,
+  parts: highlight.value || available() ? 2 : 1,
 })
 defineExpose({ control, transport })
 useStalledVideo(() => video.value, {
-  playing: () => props.playing && !finished.value && !paused.value,
+  playing: () => props.playing && !finished.value && !paused.value && !frozen.value,
   patienceMs: 7_000,
   onStalled: finish,
 })
@@ -150,7 +213,7 @@ useStalledVideo(() => video.value, {
       muted
       playsinline
       preload="auto"
-      @ended="finish"
+      @ended="endOfFilm"
       @error="failed"
     />
     <StageHeld ref="held" />
@@ -165,6 +228,9 @@ useStalledVideo(() => video.value, {
       :level="level"
       :wanted="clip.state.value === 'ready'"
       :over="finished"
+      :allow-highlight="allowHighlight"
+      :highlight="highlight"
+      @candidate="candidate = $event"
     />
   </div>
 </template>

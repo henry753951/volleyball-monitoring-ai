@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Maximize2, Minimize2, Pause, Play, RotateCcw, Route } from 'lucide-vue-next'
 import type { CoachMatchState } from '~/lib/coachDomain'
+import { HIGHLIGHT_RATE } from '~/utils/rallyHighlight'
+import { motionEnabled } from '~/utils/motionLayers'
 import { requestMediaPause, requestMediaPlay } from '~/utils/mediaPlaybackIntent'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import { createReplayClock } from '~/utils/replayClock'
@@ -112,19 +114,57 @@ function showFrame(seconds: number) {
 }
 /** Only after a pick: whoever moves on the line wants to see more. */
 let limited = false
+const saver = useDataSaver()
 function stopHere(seconds: number) {
   if (!limited || !props.until || seconds < props.until) return
   limited = false
   video.value?.pause()
   emit('ended')
 }
+function onTime() {
+  if (callback || !video.value) return
+  showFrame(video.value.currentTime)
+  if (!video.value.paused) stopHere(video.value.currentTime)
+}
+const motion = useMotionSettings('coach')
+const reel = useRallyHighlight({
+  video,
+  run: analysisId,
+  fps,
+  clipTimeUs: () => frames.manifest.value?.frame_timing?.clip_time_us,
+  clock,
+  touches,
+  playing,
+  ended,
+  rate,
+  auto: () => motion.value.autoHighlight && !limited && !props.until,
+  finish() {
+    ended.value = true
+    playing.value = waiting.value = false
+    limited = false
+    emit('ended')
+  },
+})
+const { highlight, available } = reel
+const motionVisible = computed(
+  () => !!highlight.value || (layers.value.on && motionEnabled(motion.value)),
+)
+const wholeCourt = computed(
+  () => !highlight.value && (!layers.value.on || motion.value.view === 'video'),
+)
+const loadMotion = computed(
+  () => motionVisible.value || (motion.value.autoHighlight && !saver.active.value && !props.until),
+)
+watch(loadMotion, load => {
+  if (!load) reel.ready([])
+})
 let callback = 0
 function follow(element: HTMLVideoElement) {
   if (typeof element.requestVideoFrameCallback !== 'function') return
   callback = element.requestVideoFrameCallback((_now, metadata) => {
     if (element.readyState >= 2)
       showFrame(element.paused ? element.currentTime : metadata.mediaTime)
-    stopHere(metadata.mediaTime)
+    if (!element.paused) stopHere(metadata.mediaTime)
     follow(element)
   })
 }
@@ -135,23 +175,25 @@ watch(video, (element, before) => {
 })
 watch(frames.manifest, () => video.value && showFrame(video.value.currentTime))
 watch(rate, value => {
-  if (video.value) video.value.playbackRate = Number(value)
+  if (video.value && !highlight.value) video.value.playbackRate = Number(value)
   rateOpen.value = false
 })
 
 async function play() {
   const element = video.value
   if (!element) return
-  if (element.ended) element.currentTime = 0
+  if (element.ended || ended.value) element.currentTime = 0
   await requestMediaPlay(element).catch(() => undefined)
 }
 function toggle() {
+  if (reel.toggleImpact()) return
   if (video.value?.paused === false) requestMediaPause(video.value)
   else void play()
 }
 function seek(seconds: number) {
   const element = video.value
   if (!element?.readyState || !Number.isFinite(seconds)) return
+  reel.cancel()
   element.currentTime = Math.max(0, Math.min(length.value || seconds, seconds))
   showFrame(element.currentTime)
 }
@@ -165,6 +207,8 @@ let wanted = false
 let failures = 0
 let timer: ReturnType<typeof setTimeout> | undefined
 watch(rallyId, () => {
+  reel.cancel()
+  reel.ready([])
   clearTimeout(timer)
   failures = 0
   shown.value = ended.value = failed.value = waiting.value = playing.value = false
@@ -174,6 +218,7 @@ watch(rallyId, () => {
 })
 /** From the chosen moment, with a little before it. */
 function begin() {
+  reel.cancel()
   if (props.at !== null && props.at !== undefined) seek(props.at - LEAD_S)
   else if (ended.value || clock.seconds.value > 0.1) seek(0)
   limited = Boolean(props.until)
@@ -199,6 +244,7 @@ function onMetadata() {
   wanted = false
 }
 function onError() {
+  reel.skip()
   if (!clip.src.value) return
   if (clip.onDevice.value) return clip.reload()
   failed.value = true
@@ -257,19 +303,20 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
         @click="toggle"
         @loadedmetadata="onMetadata"
         @loadeddata="((shown = true), (failed = false))"
-        @timeupdate="!callback && video && showFrame(video.currentTime)"
+        @timeupdate="onTime"
         @play="((playing = true), (ended = false))"
-        @pause="playing = false"
+        @pause="reel.onPause"
         @playing="waiting = false"
         @waiting="waiting = true"
         @canplay="waiting = false"
         @seeking="ended = false"
         @seeked="video && showFrame(video.currentTime)"
-        @ended="((ended = true), (playing = false), emit('ended'))"
+        @ended="reel.onEnded"
         @error="onError"
       />
       <div v-if="replay?.analysis && shown" class="player__layers" :style="place">
         <ReplayOverlay
+          v-show="!highlight"
           :clock="clock"
           :chunk="frames.currentChunk.value"
           :layers="layers"
@@ -280,24 +327,28 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
           :fps="fps"
         />
         <MotionLayer
-          v-if="layers.on"
+          v-if="loadMotion"
+          v-show="motionVisible"
+          :highlight="highlight"
+          @ready="reel.ready"
           scope="coach"
           :run-id="analysisId"
           :frame="clock.frame.value"
           :hits="touches"
           :video="video"
           :show-ball="layers.ball"
+          :kits="colors"
           :focus="focus ? named.keys().next().value : null"
         />
       </div>
-      <div v-if="sideNames && shown" class="player__sides" :style="place">
+      <div v-if="sideNames && shown && wholeCourt" class="player__sides" :style="place">
         <SideNames :left="sideNames.left" :right="sideNames.right" />
       </div>
       <div v-if="$slots.corner" class="player__corner"><slot name="corner" /></div>
       <p v-if="failed && !shown" class="player__word" role="status">影片暫時讀不到，會自動再試</p>
       <p v-else-if="waiting || !shown" class="player__word late" role="status">影片載入中</p>
       <button
-        v-else-if="!playing"
+        v-else-if="!playing && !motionVisible"
         type="button"
         class="player__play"
         :aria-label="ended ? '重播' : '播放'"
@@ -322,6 +373,15 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
           fill="currentColor"
       /></UiIconButton>
       <slot name="bar" />
+      <UiButton
+        v-if="highlight || (available && loadMotion && !until)"
+        class="player__highlight"
+        :variant="highlight ? 'secondary' : 'ghost'"
+        :aria-label="highlight ? '跳過精華' : '重看精華'"
+        @click="highlight ? reel.skip() : reel.replayHighlight()"
+      >
+        {{ highlight ? '跳過' : '精華' }}
+      </UiButton>
       <span class="player__space" />
       <label class="player__ai"
         ><span>AI 圖層</span
@@ -346,8 +406,12 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
       </UiPopover>
       <UiPopover v-model:open="rateOpen" side="top" align="end" aria-label="播放速度">
         <template #trigger
-          ><UiButton variant="ghost" class="player__rate" aria-label="播放速度"
-            >{{ rate }}×</UiButton
+          ><UiButton
+            variant="ghost"
+            class="player__rate"
+            :disabled="!!highlight"
+            aria-label="播放速度"
+            >{{ highlight ? HIGHLIGHT_RATE : rate }}×</UiButton
           ></template
         >
         <UiTabs v-model="rate" :options="RATES" aria-label="播放速度" />
@@ -433,10 +497,9 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
   max-height: 62dvh;
   overflow: auto;
 }
-.player__layers:has(.motion-layer[data-ready='true']) ~ .player__play {
-  left: 10%;
-  width: 48px;
-  height: 48px;
+.player__highlight {
+  min-width: var(--tap);
+  padding-inline: var(--s1);
 }
 .player__play {
   position: absolute;

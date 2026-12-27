@@ -1,0 +1,182 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import * as vue from 'vue'
+import type { StagePlayer } from '~/lib/stageLink'
+import type { StageCloseUp } from '~/utils/stageCloseUp'
+import StageClip from './StageClip.vue'
+import StageRally from './StageRally.vue'
+
+const { defineComponent, h, nextTick, ref } = vue
+const Overlay = defineComponent({
+  props: ['highlight', 'allowHighlight'],
+  emits: ['candidate'],
+  setup: () => () => h('div'),
+})
+const Held = defineComponent({
+  setup(_, { expose }) {
+    expose({ hold: () => undefined })
+    return () => h('div')
+  },
+})
+beforeEach(() => {
+  vi.useFakeTimers()
+  for (const name of [
+    'computed',
+    'onBeforeUnmount',
+    'onMounted',
+    'ref',
+    'shallowRef',
+    'useTemplateRef',
+    'watch',
+  ] as const)
+    vi.stubGlobal(name, vue[name])
+  vi.stubGlobal('useStageGate', () => ({ settled: async () => true }))
+  vi.stubGlobal('useStageVideo', () => ({
+    src: ref('/clip'),
+    state: ref('ready'),
+    progress: ref(1),
+  }))
+  vi.stubGlobal('useStalledVideo', () => undefined)
+  vi.stubGlobal('useMotionSettings', () => ref({ autoHighlight: true, rate: 0.4 }))
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined)
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+async function rally(allowHighlight = true) {
+  const view = mount(StageRally as never, {
+    props: {
+      match: { rallies: [] },
+      analytics: null,
+      rallyId: 'one',
+      playing: true,
+      colors: {},
+      level: 0,
+      layers: { on: true },
+      allowHighlight,
+    } as never,
+    global: { components: { StageHeld: Held, StageOverlay: Overlay } },
+  })
+  await nextTick()
+  const video = view.get('video')
+  Object.defineProperty(video.element, 'duration', { value: 10 })
+  const overlay = view.getComponent(Overlay)
+  const player = view.vm as unknown as StagePlayer
+  return {
+    view,
+    video: video.element,
+    select: () => overlay.vm.$emit('candidate', { seconds: 4, trackId: 3 }),
+    clear: () => overlay.vm.$emit('candidate', null),
+    highlight: () => overlay.props('highlight') as StageCloseUp | null,
+    end: () => video.trigger('ended'),
+    transport: player.transport,
+    control: player.control,
+  }
+}
+
+it('replays just the hit, holds the impact through a manual pause and then ends once', async () => {
+  const { view, video, select, highlight, end, control, transport } = await rally()
+  select()
+  expect(transport()).toMatchObject({ part: 0, parts: 2 })
+  await end()
+  expect(video.currentTime).toBeCloseTo(2.9)
+  expect(video.playbackRate).toBe(0.4)
+  expect(transport()).toMatchObject({ part: 1, parts: 2, ended: false })
+  video.currentTime = 4.05
+  await vi.advanceTimersByTimeAsync(200)
+  expect(video.currentTime).toBe(4)
+  expect(highlight()).toMatchObject({ trackId: 3, progress: 0.5 })
+  const impact = highlight()?.impact
+  expect(impact).toBeGreaterThan(0)
+  control({ action: 'toggle' })
+  await vi.advanceTimersByTimeAsync(1400)
+  expect(highlight()?.impact).toBe(impact)
+  control({ action: 'toggle' })
+  await vi.advanceTimersByTimeAsync(900)
+  expect(highlight()?.impact).toBeUndefined()
+  video.currentTime = 5.15
+  await vi.advanceTimersByTimeAsync(50)
+  expect(video.playbackRate).toBe(1)
+  expect(view.emitted('decided')).toHaveLength(1)
+  expect(view.emitted('ended')).toHaveLength(1)
+  await end()
+  expect(view.emitted('ended')).toHaveLength(1)
+  view.unmount()
+})
+
+it('does not append another replay after a seek during impact', async () => {
+  const { view, video, select, control, end, highlight, transport } = await rally()
+  select()
+  control({ action: 'next' })
+  video.currentTime = 4
+  await vi.advanceTimersByTimeAsync(200)
+  control({ action: 'seek', at: 8 })
+  await vi.advanceTimersByTimeAsync(1300)
+  expect(highlight()).toBeNull()
+  expect(transport()).toMatchObject({ at: 8, parts: 1, part: 0, ended: false })
+  expect(video.playbackRate).toBe(1)
+  await end()
+  expect(view.emitted('ended')).toHaveLength(1)
+  view.unmount()
+})
+
+it('lets next skip the reprise and previous restart the original', async () => {
+  const { view, select, control, transport } = await rally()
+  select()
+  control({ action: 'next' })
+  control({ action: 'previous' })
+  expect(transport()).toMatchObject({ at: 0, part: 0, parts: 2 })
+  control({ action: 'next' })
+  control({ action: 'next' })
+  expect(view.emitted('ended')).toHaveLength(1)
+  expect(transport().ended).toBe(true)
+  view.unmount()
+})
+
+it('does not wait for missing data or append a replay on a continuous programme', async () => {
+  for (const enabled of [true, false]) {
+    const { view, select, end, transport } = await rally(enabled)
+    if (!enabled) select()
+    await end()
+    expect(view.emitted('ended')).toHaveLength(1)
+    expect(transport()).toMatchObject({ parts: 1, ended: true })
+    view.unmount()
+  }
+})
+
+it('finishes if the motion run disappears mid-replay', async () => {
+  const { view, select, end, clear, highlight } = await rally()
+  select()
+  await end()
+  clear()
+  await vi.advanceTimersByTimeAsync(100)
+  expect(highlight()).toBeNull()
+  expect(view.emitted('ended')).toHaveLength(1)
+  view.unmount()
+})
+
+it('keeps the reel moving through contact and falls back to its original slow motion without a pose', async () => {
+  const view = mount(StageClip as never, {
+    props: { src: '/clip', from: 2, to: 7, hit: 4, overlay: { rallyId: 'one' } } as never,
+    global: { components: { StageHeld: Held, StageOverlay: Overlay } },
+  })
+  const video = view.get('video').element
+  const overlay = view.getComponent(Overlay)
+  const at = async (seconds: number) => {
+    video.currentTime = seconds
+    await vi.advanceTimersByTimeAsync(20)
+    return overlay.props('highlight')
+  }
+  expect(await at(3.8)).toBeNull()
+  expect(video.playbackRate).toBe(0.4)
+  overlay.vm.$emit('candidate', { seconds: 4, trackId: 0 })
+  expect(await at(4)).toEqual({ trackId: 0, progress: 0.5 })
+  expect(await at(4.46)).toBeNull()
+  expect(video.playbackRate).toBe(1)
+  expect(video.pause).not.toHaveBeenCalled()
+  view.unmount()
+})

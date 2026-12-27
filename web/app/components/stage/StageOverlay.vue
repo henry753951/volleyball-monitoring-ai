@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { replayTouches } from '~/utils/replayTouches'
-import { motionEnabled } from '~/utils/motionLayers'
+import { motionEnabled, type MotionFrame } from '~/utils/motionLayers'
+import { pickRallyHighlight } from '~/utils/rallyHighlight'
+import type { StageCloseUp, StageHit } from '~/utils/stageCloseUp'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
@@ -45,7 +47,13 @@ const props = defineProps<{
   only?: StageFocus | null
   /** Nothing is said about the hits. */
   quiet?: boolean
+  /** Preload the motion track only for a single replay or a specific reel hit. */
+  allowHighlight?: boolean
+  reelHit?: number
+  reelTrack?: number | null
+  highlight?: StageCloseUp | null
 }>()
+const emit = defineEmits<{ candidate: [hit: StageHit | null] }>()
 
 const BIG = new Set(['發球', '殺球', '攔網'])
 /** How long a label stays at the place of the hit. */
@@ -66,7 +74,16 @@ const showLines = computed(
 )
 /** On a line that has to be spared, the trail alone is not worth a megabyte. */
 const motionSettings = useMotionSettings('stage')
-const motionActive = computed(() => props.layers.on && motionEnabled(motionSettings.value))
+const auto = computed(
+  () =>
+    props.layers.on &&
+    !saver.active.value &&
+    !!props.allowHighlight &&
+    motionSettings.value.autoHighlight,
+)
+const motionActive = computed(
+  () => props.layers.on && (motionEnabled(motionSettings.value) || auto.value),
+)
 const motionFrame = ref(-1)
 const needsData = computed(
   () =>
@@ -81,7 +98,32 @@ const replay = useStageReplay(() => (props.wanted && props.layers.on ? props.ral
 /** Only the start of a block, so nothing is worked out again on every frame. */
 const motionHits = computed(() => replayTouches(replay.value))
 const block = ref(0)
-const data = useAnalysisFrameChunks(() => replay.value?.analysis?.id ?? null, block, needsData)
+const runId = computed(() => replay.value?.analysis?.id ?? null)
+const data = useAnalysisFrameChunks(() => runId.value, block, needsData)
+const frames = shallowRef<MotionFrame[]>([])
+watch([runId, motionActive, () => props.wanted], () => {
+  frames.value = []
+})
+const candidate = computed(() => {
+  if (!auto.value || !props.wanted || !data.manifest.value || !frames.value.length) return null
+  const { reelHit, reelTrack } = props
+  const touches =
+    reelHit === undefined
+      ? motionHits.value
+      : motionHits.value.filter(
+          touch =>
+            Math.abs(touch.seconds - reelHit) < 0.08 &&
+            (reelTrack == null || touch.trackId === reelTrack),
+        )
+  const fps = data.manifest.value.video.fps
+  return pickRallyHighlight(
+    touches,
+    frames.value,
+    fps.num / fps.den,
+    data.manifest.value.frame_timing?.clip_time_us,
+  )
+})
+watch(candidate, value => emit('candidate', value))
 /** The block before stays, so the trail does not break where a new one begins. */
 let chunks: AnalysisFrameChunk[] = []
 watch(data.currentChunk, chunk => {
@@ -181,7 +223,8 @@ type Call = InstanceType<typeof StageCall>['$props'] & { id: number }
 type Speed = InstanceType<typeof StageSpeed>['$props'] & { id: number }
 const call = shallowRef<Call | null>(null)
 const speed = shallowRef<Speed | null>(null)
-useStageGate().busy(() => (call.value !== null || speed.value !== null) && !props.over)
+const showCalls = computed(() => !props.over && !props.highlight)
+useStageGate().busy(() => (call.value !== null || speed.value !== null) && showCalls.value)
 let called = 0
 let callTimer: ReturnType<typeof setTimeout> | undefined
 let speedTimer: ReturnType<typeof setTimeout> | undefined
@@ -297,7 +340,7 @@ function draw() {
         drawBox(context, box, props.colors[players.value.get(box.trackId)!.side])
       }
     // A hit that comes is known already, so the light is there when the hand meets the ball.
-    if (!props.over)
+    if (showCalls.value)
       for (const hit of hits.value) {
         const strength = spotlight(clock.at - hit.at)
         const box = strength > 0 && hit.trackId !== null ? boxes.get(hit.trackId) : undefined
@@ -322,7 +365,7 @@ function draw() {
   }
   const trail = trailAt(chunks, frame, rect)
   if (showTrail.value) drawTrail(context, trail, frame)
-  const hit = props.over ? null : current.value
+  const hit = showCalls.value ? current.value : null
   if (hit) {
     const ball = trail.at(-1)?.at(-1)
     const age = clock.at - hit.at
@@ -359,7 +402,7 @@ function follow(video: HTMLVideoElement | null) {
   let id = 0
   const shown = (seconds: number) => {
     clock.at = seconds
-    if (props.level >= STAGE_LEVEL.halfRate) {
+    if (!props.highlight && props.level >= STAGE_LEVEL.halfRate) {
       skipped = !skipped
       if (skipped) return
     }
@@ -426,19 +469,26 @@ const animated = computed(() => !import.meta.client || !prefersStill())
   <MotionLayer
     v-if="motionActive && wanted"
     scope="stage"
-    :run-id="replay?.analysis?.id ?? null"
+    :run-id="runId"
     :video="video"
     :frame="motionFrame"
     :hits="motionHits"
+    :kits="
+      leftIsAway
+        ? { left: colors.away, right: colors.home }
+        : { left: colors.home, right: colors.away }
+    "
     :focus="only?.trackId"
     :show-ball="layers.ball"
+    :highlight="auto ? (highlight ?? null) : null"
+    @ready="frames = $event"
   />
   <Transition name="call"
-    ><StageCall v-if="call && layers.on && !over" v-bind="call" :key="call.id"
+    ><StageCall v-if="call && layers.on && showCalls" v-bind="call" :key="call.id"
   /></Transition>
   <Transition name="call"
     ><StagePlace
-      v-if="speed && layers.on && !over"
+      v-if="speed && layers.on && showCalls"
       :key="speed.id"
       :places="speedPlaces"
       :order="4"
@@ -446,7 +496,11 @@ const animated = computed(() => !import.meta.client || !prefersStill())
       ><StageSpeed v-bind="speed" /></StagePlace
   ></Transition>
   <Transition name="model"
-    ><StagePlace v-if="showCourt && replay" :places="courtPlaces" :order="3" :smallest="0.52"
+    ><StagePlace
+      v-if="showCourt && replay && !highlight"
+      :places="courtPlaces"
+      :order="3"
+      :smallest="0.52"
       ><StageMiniCourt
         :replay="replay"
         :clock="clock"

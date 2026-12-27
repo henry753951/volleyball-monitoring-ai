@@ -7,10 +7,15 @@ const options = [
   { value: 'video', label: '原片' },
   { value: 'follow', label: '跟拍' },
   { value: 'figure', label: '虛擬球員' },
+  { value: 'split', label: '真人＋3D' },
 ] as const
 const presetKeys = Object.keys(motionPresets) as (keyof typeof motionPresets)[]
 function preset(name: keyof typeof motionPresets) {
-  opts.value = { ...motionPresets[name], rate: opts.value.rate }
+  opts.value = {
+    ...motionPresets[name],
+    rate: opts.value.rate,
+    autoHighlight: opts.value.autoHighlight,
+  }
   if (name !== '關閉') emit('activate')
 }
 const switches = [
@@ -55,7 +60,7 @@ function toggle(key: (typeof switches)[number][0]) {
       >
         {{ o.label }}
       </button>
-      <span v-if="opts.view === 'figure'">單鏡頭估算</span>
+      <span v-if="opts.view === 'figure' || opts.view === 'split'">單鏡頭估算</span>
     </div>
     <div class="motion-line">
       <template v-for="[key, label] in switches" :key="key">
@@ -80,7 +85,7 @@ function toggle(key: (typeof switches)[number][0]) {
         身體分區</button
       ><span>頭、軀幹、左右手腳</span>
     </div>
-    <div v-if="opts.view === 'figure'" class="motion-line">
+    <div v-if="opts.view === 'figure' || opts.view === 'split'" class="motion-line">
       <button type="button" @click="opts.angle = 0">正側面</button>
       <input
         v-model.number="opts.angle"
@@ -91,6 +96,16 @@ function toggle(key: (typeof switches)[number][0]) {
         step="1"
       />
       <span>{{ opts.angle }}°</span>
+    </div>
+    <div v-if="scope !== 'annotation'" class="motion-line">
+      <button
+        type="button"
+        :aria-pressed="opts.autoHighlight"
+        @click="opts.autoHighlight = !opts.autoHighlight"
+      >
+        自動精華
+      </button>
+      <span>單球播完，再看關鍵一擊</span>
     </div>
     <div v-if="scope === 'stage'" class="motion-line">
       <span>精華擊球速度</span

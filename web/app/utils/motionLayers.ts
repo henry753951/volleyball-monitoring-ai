@@ -32,7 +32,8 @@ export interface MotionMedia {
 }
 export type MotionScope = 'stage' | 'coach' | 'annotation'
 export interface MotionOptions {
-  view: 'video' | 'follow' | 'figure'
+  view: 'video' | 'follow' | 'figure' | 'split'
+  autoHighlight: boolean
   skeleton: boolean
   projection: boolean
   info: boolean
@@ -46,6 +47,7 @@ export interface MotionOptions {
 }
 export const motionDefaults: MotionOptions = {
   view: 'video',
+  autoHighlight: true,
   skeleton: false,
   projection: false,
   info: false,
@@ -90,7 +92,7 @@ export function motionFocus(
   }
   return id
 }
-export function motionPerson(frames: MotionFrame[], frame: number, id: number | null) {
+export function motionPerson(frames: readonly MotionFrame[], frame: number, id: number | null) {
   if (id === null) return null
   const people = frames[frame]?.people
   if (!people) return null

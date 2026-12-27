@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { useElementSize } from '@vueuse/core'
+import { captions, closeUp } from '~/lib/twin/graphics'
+import { useElementSize, usePreferredReducedMotion } from '@vueuse/core'
 import { drawMotionFigure } from '~/utils/motionFigure'
 import {
   motionEnabled,
@@ -9,6 +10,7 @@ import {
   monoTrail,
   motionTerm,
   type MotionScope,
+  type MotionFrame,
   type MotionMedia,
   type MotionPerson,
 } from '~/utils/motionLayers'
@@ -17,13 +19,24 @@ const props = defineProps<{
   runId: string | null
   frame: number
   video: HTMLVideoElement | null
-  hits: readonly { frame: number; trackId: number | null }[]
+  hits: readonly {
+    frame: number
+    trackId: number | null
+    person?: { jersey: string | null } | null
+    side?: 'left' | 'right' | null
+    group?: string
+    label?: string
+  }[]
   focus?: number | null
   color?: string
+  kits?: { left: string; right: string }
+  highlight?: { trackId: number; progress: number; impact?: number } | null
   showBall?: boolean
 }>()
 const opts = useMotionSettings(props.scope)
-const enabled = computed(() => motionEnabled(opts.value))
+const emit = defineEmits<{ ready: [frames: MotionFrame[]] }>()
+const enabled = computed(() => motionEnabled(opts.value) || !!props.highlight)
+const preload = computed(() => props.scope !== 'annotation' && opts.value.autoHighlight)
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const size = useElementSize(canvas)
 type Polygons = number[][][]
@@ -45,7 +58,11 @@ function useOptionalMedia<T extends MotionMedia | SegmentMedia>(segments: boolea
   const status = ref('')
   watch(
     () =>
-      enabled.value && (!segments || (opts.value.masks && opts.value.view === 'video'))
+      (
+        segments
+          ? enabled.value && !props.highlight && opts.value.masks && opts.value.view === 'video'
+          : enabled.value || preload.value
+      )
         ? props.runId
         : null,
     async (id, _, clean) => {
@@ -90,6 +107,7 @@ function useOptionalMedia<T extends MotionMedia | SegmentMedia>(segments: boolea
 }
 const { media, status } = useOptionalMedia<MotionMedia>(false)
 const { media: segments, status: segmentStatus } = useOptionalMedia<SegmentMedia>(true)
+watch(media, m => emit('ready', m?.frames ?? []))
 const links = [
   [5, 6],
   [5, 7],
@@ -106,7 +124,38 @@ const links = [
 ] as const
 const colors = ['#ffc875', '#57e2bf', '#90bfff', '#ed9cde', '#70cbfd', '#bfadfe']
 const info = ref('')
-const virtual = ref(false)
+const reduced = usePreferredReducedMotion()
+const renderer = shallowRef<typeof import('~/lib/twin/renderer').paintMesh>()
+const virtualView = computed(
+  () => !!props.highlight || opts.value.view === 'figure' || opts.value.view === 'split',
+)
+watchEffect(() => {
+  if (
+    !import.meta.client ||
+    !media.value ||
+    !(virtualView.value || preload.value) ||
+    renderer.value
+  )
+    return
+  void import('~/lib/twin/renderer')
+    .then(module => {
+      renderer.value = module.paintMesh
+    })
+    .catch(() => {
+      /* Keep Canvas 2D available offline. */
+    })
+})
+const words: Record<string, string> = {
+  attack: 'SPIKE',
+  serve: 'SERVE',
+  block: 'BLOCK',
+  set: 'SET',
+  receive: 'DIG',
+}
+function ease(x: number) {
+  const t = Math.max(0, Math.min(1, x))
+  return t * t * (3 - 2 * t)
+}
 const hint = computed(() => (props.scope === 'stage' ? '' : status.value || segmentStatus.value))
 function paint() {
   const c = canvas.value,
@@ -120,19 +169,19 @@ function paint() {
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, w, h)
   info.value = ''
-  virtual.value = false
+
   const m = media.value,
     idx = props.frame,
     o = opts.value
   if (!m || !w || !h || !enabled.value || m.runId !== props.runId) return
   const fr = m.frames[idx]
   if (!fr) return
-  const id = motionFocus(props.hits, idx, props.focus)
+  const id = motionFocus(props.hits, idx, props.highlight?.trackId ?? props.focus)
   const raw = motionPerson(m.frames, idx, id)
   const p = raw && o.smooth ? smoothedPerson(m.frames, idx, raw) : raw
   const tone = props.color ?? '#29b18c'
   const seg = segments.value?.sha256 === m.sha256 ? segments.value.frames[idx] : null
-  if (o.info) {
+  if (o.info && !props.highlight) {
     const bits = ['團隊預測 ' + motionTerm(fr.group), '球階段 ' + motionTerm(fr.phase)]
     if (p) {
       bits.push(
@@ -148,24 +197,58 @@ function paint() {
   }
   if (
     props.scope !== 'stage' &&
-    o.view !== 'video' &&
-    (!p || (o.view === 'figure' && (!p.xyz || !p.ground)))
+    (virtualView.value || o.view === 'follow') &&
+    (!p || (virtualView.value && (!p.xyz || !p.ground)))
   ) {
     info.value = id === null ? '這段沒有對應的擊球球員，顯示原片' : '這一幀缺少球員資料，顯示原片'
   }
-  if (o.view === 'figure' && p?.xyz && p.ground) {
-    drawMotionFigure(ctx, w, h, {
+  if (virtualView.value && p?.xyz && p.ground && p.xyz.length >= 17) {
+    const hi = props.highlight
+    const fx = hi && reduced.value !== 'reduce' ? hi : null
+    const split = (!!hi || o.view === 'split') && props.video && props.video.readyState >= 2
+    const half = split ? Math.round(w * 0.5) : 0
+    const impact = fx?.impact
+    const push = fx ? ease(1 - Math.abs(fx.progress * 2 - 1)) : 0
+    const hit = props.hits
+      .filter(hit => hit.trackId === id)
+      .sort((a, b) => Math.abs(a.frame - idx) - Math.abs(b.frame - idx))[0]
+    const angle = hi
+      ? impact != null
+        ? (p.ground[0]! >= 9 ? -1 : 1) * 76 * Math.sin(Math.PI * ease(impact))
+        : 0
+      : o.angle
+    const zoom = hi ? 1 + push * 0.09 : o.zoom ? 1.27 : 1
+    ctx.save()
+    if (fx) {
+      const reveal = ease(Math.min(fx.progress, 1 - fx.progress) * 11)
+      ctx.beginPath()
+      ctx.rect(0, 0, w * reveal, h)
+      ctx.clip()
+    }
+    if (split && props.video) closeUp(ctx, props.video, half, h, p.box, m.width, m.height, zoom)
+    ctx.save()
+    ctx.translate(half, 0)
+    ctx.beginPath()
+    ctx.rect(0, 0, w - half, h)
+    ctx.clip()
+    drawMotionFigure(ctx, w - half, h, {
       joints: p.xyz,
       ground: p.ground,
-      angle: o.angle,
-      zoom: o.zoom ? 1.35 : 1,
-      skeleton: o.skeleton,
-      projection: o.projection,
+      angle,
+      zoom,
+      skeleton: !hi && o.skeleton,
+      projection: !hi && o.projection,
       ball: props.showBall === false ? null : fr.ball,
       trail: props.showBall === false ? [] : monoTrail(m.frames, idx),
-      color: tone,
+      color: (hit?.side && props.kits?.[hit.side]) || tone,
+      jersey: hit?.person?.jersey,
+      word: words[hit?.group ?? ''],
+      impact,
+      render: renderer.value,
     })
-    virtual.value = true
+    ctx.restore()
+    captions(ctx, w, h, !!split, angle, p.height, impact, hit?.label)
+    ctx.restore()
     return
   }
   const factor = props.scope === 'stage' ? Math.max : Math.min
@@ -275,14 +358,18 @@ function paint() {
 watch(
   [
     canvas,
+    renderer,
+    reduced,
     size.width,
     size.height,
     media,
     segments,
     () => props.frame,
+    () => props.highlight,
     () => props.focus,
     () => props.hits,
     () => props.color,
+    () => props.kits,
     () => props.showBall,
     () => props.video,
     () => JSON.stringify(opts.value),
@@ -295,15 +382,14 @@ watch(
   <div
     v-if="enabled"
     class="motion-layer"
-    :data-view="opts.view"
+    :data-view="highlight ? 'split' : opts.view"
+    :data-impact="highlight?.impact"
     :data-ready="!!media"
     :data-frame="frame"
+    :data-renderer="virtualView && renderer ? 'mesh' : undefined"
     aria-hidden="true"
   >
     <canvas ref="canvas" />
-    <span v-if="virtual" class="virtual" data-copy="text"
-      >虛擬重建 · {{ opts.angle === 0 ? '正側' : opts.angle + '°' }}</span
-    >
     <span v-if="hint || info" class="motion-info" data-copy="text">{{ hint || info }}</span>
   </div>
 </template>
@@ -334,9 +420,5 @@ watch(
 .motion-info {
   bottom: 4%;
   left: 3%;
-}
-.virtual {
-  top: 4%;
-  right: 3%;
 }
 </style>

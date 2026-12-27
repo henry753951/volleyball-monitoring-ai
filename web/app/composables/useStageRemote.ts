@@ -52,7 +52,7 @@ export function stageMotion(value: MotionOptions): MotionOptions {
     if (key === 'view' || key === 'angle' || key === 'rate') continue
     if (typeof value[key] === 'boolean') opts[key] = value[key]
   }
-  if (['video', 'follow', 'figure'].includes(value.view)) opts.view = value.view
+  if (['video', 'follow', 'figure', 'split'].includes(value.view)) opts.view = value.view
   if (Number.isFinite(value.angle)) opts.angle = Math.min(180, Math.max(-180, value.angle))
   if ([0.25, 0.4, 0.5, 1].includes(value.rate)) opts.rate = value.rate
   return opts
