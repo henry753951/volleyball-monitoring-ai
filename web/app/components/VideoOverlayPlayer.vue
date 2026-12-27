@@ -43,6 +43,7 @@ const props = withDefaults(
     /** The hitter of the hit that is being changed. */
     chosen?: number | null
     picking?: boolean
+    showMotion?: boolean
   }>(),
   {
     controls: true,
@@ -58,6 +59,7 @@ const props = withDefaults(
     teamColors: () => ({ left: '#ffffff', right: '#ffffff' }),
     chosen: null,
     picking: false,
+    showMotion: true,
   },
 )
 const emit = defineEmits<{
@@ -575,6 +577,22 @@ defineExpose({
       :picking="picking"
       @empty="handleVideoClick"
       @person="emit('person', $event)"
+    />
+    <MotionLayer
+      v-if="
+        analysisRunId &&
+        resolvedOverlayFrame >= 0 &&
+        overlay.manifest.value &&
+        !picking &&
+        showMotion
+      "
+      scope="annotation"
+      :run-id="analysisRunId"
+      :frame="resolvedOverlayFrame"
+      :video="video"
+      :hits="hits"
+      :focus="chosen"
+      :show-ball="layers.ball"
     />
   </div>
 </template>

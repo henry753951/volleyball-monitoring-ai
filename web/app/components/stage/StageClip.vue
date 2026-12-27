@@ -39,7 +39,7 @@ const emit = defineEmits<{
   decided: []
   done: []
 }>()
-const SLOW = 0.4
+const motionSettings = useMotionSettings('stage')
 const SLOW_BEFORE_S = 0.3
 const SLOW_AFTER_S = 0.45
 /** The ball needs a moment to come down before the score may tell. */
@@ -100,7 +100,7 @@ function tick() {
     const at = element.currentTime
     const slow =
       props.hit !== undefined && at > props.hit - SLOW_BEFORE_S && at < props.hit + SLOW_AFTER_S
-    const rate = slow ? SLOW : 1
+    const rate = slow ? motionSettings.value.rate : 1
     if (element.playbackRate !== rate) element.playbackRate = rate
     if (!decided && props.decidedAt !== undefined && at >= props.decidedAt + DECIDED_AFTER_S) {
       decided = true

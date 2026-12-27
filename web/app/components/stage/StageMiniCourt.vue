@@ -22,7 +22,7 @@ const props = defineProps<{
 const WIDTH = 560
 const HEIGHT = 330
 const SIDE: CourtCamera = {
-  turn: -14,
+  turn: 0,
   height: 25,
   distance: 71,
   screenX: WIDTH / 2,

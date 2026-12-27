@@ -3236,6 +3236,7 @@ onBeforeUnmount(() => {
               :team-colors="sideColors"
               :chosen="hitEditor.hit.value?.trackId ?? null"
               :picking="hitWindow !== null"
+              :show-motion="!court.open.value"
               @cursor="handleCursor"
               @live-error="handleOmePlaybackError"
               @live-position="handleOmeLivePosition"

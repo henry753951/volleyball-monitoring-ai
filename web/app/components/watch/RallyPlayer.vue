@@ -49,6 +49,7 @@ const length = ref(0)
 const videoSize = shallowRef({ width: 0, height: 0 })
 const mediaSize = shallowRef({ width: 0, height: 0 })
 const rate = useState('replay-rate', () => '1')
+const motionOpen = ref(false)
 const rateOpen = ref(false)
 watch(playing, value => emit('playing', value))
 
@@ -121,7 +122,8 @@ let callback = 0
 function follow(element: HTMLVideoElement) {
   if (typeof element.requestVideoFrameCallback !== 'function') return
   callback = element.requestVideoFrameCallback((_now, metadata) => {
-    if (element.readyState >= 2) showFrame(metadata.mediaTime)
+    if (element.readyState >= 2)
+      showFrame(element.paused ? element.currentTime : metadata.mediaTime)
     stopHere(metadata.mediaTime)
     follow(element)
   })
@@ -262,6 +264,7 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
         @waiting="waiting = true"
         @canplay="waiting = false"
         @seeking="ended = false"
+        @seeked="video && showFrame(video.currentTime)"
         @ended="((ended = true), (playing = false), emit('ended'))"
         @error="onError"
       />
@@ -275,6 +278,16 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
           :named="named"
           :colors="colors"
           :fps="fps"
+        />
+        <MotionLayer
+          v-if="layers.on"
+          scope="coach"
+          :run-id="analysisId"
+          :frame="clock.frame.value"
+          :hits="touches"
+          :video="video"
+          :show-ball="layers.ball"
+          :focus="focus ? named.keys().next().value : null"
         />
       </div>
       <div v-if="sideNames && shown" class="player__sides" :style="place">
@@ -317,6 +330,20 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
           aria-label="AI 圖層"
           @update:model-value="setLayer('on', $event)"
       /></label>
+      <UiPopover
+        v-if="analysisId"
+        v-model:open="motionOpen"
+        side="top"
+        align="end"
+        aria-label="球員動作"
+      >
+        <template #trigger
+          ><UiButton variant="ghost" aria-label="球員動作">動作</UiButton></template
+        >
+        <div class="motion-menu">
+          <MotionControls scope="coach" @activate="setLayer('on', true)" />
+        </div>
+      </UiPopover>
       <UiPopover v-model:open="rateOpen" side="top" align="end" aria-label="播放速度">
         <template #trigger
           ><UiButton variant="ghost" class="player__rate" aria-label="播放速度"
@@ -400,6 +427,16 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
   from {
     opacity: 0;
   }
+}
+.motion-menu {
+  width: min(342px, 76vw);
+  max-height: 62dvh;
+  overflow: auto;
+}
+.player__layers:has(.motion-layer[data-ready='true']) ~ .player__play {
+  left: 10%;
+  width: 48px;
+  height: 48px;
 }
 .player__play {
   position: absolute;

@@ -468,6 +468,7 @@ const touchDetail = (touch: ReplayTouch) =>
             @canplay="waiting = false"
             @ended="((ended = true), (playing = false))"
             @seeking="ended = false"
+            @seeked="video && showFrame(video.currentTime)"
             @error="onClipError"
           />
           <div v-if="replay?.analysis && shown" class="replay__overlay" :style="picture">
@@ -480,6 +481,15 @@ const touchDetail = (touch: ReplayTouch) =>
               :named="named"
               :colors="colors"
               :fps="fps"
+            />
+            <MotionLayer
+              v-if="layers.on"
+              scope="coach"
+              :run-id="analysisId"
+              :frame="clock.frame.value"
+              :hits="touches"
+              :video="video"
+              :show-ball="layers.ball"
             />
           </div>
           <UiState v-if="replay && !replay.clip" title="影片還在處理" line="好了就會出現在這裡。" />
@@ -590,6 +600,7 @@ const touchDetail = (touch: ReplayTouch) =>
               ><UiIconButton size="lg" label="圖層內容"><Layers :size="21" /></UiIconButton
             ></template>
             <div class="replay-layers">
+              <MotionControls scope="coach" @activate="switchLayers(true)" />
               <label v-for="[key, label] in layerOptions" :key="key"
                 ><span>{{ label }}</span
                 ><UiSwitch
@@ -837,8 +848,15 @@ const touchDetail = (touch: ReplayTouch) =>
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
+.replay__overlay:has(.motion-layer[data-ready='true']) ~ .replay__play {
+  left: 10%;
+  width: 48px;
+  height: 48px;
+}
 .replay-layers {
-  min-width: 236px;
+  width: min(342px, 76vw);
+  max-height: 68dvh;
+  overflow: auto;
   display: grid;
 }
 .replay-layers label {

@@ -33,9 +33,10 @@ describe('looking at the court', () => {
     const route: BallRoute = { kind: 'space', stops, track: [...stops, landing], landing }
     const base = orbitCamera(ORBITS.side, 560, 330, 60)
     let before = followCamera(route, -2, base)
+    expect(base.turn).toBe(0)
     for (let at = -2; at < 8; at += 1 / 30) {
       const now = followCamera(route, at, base)
-      expect(Math.abs(now.turn - before.turn)).toBeLessThan(1)
+      expect(now.turn).toBe(0)
       before = now
     }
     expect(before.distance).toBeLessThan(base.distance)

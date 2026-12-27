@@ -106,12 +106,12 @@ const VIEWS = [
   { value: 'side', label: '側面' },
   { value: 'top', label: '俯視' },
 ]
-const chosen = useLocalStorage('vollyai-court-from', 'back', { initOnMounted: true })
+const chosen = useLocalStorage('vollyai-court-from', 'side', { initOnMounted: true })
 const measured = computed(() => props.route?.kind === 'space')
 const inSpace = computed(() => chosen.value !== 'top' && measured.value)
 const nameOf = (value: string): OrbitName => (value === 'side' ? 'side' : 'back')
 /** Not reactive: it changes with every move of the hand, and only the canvas needs to know. */
-let orbit: Orbit = ORBITS.back
+let orbit: Orbit = ORBITS.side
 const byHand = ref(false)
 const view3d = computed({
   get: () => (measured.value ? (byHand.value && inSpace.value ? '' : chosen.value) : 'top'),

@@ -290,6 +290,7 @@ function savePresenceNickname() {
                     />
                   </label>
                 </div>
+                <MotionControls scope="annotation" :inert="!overlayEnabled" />
               </section>
             </div>
 

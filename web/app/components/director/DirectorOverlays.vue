@@ -88,12 +88,19 @@ const SPEED_PLACES = [
       </div>
       <slot />
     </footer>
+    <MotionControls class="motion-desk" scope="stage" @activate="on = true" />
   </div>
 </template>
 
 <style scoped>
 /* Wide and low: it opens below the picture that is being changed, not over it. */
+.motion-desk {
+  grid-column: 1/-1;
+  margin-top: var(--s2);
+}
 .over {
+  max-height: min(66dvh, var(--reka-popover-content-available-height, 66dvh) - 20px);
+  overflow: auto;
   width: min(800px, 92vw);
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -132,7 +139,9 @@ const SPEED_PLACES = [
 }
 @media (max-width: 900px) {
   .over {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    width: min(600px, 100vw - 48px);
+    overscroll-behavior: contain;
   }
 }
 </style>

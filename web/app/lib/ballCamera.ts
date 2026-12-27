@@ -10,7 +10,7 @@ export interface Orbit {
 export type OrbitName = 'back' | 'side'
 export const ORBITS: Record<OrbitName, Orbit> = {
   back: { turn: -83, height: 34, zoom: 1 },
-  side: { turn: -14, height: 26, zoom: 1 },
+  side: { turn: 0, height: 26, zoom: 1 },
 }
 const LOWEST = 4
 const HIGHEST = 89.9
@@ -94,7 +94,7 @@ export function followCamera(route: BallRoute, at: number, base: CourtCamera): C
   const lean = 0.1 + close * 0.45
   return {
     ...base,
-    turn: base.turn - x * 1.8 + Math.sin(at * 0.4) * 2,
+    turn: base.turn,
     height: base.height + close * 8,
     distance: base.distance * (1 - close * 0.24),
     look: { x: x * lean, y: y * lean },

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { replayTouches } from '~/utils/replayTouches'
+import { motionEnabled } from '~/utils/motionLayers'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
@@ -63,15 +65,21 @@ const showLines = computed(
   () => props.layers.on && props.layers.lines && props.level < STAGE_LEVEL.noTrail,
 )
 /** On a line that has to be spared, the trail alone is not worth a megabyte. */
+const motionSettings = useMotionSettings('stage')
+const motionActive = computed(() => props.layers.on && motionEnabled(motionSettings.value))
+const motionFrame = ref(-1)
 const needsData = computed(
   () =>
     props.wanted &&
-    (showBoxes.value || ((showSpotlight.value || showLines.value) && !saver.active.value)),
+    (motionActive.value ||
+      showBoxes.value ||
+      ((showSpotlight.value || showLines.value) && !saver.active.value)),
 )
 /** The model of the court is there for the whole rally, or not at all: that is a switch. */
 const showCourt = computed(() => props.layers.on && props.layers.court)
 const replay = useStageReplay(() => (props.wanted && props.layers.on ? props.rallyId : null))
 /** Only the start of a block, so nothing is worked out again on every frame. */
+const motionHits = computed(() => replayTouches(replay.value))
 const block = ref(0)
 const data = useAnalysisFrameChunks(() => replay.value?.analysis?.id ?? null, block, needsData)
 /** The block before stays, so the trail does not break where a new one begins. */
@@ -250,6 +258,7 @@ function draw() {
   if (!context) return
   const size = data.manifest.value?.chunk_frame_count
   const frame = size && video ? frameAt(clock.at) : -1
+  if (motionActive.value) motionFrame.value = frame
   // Switched off, the last drawing fades out.
   if (!props.layers.on) return
   if (frame < 0 || !size || !video) return clear(context)
@@ -376,6 +385,8 @@ watch(() => props.video, follow, { immediate: true, flush: 'post' })
 // A switch has to work at once, also on a picture that stands still.
 watch(
   [
+    motionActive,
+    data.manifest,
     showBoxes,
     showTrail,
     showLines,
@@ -411,6 +422,16 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :width="pixels.width"
     :height="pixels.height"
     aria-hidden="true"
+  />
+  <MotionLayer
+    v-if="motionActive && wanted"
+    scope="stage"
+    :run-id="replay?.analysis?.id ?? null"
+    :video="video"
+    :frame="motionFrame"
+    :hits="motionHits"
+    :focus="only?.trackId"
+    :show-ball="layers.ball"
   />
   <Transition name="call"
     ><StageCall v-if="call && layers.on && !over" v-bind="call" :key="call.id"
