@@ -35,6 +35,52 @@ video {
   background: #000;
 }
 
+/* Match navigation stays links. Shared tabs and filters keep their own keyboard behaviour. */
+.ui-tab {
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: var(--r2);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-md);
+  line-height: var(--leading-tight);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
+}
+.ui-tab:is([aria-current='page'], [data-state='active']) {
+  color: var(--text);
+  background: var(--surface-2);
+  font-weight: var(--weight-strong);
+}
+.ui-tab:focus-visible {
+  outline-offset: -3px;
+}
+.ui-tab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@media (hover: hover) {
+  .ui-tab:hover:not(:disabled) {
+    color: var(--text);
+  }
+}
+@media (forced-colors: active) {
+  .ui-tab:is([aria-current='page'], [data-state='active']) {
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+}
+
 .field-label {
   display: block;
   margin-bottom: 0.35rem;

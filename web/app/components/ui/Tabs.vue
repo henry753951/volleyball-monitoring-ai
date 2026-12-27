@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useResizeObserver } from '@vueuse/core'
 import { TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { nextTick, onMounted, ref, watch } from 'vue'
 
@@ -35,12 +36,14 @@ function reveal() {
   const on = box?.querySelector<HTMLElement>('.ui-tabs__trigger[data-state="active"]')
   if (!on || !box || box.scrollWidth <= box.clientWidth) return
   // Not scrollIntoView: that would also move the page.
-  if (on.offsetLeft < box.scrollLeft) box.scrollLeft = on.offsetLeft - 24
-  else if (on.offsetLeft + on.offsetWidth > box.scrollLeft + box.clientWidth)
-    box.scrollLeft = on.offsetLeft + on.offsetWidth - box.clientWidth + 24
+  const bounds = box.getBoundingClientRect()
+  const item = on.getBoundingClientRect()
+  if (item.left < bounds.left) box.scrollLeft -= bounds.left - item.left + 12
+  else if (item.right > bounds.right) box.scrollLeft += item.right - bounds.right + 12
 }
 watch([model, () => props.options], () => void nextTick(reveal), { deep: true })
 onMounted(reveal)
+useResizeObserver(root, reveal)
 </script>
 
 <template>
@@ -50,11 +53,11 @@ onMounted(reveal)
         <TabsTrigger
           v-for="option in options"
           :key="option.value"
-          class="ui-tabs__trigger"
+          class="ui-tab ui-tabs__trigger"
           :value="option.value"
           :disabled="option.disabled"
         >
-          <i v-if="option.dot" :style="{ background: option.dot }" />
+          <i v-if="option.dot" aria-hidden="true" :style="{ background: option.dot }" />
           <span>{{ option.label }}</span>
           <small v-if="option.count !== undefined">{{ option.count }}</small>
         </TabsTrigger>
@@ -65,13 +68,13 @@ onMounted(reveal)
         v-for="option in options"
         :key="option.value"
         type="button"
-        class="ui-tabs__trigger"
+        class="ui-tab ui-tabs__trigger"
         :data-state="model === option.value ? 'active' : 'inactive'"
         :aria-pressed="model === option.value"
         :disabled="option.disabled"
         @click="model = option.value"
       >
-        <i v-if="option.dot" :style="{ background: option.dot }" />
+        <i v-if="option.dot" aria-hidden="true" :style="{ background: option.dot }" />
         <span>{{ option.label }}</span>
         <small v-if="option.count !== undefined">{{ option.count }}</small>
       </button>
@@ -82,120 +85,73 @@ onMounted(reveal)
 <style scoped>
 .ui-tabs {
   min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+}
+.ui-tabs::-webkit-scrollbar {
+  display: none;
 }
 .ui-tabs__list {
-  position: relative;
   display: inline-flex;
-  min-width: max-content;
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border-radius: var(--r2);
+  border-radius: var(--r3);
   background: var(--surface-2);
+  vertical-align: middle;
 }
 .ui-tabs__trigger {
-  min-height: var(--tap);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color var(--t-fast) ease,
-    color var(--t-fast) ease;
+  flex: none;
+  min-width: var(--tap);
 }
-.ui-tabs__trigger[data-state='active'] {
+.ui-tabs--segment .ui-tabs__trigger[data-state='active'] {
   background: var(--chosen);
-  color: var(--text);
-}
-.ui-tabs__trigger:focus-visible {
-  outline-offset: -2px;
-}
-.ui-tabs__trigger:disabled {
-  opacity: 0.42;
-  cursor: not-allowed;
-}
-@media (hover: hover) {
-  .ui-tabs__trigger:hover:not(:disabled) {
-    color: var(--text);
-  }
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 .ui-tabs__trigger i {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   flex: none;
   border-radius: 50%;
 }
 .ui-tabs__trigger small {
   min-width: 1ch;
-  color: var(--text-2);
   font-family: var(--figures);
   font-size: var(--text-sm);
+  font-weight: var(--weight);
   font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.ui-tabs__trigger[data-state='active'] small {
-  color: inherit;
-}
-
-.ui-tabs--line {
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.ui-tabs--line::-webkit-scrollbar {
-  display: none;
 }
 .ui-tabs--line .ui-tabs__list {
-  gap: 0;
-  padding: 0;
-  border-radius: 0;
+  gap: var(--s1);
+  padding: 2px 0;
   background: transparent;
 }
 .ui-tabs--line .ui-tabs__trigger {
-  min-height: var(--tap-lg);
-  padding: 0 14px;
-  border-radius: 0;
   font-size: var(--text-base);
 }
-.ui-tabs--line .ui-tabs__trigger[data-state='active'] {
-  background: transparent;
-}
-/* The line belongs to the word above it, so it always has its place and its width. */
-.ui-tabs--line .ui-tabs__trigger {
-  position: relative;
-}
-.ui-tabs--line .ui-tabs__trigger::after {
-  position: absolute;
-  right: 14px;
-  bottom: 0;
-  left: 14px;
-  height: 2px;
-  background: var(--fill);
-  content: '';
-  transform: scaleX(0);
-  transition: transform var(--t-base) var(--ease-out);
-}
-.ui-tabs--line .ui-tabs__trigger[data-state='active']::after {
-  transform: none;
-}
 .ui-tabs--fill .ui-tabs__list {
-  width: 100%;
-  min-width: 0;
   display: flex;
+  width: 100%;
+  min-width: max-content;
 }
 .ui-tabs--fill .ui-tabs__trigger {
-  min-width: 0;
-  flex: 1;
+  flex: 1 0 auto;
   padding-inline: 6px;
+}
+/* Long rows of labelled counts still fit a phone without shrinking the touch target. */
+@media (max-width: 620px) {
+  .ui-tabs--line .ui-tabs__list:has(:nth-child(4)):has(small) {
+    display: flex;
+    min-width: max-content;
+  }
+  .ui-tabs--line .ui-tabs__list:has(:nth-child(4)):has(small) .ui-tabs__trigger {
+    flex: 1 0 auto;
+    flex-direction: column;
+    gap: 1px;
+    padding-inline: 5px;
+    font-size: var(--text-md);
+  }
 }
 </style>
