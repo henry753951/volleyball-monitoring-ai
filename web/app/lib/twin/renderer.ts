@@ -1,5 +1,5 @@
 import { broadcastBall, broadcastCamera } from './director'
-import { rallyCrop } from './framing'
+import { blockPair, rallyCrop } from './framing'
 import type { BallPlace } from '../../utils/stageBallRoute'
 import { matchBall } from './ball'
 import { createShadows } from './shadow'
@@ -43,7 +43,15 @@ import {
 import type { MotionFigureInput } from '../../utils/motionFigure'
 
 type Ctx = CanvasRenderingContext2D
-type ReplayTake = Take & { anchor: T.Vector3 }
+type Participant = Contact & {
+  label?: string
+  person?: { jersey: string | null } | null
+  side?: 'left' | 'right' | null
+}
+type ReplayTake = Take & {
+  anchor: T.Vector3
+  block?: { hit: Participant; anchor: T.Vector3; sourceId: number }
+}
 const world = (p: number[]) => new T.Vector3(p[0]!, p[2]!, p[1]!)
 function surface() {
   const canvas = document.createElement('canvas')
@@ -163,38 +171,57 @@ function cinema(view: View) {
     const side = edit
       ? (motionPerson(media.frames, edit.hitFrame, edit.trackId)?.ground?.[0] ?? x)
       : x
-    const turn = move ? (side < 9 ? -54 : 54) : input.angle
+    const block = take?.block
+    // View across the two bodies instead of putting one behind the other.
+    // Use the two held contacts, never the noisy instantaneous depth.
+    const turn =
+      block && take
+        ? (block.anchor.x - take.anchor.x) * (block.anchor.z - take.anchor.z) < 0
+          ? 26
+          : -26
+        : move
+          ? side < 9
+            ? -54
+            : 54
+          : input.angle
     const aim = world(joints[11]!)
       .lerp(world(joints[12]!), 0.5)
       .lerp(world(joints[5]!).lerp(world(joints[6]!), 0.5), 0.42)
-    const frame = take && move ? orbitFrame(take, take.anchor, w, h, move.follow) : null
+    const anchor =
+      block && take && move
+        ? take.anchor.clone().lerp(block.anchor, 0.42 + 0.16 * move.transfer)
+        : take?.anchor
+    const frame = take && move && anchor ? orbitFrame(take, anchor, w, h, move.follow) : null
     const peak = Math.max(...joints.map(q => q[2]!))
     const focus = frame?.focus ?? aim.clone().setY(Math.max(1.02, peak * 0.54))
     // fromFilm already interpolates to the original lens. Varying this
     // endpoint again during the return introduces a second dolly and tilt.
     const pitch = move ? 4 : 12
-    const range = move ? 5.55 : 6.3
-    const span = frame?.span ?? Math.max(2.8, peak * 1.29) / input.zoom
+    const range = block ? 7.8 : move ? 5.55 : 6.3
+    const span = Math.max(block ? 4.2 : 0, frame?.span ?? Math.max(2.8, peak * 1.29) / input.zoom)
     cameraAt(focus, turn, pitch, range, w, h, (h * range) / span)
-    if (take) {
-      fromFilm(camera, focus, take, w, h, orbit)
-      if (orbit > 0) {
-        const pin = actor.group.position.clone().sub(world(ground))
-        guardOrbit(
-          camera,
-          joints.map(q => world(q).add(pin)),
-          ball ? orb.mesh.position : null,
-          orbit,
-        )
-      }
-      view.court.update(focus.x, focus.z, camera)
-    }
+    if (take) fromFilm(camera, focus, take, w, h, orbit)
+    const netPlayer = block && motionPerson(media.frames, index, block.hit.trackId)
+    const guard: T.Vector3[] = []
     const people = media.frames[index]?.people ?? []
     const others: Player[] = []
     if (edit)
       for (const p of people) {
-        if (!p.ground || p.id == null || p.id === edit.trackId || !p.xyz) continue
-        const person = samplePose(media.frames, index, p, at)
+        const opponent =
+          block && netPlayer === p && p.sourceId === block.sourceId ? block.hit : undefined
+        if (!p.ground || (p.id == null && !opponent) || p.id === edit.trackId || !p.xyz) continue
+        // A late, almost coincident detection must not materialise a second
+        // blocker over the established hands. Keep distinct double blocks.
+        if (
+          block &&
+          netPlayer &&
+          !opponent &&
+          p !== netPlayer &&
+          !media.frames[edit.hitFrame]?.people.some(other => other.sourceId === p.sourceId) &&
+          duplicate(p, netPlayer, 0.7)
+        )
+          continue
+        const person = samplePose(media.frames, index, p, at, opponent, media.width, media.height)
         const q = world(person.ground!)
         if (take) {
           let entry = offsets.get(person)
@@ -202,18 +229,31 @@ function cinema(view: View) {
             entry = { lens: take.lens, offset: place(take.lens, person, media.width, media.height) }
             offsets.set(person, entry)
           }
-          q.add(entry.offset)
+          q.addScaledVector(entry.offset, opponent ? registration : 1)
         }
         if (q.distanceTo(camera.position) < range * 0.48) continue
-
+        if (opponent && orbit > 0 && person.xyz) {
+          const offset = q.clone().sub(world(person.ground!))
+          for (const joint of person.xyz) guard.push(world(joint).add(offset))
+        }
+        const left = opponent?.side ? opponent.side === 'left' : q.x < 9
         others.push({
           x: q.x - 9,
           y: 4.5 - q.z,
-          color: q.x < 9 ? (input.leftColor ?? '#edf2f8') : (input.rightColor ?? '#088566'),
-          trackId: p.id,
+          color: left ? (input.leftColor ?? '#edf2f8') : (input.rightColor ?? '#088566'),
+          trackId: opponent?.trackId ?? p.id,
+          jersey: opponent?.person?.jersey,
           sampled: person,
         })
       }
+    if (take) {
+      if (orbit > 0) {
+        const pin = actor.group.position.clone().sub(world(ground))
+        for (const joint of joints) guard.push(world(joint).add(pin))
+        guardOrbit(camera, guard, ball ? orb.mesh.position : null, orbit)
+      }
+      view.court.update(focus.x, focus.z, camera)
+    }
     view.team.draw(others, media.frames, index, [])
     const torso = title
       ? aim.clone().add(actor.group.position).sub(world(ground)).project(camera)
@@ -404,10 +444,13 @@ function orbitLens(media: MotionMedia, hit: Contact, chunk: AnalysisFrameChunk |
     return null
   const lens = capture(chunk, media, hit.frame)
   if (!lens) return null
-  const anchor = world(pose.xyz[11]!)
-    .lerp(world(pose.xyz[12]!), 0.5)
-    .lerp(world(pose.xyz[5]!).lerp(world(pose.xyz[6]!), 0.5), 0.42)
-  return { lens, anchor }
+  return { lens, anchor: bodyAnchor(pose.xyz) }
+}
+
+function bodyAnchor(joints: number[][]) {
+  return world(joints[11]!)
+    .lerp(world(joints[12]!), 0.5)
+    .lerp(world(joints[5]!).lerp(world(joints[6]!), 0.5), 0.42)
 }
 
 export function canOrbit(
@@ -433,11 +476,8 @@ interface Playback {
   index: number
   edit?: Edit | null
   video: HTMLVideoElement | null
-  hit?: Contact & {
-    label?: string
-    person?: { jersey: string | null } | null
-    side?: 'left' | 'right' | null
-  }
+  hit?: Participant
+  blocker?: Participant
   kits?: { left: string; right: string }
   color: string
   mode: { angle: number; zoom: boolean; skeleton: boolean; projection: boolean; smooth: boolean }
@@ -449,7 +489,9 @@ interface Playback {
   landing?: { x: number; y: number }
 }
 export function render(ctx: Ctx, w: number, h: number, options: Playback) {
-  const { media, index, video, edit, mode, track, hit, kits } = options
+  const { media, index, video, mode, track, hit, kits } = options
+  const pair = options.edit && blockPair(media, options.edit, options.nearby ?? options.chunk)
+  const edit = options.edit?.block && !pair ? { ...options.edit, block: undefined } : options.edit
   const { frames, width, height } = media
   let take: ReplayTake | undefined
   const move = edit ? shot(edit, index) : null
@@ -521,6 +563,20 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
     )
     if (!camera) return true
     take = { ...camera, crop: framing, imageBall: options.imageBall }
+    if (pair) {
+      const contact = options.blocker
+      const other: Participant =
+        contact?.frame === pair.frame && contact.trackId === pair.id
+          ? contact
+          : { frame: pair.frame, trackId: pair.id, group: 'block' }
+      const guard = alignedPose(frames, pair.frame, pair.blocker, other, width, height)
+      if (guard.xyz)
+        take.block = {
+          hit: { ...other, side: other.side ?? (pair.blocker.ground![0]! < 9 ? 'left' : 'right') },
+          anchor: bodyAnchor(guard.xyz),
+          sourceId: pair.blocker.sourceId,
+        }
+    }
   }
   if (!pose?.xyz || !pose.ground || pose.xyz.length < 17) return false
   const input: MotionFigureInput = {
@@ -552,7 +608,7 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
   }
 }
 
-function duplicate(a: MotionPerson, b: MotionPerson) {
+function duplicate(a: MotionPerson, b: MotionPerson, threshold = 0.8) {
   if (a.sourceId >= 0 && a.sourceId === b.sourceId) return true
   const area = (p: number[]) => Math.max(0, p[2]! - p[0]!) * Math.max(0, p[3]! - p[1]!)
   const x = a.box,
@@ -563,7 +619,7 @@ function duplicate(a: MotionPerson, b: MotionPerson) {
     Math.min(x[2]!, y[2]!),
     Math.min(x[3]!, y[3]!),
   ])
-  return intersection > 0.8 * (area(x) + area(y) - intersection)
+  return intersection > threshold * (area(x) + area(y) - intersection)
 }
 
 /** The same virtual court can fill the player or run in a draggable inset.

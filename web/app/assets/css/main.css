@@ -59,8 +59,28 @@ video {
 }
 .ui-tab:is([aria-current='page'], [data-state='active']) {
   color: var(--text);
-  background: var(--surface-2);
   font-weight: var(--weight-strong);
+}
+.ui-tab[aria-current],
+.ui-tabs--line .ui-tab {
+  position: relative;
+  border-radius: 0;
+}
+.ui-tab[aria-current]::after,
+.ui-tabs--line .ui-tab::after {
+  position: absolute;
+  content: '';
+  height: 2px;
+  bottom: 0;
+  inset-inline: 9px;
+  border-radius: 2px;
+  background: currentColor;
+  transform: scaleX(0);
+  transition: transform var(--t-fast) var(--ease-out);
+}
+.ui-tab[aria-current]::after,
+.ui-tabs--line .ui-tab[data-state='active']::after {
+  transform: scaleX(1);
 }
 .ui-tab:focus-visible {
   outline-offset: -3px;

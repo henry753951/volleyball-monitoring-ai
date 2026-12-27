@@ -142,3 +142,93 @@ describe('one approach and one release', () => {
     }
   })
 })
+
+describe('first attack and block in one camera move', () => {
+  const edit = {
+    trackId: 5,
+    hitFrame: 60,
+    block: { frame: 62, trackId: 8, seconds: 1.03 },
+    flightEndFrame: 82,
+    flightPortion: 0.5,
+    progress: 0.5,
+  }
+  function pair() {
+    const m = scene(() => 370)
+    for (const f of m.frames) {
+      const a = f.people[0]!
+      a.ground = [7.1, 4, 0]
+      a.xyz = Array.from({ length: 17 }, () => [7.1, 4, 1.5])
+      f.people.push({
+        ...a,
+        id: 8,
+        sourceId: 9,
+        ground: [9.5, 4, 0],
+        box: [590, 140, 660, 280],
+        xyz: a.xyz.map(() => [9.5, 4, 1.5]),
+      })
+    }
+    return m
+  }
+  it('holds both boxes and an incoming high ball, then follows the rebound rather than the original direction', () => {
+    const m = pair()
+    const data = {
+      startFrameIndex: 60n,
+      frameCount: 3,
+      ballFramePositions: [
+        { x: 26500, y: 12400 },
+        { x: 29600, y: 10200 },
+        { x: 32100, y: 9700 },
+      ],
+      ballFlags: [1, 1, 1].map(() => ANALYSIS_BALL_FLAG.framePosition),
+    } as unknown as AnalysisFrameChunk
+    const at = (frameTime: number) =>
+      rallyCrop(
+        m,
+        frameTime,
+        { ...edit, frameTime, progress: 0.5 + (frameTime - 60) / 88 },
+        true,
+        { x: 0.13, y: 0.61 },
+        data,
+      )
+    const start = at(60)
+    expect(start.x).toBeGreaterThan(0.45)
+    expect(at(61).x).toBeGreaterThan(start.x)
+    expect(at(62).x).toBeGreaterThan(at(61).x)
+    expect(at(82).x).toBeLessThan(0.4)
+    expect(at(104)).toEqual({ x: 0.5, y: 0.5, zoom: 1 })
+    for (let i = 0; i <= 20; i++) {
+      const crop = at(60 + i / 10)
+      expect(crop.zoom).toBeCloseTo(start.zoom, 8)
+      for (const [x, y] of [
+        [0.345, 0.52],
+        [0.66, 0.56],
+        [0.49, 0.148],
+      ] as const) {
+        expect(Math.max(Math.abs(crop.x - x), Math.abs(crop.y - y)) * crop.zoom).toBeLessThan(0.49)
+      }
+    }
+  })
+  it('uses the original camera for a missing track, identity change, non-opponent or unavailable 3D', () => {
+    const at = (m: MotionMedia, block: typeof edit.block | undefined) =>
+      rallyCrop(m, 62, { ...edit, block, progress: 0.525 }, true, { x: 0.2, y: 0.4 })
+    for (const mutate of [
+      (p: MotionPerson) => {
+        p.id = null
+        p.sourceId = 33
+      },
+      (p: MotionPerson) => {
+        p.sourceId = 10
+      },
+      (p: MotionPerson) => {
+        p.ground = [8, 3, 0]
+      },
+      (p: MotionPerson) => {
+        p.xyz = null
+      },
+    ]) {
+      const m = pair()
+      mutate(m.frames[62]!.people[1]!)
+      expect(at(m, edit.block)).toEqual(at(m, undefined))
+    }
+  })
+})

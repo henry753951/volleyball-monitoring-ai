@@ -12,7 +12,7 @@ const known = (value: number | null | undefined): value is number =>
 
 export const showCount = (value: number | null | undefined) =>
   known(value) ? String(Math.round(value)) : UNKNOWN
-export const showSeconds = (value: number | null | undefined) =>
+export const showDurationSeconds = (value: number | null | undefined) =>
   known(value) ? `${value.toFixed(1)} 秒` : UNKNOWN
 export const showTime = (value: number | null | undefined) =>
   known(value)
@@ -178,8 +178,8 @@ function liveItem({ health }: DeskFacts): Said | null {
   // The buffer of a clip runs out at its end; only that of a live stream says something.
   if (!health || !known(health.liveDelayS)) return null
   if (known(health.bufferS) && health.bufferS < LITTLE_BUFFER_S)
-    return { text: `緩衝只剩 ${showSeconds(health.bufferS)}`, warn: true }
-  return { text: `延遲 ${showSeconds(health.liveDelayS)}`, warn: false }
+    return { text: `緩衝只剩 ${showDurationSeconds(health.bufferS)}`, warn: true }
+  return { text: `延遲 ${showDurationSeconds(health.liveDelayS)}`, warn: false }
 }
 function netItem({ net, read }: DeskFacts): Said {
   if (read === 'ended') return { text: '登入已過期', warn: true }

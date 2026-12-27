@@ -216,7 +216,7 @@ function cycleRate() {
         title="大螢幕視窗被蓋住或縮小了，觀眾看到的可能會卡。這裡由導播台自己播，不受影響。"
         >大螢幕視窗被蓋住了</em
       >
-      <UiButton v-if="asked && !link.connected.value && canOpen" @click="emit('open')"
+      <UiButton v-if="asked && !link.connected.value && canOpen" size="sm" @click="emit('open')"
         >開啟大螢幕</UiButton
       >
     </header>
@@ -252,7 +252,7 @@ function cycleRate() {
         @scene="rehearse"
       />
     </div>
-    <div v-if="!queued" class="air__line">
+    <div v-if="!queued && (old || done || (plays && now))" class="air__line">
       <p v-if="old">
         大螢幕還是舊版，重新載入才能控制播放。<UiButton variant="secondary" @click="emit('open')"
           >重新載入大螢幕</UiButton
@@ -277,14 +277,11 @@ function cycleRate() {
         @seek="seek"
         @pick="seek(Math.max(0, $event.seconds - 1))"
       />
-      <p v-else>
-        {{ now?.kind === 'live' ? '直播中，可從回合列表挑一球回放' : '這個畫面沒有播放中的影片' }}
-      </p>
     </div>
     <div v-show="!queued" class="air__bar" :data-own-enter="compact || undefined">
       <UiButton
         variant="secondary"
-        v-if="!compact || !now || now.parts < 2"
+        v-if="plays && (!compact || !now || now.parts < 2)"
         class="air__again"
         :disabled="!plays"
         aria-label="從頭播"
@@ -294,6 +291,7 @@ function cycleRate() {
         ><RotateCcw :size="17" /><span>從頭播</span></UiButton
       >
       <UiIconButton
+        v-if="plays"
         class="air__play"
         :label="stopped ? '播放' : '暫停'"
         :disabled="!plays"
@@ -449,6 +447,7 @@ function cycleRate() {
 }
 .air header :deep(.ui-button) {
   min-height: 32px;
+  font-size: 13px;
 }
 .air__picture {
   position: relative;

@@ -10,13 +10,14 @@ import {
   stageSets,
   stageTeams,
 } from './stagePresentation'
-import type { DistributionScene } from './stageDistribution'
+import type { DistributionScene, ConnectionsScene, AttackersScene } from './stageDistribution'
 import { routesTitle } from './stageSubject'
 
 type Match = CoachMatchState['match']
 
 const HOME_ATTACKS = { side: 'home', rosterEntryId: null, show: 'attack' } as const
 
+export const BOARD_SHORTCUTS = '1234567890-='
 export interface DirectorBoard {
   scene: StageScene
   label: string
@@ -36,6 +37,8 @@ export function directorBoards(
   leaders: { home: StageLeader[]; away: StageLeader[] } | null,
   points: { named: number; total: number; enough: boolean } = { named: 0, total: 0, enough: true },
   distribution: DistributionScene | null = null,
+  connections: ConnectionsScene | null = null,
+  attackers: AttackersScene | null = null,
 ): DirectorBoard[] {
   const teams = stageTeams(match)
   if (!teams) return []
@@ -108,9 +111,21 @@ export function directorBoards(
       scene: distribution ?? { kind: 'distribution', home: null, away: null },
       label: '舉球分配',
       detail: distribution
-        ? `共 ${(distribution.home?.known ?? 0) + (distribution.away?.known ?? 0)} 次知道舉球者和對象`
-        : '還沒有能確認舉球者和對象的資料',
+        ? `共 ${(distribution.home?.known ?? 0) + (distribution.away?.known ?? 0)} 次舉球配對`
+        : '尚無舉球配對',
       empty: !distribution,
+    },
+    {
+      scene: connections ?? { kind: 'connections', home: null, away: null },
+      label: '接發路徑',
+      detail: connections ? '接發、舉球、攻擊的前三組搭配' : '尚無完整的三次觸球',
+      empty: !connections,
+    },
+    {
+      scene: attackers ?? { kind: 'attackers', home: null, away: null },
+      label: '攻擊重心',
+      detail: attackers ? '各隊主要攻擊手、出手占比與搭配的舉球員' : '尚無攻擊紀錄',
+      empty: !attackers,
     },
   ]
 }
@@ -122,6 +137,8 @@ const BOARD_LABELS = {
   flow: '本局走勢',
   teams: '兩隊比較',
   distribution: '舉球分配',
+  connections: '接發路徑',
+  attackers: '攻擊重心',
   leaders: '得分排行',
   zones: '落點',
   routes: '全部球路',

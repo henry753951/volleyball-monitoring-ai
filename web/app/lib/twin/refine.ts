@@ -1,3 +1,4 @@
+import type { HighlightFlight } from '../../utils/rallyHighlight'
 import {
   motionPerson,
   smoothedPerson,
@@ -11,15 +12,11 @@ export interface Contact {
   group?: string
   ball?: { x: number; y: number } | null
 }
-export interface Edit {
-  trackId: number
-  hitFrame: number
+export interface Edit extends HighlightFlight {
   frameTime?: number
   progress: number
   impact?: number
-  flightEndFrame?: number
   flightPortion?: number
-  landed?: boolean
 }
 
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t
@@ -353,20 +350,37 @@ function interpolatePose(
   const q = frames[neighbor]?.people.find(
     other => other.sourceId === p.sourceId && other.id === p.id,
   )
-  if (
-    !q?.ground ||
-    q.xyz?.length !== 17 ||
-    Math.hypot(q.ground[0]! - p.ground[0]!, q.ground[1]! - p.ground[1]!) > 0.85
-  )
-    return null
+  if (!q?.ground || q.xyz?.length !== 17) return null
+  const dx = p.ground[0]! - q.ground[0]!
+  const depth = p.ground[1]! - q.ground[1]!
+  // A block seen edge-on can move every raw joint by the same depth error.
+  // Only discount that common translation when both IDs, the filmed torso
+  // and the corrected ground agree. Never bridge a lateral track jump.
+  const net =
+    smooth &&
+    Math.abs(depth) > 0.65 &&
+    hit?.group === 'block' &&
+    hit.trackId === p.id &&
+    Math.abs(hit.frame - index) <= 4 &&
+    Math.abs(hit.frame - neighbor) <= 4 &&
+    Math.abs(depth) <= 1.2 &&
+    Math.abs(dx) < 0.22 &&
+    [5, 6, 11, 12].every(
+      i =>
+        p.uv[i] &&
+        q.uv[i] &&
+        length(p.uv[i]!, q.uv[i]!) < Math.max(6, (p.box[3]! - p.box[1]!) * 0.12),
+    )
+  if (!net && Math.hypot(dx, depth) > 0.85) return null
   for (let j = 0; j < 17; j++) {
     const a = p.xyz[j]!,
       b = q.xyz[j]!
-    const distance = Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!)
+    const distance = Math.hypot(a[0]! - b[0]!, a[1]! - b[1]! - (net ? depth : 0), a[2]! - b[2]!)
     if (!(distance <= (j === 9 || j === 10 ? 1.2 : 0.92))) return null
   }
   const second = smooth ? alignedPose(frames, neighbor, q, hit, width, height) : q
-  if (!second.ground || !second.xyz || length(first.ground, second.ground) > 0.85) return null
+  if (!second.ground || !second.xyz || length(first.ground, second.ground) > (net ? 0.38 : 0.85))
+    return null
   if (t === 1) return second
   return {
     ...first,

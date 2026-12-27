@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { pointFocus } from '~/utils/pointPlay'
 import { pointReasons } from '~/utils/pointReason'
 import { rallyStories, storyTitle } from '~/utils/rallyStory'
 import {
@@ -219,6 +220,8 @@ function finish() {
   ended.value = true
   playing.value = waiting.value = false
 }
+const activeRally = computed(() => match.value?.rallies.find(r => r.id === rallyId.value))
+const pointHit = computed(() => pointFocus(analytics.data.value, activeRally.value))
 const {
   reel,
   play,
@@ -231,6 +234,7 @@ const {
   motionProps,
   pickerProps,
 } = useCoachPlayback({
+  eligible: () => pointHit.value,
   video,
   duration,
   showFrame,
@@ -512,6 +516,12 @@ const touchDetail = (touch: ReplayTouch) =>
               :nearby="overlay.nearby?.value"
             />
           </div>
+          <CoachPointResult
+            v-if="reel.resultVisible.value && match && activeRally"
+            :match="match"
+            :rally="activeRally"
+            :style="picture"
+          />
           <UiState v-if="replay && !replay.clip" title="影片還在處理" line="好了就會出現在這裡。" />
           <UiState
             v-else-if="failed && !shown"

@@ -119,17 +119,19 @@ useResizeObserver(root, reveal)
 .ui-tabs__trigger small {
   min-width: 1ch;
   font-family: var(--figures);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: var(--weight);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 .ui-tabs--line .ui-tabs__list {
   gap: var(--s1);
-  padding: 2px 0;
+  padding: 0;
   background: transparent;
 }
 .ui-tabs--line .ui-tabs__trigger {
-  font-size: var(--text-base);
+  font-size: var(--text-sm);
+  min-height: 40px;
 }
 .ui-tabs--fill .ui-tabs__list {
   display: flex;
@@ -151,7 +153,7 @@ useResizeObserver(root, reveal)
     flex-direction: column;
     gap: 1px;
     padding-inline: 5px;
-    font-size: var(--text-md);
+    font-size: var(--text-sm);
   }
 }
 </style>

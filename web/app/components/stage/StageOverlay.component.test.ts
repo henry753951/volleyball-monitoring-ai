@@ -175,3 +175,43 @@ it('retains the planned shot through an automatic bandwidth dip but respects exp
   expect(motion.props('highlight')).toBeNull()
   view.unmount()
 })
+
+it('shows both contacts without an explicit waiting prop, then expires them independently', async () => {
+  vi.useFakeTimers()
+  try {
+    const analysis = {
+      id: 'a',
+      tracks: [],
+      paths: [],
+      contact_events: ['spike', 'block'].map((kind, i) => ({
+        key_point_id: 'hit' + i,
+        anchor_time_us: String(1000000 + i * 90000),
+        anchor_frame_index: String(30 + 3 * i),
+        sequence_index: i,
+        actors: [],
+        ball_event: { kind },
+        ball: { frame_pos: { x: 0.5, y: 0.43 } },
+      })),
+    }
+    vi.stubGlobal('useStageReplay', () =>
+      ref({ rally: { left_team: { id: 'h' }, right_team: { id: 'a' } }, analysis }),
+    )
+    const { view, present } = await overlay()
+    await present(1)
+    expect(view.findAll('stage-call-stub')).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(90)
+    await present(1.05)
+    await present(1.1)
+    expect(view.findAll('stage-call-stub').map(el => el.attributes('what'))).toEqual([
+      '殺球',
+      '攔網',
+    ])
+    await vi.advanceTimersByTimeAsync(1270)
+    expect(view.findAll('stage-call-stub').map(el => el.attributes('what'))).toEqual(['攔網'])
+    await vi.advanceTimersByTimeAsync(100)
+    expect(view.findAll('stage-call-stub')).toHaveLength(0)
+    view.unmount()
+  } finally {
+    vi.useRealTimers()
+  }
+})

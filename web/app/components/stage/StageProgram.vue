@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { STAGE_COVERED } from '~/composables/useStagePlaying'
 import { useElementSize } from '@vueuse/core'
 import '@fontsource-variable/noto-sans-tc/wght.css'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
@@ -173,6 +174,8 @@ const place = shallowRef<StageScene>(opening)
 const onAir = shallowRef<StageScene>(opening)
 /** What was played to its end just before this. */
 const done = shallowRef<StageScene | null>(null)
+const covered = ref(false)
+provide(STAGE_COVERED, covered)
 const moving = ref(false)
 /** The overlay on air. */
 const shownId = ref<number | null>(null)
@@ -231,7 +234,7 @@ function load(next: StageScene | null) {
   const needed = [overlay?.id, wanted.value?.id, shownId.value]
   dropOverlays(item => !played.has(item.id) && !needed.includes(item.id))
   if (next?.kind !== 'player' || !props.analytics) return
-  const id = stagePlayer(props.analytics, next.rosterEntryId)?.highlight?.rallyId
+  const id = stagePlayer(props.analytics, next.rosterEntryId, props.match)?.highlight?.rallyId
   const rally = props.match.rallies.find(item => item.id === id)
   const url = rally && rallyClipUrl(rally)
   if (url) prefetchClips([url], 'next')
@@ -322,6 +325,8 @@ const BOARD_NAMES = {
   sets: '局數比分',
   teams: '兩隊比較',
   distribution: '舉球分配',
+  connections: '接發路徑',
+  attackers: '攻擊重心',
   flow: '本局走勢',
   leaders: '得分排行',
   zones: '落點',
@@ -574,7 +579,7 @@ const { flights } = useBallFlights(
 )
 const player = computed(() =>
   scene.value.kind === 'player' && props.analytics
-    ? stagePlayer(props.analytics, scene.value.rosterEntryId)
+    ? stagePlayer(props.analytics, scene.value.rosterEntryId, props.match)
     : null,
 )
 /** The player that the scene is about, whatever it shows of them. */
@@ -601,17 +606,33 @@ const playerSide = computed(() =>
 const scoreAbout = computed(() =>
   scene.value.kind === 'live' && isLive.value ? 'live' : (shownRally.value?.id ?? null),
 )
-const showsScore = computed(() => isPictureScene(look.value) && props.cue.scorebug)
-const motionSettings = useMotionSettings('stage')
-// The point is decided just before the camera moves. Keep the same corner
-// announcement throughout, without launching a second score across the court.
-const compactScore = computed(
-  () =>
-    scene.value.kind === 'reel' ||
-    (scene.value.kind === 'rally' &&
-      layers.value.on &&
-      (motionSettings.value.view === 'follow' || motionSettings.value.autoHighlight)),
+// A broadcast recording commonly has the original scoreboard baked into the upper left.
+const sourceInset = computed(() =>
+  isPictureScene(look.value) && props.match.captures?.some(c => c.source_kind === 'youtube_vod')
+    ? 246
+    : 0,
 )
+watch(
+  sourceInset,
+  height =>
+    stageLayout.block(
+      'source-score',
+      height ? { x: 0, y: 0, width: 526, height: height - 18 } : null,
+    ),
+  { immediate: true },
+)
+const showsScore = computed(() => isPictureScene(look.value) && props.cue.scorebug)
+const replay = computed(() => scene.value.kind === 'reel' || scene.value.kind === 'rally')
+const pointWinner = computed(() => {
+  if (!replay.value || !isDecided.value || props.still) return null
+  const team = shownRally.value?.scoring_team_id
+  if (!team || !score.value) return null
+  return team === score.value.home.team.id
+    ? 'home'
+    : team === score.value.away.team.id
+      ? 'away'
+      : null
+})
 const caption = computed(() => {
   if (!score.value) return null
   const onLive = scene.value.kind === 'live' && isLive.value
@@ -741,6 +762,8 @@ const label = computed(() => {
         sets: '局數比分',
         teams: '兩隊比較',
         distribution: '舉球分配',
+        connections: '接發路徑',
+        attackers: '攻擊重心',
         flow: '本局走勢',
         leaders: '得分排行',
         zones: '落點',
@@ -920,6 +943,7 @@ defineExpose({
           v-if="who"
           :key="who.player.id"
           class="above subject"
+          :source-inset="sourceInset"
           v-bind="who"
           :kind="place.kind"
           :corner="cue.scorebug ? cue.corner : 'left'"
@@ -934,14 +958,23 @@ defineExpose({
       <StageTeams
         v-if="score"
         class="above scoreboard"
+        :source-inset="sourceInset"
         :score="score"
         :shown="showsScore"
         :about="scoreAbout"
-        :plain="compactScore"
+        :plain="replay"
         :corner="cue.corner"
         :note="caption"
       />
-      <StageStinger ref="stinger" :still="still" />
+      <StagePointResult
+        v-if="pointWinner && score && sides"
+        :key="scoreAbout ?? undefined"
+        class="above"
+        :score="score"
+        :winner="pointWinner"
+        :left="sides.left.side"
+      />
+      <StageStinger ref="stinger" @covered="covered = $event" :still="still" />
     </div>
   </div>
 </template>

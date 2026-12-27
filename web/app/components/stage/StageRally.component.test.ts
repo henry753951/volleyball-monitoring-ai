@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
 import type { StagePlayer } from '~/lib/stageLink'
 import type { StageCloseUp } from '~/utils/stageCloseUp'
+import { STAGE_COVERED } from '~/composables/useStagePlaying'
 import StageRally from './StageRally.vue'
 
 const { defineComponent, h, nextTick, ref } = vue
@@ -46,7 +47,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function rally(allowHighlight = true) {
+async function rally(allowHighlight = true, covered = ref(false)) {
   const view = mount(StageRally as never, {
     props: {
       match: { rallies: [] },
@@ -58,7 +59,10 @@ async function rally(allowHighlight = true) {
       layers: { on: true },
       allowHighlight,
     } as never,
-    global: { components: { StageHeld: Held, StageOverlay: Overlay } },
+    global: {
+      provide: { [STAGE_COVERED as symbol]: covered },
+      components: { StageHeld: Held, StageOverlay: Overlay },
+    },
   })
   await nextTick()
   const video = view.get('video')
@@ -237,5 +241,68 @@ it('plays the selected second pass before a repeated rally restarts', async () =
   await nextTick()
   expect(view.emitted('restarted')).toHaveLength(1)
   expect(highlight()).toBeNull()
+  view.unmount()
+})
+
+it('keeps the second pass and its speed without entering 3D or rewinding at contact', async () => {
+  const settings = ref({ autoHighlight: true, orbitHighlight: false, rate: 0.25, view: 'follow' })
+  vi.stubGlobal('useMotionSettings', () => settings)
+  const { view, video, select, highlight, end, orbitReady, transport } = await rally()
+  select()
+  expect(highlight()).toBeNull()
+  await end()
+  expect(highlight()).toMatchObject({ slow: true, progress: 0 })
+  expect(transport()).toMatchObject({ part: 1, parts: 2 })
+  orbitReady()
+  video.currentTime = 4.1
+  await vi.advanceTimersByTimeAsync(60)
+  expect(video.currentTime).toBeCloseTo(4.1)
+  expect(highlight()?.impact).toBeUndefined()
+  expect(video.playbackRate).toBe(0.25)
+  video.currentTime = 5.15
+  await vi.advanceTimersByTimeAsync(60)
+  expect(video.playbackRate).toBe(1)
+  expect(view.emitted('ended')).toHaveLength(1)
+  view.unmount()
+})
+
+it('releases an orbit on request and waits until the next highlight to enable it again', async () => {
+  const settings = ref({ autoHighlight: true, orbitHighlight: true, rate: 0.4 })
+  vi.stubGlobal('useMotionSettings', () => settings)
+  const { view, video, select, highlight, end, orbitReady } = await rally()
+  select()
+  await end()
+  orbitReady()
+  video.currentTime = 4.05
+  await vi.advanceTimersByTimeAsync(100)
+  expect(highlight()?.impact).toBeGreaterThan(0)
+  const calls = vi.mocked(video.play).mock.calls.length
+  settings.value.orbitHighlight = false
+  await vi.advanceTimersByTimeAsync(50)
+  expect(video.play).toHaveBeenCalledTimes(calls + 1)
+  expect(highlight()).toMatchObject({ slow: true })
+  settings.value.orbitHighlight = true
+  video.currentTime = 4.2
+  await vi.advanceTimersByTimeAsync(60)
+  expect(highlight()?.impact).toBeUndefined()
+  expect(video.currentTime).toBe(4.2)
+  view.unmount()
+})
+
+it('loads and rewinds behind the doors without spending the serve, respecting a manual pause', async () => {
+  const covered = ref(true)
+  const { view, video, control } = await rally(true, covered)
+  control({ action: 'restart' })
+  expect(video.currentTime).toBe(0)
+  expect(video.play).not.toHaveBeenCalled()
+  covered.value = false
+  await nextTick()
+  expect(video.play).toHaveBeenCalledOnce()
+  covered.value = true
+  await nextTick()
+  control({ action: 'toggle' })
+  covered.value = false
+  await nextTick()
+  expect(video.play).toHaveBeenCalledOnce()
   view.unmount()
 })

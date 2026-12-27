@@ -1,3 +1,4 @@
+import { pointPlays } from './pointPlay'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import type { StageReelKind } from '~/lib/stageLink'
 import { playableRallies, stageTeams } from './stagePresentation'
@@ -8,7 +9,7 @@ export type Side = 'home' | 'away'
 
 export interface StageMoment {
   rallyId: string
-  kind: 'spike' | 'ace' | 'long'
+  kind: 'spike' | 'ace' | 'serve_error' | 'long'
   setNumber: number
   ordinal: number
   /** The hit that decides the moment, in seconds from the start of the clip. */
@@ -50,16 +51,24 @@ export const REEL_LABELS: Record<StageReelKind, string> = {
   best: '精彩回顧',
   spikes: '殺球得分',
   aces: '發球得分',
+  faults: '發球失誤',
   long: '長回合',
 }
 export const MOMENT_LABELS: Record<StageMoment['kind'], string> = {
   spike: '殺球得分',
   ace: '發球得分',
+  serve_error: '發球失誤',
   long: '長回合',
 }
 
 const LONG_RALLY_CONTACTS = 10
-const REEL_LENGTH: Record<StageReelKind, number> = { best: 8, spikes: 10, aces: 10, long: 5 }
+const REEL_LENGTH: Record<StageReelKind, number> = {
+  best: 8,
+  spikes: 10,
+  aces: 10,
+  faults: 10,
+  long: 5,
+}
 const LATE_IN_SET = 20
 const LEAD_S = 2.4
 const TAIL_S = 2.2
@@ -108,12 +117,7 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
   const teams = stageTeams(match)
   if (!teams) return []
   const players = new Map(analytics.players.map(player => [player.roster_entry_id, player]))
-  const byRally = new Map<string, ActionEvent[]>()
-  for (const event of analytics.action_events ?? []) {
-    const events = byRally.get(event.rally_id)
-    if (events) events.push(event)
-    else byRally.set(event.rally_id, [event])
-  }
+  const plays = pointPlays(analytics)
   const seconds = (event: ActionEvent) => Number(event.anchor_time_us) / 1_000_000
   return playableRallies(match).flatMap(rally => {
     const side: Side | null =
@@ -122,7 +126,7 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
         : rally.scoring_team_id === teams.away.id
           ? 'away'
           : null
-    const events = (byRally.get(rally.id) ?? []).toSorted((a, b) => seconds(a) - seconds(b))
+    const { hits: events, decisive, winning, kind } = plays.resolve(rally)
     const last = events.at(-1)
     if (!side || !last) return []
     const base = {
@@ -137,9 +141,11 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
       },
     }
     const moments: StageMoment[] = []
-    const decisive = events.find(event => event.wins_rally)
-    const hitter = decisive?.roster_entry_id ? players.get(decisive.roster_entry_id) : undefined
-    if (decisive) {
+    const duration = Number(rally.submission.clip?.duration_us) / 1_000_000
+    const tail = seconds(last) + TAIL_S
+    const to = duration > seconds(last) ? Math.min(duration, tail) : tail
+    const hitter = winning?.roster_entry_id ? players.get(winning.roster_entry_id) : undefined
+    if (decisive && (kind === 'ace' || kind === 'spike' || kind === 'serve_error')) {
       const at = seconds(decisive)
       const touched = events.some(
         event =>
@@ -147,10 +153,10 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
       )
       moments.push({
         ...base,
-        kind: decisive.action_key === 'serve' ? 'ace' : 'spike',
+        kind,
         at,
         from: Math.max(0, at - LEAD_S),
-        to: at + TAIL_S,
+        to,
         player: hitter
           ? { id: hitter.roster_entry_id, jersey: hitter.jersey_number, name: hitter.name }
           : null,
@@ -165,7 +171,7 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
         kind: 'long',
         at,
         from: Math.max(0, at - LONG_LEAD_S),
-        to: at + TAIL_S,
+        to,
         player: null,
         trackId: null,
         touched: false,
@@ -192,6 +198,7 @@ export function stageReel(moments: readonly StageMoment[], choice: ReelChoice): 
     best: ['spike', 'ace'],
     spikes: ['spike'],
     aces: ['ace'],
+    faults: ['serve_error'],
     long: ['long'],
   }
   return moments

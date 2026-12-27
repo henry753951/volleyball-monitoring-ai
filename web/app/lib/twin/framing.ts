@@ -239,6 +239,81 @@ function flightGuide(chunk: BallFrames, at: number, edit: Edit) {
     ? { x: x / sum, y: y / sum, release, weight: glide((t - points[0]!.frame + 5) / 6) }
     : null
 }
+/** A hit label alone cannot identify the blocker. Require two distinct,
+ * continuous bodies on opposite sides. Do not chase a player who appeared
+ * only after a cut or a track recovered on the far side of the court. */
+export function blockPair(media: MotionMedia, edit: Edit, chunk?: BallFrames | null) {
+  const { block, hitFrame, trackId, flightEndFrame } = edit
+  if (
+    !block ||
+    block.trackId == null ||
+    block.trackId === trackId ||
+    block.frame < hitFrame ||
+    (flightEndFrame != null && flightEndFrame <= block.frame)
+  )
+    return null
+  const hitter = motionPerson(media.frames, hitFrame, trackId)
+  const first = motionPerson(media.frames, hitFrame, block.trackId)
+  const blocker = motionPerson(media.frames, block.frame, block.trackId)
+  if (
+    !hitter?.ground ||
+    !first?.ground ||
+    !blocker?.ground ||
+    first.sourceId < 0 ||
+    first.sourceId !== blocker.sourceId ||
+    hitter.sourceId === first.sourceId ||
+    (hitter.ground[0]! - 9) * (blocker.ground[0]! - 9) >= 0 ||
+    Math.abs(blocker.ground[0]! - 9) > 2 ||
+    Math.hypot(hitter.ground[0]! - blocker.ground[0]!, hitter.ground[1]! - blocker.ground[1]!) > 5.5
+  )
+    return null
+  const actors = [hitter, first, blocker]
+  if (
+    actors.some(
+      p =>
+        !p.ground?.slice(0, 2).every(Number.isFinite) ||
+        !p.xyz ||
+        p.xyz.length !== 17 ||
+        !p.xyz.every(v => v.length === 3 && v.every(Number.isFinite)) ||
+        !p.box.every(Number.isFinite) ||
+        p.box[2]! <= p.box[0]! ||
+        p.box[3]! <= p.box[1]!,
+    )
+  )
+    return null
+  let x1 = Math.min(...actors.map(p => p.box[0]!)) / media.width
+  let x2 = Math.max(...actors.map(p => p.box[2]!)) / media.width
+  let y1 = Math.min(...actors.map(p => p.box[1]!)) / media.height
+  let y2 = Math.max(...actors.map(p => p.box[3]!)) / media.height
+  // Frame the entire incoming arc in advance. A single bad ball detection
+  // must never change the zoom, even when the contact straddles two chunks.
+  if (chunk) {
+    let last = videoBall(chunk, hitFrame - 1)
+    for (let i = hitFrame; i <= block.frame; i++) {
+      const point = videoBall(chunk, i)
+      if (point && last && Math.hypot(point.x - last.x, point.y - last.y) < 0.075) {
+        x1 = Math.min(x1, last.x, point.x)
+        x2 = Math.max(x2, last.x, point.x)
+        y1 = Math.min(y1, last.y, point.y)
+        y2 = Math.max(y2, last.y, point.y)
+      }
+      last = point
+    }
+  }
+  if (!(x2 - x1 < 0.64 && y2 - y1 < 0.78)) return null
+  return {
+    blocker,
+    id: block.trackId,
+    frame: block.frame,
+    x: (x1 + x2) * 0.5,
+    y: (y1 + y2) * 0.5,
+    dx:
+      ((blocker.box[0]! + blocker.box[2]! - (hitter.box[0]! + hitter.box[2]!)) * 0.5) / media.width,
+    // Allow for a wrist, the diameter of the ball, and a small transfer of emphasis.
+    limit: Math.max(1, Math.min(0.68 / (x2 - x1), 0.79 / (y2 - y1))),
+  }
+}
+
 /** One continuous camera move. Frame the approach in advance, hold a fixed
  * scale at contact, then leave enough room for the whole flight. Looking at
  * a fixed destination avoids chasing noisy per-frame detections. */
@@ -252,7 +327,8 @@ export function rallyCrop(
 ) {
   const target = windowCentre(media, edit.hitFrame, () => edit.trackId, 4)
   if (!target) return { x: 0.5, y: 0.5, zoom: 1 }
-  const move = shot(edit, index)
+  const pair = blockPair(media, edit, chunk)
+  const move = shot(pair || !edit.block ? edit : { ...edit, block: undefined }, index)
   const start =
     windowCentre(media, Math.min(index, edit.hitFrame), () => edit.trackId, 11) ?? target
   const to =
@@ -260,16 +336,20 @@ export function rallyCrop(
       ? landing
       : { x: 0.5, y: 0.5 }
   const lead = glide((edit.progress - 0.12) / 0.35)
-  const centreX = mix(start.x, target.x, lead)
-  const centreY = mix(start.y, target.y, lead)
+  const pairX = pair ? pair.x + pair.dx * (move.transfer - 0.5) * 0.16 : target.x
+  const centreX = mix(start.x, pairX, lead)
+  const centreY = mix(start.y, pair?.y ?? target.y, lead)
   // One continuous composition. Track the flight, then pull back from the
   // landing spot, with identical framing in the real and virtual passes.
   const travel = glide(move.flight)
   let x = mix(centreX, to.x, travel * 0.91)
   let y = mix(centreY, to.y, travel * 0.81)
-  const magnification = stage
-    ? Math.min(3.1, Math.max(1.35, 0.48 / target.size))
-    : Math.min(1.78, Math.max(1.18, 0.35 / target.size))
+  const magnification = Math.min(
+    pair?.limit ?? Infinity,
+    stage
+      ? Math.min(3.1, Math.max(1.35, 0.48 / target.size))
+      : Math.min(1.78, Math.max(1.18, 0.35 / target.size)),
+  )
   const guide = chunk && move.flight > 0 ? flightGuide(chunk, index, edit) : null
   const envelope = move.approach * (1 - move.pullout) * (1 - (guide?.release ?? 0))
   // Ease out just enough to fit the flight without starting a second zoom.

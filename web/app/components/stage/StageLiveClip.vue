@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStagePlaying } from '~/composables/useStagePlaying'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageLayers, TeamColors } from '~/lib/stageLink'
 import { setRate } from '~/utils/stageClipReady'
@@ -22,6 +23,7 @@ const props = defineProps<{
 const emit = defineEmits<{ ready: []; failed: []; decided: []; over: [] }>()
 
 const video = useTemplateRef<HTMLVideoElement>('video')
+const canRun = useStagePlaying(() => props.playing)
 const clip = useStageVideo(
   () => video.value,
   () => props.url,
@@ -32,9 +34,9 @@ watch(clip.state, state => {
   else if (state === 'failed') emit('failed')
 })
 watch(
-  [() => props.playing, video],
+  [canRun, video],
   ([playing, element]) => {
-    if (playing) void element?.play().catch(() => undefined)
+    if (playing && !paused.value && !done) void element?.play().catch(() => undefined)
     else element?.pause()
   },
   { flush: 'post' },
@@ -63,7 +65,7 @@ function broken() {
   else over()
 }
 useStalledVideo(() => video.value, {
-  playing: () => props.playing && clip.state.value === 'ready' && !done && !paused.value,
+  playing: () => canRun.value && clip.state.value === 'ready' && !done && !paused.value,
   patienceMs: 10_000,
   onStalled: over,
 })
@@ -72,7 +74,7 @@ defineExpose({
   toggle: () => {
     paused.value = !paused.value
     if (paused.value) video.value?.pause()
-    else void video.value?.play().catch(() => undefined)
+    else if (canRun.value) void video.value?.play().catch(() => undefined)
   },
   seek: (at: number) => {
     if (!video.value) return
@@ -80,7 +82,7 @@ defineExpose({
     done = false
     held.value?.hold(video.value)
     video.value.currentTime = Math.max(0, Math.min(video.value.duration || at, at))
-    if (!paused.value) void video.value.play().catch(() => undefined)
+    if (canRun.value && !paused.value) void video.value.play().catch(() => undefined)
   },
   times: () => ({
     at: video.value?.currentTime ?? 0,
@@ -97,7 +99,7 @@ defineExpose({
     paused.value = false
     held.value?.hold(video.value)
     if (video.value) video.value.currentTime = 0
-    void video.value?.play().catch(() => undefined)
+    if (canRun.value) void video.value?.play().catch(() => undefined)
   },
 })
 </script>

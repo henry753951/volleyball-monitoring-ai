@@ -6,6 +6,7 @@ import { sceneSpots, type ZoneSpot } from '~/utils/courtZones'
 import { ChevronLeft, ChevronRight, SkipBack, SkipForward, UserRoundPen } from 'lucide-vue-next'
 import { formatActionTime, type CoachPlayerActionEvent } from '~/utils/coachPlayerActions'
 import { hitVar } from '~/utils/hitColors'
+import { pointPlays } from '~/utils/pointPlay'
 import {
   byRally,
   hitKindLabel,
@@ -64,10 +65,6 @@ const firstView = computed(() => {
 const view = computed({
   get: () => viewChoice.value ?? firstView.value,
   set: value => (viewChoice.value = value === firstView.value ? null : value),
-})
-const action = computed({
-  get: () => actionChoice.value ?? 'all',
-  set: value => (actionChoice.value = value === 'all' ? null : value),
 })
 
 const teams = computed(() => analytics.value?.teams ?? [])
@@ -148,11 +145,22 @@ function leaveHit(back: boolean) {
   const { for: hit, ...query } = router.currentRoute.value.query
   void router.replace({ query: { ...query, ...(back ? { hit, view: undefined } : {}) } })
 }
-/** Points a player made alone: the attack or serve that won the rally. */
+/** Resolve the entire rally before filtering by player. A teammate can be the scorer. */
+const scorers = computed(() => {
+  const match = coachMatch.data.value?.match
+  const ids = new Map<string, string>()
+  if (!match || match.id !== matchId.value || analytics.value?.match.id !== match.id) return ids
+  const plays = pointPlays(analytics.value)
+  for (const rally of match.rallies) {
+    const { winning } = plays.resolve(rally)
+    if (winning?.roster_entry_id) ids.set(winning.id, winning.roster_entry_id)
+  }
+  return ids
+})
 const pointsOf = computed(() => {
   const points = new Map<string, number>()
   for (const hit of setHits.value)
-    if (hit.wins_rally && hit.roster_entry_id)
+    if (hit.roster_entry_id && scorers.value.get(hit.id) === hit.roster_entry_id)
       points.set(hit.roster_entry_id, (points.get(hit.roster_entry_id) ?? 0) + 1)
   return points
 })
@@ -275,6 +283,7 @@ const events = computed(() =>
     .map(toEvent)
     .toSorted(
       (left, right) =>
+        left.setNumber - right.setNumber ||
         left.rallyOrdinal - right.rallyOrdinal ||
         Number(BigInt(left.anchorTimeUs) - BigInt(right.anchorTimeUs)),
     ),
@@ -294,22 +303,33 @@ const kinds = computed(() =>
     })
     .toSorted((left, right) => hitKindOrder(left.key) - hitKindOrder(right.key)),
 )
-const subjectPoints = computed(
-  () => (subject.value?.hits ?? []).filter(hit => hit.wins_rally).length,
-)
-/** A kind this player never played counts as "all", but is remembered for the next player. */
-const kind = computed({
-  get: () => (kinds.value.some(item => item.key === action.value) ? action.value : 'all'),
-  set: value => (action.value = value),
+const pointIds = computed(() => {
+  const ids = new Set<string>()
+  const id = view.value === 'players' && player.value?.roster_entry_id
+  if (id)
+    for (const event of events.value) if (scorers.value.get(event.id) === id) ids.add(event.id)
+  return ids
 })
-const kindLabel = computed(
-  () => kinds.value.find(item => item.key === kind.value)?.label ?? '全部球種',
+/** An explicit choice of points stays empty if the next player has none. */
+const kind = computed({
+  get: () => {
+    const chosen = actionChoice.value
+    if (view.value === 'players' && (chosen === 'points' || (!chosen && pointIds.value.size)))
+      return 'points'
+    return chosen && kinds.value.some(item => item.key === chosen) ? chosen : 'all'
+  },
+  set: value => (actionChoice.value = value),
+})
+const kindLabel = computed(() =>
+  kind.value === 'points'
+    ? '得分精華'
+    : (kinds.value.find(item => item.key === kind.value)?.label ?? '全部觸球'),
 )
-const shownEvents = computed(() =>
-  kind.value === 'all'
-    ? events.value
-    : events.value.filter(event => event.actionKey === kind.value),
-)
+const shownEvents = computed(() => {
+  if (kind.value === 'points') return events.value.filter(event => pointIds.value.has(event.id))
+  if (kind.value === 'all') return events.value
+  return events.value.filter(event => event.actionKey === kind.value)
+})
 /**
  * Teams change ends, so every route is turned until the own team plays from left to right. Only
  * then can the hits of two sets lie on one court.
@@ -358,6 +378,7 @@ const weak = computed<ZoneSpot[] | null>(() => {
 /** A ball of the other team is not in the list of this one, so it plays by its rally. */
 const foreign = ref<string | null>(null)
 function playForeign(id: string) {
+  if (view.value !== 'teams') return
   const hit = hits.value.find(item => item.id === id)
   if (!hit) return
   foreign.value = id
@@ -370,12 +391,20 @@ const playedId = ref<string | null>(null)
 const played = computed(() => {
   const other = foreign.value === playedId.value && hits.value.find(hit => hit.id === foreign.value)
   return (
-    (other ? toEvent(other) : events.value.find(event => event.id === playedId.value)) ??
+    (other ? toEvent(other) : shownEvents.value.find(event => event.id === playedId.value)) ??
     shownEvents.value[0] ??
     null
   )
 })
 const asked = ref(0)
+const reviewing = ref(false)
+function reviewFirstWave(active: boolean) {
+  reviewing.value = active
+  if (active) asked.value = 0
+}
+watch(view, () => {
+  reviewing.value = false
+})
 function play(event: CoachPlayerActionEvent) {
   playedId.value = event.id
   focusedId.value = null
@@ -481,6 +510,10 @@ useKeptScroll(`${matchId.value}:players:detail`, detail)
 /** Whose place in the page was kept. */
 const shownSubject = useState<string | null>(`players-shown:${matchId.value}`, () => null)
 const subjectKey = computed(() => (subject.value ? `${view.value}:${subject.value.key}` : null))
+watch([subjectKey, kind, setNumber], () => {
+  foreign.value = playedId.value = focusedId.value = null
+  asked.value = 0
+})
 /** Another player starts at the top, and is visible in the list: a link may name one far down. */
 function settle() {
   if (!list.value) return
@@ -570,6 +603,12 @@ function openPlayer(id: string) {
               <UiButton variant="ghost" @click="leaveHit(true)">回到這一球</UiButton>
               <UiButton variant="ghost" @click="leaveHit(false)">看所有人</UiButton>
             </div>
+            <details class="identity-help">
+              <summary>背號怎麼配對？</summary>
+              <p>
+                系統從多個畫面讀球衣號碼，再比對隊伍與名單。部分發球會參考輪轉順序，以人工指定為優先。
+              </p>
+            </details>
             <UiTabs
               v-if="shownPeople.named.length"
               v-model="who"
@@ -623,10 +662,11 @@ function openPlayer(id: string) {
             </p>
           </div>
           <CoachHighlightExport
-            v-if="events.length"
+            v-if="events.length && !reviewing"
             class="subject__export"
             :match-id="matchId"
             :events="shownEvents"
+            :winning-ids="kind === 'points' ? pointIds : undefined"
             :replays="exportClips"
             :subject-label="subject.number ? `#${subject.number} ${subject.name}` : subject.name"
             :filter-label="kindLabel"
@@ -641,6 +681,7 @@ function openPlayer(id: string) {
           :player-id="player.roster_entry_id"
           :team-id="player.team_id"
           :set-number="setNumber"
+          @reviewing="reviewFirstWave"
         />
 
         <CoachTrackIdentityEditor
@@ -654,12 +695,23 @@ function openPlayer(id: string) {
           @changed="analyticsState.refresh"
         />
 
-        <UiState v-if="!events.length" title="這裡沒有擊球" line="換一局，或看其他球員。" />
-        <template v-else>
+        <UiState
+          v-if="!reviewing && !events.length"
+          title="這裡沒有擊球"
+          line="換一局，或看其他球員。"
+        />
+        <template v-else-if="!reviewing">
           <div class="figures" role="group" aria-label="看哪一種球">
+            <button
+              v-if="view === 'players'"
+              type="button"
+              :aria-pressed="kind === 'points'"
+              @click="kind = 'points'"
+            >
+              <span>得分精華</span><b>{{ coachMatch.data.value ? pointIds.size : '—' }}</b>
+            </button>
             <button type="button" :aria-pressed="kind === 'all'" @click="kind = 'all'">
-              <span>得分</span><b>{{ subjectPoints }}</b
-              ><small>全部 {{ events.length }} 球</small>
+              <span>全部觸球</span><b>{{ events.length }}</b>
             </button>
             <button
               v-for="item in kinds"
@@ -673,7 +725,11 @@ function openPlayer(id: string) {
               ><small>{{ item.rate === null ? '次' : `成功 ${item.rate}%` }}</small>
             </button>
           </div>
-          <div class="players__board">
+          <UiState
+            v-if="!shownEvents.length"
+            :title="coachMatch.data.value ? '尚無得分精華' : '正在確認得分'"
+          />
+          <div v-else class="players__board">
             <CoachBallRouteMap
               class="players__court"
               :events="courtEvents"
@@ -688,11 +744,13 @@ function openPlayer(id: string) {
             />
             <WatchRallyPlayer
               v-if="played && coachMatch.data.value"
+              :key="`${subjectKey}:${setTab}:${kind}`"
               class="players__video"
               :match="coachMatch.data.value.match"
+              :analytics="kind === 'points' && pointIds.has(played.id) ? analytics : null"
               :rally-id="played.rallyId"
               :at="Number(played.anchorTimeUs) / 1_000_000"
-              :until="Number(played.anchorTimeUs) / 1_000_000 + AFTER_S"
+              :until="kind === 'points' ? null : Number(played.anchorTimeUs) / 1_000_000 + AFTER_S"
               :asked="asked"
               from="players"
               :focus="view === 'players' ? player?.roster_entry_id : null"
@@ -712,6 +770,7 @@ function openPlayer(id: string) {
             </WatchRallyPlayer>
           </div>
           <PlayersHitList
+            v-if="shownEvents.length"
             :key="subjectKey ?? ''"
             :events="shownEvents"
             :active-id="focusedId ?? played?.id ?? null"
@@ -818,7 +877,7 @@ function openPlayer(id: string) {
 }
 .players__scroll h2 > span {
   color: var(--text-2);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: var(--weight);
 }
 .players__scroll h2 button {
@@ -894,6 +953,14 @@ function openPlayer(id: string) {
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
 }
+.identity-help {
+  margin: var(--s3) var(--s4);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.identity-help summary {
+  cursor: pointer;
+}
 .players__who {
   border-bottom: 1px solid var(--line);
 }
@@ -962,10 +1029,11 @@ function openPlayer(id: string) {
   position: relative;
   min-width: 92px;
   display: grid;
+  align-content: start;
   flex: 1;
   gap: 2px;
   justify-items: start;
-  padding: var(--s2) var(--s4) var(--s3);
+  padding: var(--s2) var(--s3) var(--s3);
   border: 0;
   background: transparent;
   color: var(--text);
@@ -981,7 +1049,7 @@ function openPlayer(id: string) {
   align-items: center;
   gap: 6px;
   color: var(--text-2);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   white-space: nowrap;
 }
 .figures i {
@@ -998,7 +1066,7 @@ function openPlayer(id: string) {
 }
 .figures small {
   color: var(--text-2);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 .figures button[aria-pressed='true'] {

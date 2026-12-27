@@ -268,6 +268,26 @@ export function freePlace(wanted: Area, taken: readonly Area[]): Area {
   return place
 }
 
+// A cropped head or a busy scoreboard must never pin an unrelated name to the picture edge.
+export function playerTagPlace(box: StageBox, width: number, taken: readonly Area[]) {
+  const center = box.x + box.width / 2
+  const y = box.y - TAG_HEIGHT - 8
+  const inset = 32
+  if (
+    center < inset ||
+    center > STAGE_WIDTH - inset ||
+    y < inset ||
+    box.y >= STAGE_HEIGHT ||
+    width > STAGE_WIDTH - 2 * inset ||
+    box.width <= 0 ||
+    box.height <= 0
+  )
+    return null
+  const x = Math.min(STAGE_WIDTH - width - inset, Math.max(inset, center - width / 2))
+  const place = freePlace({ x, y, width }, taken)
+  return place.y >= inset && y - place.y <= TAG_STEP ? place : null
+}
+
 const NUMBER_FONT = "720 26px 'Archivo Variable', 'Noto Sans TC Variable', sans-serif"
 const NAME_FONT = "560 23px 'Archivo Variable', 'Noto Sans TC Variable', sans-serif"
 /** Measuring a text on every frame is slow, and there are only a few dozen of them. */
@@ -301,15 +321,8 @@ export function drawTag(
   const number = widthOf(context, NUMBER_FONT, first)
   const name = second ? widthOf(context, NAME_FONT, second) : 0
   const width = number + 24 + (name ? name + 22 : 0)
-  const place = freePlace(
-    {
-      x: Math.min(STAGE_WIDTH - width - 8, Math.max(8, box.x + (box.width - width) / 2)),
-      y: Math.max(8, box.y - TAG_HEIGHT - 8),
-      width,
-    },
-    taken,
-  )
-  if (place.y < 0) return
+  const place = playerTagPlace(box, width, taken)
+  if (!place) return
   taken.push(place)
   const { x, y } = place
   context.fillStyle = color

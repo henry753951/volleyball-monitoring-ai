@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest'
-import { closeUpAt, replayWindow } from './stageCloseUp'
+import { expect, it, vi } from 'vitest'
+import { closeUpAt, replayWindow, startBlockTempo } from './stageCloseUp'
 
 it('places contact at the midpoint even when the edit is asymmetric', () => {
   const hit = { trackId: 1, hitFrame: 60, seconds: 2 }
@@ -44,4 +44,40 @@ it('retains the same flight across the edit including a long landing tail', () =
     flightEndFrame: 168,
     landed: true,
   })
+})
+
+it('paces a two-frame block once and returns the director’s own rate', () => {
+  vi.useFakeTimers()
+  try {
+    const video = document.createElement('video')
+    video.currentTime = 1
+    video.playbackRate = 0.4
+    const hit = {
+      seconds: 1,
+      hitFrame: 60,
+      trackId: 1,
+      block: { frame: 62, seconds: 62 / 60, trackId: 3 },
+    }
+    const stop = startBlockTempo(video, hit)
+    expect(video.playbackRate).toBeCloseTo(2 / 60 / 0.32)
+    video.currentTime = 1.055
+    vi.advanceTimersByTime(19)
+    expect(video.playbackRate).toBeGreaterThan(0.11)
+    expect(video.playbackRate).toBeLessThan(0.4)
+    video.currentTime = 1.1
+    vi.advanceTimersByTime(17)
+    expect(video.playbackRate).toBe(0.4)
+    stop?.()
+    video.currentTime = 1
+    const cancel = startBlockTempo(video, hit)
+    video.playbackRate = 0.25
+    cancel?.()
+    expect(video.playbackRate).toBe(0.25)
+    expect(
+      startBlockTempo(video, { ...hit, block: { ...hit.block, frame: 78, seconds: 1.3 } }),
+    ).toBeUndefined()
+    expect(video.playbackRate).toBe(0.25)
+  } finally {
+    vi.useRealTimers()
+  }
 })

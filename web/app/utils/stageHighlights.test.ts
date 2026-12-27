@@ -145,3 +145,49 @@ describe('stage highlights', () => {
     })
   })
 })
+
+it('separates a direct service fault from an ace even when a guessed receiver follows', () => {
+  const fault = {
+    ...hit('r1-2', 'serve', 'h1', 'home', true),
+    result_key: 'failure',
+    outcome: 'lost',
+  }
+  const events = [fault, hit('r1-2', 'receive', null, 'away')]
+  const input = { ...analytics, action_events: events } as unknown as CoachMatchAnalytics
+  const moments = stageMoments(match, input)
+  expect(moments).toMatchObject([{ side: 'away', kind: 'serve_error', player: null }])
+  const choice = { setNumber: null, rosterEntryId: null }
+  expect(stageReel(moments, { ...choice, reel: 'best' })).toEqual([])
+  expect(stageReel(moments, { ...choice, reel: 'aces' })).toEqual([])
+  expect(stageReel(moments, { ...choice, reel: 'faults' })).toHaveLength(1)
+  expect(stageLeaders(match, input)).toEqual({ home: [], away: [] })
+})
+it('never credits a losing actor, a failed action, an unknown team or an ordinary good serve', () => {
+  for (const event of [
+    hit('r1-2', 'serve', 'h1', 'home', true),
+    hit('r1-2', 'spike', 'h1', 'away', true),
+    hit('r1-2', 'spike', null, null, true),
+    { ...hit('r1-2', 'spike', 'a2', 'away', true), result_key: 'failure' },
+    { ...hit('r1-2', 'serve', 'a2', 'away', false), outcome: 'won' },
+  ]) {
+    expect(
+      stageMoments(match, {
+        ...analytics,
+        action_events: [event],
+      } as unknown as CoachMatchAnalytics),
+    ).toEqual([])
+  }
+})
+it('leaves time for a late attempted save but stops at the media boundary', () => {
+  const first = { ...hit('r1-1', 'serve', 'h1', 'home', true), anchor_time_us: '1000000' }
+  const last = { ...hit('r1-1', 'receive', 'a2', 'away'), anchor_time_us: '3500000' }
+  const sample = {
+    ...match,
+    rallies: match.rallies.map(r => ({
+      ...r,
+      submission: { ...r.submission, clip: { ...r.submission.clip!, duration_us: '4200000' } },
+    })),
+  }
+  const input = { ...analytics, action_events: [last, first] } as unknown as CoachMatchAnalytics
+  expect(stageMoments(sample, input)[0]).toMatchObject({ kind: 'ace', at: 1, to: 4.2 })
+})

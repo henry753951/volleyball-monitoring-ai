@@ -63,7 +63,6 @@ const table = computed(() => {
   <section class="breakdown" aria-label="接發與攻擊統計">
     <UiTabs v-model="selected" :options="choices" aria-label="統計項目" as="filter" />
     <div class="guide">
-      <p>每列以{{ label }}可判定的球數為分母。點選數字回看原球。</p>
       <button
         v-if="table.missing.length"
         type="button"
@@ -145,10 +144,6 @@ const table = computed(() => {
   flex-wrap: wrap;
   gap: var(--s2);
   margin-block: var(--s3);
-}
-.guide p {
-  margin: 0 auto 0 0;
-  color: var(--text-2);
 }
 button {
   background: transparent;

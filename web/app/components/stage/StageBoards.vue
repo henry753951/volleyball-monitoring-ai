@@ -34,8 +34,11 @@ const other = (side: Side): Side => (side === 'home' ? 'away' : 'home')
 
 <template>
   <div class="boards">
-    <StageDistribution
-      v-if="scene.kind === 'distribution'"
+    <StageScoutStories
+      v-if="
+        scene.kind === 'distribution' || scene.kind === 'connections' || scene.kind === 'attackers'
+      "
+      :still="still"
       :match="match"
       :analytics="analytics"
       :scene="scene"

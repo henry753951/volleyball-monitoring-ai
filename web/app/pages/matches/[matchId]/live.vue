@@ -180,6 +180,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
     <template v-if="match && score">
       <div class="watch__main">
         <WatchRallyPlayer
+          :analytics="analytics.data.value"
           v-if="shown"
           ref="player"
           class="watch__picture"
@@ -272,6 +273,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
         <UiTabs
           v-model="filter"
           class="watch__filter"
+          fill
           as="filter"
           variant="line"
           :options="filters"
@@ -443,17 +445,20 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
     display: none;
   }
 }
-@media (max-width: 1240px) {
-  /* All five filters in the narrow column, without sliding the row. */
-  .watch__filter :deep(.ui-tabs__trigger) {
-    gap: 4px;
-    padding: 0 6px;
-    font-size: var(--text-md);
-  }
-  .watch__filter :deep(.ui-tabs__trigger)::after {
-    right: 6px;
-    left: 6px;
-  }
+.watch__filter :deep(.ui-tabs__list) {
+  gap: 0;
+}
+.watch__filter :deep(.ui-tabs__trigger) {
+  gap: 4px;
+  padding-inline: 3px;
+  font-size: var(--text-sm);
+  font-weight: var(--weight);
+}
+.watch__filter :deep(.ui-tabs__trigger[aria-pressed='true']) {
+  font-weight: var(--weight-strong);
+}
+.watch__filter :deep(.ui-tabs__trigger small) {
+  font-size: 11px;
 }
 @media (max-width: 900px) {
   .watch__on span {

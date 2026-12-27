@@ -17,6 +17,7 @@ const props = defineProps<{
   kind: StageScene['kind']
   /** Where the score stands; over a picture this goes across from it. */
   corner: 'left' | 'right'
+  sourceInset?: number
 }>()
 const position = computed(() =>
   props.player.position === 'UNSPECIFIED'
@@ -39,7 +40,11 @@ const at = computed(() => {
   if (props.kind !== 'reel') return { x: 110, y: 84, scale: SMALL }
   const width = size.value.width * OVER_PICTURE
   const x = props.corner === 'right' ? EDGE.x : STAGE_WIDTH - EDGE.x - width
-  return { x, y: EDGE.y, scale: OVER_PICTURE }
+  return {
+    x,
+    y: x === EDGE.x ? Math.max(EDGE.y, props.sourceInset ?? 0) : EDGE.y,
+    scale: OVER_PICTURE,
+  }
 })
 /** It moves only when it has stood somewhere before. */
 const stands = ref(false)

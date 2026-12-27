@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest'
+import { pendingCalls, stageCallLayout } from './stageCallLayout'
+import type { RallyHit } from './stageRally'
+
+describe('adjacent attack and block captions', () => {
+  it('keeps the attack even when both contacts cross one presentation callback', () => {
+    const hits = [
+      { at: 0, label: '發球' },
+      { at: 7.41, label: '殺球' },
+      { at: 7.45, label: '攔網' },
+    ] as RallyHit[]
+    expect(pendingCalls(hits, 0, 3, 7.47).map(c => c.hit.label)).toEqual(['殺球', '攔網'])
+    expect(pendingCalls(hits, 2, 3, 7.47).map(c => c.id)).toEqual([3])
+    expect(pendingCalls(hits, 3, 3, 7.47)).toEqual([])
+    expect(pendingCalls(hits, 0, 3, 8)).toEqual([])
+  })
+  it('holds opposite halves and shortens names when viewers need both contacts', () => {
+    const common = {
+      players: [{ x: 815, y: 480, width: 320, height: 400 }],
+      path: [{ x: 912, y: 363 }],
+      at: { x: 935, y: 430 },
+      kmh: null,
+      number: '8',
+      who: '8 Wei Huang',
+    }
+    const a = stageCallLayout({ ...common, blocked: [], wing: 'left' })
+    expect(a.place).toBeTruthy()
+    const b = stageCallLayout({
+      ...common,
+      who: 'W'.repeat(60),
+      blocked: [a.place!],
+      wing: 'right',
+    })
+    expect(b.place).toBeTruthy()
+    expect(b.who).toBe('#8')
+    expect(a.place!.x + a.place!.width).toBeLessThan(960)
+    expect(b.place!.x).toBeGreaterThan(960)
+    expect(
+      stageCallLayout({
+        ...common,
+        wing: null,
+        blocked: [{ x: 0, y: 0, width: 1920, height: 1080 }],
+      }).place,
+    ).toBeNull()
+  })
+})

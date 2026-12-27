@@ -3,7 +3,7 @@ import { directorOptions, type DirectorOption } from '~/utils/directorPlayback'
 import type DirectorNext from '~/components/director/DirectorNext.vue'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import { liveCaptureId } from '~/utils/stagePresentation'
-import { distributionScene } from '~/utils/stageDistribution'
+import { distributionScene, connectionsScene, attackersScene } from '~/utils/stageDistribution'
 import { useEventListener, useMediaQuery } from '@vueuse/core'
 import { readState } from '~/lib/readState'
 import { openStageWindow, raiseStageWindow } from '~/lib/stageWindow'
@@ -49,9 +49,13 @@ useEventListener('focus', () => {
   if (match.value && !scouting.loading.value) void scouting.refresh()
 })
 // Keep the already rehearsed scene frozen. New notes only change the next board selection.
-const distribution = computed(() =>
+const analysisBoards = computed(() =>
   match.value && !scouting.loading.value && !scouting.error.value
-    ? distributionScene(match.value, analytics.data.value, scouting.rows.value)
+    ? {
+        distribution: distributionScene(match.value, analytics.data.value, scouting.rows.value),
+        connections: connectionsScene(match.value, analytics.data.value, scouting.rows.value),
+        attackers: attackersScene(match.value, analytics.data.value, scouting.rows.value),
+      }
     : null,
 )
 const boards = computed(() =>
@@ -63,7 +67,9 @@ const boards = computed(() =>
         setNumber.value,
         leaders.value,
         namedPoints(moments.value),
-        distribution.value,
+        analysisBoards.value?.distribution,
+        analysisBoards.value?.connections,
+        analysisBoards.value?.attackers,
       )
     : [],
 )
@@ -254,8 +260,9 @@ useDirectorKeys({
 
     <template v-if="match">
       <div class="director__work">
+        <!-- Keep the library mounted so its selection and scroll position survive a settings edit. -->
         <DirectorLibrary
-          v-show="!compact || libraryOpen"
+          v-show="compact ? libraryOpen : !option"
           :compact="compact"
           :desk="libraryDesk"
           :match="match"
@@ -318,6 +325,7 @@ useDirectorKeys({
           />
           <section id="director-options" v-show="option" aria-label="導播設定" data-own-enter>
             <div class="options-bar">
+              <strong v-if="!compact">導播設定</strong>
               <button
                 v-for="item in directorOptions"
                 :key="item.value"
@@ -340,7 +348,7 @@ useDirectorKeys({
             </div>
           </section>
           <DirectorBoards
-            v-if="!compact && !option"
+            v-if="!compact"
             class="director__boards"
             :desk="desk"
             :match="match"
@@ -414,9 +422,11 @@ useDirectorKeys({
   display: grid;
   flex: 1;
   grid-template-columns: var(--list) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   border-top: 1px solid var(--line);
 }
 .director__screens {
+  grid-column: 2;
   min-width: 0;
   min-height: 0;
   display: grid;
@@ -426,26 +436,43 @@ useDirectorKeys({
   overflow: hidden;
   padding: 0 var(--s4) var(--s2);
 }
+/* The work grid owns the sidebar. Keep the two monitor columns at their original size. */
+.director:not(.compact) #director-options {
+  position: absolute;
+  inset: 0 auto 0 0;
+  box-sizing: border-box;
+  width: var(--list);
+  border-right: 1px solid var(--line);
+  padding: var(--s2) var(--s3) 0;
+}
 #director-options {
-  grid-column: 1/-1;
   min-height: 0;
+  min-width: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--line);
-  padding-top: 6px;
 }
 .options-bar {
-  display: flex;
-  gap: 4px;
-  flex-wrap: wrap;
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px 4px;
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+}
+.options-bar strong {
+  grid-column: span 2;
+  font-size: var(--text-md);
 }
 .options-bar button {
   border: 0;
   border-radius: 7px;
   color: var(--text-2);
-  padding: 0 clamp(7px, 1vw, 14px);
+  padding: 0 2px;
   font: inherit;
-  font-size: var(--text-sm);
+  white-space: nowrap;
   min-height: 36px;
   background: none;
   cursor: pointer;
@@ -455,20 +482,31 @@ useDirectorKeys({
   background: var(--surface-2);
   font-weight: var(--weight-strong);
 }
-.close-options {
-  margin-left: auto;
+.options-bar .close-options {
+  justify-self: end;
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding-inline: 10px;
+}
+.director:not(.compact) .close-options {
+  grid-area: 1 / 3;
 }
 .options-body {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: var(--s2) 6px var(--s2) 0;
+  padding-block: var(--s2) var(--s4);
 }
 .compact #director-options {
   flex: 1 0 168px;
   order: 1;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
 }
-.compact .options-body {
-  padding-right: 0;
+.compact .options-bar {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  font-size: 13px;
 }
 .compact .director__screens.configuring {
   gap: 8px;
@@ -481,6 +519,11 @@ useDirectorKeys({
 
 .compact .options-bar button {
   min-height: 44px;
+}
+@media (max-height: 700px) {
+  .compact .configuring > .next {
+    display: none;
+  }
 }
 .director__boards {
   grid-column: 1 / -1;
@@ -508,25 +551,6 @@ useDirectorKeys({
 @media (max-height: 759px) {
   .director {
     --around: 312px;
-  }
-}
-@media (max-aspect-ratio: 1 / 1) {
-  .director {
-    --air: 100%;
-  }
-  .director__work {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .director__work > .library {
-    grid-row: 2;
-  }
-  .director__screens {
-    grid-template-columns: minmax(0, 1fr);
-    overflow: visible;
-  }
-  .director__screens > .next {
-    max-width: none;
   }
 }
 .compact {

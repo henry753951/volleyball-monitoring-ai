@@ -40,7 +40,7 @@ export function quietPlace(
   blocked: readonly Rect[] = [],
 ): Rect | null {
   let best: { rect: Rect; cost: number } | null = null
-  for (let row = -6; row <= 2; row += 1)
+  for (let row = -6; row <= 5; row += 1)
     for (let column = -5; column <= 5; column += 1) {
       const rect = {
         ...size,
@@ -60,9 +60,10 @@ export function quietPlace(
         0,
       )
       const crossed = [at, ...path].filter(spot => holds(grown(rect, BALL_ROOM), spot)).length
+      if (crowd || crossed) continue
       const far = Math.hypot(rect.x + rect.width / 2 - at.x, rect.y + rect.height / 2 - at.y)
-      const cost = far + crowd * 0.5 + crossed * 400
+      const cost = far + (row > 0 ? 70 : 0)
       if (!best || cost < best.cost) best = { rect, cost }
     }
-  return best?.rect ?? (blocked.length ? null : { ...size, x: room.x, y: room.y })
+  return best?.rect ?? null
 }

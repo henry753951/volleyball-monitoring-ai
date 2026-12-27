@@ -34,9 +34,34 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ ready: [available: boolean] }>()
 const readout = computed(() => {
-  const { sample, settings, showBall, highlight } = props
-  if (!sample || highlight || props.over) return []
-  return programmeBall(motionPanels(sample, null, settings, showBall))
+  const { sample, settings, showBall } = props
+  if (
+    !settings.phase &&
+    !settings.info &&
+    !settings.ballHeight &&
+    !settings.ballXYZ &&
+    !settings.group
+  )
+    return []
+  const down = route.value?.landing
+  if (props.over || (down && !down.guessed && props.clock.at >= down.at)) {
+    return settings.phase || settings.info ? [['', '死球']] : []
+  }
+  const rows = sample ? programmeBall(motionPanels(sample, null, settings, showBall)) : []
+  if (settings.phase && !rows.some(([key]) => !key)) {
+    const path = route.value
+    const start = path?.stops[0]?.at
+    const end = path?.landing?.at ?? path?.track?.at(-1)?.at
+    if (
+      start != null &&
+      end != null &&
+      props.clock.at >= start &&
+      props.clock.at < end &&
+      !settings.ballHeight
+    )
+      rows.unshift(['', '飛行中'])
+  }
+  return rows
 })
 
 // Reserve the maximum footprint once. Scaling the contents instead of the
@@ -170,6 +195,7 @@ onBeforeUnmount(() => {
 .picture {
   position: relative;
   transform: scale(var(--scale));
+  padding-bottom: 44px;
 }
 .mini canvas {
   width: 100%;
@@ -186,7 +212,7 @@ onBeforeUnmount(() => {
 }
 .readout {
   position: absolute;
-  bottom: 1%;
+  bottom: 0;
   left: 50%;
   transform: translateX(-50%);
   display: flex;

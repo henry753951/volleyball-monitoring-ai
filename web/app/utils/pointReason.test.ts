@@ -10,6 +10,8 @@ const rally = (ordinal: number, winner: string | null, basis: string | null, mor
   scoring_basis: basis,
   ...more,
   submission: {
+    left_team_id: 'a',
+    right_team_id: 'b',
     analysis: { status: 'completed' },
     end_capture_time_us: String(ordinal * 30_000_000),
     clip: { start_capture_time_us: String(ordinal * 30_000_000 - 10_000_000) },

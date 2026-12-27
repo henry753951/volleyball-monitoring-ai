@@ -44,6 +44,35 @@ const props = defineProps<{
 const emit = defineEmits<{ take: []; browse: [] }>()
 const { link, next, air, transport, choose, setPlayback, startFrom, setNumber } = props.desk
 const { clip, health, waiting } = props.status
+const featured = computed(() => {
+  const scene = next.value
+  const teams = stageTeams(props.match)
+  if (!teams || !props.analytics) return []
+  return (['home', 'away'] as const).flatMap(side => {
+    const id =
+      scene.kind === 'connections'
+        ? scene[side]?.first?.receiver
+        : scene.kind === 'distribution'
+          ? scene[side]?.first?.setter
+          : scene.kind === 'attackers'
+            ? scene[side]?.first?.attacker
+            : null
+    if (!id) return []
+    const player = props.analytics?.players.find(
+      p => p.roster_entry_id === id && p.team_id === teams[side].id,
+    )
+    if (!player) return []
+    return [
+      {
+        id,
+        label:
+          teams[side].name +
+          ' ' +
+          (player.jersey_number ? '#' + player.jersey_number : player.name),
+      },
+    ]
+  })
+})
 // The phone shows only one monitor. Warm the next clip in the shared store
 // without starting a second player while the director watches the programme.
 watch(
@@ -77,6 +106,7 @@ const second = computed(() => {
     motion.value.autoHighlight,
     selected?.submission.analysis?.status,
     saving,
+    motion.value.orbitHighlight,
   )
 })
 defineExpose({ second })
@@ -304,7 +334,7 @@ const ROUTES = [
 const few = computed(() => {
   if (!zones.value || !teams.value || !props.analytics) return null
   const count = sceneSpots(props.analytics, teams.value, zones.value).filter(isIn).length
-  return count < ENOUGH_BALLS ? `只有 ${count} 球，先不要給觀眾看` : null
+  return count < ENOUGH_BALLS ? `共 ${count} 球` : null
 })
 </script>
 
@@ -442,7 +472,17 @@ const few = computed(() => {
       @pointerover="hover"
       @pointerleave="over = null"
     >
-      <template v-if="next.kind === 'live' && !live">
+      <div v-if="featured.length" class="featured">
+        <span>球員特寫</span>
+        <UiButton
+          v-for="player in featured"
+          :key="player.id"
+          variant="secondary"
+          @click="choose({ kind: 'player', rosterEntryId: player.id })"
+          >{{ player.label }}</UiButton
+        >
+      </div>
+      <template v-else-if="next.kind === 'live' && !live">
         <UiSelect
           v-model="from"
           :options="rallies"
@@ -816,5 +856,20 @@ const few = computed(() => {
     width: clamp(276px, 38vw, 364px);
     transform: translateY(-50%);
   }
+}
+.featured {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  flex-wrap: wrap;
+}
+.featured :deep(button) {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
 }
 </style>

@@ -12,6 +12,7 @@ import {
 } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { openStageWindow } from '~/lib/stageWindow'
+import { liveCaptureId } from '~/utils/stagePresentation'
 import { barParent } from '~/utils/matchBar'
 
 /** The one bar of every page of a match: back, who plays, the three match pages and the desk. */
@@ -35,6 +36,7 @@ const listed = useMatches().matches
 const match = computed(
   () => state.data.value?.match ?? listed.value.find(item => item.id === props.matchId) ?? null,
 )
+const live = computed(() => !!state.data.value && !!liveCaptureId(state.data.value.match))
 const title = useMatchTitle(match)
 const label = computed(() => (match.value ? title.value.label : ''))
 const note = computed(() => title.value.note)
@@ -85,20 +87,17 @@ async function openStage() {
     /></a>
     <strong class="coach-toolbar__title">{{ label }}</strong>
     <nav class="coach-tabs" aria-label="場次導覽">
-      <NuxtLink
-        v-for="(item, index) in sections"
-        :key="item.id"
-        class="ui-tab"
-        :to="`/matches/${matchId}/${item.id}`"
-        :replace="!isReplay"
-        :aria-current="active === index ? 'page' : undefined"
-      >
-        <component :is="item.icon" :size="17" aria-hidden="true" />
-        {{ item.label }}
-      </NuxtLink>
+      <template v-for="(item, index) in sections" :key="item.id">
+        <span v-if="active === index && !isReplay" class="ui-tab" aria-current="page">
+          <component :is="item.icon" :size="15" aria-hidden="true" />{{ item.label }}
+        </span>
+        <NuxtLink v-else class="ui-tab" :to="`/matches/${matchId}/${item.id}`" :replace="!isReplay">
+          <component :is="item.icon" :size="15" aria-hidden="true" />{{ item.label }}
+        </NuxtLink>
+      </template>
     </nav>
     <div class="coach-toolbar__actions">
-      <ConnectionStatus />
+      <ConnectionStatus :live="live" />
       <UiButton
         variant="secondary"
         class="coach-toolbar__director"
@@ -192,13 +191,17 @@ async function openStage() {
 .coach-tabs {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: 88px;
+  grid-auto-columns: 76px;
   gap: var(--s1);
   margin-right: var(--s3);
 }
-.coach-tabs a {
+.coach-tabs .ui-tab {
   min-width: 0;
-  font-size: var(--text-base);
+  font-size: var(--text-md);
+  background: transparent;
+}
+.coach-tabs span {
+  cursor: default;
 }
 .coach-toolbar__actions {
   display: flex;
@@ -250,7 +253,7 @@ async function openStage() {
     grid-auto-columns: 76px;
     margin-right: 0;
   }
-  .coach-tabs a {
+  .coach-tabs .ui-tab {
     padding-inline: 6px;
   }
   .coach-toolbar__actions .coach-toolbar__director {
@@ -277,7 +280,7 @@ async function openStage() {
   .coach-tabs {
     grid-auto-columns: minmax(0, 1fr);
   }
-  .coach-tabs a {
+  .coach-tabs .ui-tab {
     padding-inline: 0;
     font-size: var(--text-md);
   }

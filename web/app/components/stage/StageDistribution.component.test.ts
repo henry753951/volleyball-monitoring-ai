@@ -6,7 +6,7 @@ import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { DistributionScene } from '~/utils/stageDistribution'
 import type { DirectorBoard } from '~/utils/directorScenes'
 import type { StageScene } from '~/lib/stageLink'
-import StageDistribution from './StageDistribution.vue'
+import StageScoutStories from './StageScoutStories.vue'
 import DirectorBoards from '../director/DirectorBoards.vue'
 
 const match = {
@@ -49,14 +49,19 @@ const scene: DistributionScene = {
 
 afterEach(() => vi.unstubAllGlobals())
 describe('stage distribution picture', () => {
-  it('shows the pass direction, denominator, sources and unknown side without free text', async () => {
-    const view = mount(StageDistribution, { props: { match, scene, analytics } })
-    expect(view.get('.home .summary').text()).toContain('已知 5 / 8 次')
-    expect(view.get('.home .row').text()).toContain('#2 舉球員')
-    expect(view.get('.home .row').text()).toContain('#15 攻擊手')
+  it('shows the pass direction, denominator and unknown side without free text', async () => {
+    const view = mount(StageScoutStories, {
+      props: { match, scene, analytics, still: true },
+      global: { stubs: { StageFit: { props: ['text'], template: '<span>{{ text }}</span>' } } },
+    })
+    expect(view.get('.home h2').text()).toContain('舉球配對 5 次')
+    expect(view.get('.home .share span').text()).toContain('5 / 5 次')
+    expect(view.findAll('.home .ball')).toHaveLength(1)
+    expect(view.get('.home .row').text()).toContain('2舉球員')
+    expect(view.get('.home .row').text()).toContain('15攻擊手')
     expect(view.get('.home .row').text()).toContain('100%')
-    expect(view.get('.home .summary').text()).toContain('人工 3 · 推測 2')
-    expect(view.get('.away .empty').text()).toContain('有 3 次舉球')
+    expect(view.text()).not.toMatch(/人工|推測|已知/)
+    expect(view.get('.away .empty').text()).toContain('尚無舉球配對')
     await view.setProps({ analytics: null })
     expect(view.find('.row').exists()).toBe(false)
     expect(view.text()).not.toContain('p1')
@@ -85,7 +90,7 @@ describe('stage distribution picture', () => {
       global: { stubs: { StageProgram: true, StageFootage: true } },
     })
     const button = view.get('button[aria-keyshortcuts="0"]')
-    expect(button.text()).toContain('已知五次')
+    expect(button.attributes('title')).toBe('已知五次')
     await button.trigger('click')
     expect(pick).toHaveBeenCalledWith(scene)
     expect(button.classes()).toContain('next')

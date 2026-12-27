@@ -1,3 +1,4 @@
+import { BOARD_SHORTCUTS } from '~/utils/directorScenes'
 import { useEventListener } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { toast } from 'vue-sonner'
@@ -324,9 +325,9 @@ export function useDirectorKeys(keys: DirectorKeys) {
       if (covered) return
       done()
       if (!keys.close()) keys.live()
-    } else if (/^[0-9]$/.test(key)) {
+    } else if (key.length === 1 && BOARD_SHORTCUTS.includes(key)) {
       done()
-      keys.board(key === '0' ? 9 : Number(key) - 1)
+      keys.board(BOARD_SHORTCUTS.indexOf(key))
     } else if (key in LAYER_KEYS) {
       done()
       keys.layer(LAYER_KEYS[key as keyof typeof LAYER_KEYS])

@@ -173,11 +173,9 @@ const value = (e: Event) => (e.target as HTMLInputElement).value
             </button></template
           >
         </div>
-        <p v-if="estimated">標有「推測」的球員由擊球順序和名單配對。請對照影片，尤其是傳球對象。</p>
         <UiButton v-if="editable && estimated" variant="secondary" @click="acceptPeople"
           >確認畫面上的球員</UiButton
         >
-        <p v-if="!editable">這個帳號可以查看紀錄。</p>
       </div>
       <fieldset :disabled="!editable || busy">
         <label class="team"

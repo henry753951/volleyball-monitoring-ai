@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { pointFocus } from '~/utils/pointPlay'
 import { Maximize2, Minimize2, Pause, Play, RotateCcw, Route } from 'lucide-vue-next'
-import type { CoachMatchState } from '~/lib/coachDomain'
+import type { CoachMatchState, CoachMatchAnalytics } from '~/lib/coachDomain'
 import { requestMediaPause } from '~/utils/mediaPlaybackIntent'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import { createReplayClock } from '~/utils/replayClock'
@@ -11,6 +12,7 @@ import { resolveVideoContentRect } from '~/utils/volleyballOverlayRenderer'
 /** Plays one rally where it was picked, with its touches on the line below the picture. */
 const props = defineProps<{
   match: CoachMatchState['match']
+  analytics?: CoachMatchAnalytics | null
   rallyId: string
   /** Starts at this second instead of the beginning. */
   at?: number | null
@@ -130,6 +132,7 @@ function finish() {
   limited = false
   emit('ended')
 }
+const pointHit = computed(() => pointFocus(props.analytics ?? null, listed.value, props.focus))
 const {
   reel,
   play,
@@ -142,6 +145,7 @@ const {
   motionProps,
   pickerProps,
 } = useCoachPlayback({
+  eligible: () => pointHit.value,
   video,
   duration: length,
   showFrame,
@@ -325,7 +329,17 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
           :nearby="frames.nearby?.value"
         />
       </div>
-      <div v-if="sideNames && shown && wholeCourt" class="player__sides" :style="place">
+      <CoachPointResult
+        v-if="reel.resultVisible.value && listed"
+        :match="match"
+        :rally="listed"
+        :style="place"
+      />
+      <div
+        v-if="sideNames && shown && wholeCourt && !reel.resultVisible.value"
+        class="player__sides"
+        :style="place"
+      >
         <SideNames :left="sideNames.left" :right="sideNames.right" />
       </div>
       <div v-if="$slots.corner && !motionVisible" class="player__corner">
@@ -336,7 +350,7 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
         影片載入中
       </p>
       <button
-        v-else-if="!playing && showCentrePlay"
+        v-else-if="!playing && showCentrePlay && !reel.resultVisible.value"
         type="button"
         class="player__play"
         :aria-label="ended ? '重播' : '播放'"

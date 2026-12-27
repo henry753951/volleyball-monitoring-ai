@@ -6,6 +6,20 @@ const LEAD_S = 1.35
 const FOLLOW_S = 1.1
 const AFTER_LANDING_S = 0.6
 const AFTER_CONTACT_S = 0.5
+// A deflection at the net belongs to the same shot, unlike a later defensive touch.
+export const BLOCK_WINDOW_S = 0.45
+export function isAttackBlock(
+  attack: { trackId: number | null; side: string | null },
+  block: { trackId: number | null; side: string | null },
+  gap: number,
+) {
+  return (
+    gap >= 0 &&
+    gap <= BLOCK_WINDOW_S &&
+    (attack.trackId == null || block.trackId == null || attack.trackId !== block.trackId) &&
+    (!attack.side || !block.side || attack.side !== block.side)
+  )
+}
 const MIN_LEAD_S = 0.55
 const FLOOR_M = 0.25
 type Bounds = { start: number; end: number }
@@ -43,6 +57,7 @@ function playable(frames: readonly MotionFrame[], index: number, id: number) {
 export interface HighlightFlight {
   trackId: number
   hitFrame: number
+  block?: { frame: number; trackId: number | null; seconds: number }
   flightEndFrame?: number
   flightSeconds?: number
   landed?: boolean
@@ -88,7 +103,7 @@ export function pickRallyHighlight(
     .sort((a, b) => a.frame - b.frame)
   let best: RallyHighlight | null = null
   let bestRank = -1
-  for (const hit of ordered) {
+  for (const [index, hit] of ordered.entries()) {
     const { trackId, group, frame } = hit
     if (
       trackId == null ||
@@ -107,18 +122,28 @@ export function pickRallyHighlight(
     if (seconds - timeAt(first) < MIN_LEAD_S) continue
     const fullLead = seconds - timeAt(first) >= LEAD_S
     const start = fullLead ? seconds - LEAD_S : timeAt(first + 1)
-    const next = ordered.find(t => t.frame > frame)
-    const landing = !next || next.landing ? measuredLanding(frames, frame, timeAt) : undefined
+    const adjacent = ordered[index + 1]
+    const block =
+      group === 'attack' &&
+      adjacent?.group === 'block' &&
+      !adjacent.landing &&
+      isAttackBlock(hit, adjacent, timeAt(adjacent.frame) - seconds)
+        ? { frame: adjacent.frame, trackId: adjacent.trackId, seconds: timeAt(adjacent.frame) }
+        : undefined
+    const release = block?.frame ?? frame
+    const next = ordered.find(t => t.frame > release)
+    const landing = !next || next.landing ? measuredLanding(frames, release, timeAt) : undefined
     const flightEndFrame = landing ?? (next?.landing ? undefined : next?.frame)
     const landed = landing !== undefined
     const end =
       flightEndFrame === undefined
-        ? seconds + FOLLOW_S
+        ? timeAt(release) + FOLLOW_S
         : timeAt(flightEndFrame) + (landed ? AFTER_LANDING_S : AFTER_CONTACT_S)
     if (!(start < seconds && seconds < end)) continue
     // Prefer a known outcome and an unbroken approach, then the later action.
     const rank =
       (group === 'attack' ? 4 : 0) +
+      (block ? 2 : 0) +
       (landed ? 3 : next?.group === 'receive' ? 2 : flightEndFrame !== undefined ? 1 : 0) +
       (fullLead ? 0.5 : 0)
     if (rank < bestRank) continue
@@ -128,6 +153,7 @@ export function pickRallyHighlight(
       trackId,
       seconds,
       hitFrame: frame,
+      ...(block ? { block } : {}),
       freezeAt: seconds + (timeAt(frame + 1) - seconds) * 0.25,
       bounds: { start, end },
       ...(flightEndFrame === undefined

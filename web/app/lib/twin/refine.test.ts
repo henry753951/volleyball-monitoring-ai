@@ -148,3 +148,20 @@ it('bridges only brief whole-court depth gaps with unbroken 2D identities', () =
   frames[1]!.people = []
   expect(bridge()).toBeNull()
 })
+
+it('interpolates a common depth error at a block only when the torso and corrected track agree', () => {
+  const frames = Array.from({ length: 15 }, (_, i) => sample(i - 7))
+  const p = frames[7]!.people[0]!
+  const q = frames[8]!.people[0]!
+  q.ground![1]! += 0.87
+  q.xyz!.forEach(j => (j[1]! += 0.87))
+  const hit = { frame: 8, group: 'block', trackId: 0 }
+  const start = samplePose(frames, 7, p, 7, hit)
+  const end = samplePose(frames, 8, q, 8, hit)
+  const mid = samplePose(frames, 7, p, 7.5, hit)
+  expect(mid.ground![0]).toBeCloseTo((start.ground![0]! + end.ground![0]!) / 2)
+  expect(samplePose(frames, 8, q, 7.5, hit).ground![0]).toBeCloseTo(mid.ground![0]!)
+  expect(samplePose(frames, 7, p, 7.5)).toBe(start)
+  q.uv[5]![0]! += 80
+  expect(samplePose(frames, 7, p, 7.5, hit)).toBe(start)
+})

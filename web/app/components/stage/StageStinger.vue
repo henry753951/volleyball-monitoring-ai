@@ -12,6 +12,8 @@ export interface StingerFace {
   right: { side: Side; name: string; points: number | null }
 }
 const props = defineProps<{ still?: boolean }>()
+const emit = defineEmits<{ covered: [value: boolean] }>()
+const root = useTemplateRef<HTMLDivElement>('root')
 const IN_MS = 420
 const READ_MS = 520
 const OUT_MS = 460
@@ -29,11 +31,21 @@ let running: Promise<void> | null = null
 let gone = false
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
+// Wait for the rendered door, including a late first paint on a busy GPU.
+async function doors(ms: number) {
+  await nextTick()
+  const door = root.value?.querySelector('.left')
+  const animation = door?.getAnimations?.()[0]
+  if (!animation) return wait(ms)
+  await Promise.race([animation.finished.catch(() => undefined), wait(ms + 300)])
+}
 async function run() {
   while (next && !gone) {
     face.value = next.face
     phase.value = 'in'
-    await wait(IN_MS)
+    await doors(IN_MS)
+    if (gone) break
+    emit('covered', true)
     // Whatever was asked for last wins; the doors never open on something that is over.
     while (next && !gone) {
       const now: Change = next
@@ -47,8 +59,10 @@ async function run() {
         await wait(CHECK_MS)
     }
     phase.value = 'out'
-    await wait(OUT_MS)
+    await doors(OUT_MS)
     phase.value = 'off'
+    await nextTick()
+    if (!gone && !next) emit('covered', false)
   }
   running = null
 }
@@ -67,7 +81,7 @@ defineExpose({ cover })
 </script>
 
 <template>
-  <div v-if="face && phase !== 'off'" class="stinger" :class="phase" aria-hidden="true">
+  <div ref="root" v-if="face && phase !== 'off'" class="stinger" :class="phase" aria-hidden="true">
     <div
       v-for="end in ['left', 'right'] as const"
       :key="end"

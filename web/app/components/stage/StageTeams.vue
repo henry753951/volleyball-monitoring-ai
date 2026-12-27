@@ -6,6 +6,7 @@ import type { StageScore } from '~/utils/stagePresentation'
 const props = defineProps<{
   score: StageScore
   shown: boolean
+  sourceInset?: number
   /** What the score belongs to. Only a point won while this stays the same is told. */
   about: string | null
   /** The picture says already who scored; here only the number changes and lights up. */
@@ -20,8 +21,7 @@ const root = useTemplateRef<HTMLElement>('root')
 /** The points as they stand in the corner. A new one gets there only with its number. */
 const points = reactive({ home: props.score.home.points, away: props.score.away.points })
 /**
- * The side that has just scored; its points light up for a moment. A point is told once: by the line
- * at the foot, or, where the picture says it already, by the word beside the score.
+ * A replay has a separate result strip. Only live playback flies the point into its corner.
  */
 const scored = ref<'home' | 'away' | null>(null)
 /** The new number of one team, on its way from the foot of the picture to its own line. */
@@ -32,29 +32,27 @@ const FLY_MS = 560
 const LIT_MS = 1_600
 const FOOT = { x: STAGE_WIDTH / 2, y: STAGE_HEIGHT - 110, scale: 1.7 }
 const { block } = useStageLayout()
-/** Room for the word that comes out beside the points. */
-const FLAG = 130
 useStageSize(root, () => {
   const box = root.value
   if (!box) return
   block('score', {
-    x: box.offsetLeft - (props.corner === 'right' ? FLAG : 0),
+    x: box.offsetLeft,
     y: box.offsetTop,
-    width: box.offsetWidth + FLAG,
+    width: box.offsetWidth,
     height: box.offsetHeight,
   })
 })
 watch(
-  () => [props.shown, props.corner] as const,
+  () => [props.shown, props.corner, props.sourceInset] as const,
   async ([shown]) => {
     if (!shown) return block('score', null)
     await nextTick()
     const box = root.value
     if (!box) return
     block('score', {
-      x: box.offsetLeft - (props.corner === 'right' ? FLAG : 0),
+      x: box.offsetLeft,
       y: box.offsetTop,
-      width: box.offsetWidth + FLAG,
+      width: box.offsetWidth,
       height: box.offsetHeight,
     })
   },
@@ -142,7 +140,13 @@ onBeforeUnmount(settle)
 
 <template>
   <Transition name="bug">
-    <div v-if="shown" ref="root" class="bug" :class="corner">
+    <div
+      v-if="shown"
+      ref="root"
+      class="bug"
+      :class="corner"
+      :style="sourceInset && corner !== 'right' ? { top: sourceInset + 'px' } : undefined"
+    >
       <div v-if="flying" class="fly" :class="flying.side">
         <p class="fly__who">
           <b>{{ score[flying.side].team.name }}</b
@@ -167,9 +171,6 @@ onBeforeUnmount(settle)
           >
         </template>
       </div>
-      <Transition name="flag"
-        ><b v-if="scored && plain" class="bug__flag" :class="scored">得分</b></Transition
-      >
       <p v-if="note">
         <b :class="{ live: note.live }">{{ note.kind }}</b
         >{{ note.place }}<small v-if="note.more">{{ note.more }}</small>
@@ -314,44 +315,6 @@ onBeforeUnmount(settle)
   from {
     opacity: 0;
   }
-}
-/* Out of the line of the team that scored. */
-.bug__flag {
-  position: absolute;
-  z-index: -1;
-  top: 0;
-  left: 100%;
-  height: 54px;
-  padding: 0 26px;
-  background: var(--home);
-  color: var(--home-ink, #fff);
-  font-size: 34px;
-  font-weight: 760;
-  line-height: 54px;
-  white-space: nowrap;
-}
-.bug__flag.away {
-  top: 56px;
-  background: var(--away);
-  color: var(--away-ink, #fff);
-}
-.right .bug__flag {
-  right: 100%;
-  left: auto;
-}
-.flag-enter-active {
-  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.flag-leave-active {
-  transition: transform 0.25s ease-in;
-}
-.flag-enter-from,
-.flag-leave-to {
-  transform: translateX(-100%);
-}
-.right .flag-enter-from,
-.right .flag-leave-to {
-  transform: translateX(100%);
 }
 .bug p {
   display: flex;

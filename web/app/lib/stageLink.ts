@@ -1,10 +1,17 @@
 import type { InjectionKey, Ref } from 'vue'
-import { validDistribution, type DistributionScene } from '../utils/stageDistribution'
+import {
+  validDistribution,
+  validConnections,
+  validAttackers,
+  type ConnectionsScene,
+  type AttackersScene,
+  type DistributionScene,
+} from '../utils/stageDistribution'
 import type { CoachRally } from './coachDomain'
 
 /** What the big screen shows, and how the director's window tells it. */
 
-export type StageReelKind = 'best' | 'spikes' | 'aces' | 'long'
+export type StageReelKind = 'best' | 'spikes' | 'aces' | 'faults' | 'long'
 
 /** After a single rally or a reel: the live picture, the score, the next rally, or the same again. */
 export type StageAfter = 'match' | 'score' | 'next' | 'repeat'
@@ -26,6 +33,8 @@ export type StageScene =
   | { kind: 'sets' }
   | { kind: 'teams' }
   | DistributionScene
+  | ConnectionsScene
+  | AttackersScene
   | { kind: 'flow'; setNumber: number | null }
   | { kind: 'leaders' }
   /** Where balls come down: attacks or serves, or where a team loses its points. */
@@ -263,6 +272,8 @@ const SCENE_KINDS = new Set([
   'sets',
   'teams',
   'distribution',
+  'connections',
+  'attackers',
   'flow',
   'leaders',
   'zones',
@@ -272,7 +283,7 @@ const SCENE_KINDS = new Set([
   'rally',
   'reel',
 ])
-const REEL_KINDS = new Set(['best', 'spikes', 'aces', 'long'])
+const REEL_KINDS = new Set(['best', 'spikes', 'aces', 'faults', 'long'])
 const isNumberOrNull = (value: unknown) => value === null || typeof value === 'number'
 
 export function stageChannelName(matchId: string) {
@@ -325,6 +336,8 @@ export function parseStageScene(value: unknown): StageScene | null {
     !SCENE_KINDS.has(scene.kind)
   )
     return null
+  if (scene.kind === 'connections') return validConnections(scene) ? scene : null
+  if (scene.kind === 'attackers') return validAttackers(scene) ? scene : null
   if (scene.kind === 'distribution') return validDistribution(scene) ? scene : null
   if (
     scene.kind === 'zones' &&

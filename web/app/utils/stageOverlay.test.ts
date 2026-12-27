@@ -6,6 +6,7 @@ import {
   coverRect,
   projectBoxes,
   freePlace,
+  playerTagPlace,
   overlayPlayers,
   steadyBoxes,
   trailAt,
@@ -123,4 +124,12 @@ it('projects players and the entire trail through the same pan, without adding c
       { frame: 1, x: 1152, y: 540 },
     ],
   ])
+})
+
+it('omits names detached by a crop or a tall obstruction', () => {
+  const box = { trackId: 4, x: 900, y: 421, width: 72, height: 154 }
+  expect(playerTagPlace(box, 244, [])).toMatchObject({ x: 814, y: 377 })
+  expect(playerTagPlace({ ...box, y: -20 }, 244, [])).toBeNull()
+  expect(playerTagPlace({ ...box, x: -66 }, 244, [])).toBeNull()
+  expect(playerTagPlace(box, 244, [{ x: 700, y: 48, width: 450, height: 380 }])).toBeNull()
 })

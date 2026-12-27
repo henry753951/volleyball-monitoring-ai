@@ -135,9 +135,29 @@ const SPEED_PLACES = [
   .over :deep(.ui-tabs__trigger) {
     padding-inline: 6px;
   }
-  .over section .in {
+  .over section .in,
+  .over footer > div {
     flex-wrap: wrap;
     gap: 4px;
+  }
+  .over footer > * {
+    width: 100%;
+    min-width: 0;
+  }
+  .over footer {
+    row-gap: 6px;
+  }
+}
+@media (min-width: 1001px) and (max-height: 700px) and (pointer: fine) {
+  .over :deep(label),
+  .over > section:not(.play-modes) > div,
+  .over footer > div {
+    min-height: 34px;
+  }
+  .over footer {
+    margin-top: 4px;
+    padding-top: 4px;
+    row-gap: 2px;
   }
 }
 </style>

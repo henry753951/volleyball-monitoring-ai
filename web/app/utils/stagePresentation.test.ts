@@ -131,7 +131,17 @@ describe('stage presentation', () => {
   })
 
   it('sums up a player and leaves out impossible measurements', () => {
-    const card = stagePlayer(analytics, 'p1')
+    expect(stagePlayer(analytics, 'p1', match)?.highlight).toBeNull()
+    const scored = {
+      ...match,
+      rallies: match.rallies.map(r => ({ ...r, scoring_team_id: 'home' })),
+    }
+    const marked = {
+      ...analytics,
+      action_events: analytics.action_events!.map((e, i) => ({ ...e, wins_rally: i === 0 })),
+    }
+    const card = stagePlayer(marked, 'p1', scored)
+    expect(stagePlayer(marked, 'p2', scored)?.highlight).toBeNull()
     expect(card).toMatchObject({
       total: 3,
       spikes: 2,

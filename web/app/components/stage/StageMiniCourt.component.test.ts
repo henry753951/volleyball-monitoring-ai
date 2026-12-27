@@ -2,7 +2,12 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
 import type { CoachRallyReplay } from '~/lib/coachDomain'
-import { motionDefaults, type MotionFrame } from '~/utils/motionLayers'
+import {
+  motionDefaults,
+  motionPresets,
+  stableBallSample,
+  type MotionFrame,
+} from '~/utils/motionLayers'
 import { drawBallCourt } from '~/utils/ballCourtDrawing'
 import StageMiniCourt from './StageMiniCourt.vue'
 
@@ -111,7 +116,7 @@ it('keeps one court through the hold and the flight and eases back to the origin
   const shot = { trackId: 1, hitFrame: 3, flightPortion: 0.6, progress: 0.5 }
   const drawCount = vi.mocked(drawBallCourt).mock.calls.length
   await view.setProps({ highlight: { ...shot, impact: 0.91 } })
-  expect(view.text()).toBe('')
+  expect(view.text()).toContain('扣球')
   expect(scale()).toBe(base)
   const sizes: number[] = []
   for (let i = 0; i <= 50; i++) {
@@ -138,6 +143,25 @@ it('releases the gate at the end of a short clip even if the rally track continu
   await view.setProps({ over: true })
   expect(waiting()).toBe(false)
   expect(view.find('canvas').exists()).toBe(true)
+  expect(view.text()).toBe('死球')
+  view.unmount()
+})
+
+it('keeps public ball status under the court through replay and removes it with its switch', async () => {
+  const sequence = Array.from({ length: 11 }, (_, i) => ({
+    ...sample,
+    phase: i === 5 ? 'dead' : 'serve',
+  }))
+  const view = mount(StageMiniCourt, {
+    props: { ...options(), settings: motionPresets.對外, sample: stableBallSample(sequence, 5) },
+  })
+  await vue.nextTick()
+  expect(view.text()).toBe('發球')
+  await view.setProps({ sample: { ...sample, phase: null } })
+  expect(view.text()).toBe('飛行中')
+  await view.setProps({ over: true })
+  expect(view.text()).toBe('死球')
+  await view.setProps({ settings: { ...motionPresets.對外, phase: false } })
   expect(view.text()).toBe('')
   view.unmount()
 })

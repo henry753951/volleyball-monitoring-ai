@@ -1,3 +1,4 @@
+import { pointPlays } from './pointPlay'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { stageTeams } from './stagePresentation'
 
@@ -9,8 +10,6 @@ export interface PointReason {
   /** For one line of a list. */
   short: string
 }
-type Hit = NonNullable<CoachMatchAnalytics['action_events']>[number]
-
 /** After a longer pause a rally may be missing in between; MAX_GAP_US of the server. */
 const MAX_GAP_US = 150_000_000
 
@@ -23,12 +22,7 @@ export function pointReasons(
   if (!teams) return new Map()
   const name = (id: string | null | undefined) =>
     id === teams.home.id ? teams.home.name : id === teams.away.id ? teams.away.name : null
-  const hits = new Map<string, Hit[]>()
-  for (const hit of analytics?.action_events ?? []) {
-    const list = hits.get(hit.rally_id)
-    if (list) list.push(hit)
-    else hits.set(hit.rally_id, [hit])
-  }
+  const { rallies: hits, resolve } = pointPlays(analytics)
   const start = (rally: (typeof match.rallies)[number]) =>
     Number(rally.submission.clip?.start_capture_time_us ?? Number.NaN)
   const end = (rally: (typeof match.rallies)[number]) =>
@@ -62,24 +56,24 @@ export function pointReasons(
       ? { text: `下一球由 ${team} 發球`, team }
       : { text: `下一球 ${team} 接發`, team: null }
   }
-  function ending(rallyId: string, winner: string | null) {
-    const own = hits.get(rallyId) ?? []
-    const at = own.findIndex(hit => hit.wins_rally)
-    if (at >= 0) {
-      const what = own[at]!.action_key === 'serve' ? '發球' : '殺球'
-      const touched = own.slice(at + 1).some(hit => hit.team_id && hit.team_id !== own[at]!.team_id)
+  function ending(rally: (typeof rallies)[number], winner: string | null) {
+    const { hits: own, kind, winning } = resolve(rally)
+    if (winning) {
+      const what = kind === 'ace' ? '發球' : '殺球'
+      const touched = own
+        .slice(own.indexOf(winning) + 1)
+        .some(hit => hit.team_id && hit.team_id !== rally.scoring_team_id)
       return `${winner ?? ''} ${what}後，${touched ? '對方沒接起來' : '對方沒碰到球'}`.trim()
     }
-    const last = own.findLast(hit => hit.team_id)
-    if (last?.outcome === 'lost' && last.action_key === 'serve') return '對方發球失誤'
-    if (last?.outcome === 'lost' && last.action_key === 'spike') return '對方殺球失誤'
+    if (kind === 'serve_error') return '對方發球失誤'
+    if (kind === 'spike_error') return '對方殺球失誤'
     return null
   }
 
   return new Map(
     rallies.map((rally, index) => {
       const winner = name(rally.scoring_team_id)
-      const how = ending(rally.id, winner)
+      const how = ending(rally, winner)
       const reason = (who: string, short: string): PointReason => ({ who, how, short })
       if (rally.point_by_hand)
         return [rally.id, winner ? reason('人工指定', '人工指定') : reason('人工指定', '人工指定')]

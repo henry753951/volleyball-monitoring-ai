@@ -37,6 +37,8 @@ export interface MotionOptions {
   autoOrbit?: boolean
   closeView?: boolean
   autoHighlight: boolean
+  /** Cut to the orbit at contact during a stage highlight. */
+  orbitHighlight?: boolean
   skeleton: boolean
   projection: boolean
   info: boolean
@@ -67,6 +69,7 @@ export interface MotionOptions {
 export const motionDefaults: MotionOptions = {
   view: 'video',
   autoHighlight: true,
+  orbitHighlight: true,
   skeleton: false,
   projection: false,
   info: false,
@@ -108,7 +111,7 @@ export function showsOriginalView(view: MotionOptions['view'], ready: boolean, r
 
 export const motionPresets = {
   關閉: motionDefaults,
-  對外: { ...motionDefaults, view: 'follow' },
+  對外: { ...motionDefaults, lift: true, phase: true },
   教練: { ...motionDefaults, skeleton: true, projection: true },
   技術: {
     ...motionDefaults,
@@ -116,9 +119,46 @@ export const motionPresets = {
     projection: true,
     info: true,
     everyone: true,
-    smooth: false,
   },
 } satisfies Record<string, MotionOptions>
+
+export type MotionPreset = keyof typeof motionPresets
+// Only graphics belong to a preset. Camera, zoom, smoothing and both passes
+// stay under their own controls even when the operator clears every marking.
+const presetFields = [
+  'skeleton',
+  'projection',
+  'info',
+  'everyone',
+  'masks',
+  'parts',
+  'maskNet',
+  'maskCourt',
+  'maskBall',
+  'motionBoxes',
+  'trackIds',
+  'action',
+  'confidence',
+  'body',
+  'lift',
+  'groundXY',
+  'group',
+  'phase',
+  'ballHeight',
+  'ballXYZ',
+  'joints3d',
+] as const
+export function applyMotionPreset(current: MotionOptions, name: MotionPreset): MotionOptions {
+  const next = { ...current }
+  for (const key of presetFields) next[key] = !!motionPresets[name][key]
+  return next
+}
+
+export function selectedMotionPreset(current: MotionOptions) {
+  return (Object.keys(motionPresets) as MotionPreset[]).find(name =>
+    presetFields.every(key => !!motionPresets[name][key] === !!current[key]),
+  )
+}
 export function motionSegments(o: MotionOptions, scope: MotionScope) {
   // Preserve existing whole-scene presets until the first per-mask edit.
   const whole = scope !== 'coach' && !o.individualMasks && o.masks
@@ -297,6 +337,21 @@ export interface MotionPanel {
   kind: 'group' | 'ball' | 'player'
   rows: [string, string][]
 }
+// Centre on the displayed frame. Isolated predictions are common even inside a single flight.
+export function stableBallSample(frames: readonly MotionFrame[], index: number) {
+  const current = frames[index]
+  if (!current) return undefined
+  const start = Math.max(0, index - 5),
+    end = Math.min(frames.length, index + 6)
+  const votes = new Map<string, number>()
+  for (let at = start; at < end; at++) {
+    const name = frames[at]?.phase
+    if (name && name !== 'dead') votes.set(name, (votes.get(name) ?? 0) + 1)
+  }
+  const phase = Array.from(votes).find(([, n]) => n > (end - start) / 2)?.[0] ?? null
+  return current.phase === phase ? current : { ...current, phase }
+}
+
 /** A broadcast carries only the most specific fact once. Raw observations
  * remain available in the inspector, independent of the chosen camera. */
 export function motionPanels(

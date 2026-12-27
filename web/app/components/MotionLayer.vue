@@ -7,7 +7,7 @@ import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { stablePose, type Edit } from '~/lib/twin/refine'
 import { Move, X, MoveDiagonal2 } from 'lucide-vue-next'
 import { followCrop, followEntry, frameFollow, rallyCrop } from '~/lib/twin/framing'
-import { film } from '~/lib/twin/graphics'
+import { film, releaseFrame } from '~/lib/twin/graphics'
 import { videoBall } from '~/lib/twin/tracks'
 import { useElementSize, useEventListener, usePreferredReducedMotion } from '@vueuse/core'
 import { drawMotionFigure } from '~/utils/motionFigure'
@@ -230,7 +230,7 @@ function paint() {
   const fr = m.frames[idx]
   if (!fr) return
   const time = props.video?.currentTime ?? 0
-  const at =
+  const sample =
     props.highlight?.impact !== undefined || reduced.value === 'reduce'
       ? idx
       : motionFrameTime(
@@ -240,6 +240,7 @@ function paint() {
           props.fps,
           props.cameraShot || (!props.highlight && o.view === 'follow') ? 'camera' : 'sample',
         )
+  const at = releaseFrame(sample, props.highlight)
   const ballAt = (frame: number | undefined) => videoBall(props.nearby ?? props.chunk, frame)
   const destination = (edit: Edit) =>
     props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ?? ballAt(edit.flightEndFrame)
@@ -247,7 +248,7 @@ function paint() {
     const crop = rallyCrop(
       m,
       at,
-      sampleShot(props.cameraShot, time),
+      { ...sampleShot(props.cameraShot, time), frameTime: at },
       props.scope === 'stage' || opts.value.reprise === 'orbit',
       destination(props.cameraShot),
       props.nearby ?? props.chunk,
@@ -331,6 +332,14 @@ function paint() {
         frameTime: at,
         edit,
         hit,
+        blocker: edit?.block
+          ? props.hits.find(
+              q =>
+                q.frame === edit.block?.frame &&
+                q.trackId === edit.block.trackId &&
+                q.group === 'block',
+            )
+          : undefined,
         kits: props.kits,
         color: tone,
         track: id,

@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { BOARD } from '~/lib/stageMotion'
 import type { Side } from '~/utils/stageHighlights'
 
-/** Calls a hit where it happens: a solid block that swings out of the picture, and a shock ring. */
+/** Calls a hit where it happens: a short reveal beside the contact and a shock ring. */
 defineProps<{
   what: string
   who: string | null
@@ -24,11 +25,16 @@ defineProps<{
       v-if="place"
       class="call__block"
       :class="{ flip: place.x + place.width / 2 > at.x }"
-      :style="{ left: `${place.x}px`, top: `${place.y}px`, height: `${place.height}px` }"
+      :style="{
+        left: `${place.x}px`,
+        top: `${place.y}px`,
+        width: `${place.width}px`,
+        height: `${place.height}px`,
+      }"
     >
       <strong data-copy>{{ what }}</strong
       ><span v-if="who" data-copy>{{ who }}</span
-      ><b v-if="kmh"><BitsCountUp :to="kmh" :duration="0.45" /><small>km/h</small></b>
+      ><b v-if="kmh"><BitsCountUp :to="kmh" :duration="BOARD.count" /><small>km/h</small></b>
     </div>
   </div>
 </template>
@@ -39,7 +45,6 @@ defineProps<{
   --kit-ink: #fff;
   position: absolute;
   inset: 0;
-  perspective: 1400px;
   pointer-events: none;
 }
 .call.home {
@@ -58,14 +63,14 @@ defineProps<{
   margin: -48px 0 0 -48px;
   border: 7px solid var(--kit);
   border-radius: 50%;
-  animation: ring 0.45s cubic-bezier(0.1, 0.7, 0.2, 1) both;
+  animation: ring var(--focus) both;
 }
 .call__ring.hard {
   width: 140px;
   height: 140px;
   margin: -70px 0 0 -70px;
 }
-/* The side of the block is a stack of shadows; only the block as a whole moves. */
+/* Keep the whole caption anchored as it opens toward the court. */
 .call__block {
   --edge: color-mix(in srgb, var(--kit) 52%, #000);
   position: absolute;
@@ -84,26 +89,29 @@ defineProps<{
     6px 6px 0 var(--edge),
     12px 16px 22px #0008;
   color: var(--kit-ink);
-  transform: rotateX(8deg) rotateY(-16deg);
   transform-origin: 0 100%;
-  animation: slam 0.42s cubic-bezier(0.16, 1.5, 0.4, 1) both;
+  animation: settle var(--board-in) both;
   white-space: nowrap;
 }
 .call__block.flip {
-  transform: rotateX(8deg) rotateY(16deg);
   transform-origin: 100% 100%;
-  animation-name: slam-flip;
 }
 .call__block strong {
+  flex: none;
   font-size: 50px;
   font-weight: 840;
   line-height: 1;
 }
 .call__block > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 28px;
   font-weight: 660;
 }
 .call__block b {
+  flex: none;
+  margin-left: auto;
   align-self: stretch;
   display: flex;
   align-items: baseline;
@@ -131,16 +139,10 @@ defineProps<{
     transform: scale(1.5);
   }
 }
-@keyframes slam {
+@keyframes settle {
   from {
     opacity: 0;
-    transform: translateZ(240px) rotateX(-46deg) rotateY(40deg);
-  }
-}
-@keyframes slam-flip {
-  from {
-    opacity: 0;
-    transform: translateZ(240px) rotateX(-46deg) rotateY(-40deg);
+    scale: 0.96;
   }
 }
 </style>

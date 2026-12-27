@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import { pointFocus } from '~/utils/pointPlay'
 import { replayTouches } from '~/utils/replayTouches'
 import {
   contactDetail,
+  stableBallSample,
   motionEnabled,
   showsOriginalView,
   type MotionFrame,
 } from '~/utils/motionLayers'
-import { pickRallyHighlight } from '~/utils/rallyHighlight'
+import { pickRallyHighlight, isAttackBlock } from '~/utils/rallyHighlight'
 import type { StageCloseUp, StageHit } from '~/utils/stageCloseUp'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
@@ -29,7 +31,8 @@ import {
 } from '~/utils/stageOverlay'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
 import type { Anchor } from '~/utils/stageLayout'
-import { quietPlace } from '~/utils/quietPlace'
+import { pendingCalls, stageCallLayout } from '~/utils/stageCallLayout'
+import { useStagePlaying } from '~/composables/useStagePlaying'
 import { rallyHits } from '~/utils/stageRally'
 import { stageTeams } from '~/utils/stagePresentation'
 import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN } from '~/lib/stageLink'
@@ -47,6 +50,7 @@ const props = defineProps<{
   level: number
   /** The clip itself has loaded: only then may this data use the line. */
   wanted: boolean
+  waiting?: boolean
   /** The point is over. */
   over?: boolean
   wide?: boolean
@@ -121,6 +125,12 @@ const frames = shallowRef<MotionFrame[]>([])
 watch([runId, motionActive, () => props.wanted], () => {
   frames.value = []
 })
+const focusHit = computed(() =>
+  pointFocus(
+    props.analytics,
+    props.match.rallies.find(r => r.id === props.rallyId),
+  ),
+)
 const candidate = computed(() => {
   if (!auto.value || !props.wanted || !data.manifest.value || !frames.value.length) return null
   const { reelHit, reelTrack } = props
@@ -133,9 +143,10 @@ const candidate = computed(() => {
     touch =>
       touch.seconds >= (props.clipFrom ?? 0) &&
       touch.seconds <= (props.clipTo ?? Infinity) &&
-      (reelHit === undefined ||
-        (Math.abs(touch.seconds - reelHit) < 0.08 &&
-          (reelTrack == null || touch.trackId === reelTrack))),
+      (reelHit === undefined
+        ? !!focusHit.value?.(touch)
+        : Math.abs(touch.seconds - reelHit) < 0.08 &&
+          (reelTrack == null || touch.trackId === reelTrack)),
   )
 })
 watch(candidate, value => emit('candidate', value))
@@ -181,19 +192,28 @@ const hits = computed(() => {
     new Map((props.analytics?.players ?? []).map(item => [item.roster_entry_id, item.team_id])),
   )
   const { only } = props
-  return only
-    ? all.filter(
-        hit =>
-          Math.abs(hit.at - only.at) < 0.1 || (hit.playerId && hit.playerId === only.player?.id),
+  if (!only) return all
+  return all.filter((hit, index) => {
+    if (Math.abs(hit.at - only.at) < 0.1 || (hit.playerId && hit.playerId === only.player?.id))
+      return true
+    const attack = all[index - 1]
+    return (
+      hit.label === '攔網' &&
+      attack?.label === '殺球' &&
+      Math.abs(attack.at - only.at) < 0.1 &&
+      isAttackBlock(
+        { ...attack, side: attack.teamId },
+        { ...hit, side: hit.teamId },
+        hit.at - attack.at,
       )
-    : all
+    )
+  })
 })
 /** The number of touches so far. */
 const count = ref(0)
 const current = computed(() => hits.value[count.value - 1] ?? null)
-const currentSide = computed(() =>
-  current.value?.teamId ? (current.value.teamId === teams.value?.home.id ? 'home' : 'away') : null,
-)
+const hitSide = (hit: (typeof hits.value)[number]) =>
+  hit.teamId ? (hit.teamId === teams.value?.home.id ? 'home' : 'away') : null
 const pixels = computed(() =>
   props.level >= STAGE_LEVEL.smallCanvas
     ? { width: 1280, height: 720 }
@@ -235,16 +255,9 @@ function spotlight(since: number) {
   if (since < -BEFORE_S || since > AFTER_S) return 0
   return Math.min(1, (since + BEFORE_S) / FADE_S, (AFTER_S - since) / FADE_S)
 }
-const CALL_MS = 950
-const CALL_WITH_SPEED_MS = 2_200
-const SPEED_ROOM = 210
-const CALL_SIZE = { base: 150, height: 74 }
-/** About what a name takes beside the word; Chinese letters are twice as wide. */
-const textRoom = (text: string) =>
-  14 + [...text].reduce((sum, letter) => sum + (letter > '\u2e80' ? 28 : 16), 0)
+const CALL_MS = 1350
+const CALL_WITH_SPEED_MS = 2200
 const AHEAD_FRAMES = 40
-/** Free of the score, the names at the foot and the edges. */
-const ROOM = { x: 48, y: 200, width: STAGE_WIDTH - 96, height: STAGE_HEIGHT - 340 }
 function picture() {
   const { video } = props
   return coverRect(video?.videoWidth ?? 0, video?.videoHeight ?? 0)
@@ -252,7 +265,7 @@ function picture() {
 const SPEED_MS = 3_200
 type Call = InstanceType<typeof StageCall>['$props'] & { id: number }
 type Speed = InstanceType<typeof StageSpeed>['$props'] & { id: number }
-const call = shallowRef<Call | null>(null)
+const calls = shallowRef<Call[]>([])
 const speed = shallowRef<Speed | null>(null)
 // Only the second pass owns a shot. During the first pass the compositor
 // paints source-space graphics through the exact camera used for the film.
@@ -263,69 +276,79 @@ const following = computed(() => firstView.value === 'follow' && ready.value && 
 const virtual = computed(
   () => !following.value && !showsOriginalView(firstView.value, ready.value, false),
 )
-const showCalls = computed(() => !props.over && !props.highlight && props.layers.on)
+const showCalls = useStagePlaying(() => !props.highlight && props.layers.on && !props.waiting)
 const showMini = computed(() => showCourt.value && !(ready.value && firstView.value === 'window'))
 const virtualHit = shallowRef<(typeof hits.value)[number] | null>(null)
-useStageGate().busy(() => (call.value !== null || speed.value !== null) && showCalls.value)
+useStageGate().busy(() => (calls.value.length > 0 || speed.value !== null) && showCalls.value)
 let called = 0
-let callTimer: ReturnType<typeof setTimeout> | undefined
+const timers = new Set<ReturnType<typeof setTimeout>>()
 let speedTimer: ReturnType<typeof setTimeout> | undefined
 const stage = useStageLayout()
+const callAreas = () => calls.value.flatMap(call => (call.place ? [call.place] : []))
+function resetCalls() {
+  for (const timer of timers) clearTimeout(timer)
+  timers.clear()
+  clearTimeout(speedTimer)
+  if (calls.value.length) calls.value = []
+  speed.value = null
+}
 function announce(
   hit: (typeof hits.value)[number],
+  id: number,
   frame: number,
   at: { x: number; y: number },
-  side: 'home' | 'away' | null,
-  who: string | null,
   rect: ReturnType<typeof picture>,
 ) {
   if (!BIG.has(hit.label)) return
-  clearTimeout(callTimer)
-  clearTimeout(speedTimer)
-  speed.value = null
+  const side = hitSide(hit)
+  const name =
+    props.layers.names && hit.name ? [hit.jersey, hit.name].filter(Boolean).join(' ') : null
+  const who = name ?? (side && teams.value ? teams.value[side].name : null)
   const serve = hit.label === '發球'
   const kmh = props.layers.speed ? hit.kmh : null
-  const width = CALL_SIZE.base + (who ? textRoom(who) : 0) + (kmh && !serve ? SPEED_ROOM : 0)
-  // The way the ball is about to take is known: nothing may stand in it.
   const path = trailAt(chunks, frame + AHEAD_FRAMES, rect).flat()
-  // A serve with a speed is told by its large figure; then only the hit itself is marked.
-  const place =
+  const paired = [hits.value[id - 2], hits.value[id]].some(
+    other => other && BIG.has(other.label) && Math.abs(other.at - hit.at) < CALL_MS / 1000,
+  )
+  const wing = paired && side ? ((side === 'away') === leftIsAway.value ? 'left' : 'right') : null
+  const layout =
     kmh && serve
-      ? null
-      : quietPlace(
-          { width, height: CALL_SIZE.height },
+      ? { place: null, who: null, kmh: null }
+      : stageCallLayout({
           at,
-          [...boxes.values()],
+          who,
+          kmh,
+          number: props.layers.names ? hit.jersey : null,
+          wing,
           path,
-          ROOM,
-          stage.taken(),
-        )
-  call.value = {
-    id: count.value,
-    what: hit.label,
-    who,
-    side,
-    at,
-    place,
-    hard: !serve,
-    kmh: serve ? null : kmh,
-  }
-  callTimer = setTimeout(() => (call.value = null), kmh && !serve ? CALL_WITH_SPEED_MS : CALL_MS)
+          players: [...boxes.values()],
+          blocked: [...stage.taken(), ...callAreas()],
+        })
+  // Each caption owns its own lifetime. An incoming block must not cancel the attack.
+  const entry: Call = { id, what: hit.label, side, at, hard: !serve, ...layout }
+  calls.value = [...calls.value, entry]
+  const timer = setTimeout(
+    () => {
+      calls.value = calls.value.filter(item => item !== entry)
+      timers.delete(timer)
+    },
+    layout.kmh ? CALL_WITH_SPEED_MS : CALL_MS,
+  )
+  timers.add(timer)
   if (!kmh || !serve) return
-  speed.value = {
-    what: hit.label,
-    id: count.value,
-    kmh,
-    who,
-    side,
-    right: at.x > STAGE_WIDTH / 2,
-  }
+  clearTimeout(speedTimer)
+  speed.value = { what: hit.label, id, kmh, who, side, right: at.x > STAGE_WIDTH / 2 }
   speedTimer = setTimeout(() => (speed.value = null), SPEED_MS)
 }
-onBeforeUnmount(() => {
-  clearTimeout(callTimer)
-  clearTimeout(speedTimer)
-})
+onBeforeUnmount(resetCalls)
+watch(
+  showCalls,
+  visible => {
+    if (!visible) resetCalls()
+    else draw()
+  },
+  { flush: 'post' },
+)
 function clear(context: CanvasRenderingContext2D) {
   if (!drawn) return
   drawn = false
@@ -343,7 +366,7 @@ function draw() {
   if (touches < count.value) {
     // Moved back: the hits are called again.
     called = 0
-    call.value = speed.value = null
+    resetCalls()
   }
   if (touches !== count.value) count.value = touches
   const context = canvas.value?.getContext('2d')
@@ -358,7 +381,7 @@ function draw() {
     const hit = current.value
     virtualHit.value = showCalls.value && hit && clock.at - hit.at < LABEL_S ? hit : null
     called = count.value
-    call.value = speed.value = null
+    resetCalls()
     return
   }
   virtualHit.value = null
@@ -395,7 +418,8 @@ function paintSource(
 ) {
   const { width, height } = context.canvas
   context.setTransform(width / STAGE_WIDTH, 0, 0, height / STAGE_HEIGHT, 0, 0)
-  const taken: Parameters<typeof drawTag>[4] = stage.taken()
+  const trail = trailAt(chunks, frame, rect)
+  const taken: Parameters<typeof drawTag>[4] = [...stage.taken(), ...callAreas()]
   if (showLines.value)
     drawFoundCourt(
       context,
@@ -435,6 +459,8 @@ function paintSource(
         if (!box || !player) continue
         context.globalAlpha = strength
         drawBox(context, box, props.colors[player.side])
+        // The event plate owns the name. A neighbouring touch must not duplicate it.
+        if (BIG.has(hit.label) || hit !== current.value || calls.value.length) continue
         const shown = props.layers.names
           ? { ...player, jersey: player.jersey ?? hit.jersey, name: player.name ?? hit.name }
           : { ...player, jersey: null, name: null }
@@ -443,7 +469,14 @@ function paintSource(
           box,
           shown,
           props.colors[player.side],
-          taken,
+          [
+            ...taken,
+            ...(showTrail.value
+              ? trail
+                  .flat()
+                  .map(point => ({ x: point.x - 16, y: point.y - 16, width: 32, height: 32 }))
+              : []),
+          ],
           // The big ones are called beside the ball.
           contactDetail(
             frames.value,
@@ -451,35 +484,37 @@ function paintSource(
             box.trackId,
             motionSettings.value,
             hit.label,
-            BIG.has(hit.label),
+            false,
           ),
         )
       }
     context.globalAlpha = 1
   }
-  const trail = trailAt(chunks, frame, rect)
   if (showTrail.value) drawTrail(context, trail, frame)
+  const spotOf = (hit: (typeof hits.value)[number]) =>
+    hit.ball
+      ? { x: rect.x + hit.ball.x * rect.width, y: rect.y + hit.ball.y * rect.height }
+      : trail.at(-1)?.at(-1)
+  if (showCalls.value && !props.over) {
+    for (const item of pendingCalls(hits.value, called, count.value, clock.at)) {
+      const spot = spotOf(item.hit)
+      if (!spot) continue
+      called = item.id
+      announce(item.hit, item.id, frame, spot, rect)
+    }
+    if (current.value && clock.at - current.value.at >= CALL_WITHIN_S) called = count.value
+  }
   const hit = showCalls.value ? current.value : null
   if (hit) {
-    const ball = trail.at(-1)?.at(-1)
     const age = clock.at - hit.at
-    const spot = hit.ball
-      ? {
-          x: rect.x + hit.ball.x * rect.width,
-          y: rect.y + hit.ball.y * rect.height,
-        }
-      : ball
-    const side = currentSide.value
+    const spot = spotOf(hit)
+    const side = hitSide(hit)
     const name =
       props.layers.names && hit.name ? [hit.jersey, hit.name].filter(Boolean).join(' ') : null
     const who = name ?? (side && teams.value ? teams.value[side].name : null)
-    if (spot && called !== count.value && age < CALL_WITHIN_S) {
-      called = count.value
-      announce(hit, frame, spot, side, who, rect)
-    }
     // Nobody was recognized as the hitter: then the word stands beside the ball itself.
     const marked = hit.trackId !== null && boxes.has(hit.trackId) && showSpotlight.value
-    if (spot && age < LABEL_S && !BIG.has(hit.label) && !marked) {
+    if (spot && age < LABEL_S && !BIG.has(hit.label) && !marked && !calls.value.length) {
       const strength = Math.min(1, (LABEL_S - age) / 0.25)
       drawHitLabel(context, spot, hit.label, who, side ? props.colors[side] : '#98a2ae', strength)
     }
@@ -501,6 +536,8 @@ function follow(video: HTMLVideoElement | null) {
     draw()
   }
   const seeked = () => {
+    resetCalls()
+    called = 0
     clock.at = video.currentTime
     refresh()
   }
@@ -542,7 +579,7 @@ function follow(video: HTMLVideoElement | null) {
 watch(() => props.video, follow, { immediate: true, flush: 'post' })
 watch(hidden, value => {
   if (value) {
-    call.value = speed.value = null
+    resetCalls()
     return
   }
   // The browser may throttle presentation callbacks for a covered video.
@@ -602,7 +639,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     scope="stage"
     :paint-follow="paintFollow"
     :ball-on-court="showMini && miniReady"
-    :announcing="!!((call || virtualHit) && showCalls)"
+    :announcing="!!((calls.length || virtualHit) && showCalls)"
     :run-id="runId"
     :video="video"
     :frame="motionFrame"
@@ -639,9 +676,9 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         <div class="virtual-hit">{{ virtualHit.label }}</div>
       </StagePlace>
     </Transition>
-    <Transition name="call"
-      ><StageCall v-if="call && layers.on && showCalls" v-bind="call" :key="call.id"
-    /></Transition>
+    <TransitionGroup name="call">
+      <StageCall v-for="call in showCalls ? calls : []" v-bind="call" :key="call.id" />
+    </TransitionGroup>
     <Transition name="call"
       ><StagePlace
         v-if="speed && layers.on && showCalls"
@@ -656,7 +693,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         ><StageMiniCourt
           :replay="replay"
           :highlight="highlight"
-          :sample="frames[motionFrame]"
+          :sample="stableBallSample(frames, motionFrame)"
           :over="over"
           :settings="motionSettings"
           :show-ball="layers.ball"
@@ -688,22 +725,16 @@ const animated = computed(() => !import.meta.client || !prefersStill())
 .overlay.animated {
   transition: opacity var(--layer);
 }
+/* StagePlace owns the transform. Its initial measured position may be a full
+   screen from (0, 0), which must never become a transition's starting point. */
 .model-enter-active,
-.model-leave-active {
-  transition:
-    opacity 0.3s ease-out,
-    transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.model-enter-from,
-.model-leave-to {
-  opacity: 0;
-}
+.model-leave-active,
 .call-enter-active,
 .call-leave-active {
-  transition:
-    opacity 0.18s linear,
-    transform 0.22s ease-in;
+  transition: opacity var(--layer);
 }
+.model-enter-from,
+.model-leave-to,
 .call-enter-from,
 .call-leave-to {
   opacity: 0;

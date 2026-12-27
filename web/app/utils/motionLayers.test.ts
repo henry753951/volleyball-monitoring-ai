@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   contactDetail,
+  applyMotionPreset,
+  selectedMotionPreset,
   motionDefaults,
   motionEnabled,
   motionPresets,
@@ -216,4 +218,45 @@ it('keeps one detail at the hit and never borrows another player’s jump', () =
   expect(contactDetail(frames, 0, 4, opts, '殺球', true)).toBeUndefined()
   expect(contactDetail(frames, 0, 9, opts, '舉球', false)).toBe('舉球 · 離地 34 cm')
   expect(contactDetail([], 0, 9, opts, '舉球', false)).toBe('舉球')
+})
+
+it('only replaces overlays, preserving playback, angle and zoom in every camera mode', () => {
+  for (const view of ['video', 'follow', 'figure', 'window', 'split'] as const) {
+    const playback = {
+      view,
+      autoHighlight: false,
+      autoOrbit: false,
+      orbitHighlight: false,
+      closeView: true,
+      reprise: 'slow' as const,
+      smooth: false,
+      angle: 134,
+      zoom: true,
+      rate: 0.25,
+    }
+    const original = {
+      ...motionDefaults,
+      ...playback,
+      maskNet: true,
+      groundXY: true,
+      maskBall: true,
+      parts: true,
+      masks: true,
+      info: true,
+    }
+    for (const name of ['關閉', '對外', '教練', '技術'] as const) {
+      const result = applyMotionPreset(original, name)
+      expect(result).toMatchObject({
+        ...playback,
+        maskNet: false,
+        maskBall: false,
+        masks: false,
+        parts: false,
+        groundXY: false,
+      })
+      expect(selectedMotionPreset(result)).toBe(name)
+      expect(original.masks).toBe(true)
+      if (name === '關閉') expect(motionEnabled({ ...result, view: 'video' })).toBe(false)
+    }
+  }
 })

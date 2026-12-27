@@ -29,15 +29,14 @@ export function directorHighlight(
   autoHighlight: boolean,
   analysis: string | undefined,
   saving: boolean,
+  orbit = true,
 ) {
   if (scene.kind !== 'rally' && scene.kind !== 'reel') return null
-  if (!layers) return { label: '關閉', note: 'AI 圖層已關閉，目前只播原片。' }
-  if (!autoHighlight) return { label: '關閉', note: '只播第一次，不加播擊球特寫。' }
-  if (saving) return { label: '略過', note: '目前省流量，暫停自動精華。' }
-  if (scene.kind === 'reel')
-    return { label: '自動精華', note: '集錦逐球判斷，每段先播完整片段，再視資料加播擊球特寫。' }
-  if (analysis === 'failed') return { label: '無分析', note: '這球分析失敗，無法自動加播特寫。' }
-  if (analysis !== 'completed')
-    return { label: '待分析', note: '這球還沒有分析結果，播出時再判斷。' }
-  return { label: '自動精華', note: '這球已分析，播出時再確認有沒有適合的擊球。' }
+  if (!layers || !autoHighlight) return { label: '關閉', note: '' }
+  if (saving) return { label: '略過', note: '省流量模式 · 僅播第一遍' }
+  if (scene.kind === 'rally') {
+    if (analysis === 'failed') return { label: '無分析', note: '此球分析失敗' }
+    if (analysis !== 'completed') return { label: '待分析', note: '此球分析中' }
+  }
+  return { label: orbit ? '放大＋3D' : '放大', note: '' }
 }

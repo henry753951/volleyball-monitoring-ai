@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest'
 import * as T from 'three'
 import { solveLens, sensor, fromFilm, register, orbitFrame, guardOrbit } from './lens'
-import { shot } from './graphics'
+import { releaseFrame, shot } from './graphics'
 
 const aspect = 16 / 9
 const source = new T.PerspectiveCamera(34, aspect, 0.1, 150)
@@ -165,4 +165,36 @@ it('keeps the hand and ball inside the orbit by panning only, and never offsets 
   }
   for (const index of [0, 5])
     expect(camera.projectionMatrix.elements[index]).toBe(start.elements[index])
+})
+
+it('stays virtual over a two-frame block, glides out only after the change of direction and never rewinds the contact', () => {
+  const edit = {
+    hitFrame: 572,
+    trackId: 9,
+    block: { frame: 574, trackId: 7, seconds: 574 / 60 },
+    flightEndFrame: 612,
+    flightPortion: 0.55,
+    progress: 0.5,
+  }
+  const at = (t: number) =>
+    shot({ ...edit, frameTime: t, progress: 0.5 + (0.5 * (t - 572)) / 72 }, Math.round(t))
+  expect(releaseFrame(572.25, edit)).toBe(572)
+  expect(releaseFrame(572.25, { ...edit, block: undefined })).toBe(572.25)
+  expect(releaseFrame(572.99999, edit)).toBeCloseTo(572.99999, 7)
+  expect(releaseFrame(573.25, edit)).toBe(573.25)
+  expect(at(572)).toMatchObject({ orbit: 1, blend: 1, transfer: 0 })
+  expect(at(573).transfer).toBeCloseTo(0.5)
+  expect(at(574)).toMatchObject({ orbit: 1, blend: 1, transfer: 1, flight: 0 })
+  expect(at(575).orbit).toBeLessThan(1)
+  expect(at(575).orbit).toBeGreaterThan(0.95)
+  expect(at(612)).toMatchObject({ orbit: 0, blend: 0, flight: 1 })
+  expect(at(644)).toMatchObject({ orbit: 0, blend: 0, pullout: 1 })
+  let prior = 572
+  for (let i = 0; i <= 20; i++) {
+    const v = releaseFrame(572.25 + (1.75 * i) / 20, edit)
+    expect(v).toBeGreaterThanOrEqual(prior)
+    expect(v - prior).toBeLessThan(0.17)
+    prior = v
+  }
+  expect(prior).toBe(574)
 })

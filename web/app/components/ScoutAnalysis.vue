@@ -45,29 +45,35 @@ const advanced = ref(false)
 const more = [
   'occurrence',
   'lineup',
-  'receiverId',
   'receiveType',
   'targetId',
-  'attackerId',
   'attackPosition',
   'attackType',
   'landing',
   'result',
   'ruleVersion',
 ] as const
-const quick = ['rotation', 'quality', 'organization', 'setterId'] as const
+const roles = ['receiverId', 'setterId', 'attackerId'] as const
+const quick = [...roles, 'rotation', 'quality', 'organization'] as const
+const roleLabel = { receiverId: '接發者', setterId: '舉球者', attackerId: '攻擊者' }
 type Field = (typeof more)[number] | (typeof quick)[number]
 const allFields = [...quick, ...more]
 for (const k of ['receiverId', 'setterId', 'targetId', 'attackerId'] as const) {
   const id = query[k]
   if (typeof id === 'string' && roster.value.players.get(id)?.team_id === team.value) {
     filters.value[k] = id
-    if (k !== 'setterId') advanced.value = true
   }
 }
+const roleStages = {
+  receiverId: 'hasReception',
+  setterId: 'hasSet',
+  targetId: 'hasSet',
+  attackerId: 'hasAttack',
+} as const
 function options(k: Field) {
   const opts = new Map<string, string>()
   for (const row of teamRows.value) {
+    if (k in roleStages && row[roleStages[k as keyof typeof roleStages]] !== true) continue
     const v = row[k]
     if (k === 'lineup')
       opts.set(JSON.stringify(v), row.lineup.some(Boolean) ? scoutLineup(row, player) : '未知')
@@ -85,6 +91,19 @@ function options(k: Field) {
   return [...opts.entries()].sort((a, b) => a[1].localeCompare(b[1], 'zh', { numeric: true }))
 }
 const possible = computed(() => new Map(allFields.map(k => [k, options(k)])))
+function choose(k: (typeof roles)[number], id: string) {
+  if (filters.value[k] === id) delete filters.value[k]
+  else filters.value[k] = id
+}
+const frequent = computed(() =>
+  quick.filter(
+    k =>
+      k.endsWith('Id') ||
+      filters.value[k] !== undefined ||
+      (possible.value.get(k)?.length ?? 0) > 1,
+  ),
+)
+const extra = computed(() => allFields.filter(k => !frequent.value.some(v => v === k)))
 function apply(k: Field, e: Event) {
   const v = (e.target as HTMLSelectElement).value
   if (!v) delete filters.value[k]
@@ -102,6 +121,11 @@ watch(team, reset)
 const matches = computed(() =>
   filterScouting(teamRows.value, {
     ...filters.value,
+    ...(filters.value.receiverId !== undefined ? { hasReception: true } : {}),
+    ...(filters.value.setterId !== undefined || filters.value.targetId !== undefined
+      ? { hasSet: true }
+      : {}),
+    ...(filters.value.attackerId !== undefined ? { hasAttack: true } : {}),
     ...(set.value ? { setNumber: Number(set.value) } : {}),
   }).filter(r => !verified.value || confirmedPass(r)),
 )
@@ -118,7 +142,7 @@ const nextRow = computed(
 const notice = ref('')
 function inspect(title: string, items: ScoutRow[]) {
   subset.value = { title, ids: new Set(items.map(r => r.rallyId)) }
-  void nextTick(() => list.value?.scrollIntoView({ block: 'start' }))
+  void nextTick(() => list.value?.scrollIntoView?.({ block: 'start' }))
 }
 watch(
   [team, set, filters, verified],
@@ -152,11 +176,28 @@ const setOptions = computed(() =>
 )
 </script>
 <template>
-  <section class="scout" aria-label="接發分配">
-    <div class="bar">
-      <UiTabs v-model="team" :options="choices" as="filter" aria-label="接發隊" />
-      <button type="button" class="toggle" :disabled="loading || busy" @click="refresh()">
-        <RotateCcw :size="15" /> 更新
+  <section
+    class="scout"
+    aria-label="接發進攻"
+    :style="{ '--scout-kit': team === match.teams[0]?.id ? 'var(--home)' : 'var(--away)' }"
+  >
+    <div class="bar scope">
+      <slot />
+      <div class="teams">
+        <UiTabs v-model="team" :options="choices" as="filter" aria-label="接發隊" />
+        <select v-model="set" aria-label="局次">
+          <option value="">全場</option>
+          <option v-for="n in setOptions" :key="n" :value="String(n)">第 {{ n }} 局</option>
+        </select>
+      </div>
+      <button
+        type="button"
+        class="toggle refresh"
+        aria-label="更新情蒐紀錄"
+        :disabled="loading || busy"
+        @click="refresh()"
+      >
+        <RotateCcw :size="16" />
       </button>
     </div>
     <UiState
@@ -168,15 +209,35 @@ const setOptions = computed(() =>
     />
     <UiSkeleton v-else-if="loading" :count="4" row="62px" />
     <template v-else>
-      <div class="filters">
-        <label
-          >局次<select v-model="set">
-            <option value="">全場</option>
-            <option v-for="n in setOptions" :key="n" :value="String(n)">第 {{ n }} 局</option>
-          </select></label
+      <div class="filters" :class="{ compact: frequent.length === 3 }">
+        <label v-for="k in frequent" :key="k">
+          <select
+            :aria-label="scoutLabels[k]"
+            :class="{ selected: filters[k] !== undefined }"
+            :value="filters[k] === undefined ? '' : JSON.stringify(filters[k])"
+            @change="apply(k, $event)"
+          >
+            <option value="">
+              {{ k in roleLabel ? roleLabel[k as keyof typeof roleLabel] : scoutLabels[k] }}
+            </option>
+            <option v-for="[id, label] in possible.get(k)" :key="id" :value="id">
+              {{ id === 'null' ? scoutLabels[k] + '未知' : label }}
+            </option>
+          </select>
+        </label>
+        <button
+          type="button"
+          class="toggle advanced"
+          :aria-label="advanced ? '收起條件' : '更多條件'"
+          :aria-expanded="advanced"
+          @click="advanced = !advanced"
         >
-        <label v-for="k in advanced ? [...quick, ...more] : quick" :key="k"
-          >{{ scoutLabels[k] }}
+          <ListFilter :size="18" /><span>{{ advanced ? '收起' : '更多條件' }}</span>
+        </button>
+      </div>
+      <div v-if="advanced" class="extra">
+        <label v-for="k in extra" :key="k">
+          {{ scoutLabels[k] }}
           <select
             :aria-label="scoutLabels[k]"
             :value="filters[k] === undefined ? '' : JSON.stringify(filters[k])"
@@ -188,28 +249,16 @@ const setOptions = computed(() =>
             </option>
           </select>
         </label>
-        <button
-          type="button"
-          class="toggle"
-          :aria-expanded="advanced"
-          @click="advanced = !advanced"
+        <label class="verified"
+          ><input type="checkbox" v-model="verified" />只看人工確認傳球雙方</label
         >
-          <ListFilter :size="16" />{{ advanced ? '收起條件' : '更多條件' }}
-        </button>
       </div>
-      <div class="bar source">
-        <span
-          >{{ matches.length }} 球 ·
-          {{ verified ? '已確認舉球者與對象' : '含系統推測，未知另列' }}</span
-        >
-        <label><input type="checkbox" v-model="verified" />只看人工確認傳球雙方</label>
-        <button v-if="active" type="button" class="toggle" @click="reset">
-          清除 {{ active }} 個條件
+      <div v-if="active" class="chips">
+        <button v-if="verified" type="button" class="toggle" @click="verified = false">
+          人工確認傳球 ×
         </button>
-      </div>
-      <div v-if="!advanced && more.some(k => filters[k] !== undefined)" class="chips">
-        <template v-for="k in more" :key="k"
-          ><button
+        <template v-for="k in allFields" :key="k">
+          <button
             v-if="filters[k] !== undefined"
             type="button"
             class="toggle"
@@ -220,8 +269,9 @@ const setOptions = computed(() =>
               possible.get(k)?.find(item => item[0] === JSON.stringify(filters[k]))?.[1] ?? '未知'
             }}
             ×
-          </button></template
-        >
+          </button>
+        </template>
+        <button type="button" class="toggle" @click="reset">清除篩選</button>
       </div>
       <p v-if="notice" role="status">{{ notice }}</p>
       <p v-if="team === 'unknown'">無法確認由哪一隊接發。請逐球指定接發隊，存好後會移到該隊。</p>
@@ -229,20 +279,20 @@ const setOptions = computed(() =>
         v-else-if="matches.length"
         :rows="matches"
         :player="player"
+        :filters="filters"
+        @choose="choose"
         @inspect="inspect"
       />
       <p v-else>目前條件沒有符合的回合。</p>
       <header ref="list" class="bar">
-        <h3>{{ subset?.title ?? '逐球紀錄' }} · {{ shown.length }} 球</h3>
-        <button v-if="subset" type="button" class="toggle" @click="subset = null">
-          回到全部符合條件的球
-        </button>
+        <h3>{{ subset?.title ?? '逐球回看' }} · {{ shown.length }} 球</h3>
+        <button v-if="subset" type="button" class="toggle" @click="subset = null">顯示全部</button>
       </header>
       <p v-if="subset && !shown.length">這組回合已更新，請回到分配表重新選取。</p>
       <div v-if="shown.length" class="log">
         <div class="record headings">
-          <span>回合 · 片內時間</span><span>輪次 · 接發</span><span>實際舉球 → 對象</span
-          ><span>實際攻擊 · 結果</span><span>傳球資料</span>
+          <span>回合</span><span>接發</span><span>實際舉球 → 對象</span><span>實際攻擊 · 結果</span
+          ><span>傳球資料</span>
         </div>
         <button v-for="r in shown" :key="r.rallyId" type="button" class="record" @click="open(r)">
           <span
@@ -251,11 +301,9 @@ const setOptions = computed(() =>
             }}</small></span
           >
           <span
-            >{{ r.rotation || '輪次未知'
-            }}<small>{{
-              r.hasReception === false
-                ? '未接發'
-                : player(r.receiverId) + ' · ' + (r.quality || '品質未知')
+            >{{ r.hasReception === false ? '未接發' : '接發 ' + player(r.receiverId) }}
+            <small v-if="r.rotation || r.quality">{{
+              [r.rotation, r.quality].filter(Boolean).join(' · ')
             }}</small></span
           >
           <span
@@ -265,16 +313,18 @@ const setOptions = computed(() =>
                 : r.hasSet === null
                   ? '舉球未判定'
                   : player(r.setterId) + ' → ' + player(r.targetId)
-            }}<small>{{ r.hasSet ? organizationName(r.organization) : '—' }}</small></span
+            }}<small>{{
+              r.hasSet && r.organization ? organizationName(r.organization) : ''
+            }}</small></span
           >
           <span
             >{{
               r.hasAttack === false
                 ? '未形成攻擊'
                 : r.hasAttack
-                  ? player(r.attackerId)
+                  ? '攻擊 ' + player(r.attackerId)
                   : '攻擊未判定'
-            }}<small>{{ r.result || '—' }}</small></span
+            }}<small v-if="r.result">{{ r.result }}</small></span
           >
           <span>{{
             confirmedPass(r)
@@ -309,11 +359,11 @@ const setOptions = computed(() =>
 <style scoped>
 .scout {
   font-size: var(--text-sm);
-  padding-top: 12px;
+  min-width: 0;
 }
 .bar,
 .chips,
-.source label,
+.verified,
 .toggle {
   display: flex;
   align-items: center;
@@ -340,28 +390,110 @@ select {
   justify-content: center;
   gap: 6px;
 }
-.filters {
+.scope {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(134px, 100%), 1fr));
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px;
-  align-items: end;
-  padding: 16px 0 6px;
 }
-.filters label {
+.teams {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.teams select {
+  flex: none;
+  min-width: 88px;
+}
+.refresh {
+  min-width: var(--tap);
+  min-height: var(--tap);
+}
+.filters,
+.extra {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr));
+  gap: 8px;
+  align-items: end;
+  margin: 12px 0;
+}
+.filters label,
+.extra label:not(.verified) {
   display: grid;
   gap: 6px;
   color: var(--text-2);
   min-width: 0;
 }
-.source {
-  min-height: 46px;
-  color: var(--text-2);
-  margin: 4px 0 12px;
+select {
+  width: 100%;
+  min-height: var(--tap);
+  padding: 6px 8px;
+  text-overflow: ellipsis;
 }
-.source label {
-  gap: 5px;
+.teams select {
+  width: auto;
+}
+.selected {
+  border-color: var(--text-2);
+}
+.advanced {
+  min-height: var(--tap);
+  white-space: nowrap;
+}
+.extra {
+  padding: 14px;
+  background: var(--surface);
+  border-radius: var(--r3);
+  grid-template-columns: repeat(auto-fit, minmax(min(152px, 100%), 1fr));
+}
+.verified {
+  grid-column: 1/-1;
   cursor: pointer;
-  min-height: 36px;
+  min-height: var(--tap);
+}
+.chips {
+  margin: 0 0 10px;
+  gap: 6px;
+}
+.chips button {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .scope {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .teams {
+    grid-column: 1/-1;
+    grid-row: 2;
+    justify-content: space-between;
+  }
+  .filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .filters .advanced {
+    grid-column: 1/-1;
+    min-height: 40px;
+  }
+  .filters.compact {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) var(--tap);
+  }
+  .filters.compact .advanced {
+    grid-column: auto;
+    min-height: var(--tap);
+  }
+  .filters.compact .advanced span {
+    display: none;
+  }
+  .extra {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 10px;
+  }
+  select {
+    padding-inline: 5px;
+  }
 }
 header.bar {
   margin-top: 20px;

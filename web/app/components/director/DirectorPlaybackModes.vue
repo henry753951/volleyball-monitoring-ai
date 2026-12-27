@@ -51,15 +51,25 @@ function highlight(enabled: boolean) {
           {{ rate }}×
         </button>
       </div>
+      <label v-if="on && opts.autoHighlight" class="mode-title">
+        <span>擊球時切換 3D 環繞</span>
+        <UiSwitch
+          :model-value="opts.orbitHighlight !== false"
+          aria-label="擊球時切換 3D 環繞"
+          @update:model-value="opts.orbitHighlight = $event"
+        />
+      </label>
     </div>
-    <div class="mode-note">
-      <p v-if="note">{{ note }}</p>
-      <p v-else>單球和集錦有合適的擊球才會加播特寫，接著才執行「播完後」的設定。</p>
-      <p>
-        擊球時手腕、球和場線對得上，且播出裝置支援時，才會有 3D
-        環繞。否則用原片跟拍，資料不足就略過。
-      </p>
+    <div class="sequence" aria-label="播放順序" aria-live="polite">
+      <span>{{ first.label }}</span>
+      <template v-if="on && opts.autoHighlight">
+        <span aria-hidden="true">→</span><span>放大 {{ opts.rate }}×</span>
+        <template v-if="opts.orbitHighlight !== false"
+          ><span aria-hidden="true">→</span><span>3D 環繞</span></template
+        >
+      </template>
     </div>
+    <p v-if="note" role="status">{{ note }}</p>
   </section>
 </template>
 
@@ -103,14 +113,21 @@ function highlight(enabled: boolean) {
   background: var(--fill);
   font-weight: var(--weight-strong);
 }
-.mode-note {
+.sequence,
+.modes p {
   grid-column: 1 / -1;
-}
-.mode-note p {
   margin: 0;
 }
-.mode-note p + p {
-  margin-top: 3px;
+.sequence {
+  display: flex;
+  gap: var(--s2);
+  align-items: center;
+  flex-wrap: wrap;
+  background: var(--surface);
+  border-radius: var(--r2);
+  padding: 10px 12px;
+}
+.sequence [aria-hidden] {
   color: var(--text-2);
 }
 @media (pointer: coarse) {

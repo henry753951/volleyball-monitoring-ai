@@ -1,20 +1,38 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { scoutingDistribution, scoutingPaths, type ScoutRow } from '~/utils/scouting'
+import {
+  scoutingDistribution,
+  scoutingPaths,
+  type ScoutFilter,
+  type ScoutRow,
+} from '~/utils/scouting'
 import { fraction, organizationName } from '~/utils/scoutDisplay'
-const props = defineProps<{ rows: ScoutRow[]; player: (id: string | null) => string }>()
-const emit = defineEmits<{ inspect: [title: string, rows: ScoutRow[]] }>()
+const props = defineProps<{
+  rows: ScoutRow[]
+  filters?: ScoutFilter
+  player: (id: string | null) => string
+}>()
+const emit = defineEmits<{
+  choose: [role: 'receiverId' | 'setterId' | 'attackerId', value: string]
+  inspect: [title: string, rows: ScoutRow[]]
+}>()
 const table = computed(() => scoutingDistribution(props.rows))
-const paths = computed(() => scoutingPaths(props.rows))
+const paths = computed(() =>
+  scoutingPaths(
+    props.rows.filter(
+      r => r.hasReception === true && r.receiverId !== r.setterId && r.setterId !== r.attackerId,
+    ),
+  ),
+)
 const targets = computed(() =>
   [...new Set(table.value.flatMap(g => g.targets.map(t => t.targetId)))].sort((a, b) =>
     props.player(a).localeCompare(props.player(b), 'zh', { numeric: true }),
   ),
 )
-const current = ref('matrix')
+const current = ref('path')
 const tabs = [
-  { label: '分配表', value: 'matrix' },
   { label: '進攻路徑', value: 'path' },
+  { label: '舉球分配', value: 'matrix' },
   { label: '接發與攻擊', value: 'detail' },
 ]
 const shown = computed(() => props.rows.filter(r => r.hasSet === true))
@@ -55,7 +73,11 @@ const wide = ref(false)
           >
             <b>{{ player(g.setterId) }} 舉球</b> <span>已知 {{ g.known }} / {{ g.total }}</span>
           </button>
-          <small>{{ organizationName(g.organization) }} · {{ g.quality || '品質未知' }}</small>
+          <small v-if="g.organization || g.quality">{{
+            [g.organization && organizationName(g.organization), g.quality]
+              .filter(Boolean)
+              .join(' · ')
+          }}</small>
           <div class="to">
             <button
               v-for="t in g.targets"
@@ -106,7 +128,13 @@ const wide = ref(false)
                   {{ player(g.setterId) }}
                 </button>
               </th>
-              <td>{{ organizationName(g.organization) }} · {{ g.quality || '品質未知' }}</td>
+              <td>
+                {{
+                  [g.organization && organizationName(g.organization), g.quality]
+                    .filter(Boolean)
+                    .join(' · ') || '—'
+                }}
+              </td>
               <td>
                 <button type="button" @click="emit('inspect', '這組舉球', g.rows)">
                   {{ g.known }} / {{ g.total }}
@@ -148,18 +176,28 @@ const wide = ref(false)
         </table>
       </div>
       <p v-else>還沒有可統計的舉球。從下方逐球查看，補上實際舉球者與傳球對象。</p>
-      <p v-if="table.length">
-        點數字看原球。比例只算同列已知對象的舉球。舉球者未知的列可能包含不同球員。
-      </p>
     </template>
     <template v-else-if="current === 'path'">
-      <p>接發者 → 實際舉球者 → 實際攻擊者</p>
+      <ScoutFlow
+        :rows="rows"
+        :filters="filters"
+        :player="player"
+        @choose="(field, value) => emit('choose', field, value)"
+        @inspect="(title, items) => emit('inspect', title, items)"
+      />
+      <h3 v-if="paths.length">接發 → 舉球 → 攻擊</h3>
       <div class="paths">
         <button
           v-for="path in paths.slice(0, wide ? undefined : 6)"
           :key="[path.receiverId, path.setterId, path.attackerId].join('-')"
           type="button"
-          @click="emit('inspect', '進攻路徑', path.rows)"
+          @click="
+            emit(
+              'inspect',
+              [path.receiverId, path.setterId, path.attackerId].map(player).join(' → '),
+              path.rows,
+            )
+          "
         >
           <span
             >{{ player(path.receiverId) }}　→　{{ player(path.setterId) }}　→　{{
@@ -168,7 +206,7 @@ const wide = ref(false)
           ><b>{{ path.count }} 次</b>
         </button>
       </div>
-      <p v-if="!paths.length">這組條件還沒有三位球員都能辨認的進攻。未完整的紀錄仍可逐球查看。</p>
+      <p v-if="!paths.length">還沒有能確認三次觸球者的回合。</p>
       <button v-if="paths.length > 6" type="button" @click="wide = !wide">
         {{ wide ? '收起' : '全部 ' + paths.length + ' 組' }}
       </button>
@@ -274,12 +312,18 @@ button:disabled {
 button:not(:disabled):hover {
   box-shadow: inset 0 0 0 1px var(--text-2);
 }
+h3 {
+  font-size: var(--text-md);
+  margin: 14px 0 8px;
+}
 .paths {
   display: grid;
   gap: 6px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
 }
 .paths button {
+  min-height: var(--tap);
+  overflow-wrap: anywhere;
   justify-content: space-between;
   padding: 10px 14px;
   background: var(--surface);

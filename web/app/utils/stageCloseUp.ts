@@ -12,13 +12,21 @@ export interface StageCloseUp extends HighlightFlight {
   timing?: { start: number; hit: number; end: number }
   /** Camera time while the film is held at contact. */
   impact?: number
-  /** Continue the real camera crop when the contact cannot be rendered in 3D. */
+  /** Keep the camera on the real footage, by choice or when the orbit is unavailable. */
   slow?: boolean
 }
 
 export function highlightAt(hit: HighlightFlight, progress: number, impact?: number): StageCloseUp {
   const { trackId, hitFrame, flightEndFrame, landed } = hit
-  return { trackId, hitFrame, flightEndFrame, landed, progress, impact }
+  return {
+    trackId,
+    hitFrame,
+    flightEndFrame,
+    landed,
+    progress,
+    impact,
+    ...(hit.block ? { block: hit.block } : {}),
+  }
 }
 
 export function closeUpAt(
@@ -59,12 +67,50 @@ export function replayWindow(hit: StageHit | null, duration: number) {
   return { ...hit, start, end }
 }
 
+// For very close contacts reserve about a third of a second to see the hands at the net.
+// The media clock remains authoritative. Only the short transfer changes speed.
+export function startBlockTempo(video: HTMLVideoElement, hit: StageHit) {
+  const block = hit.block
+  if (!block || block.seconds <= hit.seconds || block.seconds >= (hit.bounds?.end ?? Infinity))
+    return
+  const base = video.playbackRate
+  const span = block.seconds - (hit.freezeAt ?? hit.seconds)
+  const slow = Math.max(0.065, span / 0.32)
+  if (!Number.isFinite(base) || !Number.isFinite(slow) || slow >= base || span <= 0) return
+  let own = base
+  let raf = 0
+  function set(rate: number) {
+    if (rate === own) return
+    try {
+      video.playbackRate = rate
+      own = video.playbackRate
+    } catch {
+      /* The selected speed remains usable on devices with a narrower media range. */
+    }
+  }
+  function stop() {
+    cancelAnimationFrame(raf)
+    if (video.playbackRate === own) set(base)
+  }
+  function tick() {
+    if (video.playbackRate !== own) return
+    const at = video.currentTime
+    if (video.ended || at < hit.seconds - 0.05 || at >= block!.seconds + 0.055) return stop()
+    const t = Math.max(0, (at - block!.seconds) / 0.055)
+    set(slow + (base - slow) * t * t * (3 - 2 * t))
+    raf = requestAnimationFrame(tick)
+  }
+  tick()
+  return stop
+}
+
 export function playCloseUp(
   video: HTMLVideoElement,
   hit: NonNullable<ReturnType<typeof replayWindow>>,
   options: {
     inPlace?: boolean
     paused: () => boolean
+    allowOrbit: () => boolean
     canOrbit: () => boolean
     show: (frame: StageCloseUp) => void
     done: () => void
@@ -74,7 +120,9 @@ export function playCloseUp(
   let elapsed = 0
   let previous: number | null = null
   let struck = false
-  let slow = false
+  let releaseTempo: (() => void) | undefined
+  // Once the director chooses real footage, stay with it until the next highlight.
+  let slow = !options.allowOrbit()
   let cancelled = false
   const play = () =>
     void video.play().catch(error => {
@@ -86,14 +134,16 @@ export function playCloseUp(
       previous = null
     } else if (
       !slow &&
-      elapsed < IMPACT_MS &&
-      (struck || video.currentTime >= hit.seconds) &&
-      !options.canOrbit()
+      (!options.allowOrbit() ||
+        (elapsed < IMPACT_MS &&
+          (struck || video.currentTime >= hit.seconds) &&
+          !options.canOrbit()))
     ) {
       // Decide once, at contact. Never rewind for a renderer that came up late.
       // If it failed during the hold, release the media clock as well.
+      releaseTempo?.()
       slow = true
-      if (struck) play()
+      if (struck && elapsed < IMPACT_MS) play()
       const view = closeUpAt(hit, video.currentTime, hit.start, hit.end)
       if (view) options.show({ ...view, slow: true })
     } else if (!slow && !struck && video.currentTime >= hit.seconds) {
@@ -108,8 +158,12 @@ export function playCloseUp(
       if (previous !== null) elapsed += now - previous
       previous = now
       options.show(highlightAt(hit, 0.5, Math.min(1, elapsed / IMPACT_MS)))
-      if (elapsed >= IMPACT_MS) play()
+      if (elapsed >= IMPACT_MS) {
+        releaseTempo = startBlockTempo(video, hit)
+        play()
+      }
     } else if (video.currentTime >= hit.end) {
+      releaseTempo?.()
       options.done()
       return
     } else {
@@ -118,6 +172,8 @@ export function playCloseUp(
     }
     frame = requestAnimationFrame(tick)
   }
+  const first = highlightAt(hit, 0)
+  options.show(slow ? { ...first, slow: true } : first)
   if (!options.inPlace) {
     video.currentTime = hit.start
     play()
@@ -125,6 +181,7 @@ export function playCloseUp(
   frame = requestAnimationFrame(tick)
   return () => {
     cancelled = true
+    releaseTempo?.()
     cancelAnimationFrame(frame)
   }
 }

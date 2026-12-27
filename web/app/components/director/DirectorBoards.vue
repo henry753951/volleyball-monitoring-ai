@@ -4,7 +4,7 @@ import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { DEFAULT_CUE, type StageCue } from '~/lib/stageLink'
 import { cueWord } from '~/utils/cueWord'
-import type { DirectorBoard } from '~/utils/directorScenes'
+import { BOARD_SHORTCUTS, type DirectorBoard } from '~/utils/directorScenes'
 
 /** The other pictures, as they look. On a low window only their names. */
 const props = defineProps<{
@@ -15,7 +15,7 @@ const props = defineProps<{
   boards: readonly DirectorBoard[]
 }>()
 const { cueState, pick, link, next, air } = props.desk
-const room = useMediaQuery('(min-height: 760px)')
+const room = useMediaQuery('(min-height: 760px) and (min-width: 1280px)')
 const tall = computed(() => room.value && !props.compact)
 const stateOf = (item: DirectorBoard) =>
   // The same picture, whatever team or kind of ball it shows.
@@ -51,7 +51,7 @@ const cueOf = (item: DirectorBoard): StageCue => {
       :class="[stateOf(item), { distribution: item.scene.kind === 'distribution' }]"
       :disabled="item.empty"
       :title="item.detail"
-      :aria-keyshortcuts="String((index + 1) % 10)"
+      :aria-keyshortcuts="BOARD_SHORTCUTS[index]"
       @click="pick(stateOf(item).next ? next : item.scene)"
     >
       <span v-if="tall && !item.empty" class="boards__look" aria-hidden="true">
@@ -67,15 +67,8 @@ const cueOf = (item: DirectorBoard): StageCue => {
       <span v-else-if="tall" class="boards__look none">{{ item.detail }}</span>
       <em>{{ boardWord(item) }}</em>
       <strong
-        ><small>{{ (index + 1) % 10 }}</small
+        ><small>{{ BOARD_SHORTCUTS[index] }}</small
         >{{ item.label }}</strong
-      >
-      <span
-        v-if="
-          compact && item.scene.kind === 'distribution' && !stateOf(item).next && !stateOf(item).air
-        "
-        class="distribution-note"
-        >{{ item.detail }}</span
       >
     </button>
   </nav>
@@ -241,13 +234,35 @@ const cueOf = (item: DirectorBoard): StageCue => {
 .boards.compact button.air:after {
   content: '目前畫面';
 }
-.boards.compact button.distribution {
-  grid-column: 1/-1;
-  gap: 0;
+@media (max-width: 1510px) {
+  .boards:not(.compact) {
+    gap: 6px;
+  }
+  .boards:not(.compact) strong {
+    font-size: var(--text-sm);
+    justify-content: center;
+  }
+  .boards:not(.compact) small {
+    display: none;
+  }
 }
-.distribution-note {
-  color: var(--text-2);
-  font-size: var(--text-xs);
-  margin-bottom: var(--s1);
+@media (max-width: 1279px) {
+  .boards:not(.compact) {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .boards:not(.compact) strong {
+    border: 1px solid var(--mark);
+    background: var(--surface);
+    border-radius: var(--r2);
+    min-height: 34px;
+  }
+  .boards:not(.compact) em {
+    display: none;
+  }
+  .boards:not(.compact) :is(.next, .air) strong {
+    color: var(--mark);
+  }
 }
 </style>

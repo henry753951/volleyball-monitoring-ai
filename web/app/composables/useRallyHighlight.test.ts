@@ -47,7 +47,7 @@ const frame = (person = player): MotionFrame => ({
 })
 const frames = Array.from({ length: 300 }, () => frame())
 
-function setup() {
+function setup(scored = false) {
   const scope = effectScope()
   const run = ref('one')
   const clock = createReplayClock()
@@ -79,6 +79,7 @@ function setup() {
   })
   const reel = scope.run(() =>
     useRallyHighlight({
+      eligible: scored ? () => () => true : undefined,
       video,
       clock,
       run,
@@ -514,3 +515,29 @@ describe('highlight transport', () => {
     },
   )
 })
+
+it.each([true, false])(
+  'keeps the point readable and cancels stale advances on a new run (switch=%s)',
+  async switched => {
+    vi.useFakeTimers()
+    const { reprise, reel, run, advance, finish, scope } = setup(true)
+    try {
+      reprise.value = 'slow'
+      reel.ready(frames)
+      reel.onEnded()
+      await advance(3.11)
+      expect(reel.resultVisible.value).toBe(true)
+      reel.onEnded()
+      await vi.advanceTimersByTimeAsync(1850)
+      expect(finish).not.toHaveBeenCalled()
+      if (switched) run.value = 'two'
+      await nextTick()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(finish).toHaveBeenCalledTimes(switched ? 0 : 1)
+      expect(reel.resultVisible.value).toBe(false)
+    } finally {
+      scope.stop()
+      vi.useRealTimers()
+    }
+  },
+)

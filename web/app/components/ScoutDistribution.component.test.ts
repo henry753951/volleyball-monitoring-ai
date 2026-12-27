@@ -3,6 +3,7 @@ import { expect, it } from 'vitest'
 import type { CoachMatchAnalytics } from '~/lib/coachDomain'
 import { scoutingRows, type ScoutNote } from '~/utils/scouting'
 import ScoutDistribution from './ScoutDistribution.vue'
+import ScoutFlow from './ScoutFlow.vue'
 import UiTabs from './ui/Tabs.vue'
 
 function viewFor(notes: ScoutNote[]) {
@@ -20,7 +21,7 @@ function viewFor(notes: ScoutNote[]) {
   )
   const view = mount(ScoutDistribution, {
     props: { rows, player: id => id ?? '未知' },
-    global: { components: { UiTabs }, stubs: { ScoutBreakdown: true } },
+    global: { components: { UiTabs, ScoutFlow }, stubs: { ScoutBreakdown: true } },
   })
   return { view, rows }
 }
@@ -33,6 +34,10 @@ it('uses only known targets in the denominator and drills into the same rallies 
     { ...known, targetId: null },
     { ...known, organization: 'normal' },
   ])
+  await view
+    .findAll('.ui-tabs button')
+    .find(b => b.text() === '舉球分配')!
+    .trigger('mousedown', { button: 0 })
   for (const selector of ['.matrix', '.stack']) {
     const cell = view.find(selector + ' .cell')
     expect(cell.text()).toContain('66.7%')
@@ -53,4 +58,22 @@ it('keeps the actual attacker separate from the player targeted by the setter', 
   expect(view.find('.paths').text()).toContain('9')
   await view.find('.paths button').trigger('click')
   expect(view.emitted('inspect')?.at(-1)?.[1]).toEqual([rows[0]])
+})
+
+it('shows a tap-to-filter first attack overview with separate incomplete sequences', async () => {
+  const { view, rows } = viewFor([
+    { receiverId: '5', setterId: '6', targetId: '7', attackerId: '2' },
+    { receiverId: '4', setterId: null, targetId: '7', attackerId: '8' },
+    { receiverId: '5', setterId: '6', attackerId: '6' },
+    { receiverId: '5', setterId: '6', attackerId: '5' },
+  ])
+  expect(view.findAll('.paths button')).toHaveLength(2)
+  const hitter = view.get('[aria-label="攻擊 2 1 次"]')
+  await hitter.trigger('click')
+  expect(view.emitted('choose')?.at(-1)).toEqual(['attackerId', '2'])
+  await view.setProps({ filters: { attackerId: '2' } })
+  expect(hitter.attributes('aria-pressed')).toBe('true')
+  await view.get('.unknown').trigger('click')
+  expect(view.emitted('inspect')?.at(-1)).toEqual(['舉球者未知', [rows[1]]])
+  view.unmount()
 })

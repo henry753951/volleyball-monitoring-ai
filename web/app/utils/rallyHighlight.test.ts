@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { MotionFrame, MotionPerson } from '~/utils/motionLayers'
 import type { ReplayTouch } from '~/utils/replayTouches'
+import { closeUpAt, highlightAt } from './stageCloseUp'
 import { highlightWindow, pickRallyHighlight } from '~/utils/rallyHighlight'
 
 const player: MotionPerson = {
@@ -120,5 +121,45 @@ describe('choosing a rally highlight', () => {
   it('clips both ends to the rally', () => {
     expect(highlightWindow(0, 7)).toEqual({ start: 0, end: 1.1 })
     expect(highlightWindow(4.1, 5).end).toBe(5)
+  })
+})
+
+it('keeps both sides in the same replay and follows the deflection to the next real touch', () => {
+  const attack = { ...hit(120), side: 'left' as const }
+  const block = { ...hit(124, 'block'), trackId: 21, side: 'right' as const }
+  const receive = hit(164, 'receive')
+  const chosen = pickRallyHighlight(
+    [attack, block, receive],
+    frames,
+    60,
+    undefined,
+    t => t === attack,
+  )!
+  expect(chosen).toMatchObject({
+    hitFrame: 120,
+    trackId: 0,
+    block: { frame: 124, trackId: 21 },
+    flightEndFrame: 164,
+    landed: false,
+  })
+  expect(chosen.bounds.end).toBeCloseTo(164 / 60 + 0.5)
+  expect(highlightAt(chosen, 0.5, 0.8).block).toEqual(chosen.block)
+  expect(closeUpAt(chosen, 2.2, 0, 3.5)?.block).toEqual(chosen.block)
+  for (const other of [
+    { ...block, side: attack.side },
+    { ...block, trackId: 0 },
+    { ...block, frame: 160 },
+  ])
+    expect(pickRallyHighlight([attack, other, receive], frames)?.block).toBeUndefined()
+})
+it('waits for the floor after a deflection without inventing an extra player', () => {
+  const flight = frames.slice()
+  for (let i = 120; i <= 155; i++) flight[i] = { ...frame(), ball: [9, 4, 3.7 - (i - 120) / 10] }
+  const selected = pickRallyHighlight([hit(120), { ...hit(124, 'block'), trackId: null }], flight)
+  expect(selected).toMatchObject({
+    hitFrame: 120,
+    flightEndFrame: 155,
+    landed: true,
+    block: { frame: 124, trackId: null },
   })
 })

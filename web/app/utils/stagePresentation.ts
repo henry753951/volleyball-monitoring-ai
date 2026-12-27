@@ -1,3 +1,4 @@
+import { pointPlays } from './pointPlay'
 import { CLIP_EDITION } from '~/lib/clipEdition'
 import { isLiveCaptureSource } from '~/lib/mediaTimeline'
 import type {
@@ -220,6 +221,7 @@ function topSpeed(events: readonly ActionEvent[]) {
 export function stagePlayer(
   analytics: CoachMatchAnalytics,
   rosterEntryId: string,
+  match?: Match,
 ): StagePlayerCard | null {
   const player = analytics.players.find(item => item.roster_entry_id === rosterEntryId)
   if (!player) return null
@@ -229,10 +231,15 @@ export function stagePlayer(
   const of = (key: string) => events.filter(event => event.action_key === key)
   const spikes = of('spike')
   const serves = of('serve')
-  const best =
-    spikes.findLast(event => event.outcome === 'won') ??
-    serves.findLast(event => event.outcome === 'won') ??
-    events.at(-1)
+  const plays = match && pointPlays(analytics)
+  const won =
+    match && plays
+      ? playableRallies(match).flatMap(rally => {
+          const { winning } = plays.resolve(rally)
+          return winning?.roster_entry_id === rosterEntryId ? [winning] : []
+        })
+      : []
+  const best = won.findLast(event => event.action_key === 'spike') ?? won.at(-1)
   return {
     id: player.roster_entry_id,
     teamId: player.team_id,
@@ -263,11 +270,15 @@ export function stagePlayer(
   }
 }
 
-/** Points that this kind of hit won; a good attack that came back is not one. */
-const wonBy = (analytics: CoachMatchAnalytics, teamId: string, key: string) =>
-  (analytics.action_events ?? []).filter(
-    event => event.wins_rally && event.action_key === key && event.team_id === teamId,
-  ).length
+function pointCounts(match: Match, analytics: CoachMatchAnalytics) {
+  const { resolve } = pointPlays(analytics)
+  const won = match.rallies.map(rally => ({
+    team: rally.scoring_team_id,
+    hit: resolve(rally).winning,
+  }))
+  return (id: string, key: string) =>
+    won.filter(p => p.team === id && p.hit?.action_key === key).length
+}
 
 /**
  * What an audience may read: only figures that come from the score, or from the hit that ended a
@@ -295,9 +306,10 @@ export function audienceRows(match: Match, analytics: CoachMatchAnalytics): Stag
       lead.away = Math.max(lead.away, -ahead)
     })
   }
+  const wonBy = pointCounts(match, analytics)
   const byHit = (key: string) => ({
-    home: wonBy(analytics, teams.home.id, key),
-    away: wonBy(analytics, teams.away.id, key),
+    home: wonBy(teams.home.id, key),
+    away: wonBy(teams.away.id, key),
   })
   return [
     { label: '總得分', ...total },
@@ -311,6 +323,7 @@ export function audienceRows(match: Match, analytics: CoachMatchAnalytics): Stag
 export function stageTeamRows(match: Match, analytics: CoachMatchAnalytics): StageTeamRow[] {
   const teams = stageTeams(match)
   if (!teams) return []
+  const wonBy = pointCounts(match, analytics)
   const teamOf = new Map(analytics.players.map(player => [player.roster_entry_id, player.team_id]))
   const events = analytics.action_events ?? []
   const of = (teamId: string, key: string) =>
@@ -334,8 +347,8 @@ export function stageTeamRows(match: Match, analytics: CoachMatchAnalytics): Sta
     row('總得分', id =>
       stageSets(match).reduce((sum, set) => sum + set[id === teams.home.id ? 'home' : 'away'], 0),
     ),
-    row('殺球得分', id => wonBy(analytics, id, 'spike')),
-    row('發球得分', id => wonBy(analytics, id, 'serve')),
+    row('殺球得分', id => wonBy(id, 'spike')),
+    row('發球得分', id => wonBy(id, 'serve')),
     row('殺球成功率', id => percent(rate(of(id, 'spike'))), '%'),
     row('接球成功率', id => percent(rate(of(id, 'receive'))), '%'),
     {

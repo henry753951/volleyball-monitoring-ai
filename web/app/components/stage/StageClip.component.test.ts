@@ -44,7 +44,7 @@ afterEach(() => {
 })
 
 function setup({ auto = true, long = false, loop = false, rate = 1, on = true } = {}) {
-  const settings = vue.ref({ autoHighlight: auto, rate: 0.4 })
+  const settings = vue.ref({ autoHighlight: auto, orbitHighlight: true, rate: 0.4 })
   vi.stubGlobal('useMotionSettings', () => settings)
   const view = mount(StageClip as never, {
     props: {
@@ -94,8 +94,9 @@ it.each([false, true])('plays the whole passage before one close-up (long=%s)', 
   expect(await at(4)).toBeNull()
   expect(video.playbackRate).toBe(0.5)
   expect(await at(6.98)).toBeNull()
-  expect(view.emitted('decided')).toHaveLength(1)
+  expect(view.emitted('decided')).toBeUndefined()
   expect(await at(7)).toMatchObject({ trackId: 0, hitFrame: 120 })
+  expect(view.emitted('decided')).toBeUndefined()
   expect(video.currentTime).toBeCloseTo(2.65)
   expect(video.playbackRate).toBe(0.4)
   expect(view.emitted('done')).toBeUndefined()
@@ -185,3 +186,23 @@ it('retains the looping player card slowdown without adding a second pass', asyn
   expect(view.emitted('done')).toBeUndefined()
   view.unmount()
 })
+
+it.each([true, false])(
+  'keeps reel highlights on the camera when 3D is off (long=%s)',
+  async long => {
+    const { view, settings, select, overlay, video, at } = setup({ long })
+    settings.value.orbitHighlight = false
+    select()
+    expect(await at(4)).toBeNull()
+    expect(await at(7)).toMatchObject({ slow: true, trackId: 0 })
+    overlay.vm.$emit('orbitReady', true)
+    expect(await at(3.6)).toMatchObject({ slow: true })
+    expect(await at(4.05)).toMatchObject({ slow: true, impact: undefined })
+    expect(video.currentTime).toBeCloseTo(4.05)
+    expect(video.playbackRate).toBe(0.4)
+    expect(await at(5.15)).toBeNull()
+    expect(view.emitted('done')).toHaveLength(1)
+    expect(view.emitted('closeUp')).toEqual([[true], [false]])
+    view.unmount()
+  },
+)

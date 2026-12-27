@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import { useStagePlaying } from '~/composables/useStagePlaying'
 import type { StageClipState, StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
 import { setRate } from '~/utils/stageClipReady'
-import { highlightAt, replayWindow, type StageHit } from '~/utils/stageCloseUp'
+import { replayWindow, type StageHit } from '~/utils/stageCloseUp'
 import { useStageCloseUp } from '~/composables/useStageCloseUp'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 
@@ -72,15 +73,18 @@ function replay(element: HTMLVideoElement) {
   if (start >= hit.seconds) return false
   consumed.value = true
   held.value?.hold(element)
-  startCloseUp(element, { ...hit, start }, highlightAt(hit, 0), {
-    paused: () => paused.value || !props.active,
-    done: finish,
-  })
+  startCloseUp(
+    element,
+    { ...hit, start },
+    {
+      allowOrbit: () => motionSettings.value.orbitHighlight !== false,
+      paused: () => paused.value || !canRun.value,
+      done: finish,
+    },
+  )
   return true
 }
 
-/** The ball needs a moment to come down before the score may tell. */
-const DECIDED_AFTER_S = 0.4
 const video = useTemplateRef<HTMLVideoElement>('video')
 const clip = useStageVideo(
   () => video.value,
@@ -118,8 +122,9 @@ watch(
 watch(clip.state, value => emit('state', value), { immediate: true })
 watch(clip.progress, value => emit('progress', value))
 
+const canRun = useStagePlaying(() => props.active)
 function play() {
-  if (paused.value || frozen.value || finished.value || !props.active) return
+  if (paused.value || frozen.value || finished.value || !canRun.value) return
   void video.value?.play().catch(() => undefined)
 }
 const held = useTemplateRef<{ hold: (video: HTMLVideoElement | null) => void }>('held')
@@ -129,13 +134,6 @@ function start() {
   held.value?.hold(video.value)
   if (video.value) video.value.currentTime = props.from
   applySpeed()
-}
-function decide(at: number, atEnd = false) {
-  if (decided || props.decidedAt === undefined) return
-  // A trimmed source may end immediately after the winning contact.
-  if (at < props.decidedAt + (atEnd ? 0 : DECIDED_AFTER_S)) return
-  decided = true
-  emit('decided')
 }
 function end() {
   const element = video.value
@@ -150,15 +148,16 @@ function end() {
     if (element.ended) void finish()
     return
   }
-  decide(element.currentTime, true)
+  decided = props.decidedAt !== undefined && element.currentTime >= props.decidedAt
   if (!replay(element)) void finish()
 }
 /** Hold the last picture while the one score announcement completes. */
 async function finish() {
-  if (finished.value || !props.active) return
+  if (finished.value || !canRun.value) return
   finished.value = true
   video.value?.pause()
   clear()
+  if (decided) emit('decided')
   const mine = round
   const wanted = () => mine === round && props.active
   if (decided && !(await gate.settled(wanted, () => paused.value))) return
@@ -166,12 +165,11 @@ async function finish() {
 }
 function tick() {
   frame = 0
-  if (!props.active) return
+  if (!canRun.value) return
   const element = video.value
   if (element && !element.seeking && !paused.value && !finished.value && !highlight.value) {
     const at = element.currentTime
     if (props.loop) applySpeed()
-    else decide(at)
     if (at >= props.to) end()
   }
   frame = requestAnimationFrame(tick)
@@ -186,7 +184,7 @@ defineExpose({
     if (!video.value) return
     // Scrubbing out of a replay does not arm another replay of the same contact.
     clear()
-    finished.value = false
+    decided = finished.value = false
     round += 1
     held.value?.hold(video.value)
     video.value.currentTime = Math.max(props.from, Math.min(props.to - 0.05, at))
@@ -216,20 +214,17 @@ watch([allowHighlight, candidate], ([allow, hit]) => {
   if (shot && (!allow || hit?.hitFrame !== shot.hitFrame || hit.trackId !== shot.trackId))
     void finish()
 })
-watch(
-  () => props.active,
-  active => {
-    if (!active) {
-      clear()
-      video.value?.pause()
-      return
-    }
-    play()
-    if (!frame) frame = requestAnimationFrame(tick)
-  },
-)
+watch(canRun, active => {
+  if (!active) {
+    clear()
+    video.value?.pause()
+    return
+  }
+  play()
+  if (!frame) frame = requestAnimationFrame(tick)
+})
 onMounted(() => {
-  if (props.active) frame = requestAnimationFrame(tick)
+  if (canRun.value) frame = requestAnimationFrame(tick)
 })
 onBeforeUnmount(() => {
   clear()
@@ -259,6 +254,7 @@ onBeforeUnmount(() => {
       :video="video"
       :allow-highlight="allowHighlight"
       :wide="finished && consumed"
+      :waiting="!active"
       :over="finished"
       :reel-hit="hit"
       :clip-from="from"

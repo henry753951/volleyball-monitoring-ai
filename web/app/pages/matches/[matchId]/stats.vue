@@ -23,7 +23,7 @@ const report = computed({
   },
 })
 const reports = [
-  { value: 'scouting', label: '接發分配' },
+  { value: 'scouting', label: '接發進攻' },
   { value: 'summary', label: '全場比較' },
 ]
 const matchId = computed(() => String(route.params.matchId))
@@ -140,13 +140,15 @@ useKeptScroll(`${matchId.value}:stats`, page)
     <h1 class="page-heading" tabindex="-1">統計</h1>
     <template v-if="ready">
       <div class="stats__body" :class="{ switching: report === 'summary' }">
-        <UiTabs v-model="report" :options="reports" aria-label="統計內容" />
         <ScoutAnalysis
           v-if="report === 'scouting' && match && analytics"
           :key="matchId"
           :match="match"
           :analytics="analytics"
-        />
+        >
+          <UiTabs v-model="report" :options="reports" aria-label="統計內容" />
+        </ScoutAnalysis>
+        <UiTabs v-else v-model="report" :options="reports" aria-label="統計內容" />
       </div>
       <template v-if="report === 'summary'">
         <UiState v-if="!rows.length" title="還沒有統計" line="回合分析完成後會出現在這裡。" />

@@ -1,10 +1,9 @@
+import { pointPlays, type PlayKind } from './pointPlay'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { stageTeams } from './stagePresentation'
 import type { Side } from './stageHighlights'
 
-/** How a point was made. `point` is a point whose last hit says nothing certain. */
-export type PointKind = 'spike' | 'ace' | 'serve_error' | 'spike_error' | 'point' | 'unknown'
-
+export type PointKind = PlayKind
 export interface RallyStory {
   rallyId: string
   setNumber: number
@@ -48,8 +47,6 @@ export function storyTitle(story: RallyStory, names: Record<Side, string>) {
 /** The scorers made it themselves; otherwise the other side gave it away or nobody can tell. */
 export const isEarned = (kind: PointKind) => kind === 'spike' || kind === 'ace'
 
-type Hit = NonNullable<CoachMatchAnalytics['action_events']>[number]
-
 /** Every rally in playing order with what a coach wants to read about it. */
 export function rallyStories(
   match: CoachMatchState['match'],
@@ -57,12 +54,7 @@ export function rallyStories(
 ): RallyStory[] {
   const teams = stageTeams(match)
   if (!teams) return []
-  const hits = new Map<string, Hit[]>()
-  for (const hit of analytics?.action_events ?? []) {
-    const list = hits.get(hit.rally_id)
-    if (list) list.push(hit)
-    else hits.set(hit.rally_id, [hit])
-  }
+  const plays = pointPlays(analytics)
   const players = new Map(
     (analytics?.players ?? []).map(player => [
       player.roster_entry_id,
@@ -83,21 +75,7 @@ export function rallyStories(
           : rally.scoring_team_id === teams.away.id
             ? 'away'
             : null
-      const own = hits.get(rally.id) ?? []
-      const winning = own.find(hit => hit.wins_rally)
-      // A person also marks where the ball landed; that hit belongs to nobody.
-      const last = own.findLast(hit => hit.team_id)
-      const kind: PointKind = !side
-        ? 'unknown'
-        : winning
-          ? winning.action_key === 'serve'
-            ? 'ace'
-            : 'spike'
-          : last?.outcome === 'lost' && last.action_key === 'serve'
-            ? 'serve_error'
-            : last?.outcome === 'lost' && last.action_key === 'spike'
-              ? 'spike_error'
-              : 'point'
+      const { hits: own, kind, winning } = plays.resolve(rally)
       const after = (teamId: string) =>
         submission.left_team_id === teamId ? rally.left_score_after : rally.right_score_after
       const contacts =

@@ -101,6 +101,11 @@ let due = false
 const current = computed(() => momentAt(onScreen.value))
 watch(onScreen, () => emit('moment', current.value), { immediate: true })
 const corner = inject(STAGE_CORNER, ref('left'))
+const actor = computed(() => {
+  const moment = current.value
+  if (!moment) return null
+  return moment.kind === 'serve_error' ? (moment.side === 'home' ? 'away' : 'home') : moment.side
+})
 const titlePlaces = computed(() => [corner.value === 'right' ? 'top-left' : 'top-right'] as const)
 const title = computed(() =>
   props.scene.setNumber === null
@@ -215,6 +220,7 @@ function control(value: StageControl) {
     // A seek back into the current clip cancels the pending automatic cut.
     due = stands = false
     clearTimeout(waiting)
+    emit('moment', current.value)
     clip?.seek((current.value?.from ?? 0) + value.at)
   } else if (value.action === 'restart' || (value.action === 'toggle' && stands)) jump(0)
   else if (value.action === 'toggle') clip?.toggle()
@@ -313,9 +319,13 @@ onBeforeUnmount(() => clearTimeout(waiting))
             :class="{ on: at <= onScreen % moments.length }"
         /></span>
         <Transition name="who" mode="out-in">
-          <p v-if="current && !scene.rosterEntryId" :key="onScreen" :class="current.side">
+          <p
+            v-if="current && actor && !scene.rosterEntryId && current.kind !== 'long'"
+            :key="onScreen"
+            :class="actor"
+          >
             <b v-if="current.player">{{ current.player.jersey }}</b
-            >{{ current.player?.name ?? match.teams[current.side === 'home' ? 0 : 1]?.name }}
+            >{{ current.player?.name ?? match.teams[actor === 'home' ? 0 : 1]?.name }}
           </p>
         </Transition>
       </div>
