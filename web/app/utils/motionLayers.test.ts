@@ -187,3 +187,17 @@ it('shows one ball description even when the team prediction conflicts', () => {
     ),
   ).toEqual([['球高', '2.2 m']])
 })
+
+it('keeps live height without a false winner or dead ball in every playback view', () => {
+  const raw = motionPanels(
+    { ...frame(), group: 'left winpoint', phase: 'dead', ball: [4, 6, 4] },
+    null,
+    motionPresets.技術,
+    true,
+  )
+  for (const scope of ['annotation', 'coach', 'stage'] as const) {
+    expect(programmePanels(raw, false, false, scope)).toEqual([
+      { kind: 'ball', rows: [['球高', '4.0 m']] },
+    ])
+  }
+})

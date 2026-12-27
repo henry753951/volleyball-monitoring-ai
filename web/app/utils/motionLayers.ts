@@ -353,14 +353,24 @@ export function programmeBall(panels: MotionPanel[]) {
   if (group && !/得分|死球/.test(group[1]) && !rows.some(([label]) => !label)) rows.unshift(group)
   return rows
 }
-export function programmePanels(panels: MotionPanel[], ballOnCourt: boolean, announcing: boolean) {
+export function programmePanels(
+  panels: MotionPanel[],
+  ballOnCourt: boolean,
+  announcing: boolean,
+  scope: MotionScope = 'stage',
+) {
   const result: MotionPanel[] = []
   if (!ballOnCourt) {
     const rows = programmeBall(panels)
     if (rows.length) result.push({ kind: 'ball', rows })
   }
   const player = panels.find(p => p.kind === 'player')
-  if (!announcing && player?.rows.some(([label]) => label.startsWith('#'))) result.push(player)
+  if (
+    !announcing &&
+    player &&
+    (scope !== 'stage' || player.rows.some(([label]) => label.startsWith('#')))
+  )
+    result.push(player)
   return result
 }
 export function monoTrail(frames: MotionFrame[], frame: number) {

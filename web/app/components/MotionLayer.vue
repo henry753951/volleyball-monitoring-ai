@@ -135,9 +135,7 @@ const panels = computed(() => {
     props.showBall !== false,
     who.contact?.person?.jersey,
   )
-  return props.scope === 'stage'
-    ? programmePanels(rows, !!props.ballOnCourt, !!props.announcing)
-    : rows
+  return programmePanels(rows, !!props.ballOnCourt, !!props.announcing, props.scope)
 })
 const insetReady = ref(false)
 const canOrbit = shallowRef<typeof import('~/lib/twin/renderer').canOrbit>()
