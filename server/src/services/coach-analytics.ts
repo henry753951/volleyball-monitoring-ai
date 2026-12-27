@@ -141,6 +141,8 @@ type ScoredHit = {
   outcome: string
   result_key?: string | null
   roster_entry_id?: string | null
+  action_confidence?: number | null
+  ball_3d?: { height_m: number | null }
   /** A provider guessed the kind of an unclassified CONTACT. Internal to scoring. */
   inferredContact?: boolean
   /** Microseconds from the start of the clip. */
@@ -149,6 +151,27 @@ type ScoredHit = {
 
 /** A dead ball ends the rally this soon after the last touch; later, touches were not seen. */
 const DEAD_BALL_US = 4_500_000
+
+/** A block-out can leave the last point on the attacker's side. Only discount a guessed contact
+ * close to the floor (about one ball diameter) with a weak association to a nearby track. */
+function isLikelyLanding(end: ScoredHit, attack: ScoredHit) {
+  const height = end.ball_3d?.height_m
+  const confidence = end.action_confidence
+  return (
+    end.inferredContact &&
+    (end.action_key === 'hit' || end.action_key === 'receive') &&
+    end.team_id === attack.team_id &&
+    (!end.roster_entry_id || end.roster_entry_id === attack.roster_entry_id) &&
+    !end.result_key &&
+    end.outcome === 'unknown' &&
+    height != null &&
+    height >= 0 &&
+    height <= 0.25 &&
+    confidence != null &&
+    confidence >= 0 &&
+    confidence < 0.25
+  )
+}
 
 /**
  * A successful serve may only have started the rally. Credit the last serve or attack of the
@@ -183,6 +206,20 @@ export function winningHit(
     return -1
   let after = hits.slice(index + 1)
   const [receive, end] = after
+  if (
+    hit.action_key === 'spike' &&
+    hit.result_key === 'success' &&
+    ((after.length === 1 && receive && isLikelyLanding(receive, hit)) ||
+      (after.length === 2 &&
+        receive?.action_key === 'block' &&
+        receive.team_id &&
+        receive.team_id !== winnerId &&
+        !receive.result_key &&
+        receive.outcome === 'unknown' &&
+        end &&
+        isLikelyLanding(end, hit)))
+  )
+    return index
   // A failed reception may be followed by an unclassified landing (ADR 0046). The engine can
   // associate it with a nearby track, even on the serving side. Keep any identified player.
   if (

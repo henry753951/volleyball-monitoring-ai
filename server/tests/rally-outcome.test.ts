@@ -216,6 +216,40 @@ describe('hits nobody judged', () => {
     expect(winningHit([attack, { ...landing, team_id: 'a' }, landing], 'a')).toBe(-1)
     expect(winningHit([attack, { ...landing, anchor_time_us: '1000000' }], 'a', 6_000_000)).toBe(-1)
   })
+  it('allows a weak track association at ground level after a judged kill or a block-out', () => {
+    const attack = { ...hit('spike', 'a', 'won'), result_key: 'success', roster_entry_id: 'spiker' }
+    const block = hit('block', 'b')
+    const floor = {
+      ...hit('hit', 'a'),
+      inferredContact: true,
+      ball_3d: { height_m: 0.16 },
+      action_confidence: 0.02,
+    }
+    expect(winningHit([attack, floor], 'a')).toBe(0)
+    expect(
+      winningHit(
+        [attack, block, { ...floor, action_key: 'receive', roster_entry_id: 'spiker' }],
+        'a',
+      ),
+    ).toBe(0)
+    for (const evidence of [
+      { inferredContact: false },
+      { roster_entry_id: 'teammate' },
+      { result_key: 'failure' },
+      { action_key: 'set' },
+      { ball_3d: { height_m: 1.2 } },
+      { ball_3d: { height_m: null } },
+      { action_confidence: null },
+      { action_confidence: 0.8 },
+    ]) {
+      expect(winningHit([attack, block, { ...floor, ...evidence }], 'a')).toBe(-1)
+    }
+    expect(winningHit([attack, hit('receive', 'b'), floor], 'a')).toBe(-1)
+    expect(winningHit([attack, hit('block', 'a'), floor], 'a')).toBe(-1)
+    expect(winningHit([attack, block, floor], 'b')).toBe(-1)
+    expect(winningHit([hit('spike', 'a'), block, floor], 'a')).toBe(-1)
+    expect(winningHit([{ ...attack, result_key: 'failure' }, block, floor], 'a')).toBe(-1)
+  })
   it('separates an ace from a successful serve followed by play', () => {
     const serve = { ...hit('serve', 'a', 'won'), result_key: 'success' }
     const failed = { ...hit('receive', 'b', 'lost'), result_key: 'failure' }
