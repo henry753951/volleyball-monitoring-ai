@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { DirectorOption } from '~/utils/directorPlayback'
 import { useElementSize, useIntervalFn } from '@vueuse/core'
 import { ChevronDown, ListVideo, Pause, Play } from 'lucide-vue-next'
 import type StageRally from '~/components/stage/StageRally.vue'
@@ -57,7 +58,7 @@ watch(
   },
   { immediate: true },
 )
-const modesOpen = ref(false)
+const option = defineModel<DirectorOption>('option', { required: true })
 const motion = useMotionSettings('stage')
 const saver = useDataSaver()
 const first = computed(() => directorView(link.layers.value.on ? motion.value.view : 'video'))
@@ -78,9 +79,7 @@ const second = computed(() => {
     saving,
   )
 })
-watch(next, () => {
-  modesOpen.value = false
-})
+defineExpose({ second })
 
 const cue = computed<StageCue>(() => {
   const { scorebug, corner, colors, playback } = link.cue.value as StageCue
@@ -368,22 +367,22 @@ const few = computed(() => {
             >
             <span v-else>{{ title }}</span>
           </div>
-          <UiPopover v-model:open="modesOpen" aria-label="待播播放方式" quiet>
-            <template #trigger>
-              <button type="button" class="preview-mode" data-own-enter>
-                <span
-                  >第一次 <strong>{{ first.label }}</strong></span
-                >
-                <span
-                  >第二次 <strong>{{ second.label }}</strong></span
-                >
-                <ChevronDown :size="16" aria-hidden="true" />
-              </button>
-            </template>
-            <div class="mode-menu">
-              <DirectorPlaybackModes :note="second.note" />
-            </div>
-          </UiPopover>
+          <button
+            type="button"
+            class="preview-mode"
+            data-own-enter
+            aria-controls="director-options"
+            :aria-expanded="option === 'playback'"
+            @click="option = option === 'playback' ? null : 'playback'"
+          >
+            <span
+              >第一次 <strong>{{ first.label }}</strong></span
+            >
+            <span
+              >第二次 <strong>{{ second.label }}</strong></span
+            >
+            <ChevronDown :size="16" aria-hidden="true" />
+          </button>
         </div>
         <div v-if="compact && next.kind === 'rally'" class="preview-transport">
           <UiIconButton
@@ -766,12 +765,8 @@ const few = computed(() => {
 .preview-mode[aria-expanded='true'] {
   background: var(--surface-3, var(--line));
 }
-.mode-menu {
-  width: min(338px, 100vw - 46px);
-  padding: 4px 8px 8px;
-  max-height: calc(var(--reka-popover-content-available-height, 85dvh) - 22px);
-  overflow: auto;
-  overscroll-behavior: contain;
+.preview-mode[aria-expanded='true'] svg {
+  transform: rotate(180deg);
 }
 .preview-controls .preview-info {
   min-width: 0;

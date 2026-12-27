@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  contactDetail,
   motionDefaults,
   motionEnabled,
   motionPresets,
@@ -166,7 +167,10 @@ it('keeps predictions, anonymous motion and duplicate court readouts off the pro
   expect(programmePanels(rows, true, false)).toEqual([])
   expect(programmePanels(rows, false, false).map(r => r.kind)).toEqual(['ball'])
   const named = motionPanels(fr, p, opts, true, '12')
-  expect(programmePanels(named, true, false)).toEqual([{ kind: 'player', rows: [['#12', '側移']] }])
+  expect(programmePanels(named, true, false)).toEqual([])
+  expect(programmePanels(named, true, false, 'coach')).toEqual([
+    { kind: 'player', rows: [['#12', '側移']] },
+  ])
   expect(programmePanels(named, true, true)).toEqual([])
 })
 
@@ -200,4 +204,16 @@ it('keeps live height without a false winner or dead ball in every playback view
       { kind: 'ball', rows: [['球高', '4.0 m']] },
     ])
   }
+})
+
+it('keeps one detail at the hit and never borrows another player’s jump', () => {
+  const frames = [
+    frame({ ...person(9, 1), height: 0.34 }),
+    frame({ ...person(9, 1), height: 0.12 }),
+  ]
+  const opts = { ...motionDefaults, lift: true }
+  expect(contactDetail(frames, 0, 9, opts, '殺球', true)).toBe('離地 34 cm')
+  expect(contactDetail(frames, 0, 4, opts, '殺球', true)).toBeUndefined()
+  expect(contactDetail(frames, 0, 9, opts, '舉球', false)).toBe('舉球 · 離地 34 cm')
+  expect(contactDetail([], 0, 9, opts, '舉球', false)).toBe('舉球')
 })

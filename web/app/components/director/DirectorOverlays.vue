@@ -30,7 +30,6 @@ const SPEED_PLACES = [
 
 <template>
   <div class="over">
-    <DirectorPlaybackModes class="play-modes" />
     <slot name="playback" />
     <section>
       <label
@@ -90,29 +89,16 @@ const SPEED_PLACES = [
       </div>
       <slot />
     </footer>
-    <MotionControls class="motion-desk" scope="stage" @activate="on = true" />
   </div>
 </template>
 
 <style scoped>
-/* Wide and low: it opens below the picture that is being changed, not over it. */
-.play-modes {
-  grid-column: 1 / -1;
-  padding: 0 var(--s2) var(--s3);
-  margin-bottom: var(--s2);
-  border-bottom: 1px solid var(--line);
-}
-.motion-desk {
-  grid-column: 1/-1;
-  margin-top: var(--s2);
-}
 .over {
-  max-height: min(66dvh, var(--reka-popover-content-available-height, 66dvh) - 20px);
-  overflow: auto;
-  width: min(800px, 92vw);
+  container-type: inline-size;
+  width: 100%;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0 var(--s6);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 0 var(--s5);
   font-size: var(--text-sm);
 }
 .over :deep(label),
@@ -145,11 +131,13 @@ const SPEED_PLACES = [
   padding-top: var(--s2);
   border-top: 1px solid var(--line);
 }
-@media (max-width: 900px) {
-  .over {
-    grid-template-columns: minmax(0, 1fr);
-    width: min(600px, 100vw - 48px);
-    overscroll-behavior: contain;
+@container (max-width: 330px) {
+  .over :deep(.ui-tabs__trigger) {
+    padding-inline: 6px;
+  }
+  .over section .in {
+    flex-wrap: wrap;
+    gap: 4px;
   }
 }
 </style>

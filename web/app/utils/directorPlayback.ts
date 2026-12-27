@@ -1,6 +1,13 @@
 import type { StageScene } from '~/lib/stageLink'
 import type { MotionOptions } from './motionLayers'
 
+export const directorOptions = [
+  { value: 'playback', label: '播放方式' },
+  { value: 'layers', label: '畫面圖層' },
+  { value: 'motion', label: '球員動作' },
+] as const
+export type DirectorOption = (typeof directorOptions)[number]['value'] | null
+
 export const directorViews = [
   { value: 'video', label: '原片' },
   { value: 'follow', label: '跟拍' },

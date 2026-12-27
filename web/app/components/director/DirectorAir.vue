@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { DirectorOption } from '~/utils/directorPlayback'
 import { useIntervalFn } from '@vueuse/core'
 import { Pause, Play, RotateCcw, SkipBack, SkipForward, SlidersHorizontal } from 'lucide-vue-next'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
@@ -171,7 +172,7 @@ const corner = computed({
   get: () => (link.cue.value.scorebug ? link.cue.value.corner : 'off') as string,
   set: value => setCorner(value as 'left' | 'right' | 'off'),
 })
-const more = ref(false)
+const option = defineModel<DirectorOption>('option', { required: true })
 const paired = computed(() => link.remote.status.value === 'paired')
 const showMonitor = computed(() => !props.compact || props.monitor === 'air')
 const queued = computed(() => !!props.compact && props.monitor === 'next')
@@ -344,32 +345,37 @@ function cycleRate() {
           aria-label="播完後"
         />
       </div>
-      <UiPopover v-model:open="more" side="bottom" align="end" aria-label="疊在畫面上的東西">
-        <template #trigger
-          ><UiIconButton label="疊在畫面上的東西"><SlidersHorizontal :size="18" /></UiIconButton
-        ></template>
-        <DirectorOverlays v-model:corner="corner" :corners="CORNERS">
-          <template #playback>
-            <div v-if="compact && plays" class="play-options">
-              <UiButton variant="secondary" @click="control({ action: 'restart' })"
-                >從頭播</UiButton
-              >
-              <template v-if="now?.kind === 'rally' || now?.kind === 'reel'">
-                <span>播完後</span>
-                <UiTabs v-model="after" as="filter" :options="choices" aria-label="播完後" />
-              </template>
-            </div>
-          </template>
-          <label v-if="live"
-            ><span>新的一球分析好就自動回放</span
-            ><UiSwitch
-              :model-value="link.cue.value.autoReplay"
-              aria-label="自動回放"
-              @update:model-value="setAutoReplay($event)"
-          /></label>
-        </DirectorOverlays>
-      </UiPopover>
+      <button
+        class="layers-toggle"
+        type="button"
+        aria-label="畫面圖層"
+        aria-controls="director-options"
+        :aria-expanded="option === 'layers' || option === 'motion'"
+        @click="option = !option || option === 'playback' ? 'layers' : null"
+      >
+        <SlidersHorizontal :size="17" aria-hidden="true" /> <span>圖層</span>
+      </button>
     </div>
+    <Teleport defer to="#director-layers">
+      <DirectorOverlays v-if="option === 'layers'" v-model:corner="corner" :corners="CORNERS">
+        <template #playback>
+          <div v-if="compact && plays" class="play-options">
+            <UiButton variant="secondary" @click="control({ action: 'restart' })">從頭播</UiButton>
+            <template v-if="now?.kind === 'rally' || now?.kind === 'reel'">
+              <span>播完後</span>
+              <UiTabs v-model="after" as="filter" :options="choices" aria-label="播完後" />
+            </template>
+          </div>
+        </template>
+        <label v-if="live"
+          ><span>新的一球分析好就自動回放</span
+          ><UiSwitch
+            :model-value="link.cue.value.autoReplay"
+            aria-label="自動回放"
+            @update:model-value="setAutoReplay($event)"
+        /></label>
+      </DirectorOverlays>
+    </Teleport>
   </section>
 </template>
 
@@ -377,6 +383,38 @@ function cycleRate() {
 .air {
   --tally: var(--line-2);
   min-width: 0;
+}
+.layers-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 40px;
+  padding: 0 9px;
+  gap: 6px;
+  font: inherit;
+  font-size: var(--text-sm);
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+  cursor: pointer;
+}
+.layers-toggle[aria-expanded='true'] {
+  background: var(--fill);
+  color: var(--on-fill);
+}
+.air__bar {
+  container-type: inline-size;
+}
+@container (max-width: 650px) {
+  .layers-toggle span {
+    display: none;
+  }
+}
+.compact .layers-toggle {
+  min-height: 44px;
+  justify-content: center;
+  min-width: 44px;
 }
 .air.on {
   --tally: var(--onair);
@@ -613,7 +651,7 @@ function cycleRate() {
 .compact .air__bar :deep(.air__next) {
   grid-column: 4;
 }
-.compact .air__bar :deep([aria-label='疊在畫面上的東西']) {
+.compact .air__bar .layers-toggle {
   grid-column: 5;
 }
 .compact .air__bar :deep(svg) {

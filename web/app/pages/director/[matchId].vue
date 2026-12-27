@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { directorOptions, type DirectorOption } from '~/utils/directorPlayback'
+import type DirectorNext from '~/components/director/DirectorNext.vue'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import { liveCaptureId } from '~/utils/stagePresentation'
 import { useMediaQuery } from '@vueuse/core'
@@ -98,6 +100,19 @@ const compact = useMediaQuery(
 )
 // A single preview stays in place as the director selects and takes a shot.
 const monitor = ref<'air' | 'next'>('air')
+const option = ref<DirectorOption>(null)
+const preview = useTemplateRef<InstanceType<typeof DirectorNext>>('preview')
+const dock = useTemplateRef<HTMLElement>('dock')
+watch(
+  option,
+  () => {
+    if (dock.value) dock.value.scrollTop = 0
+  },
+  { flush: 'post' },
+)
+watch(monitor, () => {
+  if (compact.value) option.value = null
+})
 const picking = ref(false)
 const selected = ref(false)
 const libraryOpen = computed(() => compact.value && picking.value)
@@ -180,7 +195,8 @@ useDirectorKeys({
   restart: () => desk.control({ action: 'restart' }),
   help: () => (helpOpen.value = !helpOpen.value),
   close: () => {
-    const open = panelOpen.value || helpOpen.value || picking.value
+    const open = panelOpen.value || helpOpen.value || picking.value || !!option.value
+    option.value = null
     picking.value = false
     panelOpen.value = helpOpen.value = false
     return open
@@ -245,8 +261,14 @@ useDirectorKeys({
             :boards="boards"
           />
         </DirectorLibrary>
-        <div class="director__screens" :inert="libraryOpen" :class="{ obscured: libraryOpen }">
+        <div
+          class="director__screens"
+          :inert="libraryOpen"
+          :class="{ obscured: libraryOpen, configuring: !!option }"
+        >
           <DirectorNext
+            ref="preview"
+            v-model:option="option"
             :compact="compact"
             :expanded="monitor === 'next'"
             :selected="selected"
@@ -263,6 +285,7 @@ useDirectorKeys({
             @take="take"
           />
           <DirectorAir
+            v-model:option="option"
             :monitor="monitor"
             :next-title="selected ? nextLabel : ''"
             @browse="picking = true"
@@ -278,8 +301,31 @@ useDirectorKeys({
             :live="live"
             @open="openStage"
           />
+          <section id="director-options" v-show="option" aria-label="導播設定" data-own-enter>
+            <div class="options-bar">
+              <button
+                v-for="item in directorOptions"
+                :key="item.value"
+                type="button"
+                :aria-pressed="item.value === option"
+                @click="option = item.value"
+              >
+                {{ item.label }}
+              </button>
+              <button class="close-options" type="button" @click="option = null">收起</button>
+            </div>
+            <div ref="dock" class="options-body">
+              <DirectorPlaybackModes v-if="option === 'playback'" :note="preview?.second?.note" />
+              <div id="director-layers"></div>
+              <MotionControls
+                v-if="option === 'motion'"
+                scope="stage"
+                @activate="layers.on.value = true"
+              />
+            </div>
+          </section>
           <DirectorBoards
-            v-if="!compact"
+            v-if="!compact && !option"
             class="director__boards"
             :desk="desk"
             :match="match"
@@ -364,6 +410,62 @@ useDirectorKeys({
   gap: 0 var(--s5);
   overflow: hidden;
   padding: 0 var(--s4) var(--s2);
+}
+#director-options {
+  grid-column: 1/-1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.options-bar {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.options-bar button {
+  border: 0;
+  border-radius: 7px;
+  color: var(--text-2);
+  padding: 0 clamp(7px, 1vw, 14px);
+  font: inherit;
+  font-size: var(--text-sm);
+  min-height: 36px;
+  background: none;
+  cursor: pointer;
+}
+.options-bar button[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--surface-2);
+  font-weight: var(--weight-strong);
+}
+.close-options {
+  margin-left: auto;
+}
+.options-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--s2) 6px var(--s2) 0;
+}
+.compact #director-options {
+  flex: 1 0 168px;
+  order: 1;
+}
+.compact .options-body {
+  padding-right: 0;
+}
+.compact .director__screens.configuring {
+  gap: 8px;
+}
+.compact .configuring :deep(.air__line),
+.compact .configuring :deep(.air__bar),
+.compact .configuring :deep(.preview-controls) {
+  display: none;
+}
+
+.compact .options-bar button {
+  min-height: 44px;
 }
 .director__boards {
   grid-column: 1 / -1;
@@ -475,6 +577,30 @@ useDirectorKeys({
   .compact .director__screens > .air {
     display: contents;
   }
+  .compact .director__screens.configuring {
+    grid-template-rows: minmax(0, 1fr);
+    align-items: center;
+  }
+  .compact .configuring :deep(.monitor-tabs),
+  .compact .configuring > .next {
+    display: none;
+  }
+  .compact .configuring :deep(.air__picture),
+  .compact .configuring :deep(#director-next-slot) {
+    grid-row: 1;
+  }
+  .compact #director-options {
+    grid-row: 1;
+    grid-column: 2;
+    align-self: stretch;
+    padding: 0;
+    border: 0;
+  }
+  .compact .options-bar button {
+    font-size: 13px;
+    padding: 0 5px;
+  }
+
   .compact .director__screens > .next {
     grid-column: 2;
     grid-row: 4;

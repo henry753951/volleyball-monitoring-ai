@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { replayTouches } from '~/utils/replayTouches'
-import { motionEnabled, showsOriginalView, type MotionFrame } from '~/utils/motionLayers'
+import {
+  contactDetail,
+  motionEnabled,
+  showsOriginalView,
+  type MotionFrame,
+} from '~/utils/motionLayers'
 import { pickRallyHighlight } from '~/utils/rallyHighlight'
 import type { StageCloseUp, StageHit } from '~/utils/stageCloseUp'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
@@ -440,7 +445,14 @@ function paintSource(
           props.colors[player.side],
           taken,
           // The big ones are called beside the ball.
-          BIG.has(hit.label) ? undefined : hit.label,
+          contactDetail(
+            frames.value,
+            frameAt(hit.at),
+            box.trackId,
+            motionSettings.value,
+            hit.label,
+            BIG.has(hit.label),
+          ),
         )
       }
     context.globalAlpha = 1
@@ -624,10 +636,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         :places="['bottom']"
         :order="4"
       >
-        <div class="virtual-hit">
-          {{ virtualHit.label
-          }}<span v-if="layers.names && virtualHit.jersey"> #{{ virtualHit.jersey }}</span>
-        </div>
+        <div class="virtual-hit">{{ virtualHit.label }}</div>
       </StagePlace>
     </Transition>
     <Transition name="call"
@@ -669,9 +678,6 @@ const animated = computed(() => !import.meta.client || !prefersStill())
   color: white;
   font-weight: 750;
   font-size: 38px;
-}
-.virtual-hit span {
-  font-size: 0.8em;
 }
 .overlay {
   position: absolute;

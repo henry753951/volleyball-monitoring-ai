@@ -365,14 +365,38 @@ export function programmePanels(
     if (rows.length) result.push({ kind: 'ball', rows })
   }
   const player = panels.find(p => p.kind === 'player')
-  if (
-    !announcing &&
-    player &&
-    (scope !== 'stage' || player.rows.some(([label]) => label.startsWith('#')))
-  )
-    result.push(player)
+  if (!announcing && player && scope !== 'stage') result.push(player)
   return result
 }
+// Freeze the detail at contact. A single event label stays attached to the
+// hitter even when the per-frame classifier changes during the follow-through.
+export function contactDetail(
+  frames: MotionFrame[],
+  at: number,
+  track: number,
+  opts: MotionOptions,
+  label: string,
+  called: boolean,
+) {
+  const fallback = called ? undefined : label
+  if (!frames[at] || !(opts.info || opts.lift || opts.action || opts.body)) return fallback
+  const person = motionPerson(frames, at, track)
+  if (!person) return fallback
+  if (
+    (opts.info || opts.lift) &&
+    person.height != null &&
+    Number.isFinite(person.height) &&
+    person.height >= 0.04
+  ) {
+    const height = '離地 ' + Math.round(person.height * 100) + ' cm'
+    return fallback ? fallback + ' · ' + height : height
+  }
+  if (called || label !== '擊球') return fallback
+  const detail = motionPanels(frames[at], person, opts, false).find(p => p.kind === 'player')
+    ?.rows[0]?.[1]
+  return detail && !/移|走|跑|站|得分|死球/.test(detail) ? detail : fallback
+}
+
 export function monoTrail(frames: MotionFrame[], frame: number) {
   const trail: number[][] = []
   for (let i = frame; i >= Math.max(0, frame - 12); i--) {
