@@ -509,7 +509,7 @@ c4a31b153adf64e37256067b29cd65fcbe98fd958c9c5fef05a87747cedee470  ./server/src/s
 71765f8b7c5cfa77ba9f694ddd9923cae4b6ab7b2a50bb84e80693a40f17480e  ./server/src/services/effective-contact-frame.ts
 81506c71116a3309907fa34b32a4e91467144686e7d8f37fe2dc9ebaac73c88e  ./server/src/services/hit-kinds.ts
 04b814293544a5e60c0ce186178c52660a53330ffcadaf104af08be480e09bcf  ./server/src/services/jersey-names.ts
-29ea577d1ce75c9d5f9d7f47cbd9f4f905a1a9822b9276f4aa401bb3bca9ee4d  ./server/src/services/match-administration.ts
+3cc462344748d4467ecb3765ff644372b728718e0d361de74a84d7e8103696a5  ./server/src/services/match-administration.ts
 1ad158840d76faf4b256c6aa63859b949ddcd88de4757bc9366e4f320f5e42dc  ./server/src/services/match-automation.ts
 6b7479ad485856f1192ff4e866b9372b9b3912058f74da1125ad5cd3586469c0  ./server/src/services/match-cleanup-coordinator.ts
 311fee9d36894fbee83669a408969e1918c7b4457ebc6e62192903b575c182c8  ./server/src/services/match-kits.ts
@@ -520,7 +520,7 @@ c160208635fbeb92a922da8d08d138d6f2394bd1d46825bcba5847ef3681d28e  ./server/src/s
 de75ad15a3c0fc9e95aebad72d15a60d4bea41bf217b143a2b5331c512d1e47a  ./server/src/services/processing-rally-cancellation.ts
 0ea9e79bfd7350a84bb264a463ae4a3dc176fb9319a2be207b63b26ee6004d62  ./server/src/services/provider-artifact-link.ts
 6bbba49871ddb08d50c569ce7c8d23a60eaa7a822b2340f97a82316a0acf65c5  ./server/src/services/provider-jobs.ts
-203cd226c16664fc59c1543bd4ceac8dee22ed17eee951e70a8f8561daafc857  ./server/src/services/rally-administration.ts
+0c1ff9457edec030a869f0a000945e7f25d06c639e1b5398e587c194a5cf4581  ./server/src/services/rally-administration.ts
 3704443186dec7f508ca029ecd955df829cbeb2003dd26baa083b83560d5ad69  ./server/src/services/rally-edit.ts
 d1d1832567a8c4d83b44f676437b19154a55f3a75a7bb193c6508050f98a062b  ./server/src/services/rally-scan.ts
 b3dfdd7e6ec10f5f0647b3283acc82bd7c3e1879e9cf1a68d97866b2d2da6bec  ./server/src/services/reid-association-rerun.ts
@@ -560,7 +560,7 @@ e3e36f10d5f720b767c57462d131167b3d9e07493441e69b816a67ef5c80630c  ./server/tests
 f618477ca33524e805b7757715898d8d9dc2d769f19f79f9b76aae867faf0f5f  ./server/tests/host-storage.test.ts
 46a0ad60c1d78e60f76d86f5ee830be5be28c5d847687c0c8e97599c60a0ae7b  ./server/tests/jersey-names.test.ts
 d7cc2126a4e17ff0c2f3396b6a9b6559936557186f7f5066d97f21e43cadd7f3  ./server/tests/kubernetes-deployments.test.ts
-945dec86e7f16af4c675e392ad530a1d1e0e0163f80d03543976cc0e94a1702c  ./server/tests/match-administration.test.ts
+2ca882864284dc2c0c7809962a0b4ea758336564d370fd70ef92c5950b669897  ./server/tests/match-administration.test.ts
 759d43730313fe62bbf3f0c0e9c624cc9f4b32a0c3c1c59f510374db8a0b476d  ./server/tests/match-kits.test.ts
 00b3957e93d587360fbf421969318ec9bebd79286ee28d6297c7ad1d72485477  ./server/tests/media-cursor.integration.test.ts
 ee59818fca1cb0a934cf7dcfd8e90d3e8639b1daf82330d482e77c9bff951d13  ./server/tests/media-cursor.unit.test.ts
