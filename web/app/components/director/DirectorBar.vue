@@ -8,6 +8,7 @@ const props = defineProps<{
   back: string
   desk: DirectorDesk
   canOpen: boolean
+  compact?: boolean
 }>()
 const emit = defineEmits<{ open: []; raise: [] }>()
 const help = defineModel<boolean>('help', { required: true })
@@ -57,7 +58,8 @@ function raise() {
     <UiIconButton label="返回" :to="back"><ChevronLeft :size="22" /></UiIconButton>
     <h1>{{ title }}</h1>
     <p v-if="link.unanswered.value" class="bar__air warn" role="status">大螢幕沒有回應</p>
-    <AiExplain />
+    <AiExplain v-if="!compact" />
+    <DirectorPair v-if="compact || link.remote.status.value === 'paired'" :remote="link.remote" />
     <UiPopover
       :open="help"
       side="bottom"
@@ -66,7 +68,8 @@ function raise() {
       @update:open="help = $event"
     >
       <template #trigger
-        ><UiIconButton label="快速鍵" class="bar__keys"><CircleHelp :size="20" /></UiIconButton
+        ><UiIconButton label="快速鍵" v-if="!compact" class="bar__keys"
+          ><CircleHelp :size="20" /></UiIconButton
       ></template>
       <dl class="keys">
         <div v-for="[key, what] in KEYS" :key="key">
@@ -88,6 +91,7 @@ function raise() {
         ><UiIconButton label="更多"><Ellipsis :size="22" /></UiIconButton
       ></template>
       <nav class="menu" aria-label="開啟比賽頁面">
+        <AiExplain v-if="compact" />
         <small>在新分頁開啟</small>
         <UiRow
           v-for="page in pages"

@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { useIntervalFn } from '@vueuse/core'
-import { Pause, Play, RotateCcw, SkipBack, SkipForward, SlidersHorizontal } from 'lucide-vue-next'
+import {
+  ChevronDown,
+  ChevronUp,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  SlidersHorizontal,
+} from 'lucide-vue-next'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { DirectorStatusState } from '~/composables/useDirectorStatus'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
@@ -24,6 +33,8 @@ import type StageProgram from '~/components/stage/StageProgram.vue'
 const props = defineProps<{
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
+  compact?: boolean
+  expanded?: boolean
   desk: DirectorDesk
   status: DirectorStatusState
   asked: boolean
@@ -32,7 +43,7 @@ const props = defineProps<{
   /** A live source is on, not the match played back. */
   live: boolean
 }>()
-const emit = defineEmits<{ open: [] }>()
+const emit = defineEmits<{ open: []; preview: [] }>()
 const {
   link,
   next,
@@ -159,25 +170,51 @@ const corner = computed({
   set: value => setCorner(value as 'left' | 'right' | 'off'),
 })
 const more = ref(false)
+const playSettings = ref(false)
+const paired = computed(() => link.remote.status.value === 'paired')
+const showMonitor = computed(() => !paired.value && (!props.compact || props.expanded))
+function cycleRate() {
+  const value = rate.value
+  rate.value = value === '1' ? '0.5' : value === '0.5' ? '0.25' : '1'
+}
 </script>
 
 <template>
-  <section class="air" :class="{ on: link.connected.value }" aria-label="播出中">
+  <section class="air" :class="{ on: link.connected.value, compact }" aria-label="播出中">
     <header>
-      <b>{{ link.connected.value ? '播出中' : asked ? '預演' : '確認大螢幕中' }}</b>
+      <b>{{
+        link.connected.value ? '播出中' : asked ? (compact ? '本機預演' : '預演') : '連線中'
+      }}</b>
       <span>{{ title }}</span>
       <em
-        v-if="covered"
+        v-if="covered && !compact"
         title="大螢幕視窗被蓋住或縮小了，觀眾看到的可能會卡。這裡由導播台自己播，不受影響。"
         >大螢幕視窗被蓋住了</em
       >
       <UiButton v-if="asked && !link.connected.value && canOpen" @click="emit('open')"
         >開啟大螢幕</UiButton
       >
+      <button
+        v-if="compact && !paired"
+        type="button"
+        class="monitor"
+        :aria-expanded="expanded"
+        @click="emit('preview')"
+      >
+        {{ expanded ? '收合' : '看畫面' }}<ChevronUp v-if="expanded" :size="15" /><ChevronDown
+          v-else
+          :size="15"
+        />
+      </button>
     </header>
-    <div class="air__picture">
+    <div
+      v-if="!paired"
+      class="air__picture"
+      :class="{ collapsed: !showMonitor }"
+      :inert="!showMonitor"
+    >
       <StageProgram
-        v-if="covered"
+        v-if="covered && showMonitor"
         ref="follower"
         :match="match"
         :analytics="analytics"
@@ -186,7 +223,7 @@ const more = ref(false)
         :layers="link.layers.value"
       />
       <StageProgram
-        v-else-if="link.connected.value"
+        v-else-if="link.connected.value && showMonitor"
         :match="match"
         :analytics="analytics"
         :cue="mirrorCue"
@@ -195,7 +232,7 @@ const more = ref(false)
         mirror
       />
       <StageProgram
-        v-else-if="asked"
+        v-else-if="asked && !link.connected.value"
         ref="rehearsal"
         :match="match"
         :analytics="analytics"
@@ -205,7 +242,7 @@ const more = ref(false)
         @scene="rehearse"
       />
     </div>
-    <div class="air__line">
+    <div v-if="!compact || old || done || plays" class="air__line">
       <p v-if="old">
         大螢幕還是舊版，重新載入才能控制播放。<UiButton variant="secondary" @click="emit('open')"
           >重新載入大螢幕</UiButton
@@ -259,13 +296,13 @@ const more = ref(false)
         <UiIconButton label="前一段" @click="control({ action: 'previous' })"
           ><SkipBack :size="18"
         /></UiIconButton>
-        <span class="air__part">{{ now.part + 1 }} / {{ now.parts }}</span>
+        <span v-if="!compact" class="air__part">{{ now.part + 1 }} / {{ now.parts }}</span>
         <UiIconButton label="後一段" @click="control({ action: 'next' })"
           ><SkipForward :size="18"
         /></UiIconButton>
       </template>
       <UiTabs
-        v-if="now?.kind === 'rally' || now?.kind === 'match'"
+        v-if="!compact && (now?.kind === 'rally' || now?.kind === 'match')"
         v-model="rate"
         class="air__small"
         as="filter"
@@ -273,8 +310,27 @@ const more = ref(false)
         aria-label="速度"
       />
       <span class="air__space" />
+      <button
+        v-if="compact && (now?.kind === 'rally' || now?.kind === 'match')"
+        class="rate"
+        type="button"
+        :aria-label="'播放速度 ' + rate + ' 倍'"
+        @click="cycleRate"
+      >
+        {{ rate }}×
+      </button>
+      <UiPopover
+        v-if="compact && (now?.kind === 'rally' || now?.kind === 'reel')"
+        v-model:open="playSettings"
+        aria-label="播完後"
+        side="bottom"
+        align="end"
+      >
+        <template #trigger><UiButton variant="ghost" aria-label="播完後">播完</UiButton></template>
+        <UiTabs v-model="after" as="filter" :options="choices" aria-label="播完後" />
+      </UiPopover>
       <div
-        v-if="now?.kind === 'rally' || now?.kind === 'reel'"
+        v-if="!compact && (now?.kind === 'rally' || now?.kind === 'reel')"
         class="air__after"
         :title="afterTitle"
       >
@@ -421,6 +477,122 @@ const more = ref(false)
   }
   .air__small :deep(.ui-tabs__trigger) {
     padding: 0 6px;
+  }
+}
+.compact.air {
+  padding: 4px 10px 8px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.compact header {
+  height: 44px;
+  gap: 10px;
+  padding-inline: 4px;
+}
+.compact header b {
+  background: none;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-2);
+  padding: 0;
+}
+.compact header b:before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.compact.on header b:before {
+  background: var(--onair);
+}
+.compact.on header b {
+  color: var(--text);
+}
+.monitor,
+.rate {
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  min-height: 44px;
+  font: inherit;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 2px;
+  cursor: pointer;
+}
+.rate {
+  color: var(--text);
+  font-size: 15px;
+  justify-content: center;
+  background: var(--surface-2);
+  border-radius: 10px;
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+.compact .air__line {
+  height: auto;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: 4px;
+}
+.compact .air__done {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.compact .air__done b {
+  flex-basis: 100%;
+}
+.compact .air__bar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.compact .air__bar :deep(.ui-button) {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 7px;
+  border-radius: 10px;
+}
+.compact .air__bar :deep(.ui-button--icon) {
+  padding: 0;
+}
+.compact .air__again {
+  background: none;
+}
+.compact .air__picture {
+  margin: 0 auto 8px;
+  border-radius: 8px;
+  width: min(100%, 440px);
+  outline: none;
+}
+.air__picture.collapsed {
+  position: absolute;
+  width: 2px;
+  height: 1px;
+  visibility: hidden;
+  pointer-events: none;
+  outline: none;
+  overflow: hidden;
+}
+@media (max-width: 370px) {
+  .compact.air {
+    padding-inline: 6px;
+  }
+  .compact .air__bar {
+    gap: 1px;
+  }
+  .air__part {
+    font-size: 12px;
+  }
+  .rate {
+    min-width: 44px;
   }
 }
 </style>

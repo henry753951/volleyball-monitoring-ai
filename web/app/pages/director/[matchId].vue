@@ -73,6 +73,11 @@ onMounted(() => {
 })
 
 const notice = ref<string | null>(null)
+watch(link.remote.status, (status, before) => {
+  if (status === 'error' && before === 'paired')
+    notice.value = '遙控已中斷。現在只會在本機預演，請重新連接螢幕。'
+  if (status === 'paired') notice.value = null
+})
 /** Without a login the desk keeps working with what it has, but no new rally arrives. */
 const sessionEnded = computed(() => readState.value === 'ended')
 async function openStage() {
@@ -86,9 +91,21 @@ function raiseStage() {
 /** A tablet cannot show the big screen on a second display. */
 const canOpen = useMediaQuery('(any-pointer: fine)', { ssrWidth: 1280 })
 
+const compact = useMediaQuery(
+  '(max-width: 740px), (max-width: 1000px) and (max-height: 560px), (orientation: portrait) and (max-width: 1100px)',
+  { ssrWidth: 1280 },
+)
+const monitor = ref<'air' | 'next' | null>(null)
+function preview(which: 'air' | 'next') {
+  monitor.value = monitor.value === which ? null : which
+}
 function take() {
   // Without a big screen the monitor on the right plays it, with every move.
-  if (link.connected.value || asked.value) desk.take()
+  if (link.connected.value || asked.value) {
+    desk.take()
+    if (compact.value && monitor.value === 'next')
+      monitor.value = link.connected.value ? null : 'air'
+  }
 }
 const layers = useAiLayers()
 const panelOpen = ref(false)
@@ -138,14 +155,19 @@ useDirectorKeys({
 </script>
 
 <template>
-  <main class="director surface-dark" :style="kitStyle(kitsOf(matchId, link.cue.value.colors))">
+  <main
+    class="director surface-dark"
+    :class="{ compact }"
+    :style="kitStyle(kitsOf(matchId, link.cue.value.colors))"
+  >
     <DirectorBar
       v-model:help="helpOpen"
       :match-id="matchId"
       :title="match ? title.label : '導播台'"
       :back="back"
       :desk="desk"
-      :can-open="canOpen"
+      :can-open="canOpen && !compact"
+      :compact="compact"
       @open="openStage"
       @raise="raiseStage"
     />
@@ -165,6 +187,7 @@ useDirectorKeys({
     <template v-if="match">
       <div class="director__work">
         <DirectorLibrary
+          :compact="compact"
           :desk="desk"
           :match="match"
           :analytics="analytics.data.value"
@@ -174,9 +197,21 @@ useDirectorKeys({
           :moments="moments"
           @latest="chooseLatest"
           @retry="analytics.refresh()"
-        />
+        >
+          <DirectorBoards
+            v-if="compact"
+            compact
+            :desk="desk"
+            :match="match"
+            :analytics="analytics.data.value"
+            :boards="boards"
+          />
+        </DirectorLibrary>
         <div class="director__screens">
           <DirectorNext
+            :compact="compact"
+            :expanded="monitor === 'next'"
+            @preview="preview('next')"
             :match="match"
             :analytics="analytics.data.value"
             :desk="desk"
@@ -189,17 +224,21 @@ useDirectorKeys({
             @take="take"
           />
           <DirectorAir
+            :expanded="monitor === 'air'"
+            @preview="preview('air')"
             :match="match"
             :analytics="analytics.data.value"
             :desk="desk"
             :status="status"
             :asked="asked"
-            :can-open="canOpen"
+            :can-open="canOpen && !compact"
+            :compact="compact"
             :title="airLabel"
             :live="live"
             @open="openStage"
           />
           <DirectorBoards
+            v-if="!compact"
             class="director__boards"
             :desk="desk"
             :match="match"
@@ -330,6 +369,54 @@ useDirectorKeys({
   }
   .director__screens > .next {
     max-width: none;
+  }
+}
+.compact {
+  --side: max(14px, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+.compact .director__work {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 10px;
+}
+.compact .director__screens {
+  flex: none;
+  order: -1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px var(--side) 14px;
+  overflow: visible;
+  border-bottom: 1px solid var(--line);
+}
+.compact .director__screens > .air {
+  order: -1;
+}
+.compact .director__work > .library {
+  min-height: min(296px, 44dvh);
+  flex: 1 0 0;
+  min-width: 0;
+  border-right: 0;
+}
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 600px) {
+  .compact .director__work {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .compact .director__screens {
+    overflow-y: auto;
+    display: flex;
+    border-right: 1px solid var(--line);
+  }
+  .compact .director__screens > * {
+    flex: none;
+  }
+  .compact .director__work > .library {
+    grid-row: auto;
+    min-height: 0;
   }
 }
 </style>

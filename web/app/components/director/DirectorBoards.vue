@@ -8,13 +8,15 @@ import type { DirectorBoard } from '~/utils/directorScenes'
 
 /** The other pictures, as they look. On a low window only their names. */
 const props = defineProps<{
+  compact?: boolean
   desk: DirectorDesk
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
   boards: readonly DirectorBoard[]
 }>()
 const { cueState, pick, link, next, air } = props.desk
-const tall = useMediaQuery('(min-height: 760px)')
+const room = useMediaQuery('(min-height: 760px)')
+const tall = computed(() => room.value && !props.compact)
 const stateOf = (item: DirectorBoard) =>
   // The same picture, whatever team or kind of ball it shows.
   item.scene.kind === 'zones'
@@ -41,7 +43,7 @@ const cueOf = (item: DirectorBoard): StageCue => {
 </script>
 
 <template>
-  <nav class="boards" aria-label="其他畫面">
+  <nav class="boards" :class="{ compact }" aria-label="其他畫面">
     <button
       v-for="(item, index) in boards"
       :key="item.label"
@@ -194,5 +196,42 @@ const cueOf = (item: DirectorBoard): StageCue => {
 .boards button:disabled {
   color: var(--text-2);
   cursor: default;
+}
+.boards.compact {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px var(--side);
+}
+.boards.compact button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  min-height: 62px;
+  border-radius: 12px;
+  align-content: center;
+  justify-content: center;
+  text-align: center;
+}
+.boards.compact strong {
+  font-size: var(--text-base);
+  border: 0;
+  justify-content: center;
+}
+.boards.compact small,
+.boards.compact em {
+  display: none;
+}
+.boards.compact button.next,
+.boards.compact button.air {
+  border-color: var(--mark);
+  color: var(--mark);
+}
+.boards.compact button.next:after,
+.boards.compact button.air:after {
+  content: '下一個';
+  font-size: var(--text-xs);
+}
+.boards.compact button.air:after {
+  content: '目前畫面';
 }
 </style>

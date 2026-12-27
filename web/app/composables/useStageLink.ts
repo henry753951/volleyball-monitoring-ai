@@ -1,3 +1,4 @@
+import { useLocalStorage } from '@vueuse/core'
 import { onMounted, onUnmounted, readonly, ref, shallowRef, watch } from 'vue'
 import {
   DEFAULT_CUE,
@@ -18,7 +19,10 @@ import {
   type StageScene,
   type StageTransport,
 } from '~/lib/stageLink'
-import { useAiLayers } from './useAiLayers'
+import { AI_LAYERS_KEY } from './useAiLayers'
+import { useMotionSettings } from './useMotionSettings'
+import { stageMotion, useStageRemote } from './useStageRemote'
+import type { MotionOptions } from '~/utils/motionLayers'
 
 const ALIVE_INTERVAL_MS = 1_000
 const SILENT_AFTER_MS = 3_500
@@ -27,9 +31,8 @@ const ANSWER_WITHIN_MS = 500
 const WATCHED_FOR_MS = 5_000
 
 /**
- * Links the director's window with the big screen on the same computer. It does not need the
- * server. The big screen decides what is on air (a replay ends or starts there by itself) and
- * reports it; the director's window only follows.
+ * Links tabs locally. Cross-device control starts only on explicit pairing.
+ * The stage decides what is on air, including when a replay ends by itself.
  */
 export function useStageLink(matchId: string, role: 'director' | 'stage') {
   const cue = shallowRef<StageCue>(DEFAULT_CUE)
@@ -52,7 +55,12 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
   /** Null for a big screen that is still open on a version that cannot be controlled. */
   const transport = shallowRef<StageTransport | null>(null)
   let onControl: (control: StageControl) => void = () => undefined
-  const own = role === 'director' ? useAiLayers().layers : null
+  const settings = useLocalStorage<StageLayers>(
+    AI_LAYERS_KEY,
+    { ...DEFAULT_LAYERS },
+    { initOnMounted: true, mergeDefaults: true },
+  )
+  const motion = useMotionSettings('stage')
   let channel: BroadcastChannel | null = null
   let timer: ReturnType<typeof setInterval> | undefined
   let answerTimer: ReturnType<typeof setTimeout> | undefined
@@ -62,8 +70,11 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
   /** A big screen left open on an older version never answers; that is not a fault. */
   let answers = false
 
+  // Never send a remote command to a second screen via the local channel.
+  const remoteDesk = () => role === 'director' && relay.active()
   function post(message: StageMessage) {
-    channel?.postMessage(message)
+    if (!remoteDesk()) channel?.postMessage(message)
+    relay.send(message)
   }
   /** Taken from the read-only refs, a value may hold proxies, which a channel refuses to carry. */
   const plain = <T>(value: T) => JSON.parse(JSON.stringify(value)) as T
@@ -82,7 +93,69 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
     }
   }
 
+  let receivedMotion = ''
+  function applyMotion(value: MotionOptions) {
+    receivedMotion = JSON.stringify(value)
+    motion.value = value
+  }
+  function applyLayers(value: StageLayers) {
+    layers.value = value
+    settings.value = value
+    cue.value = { ...cue.value, layers: value }
+  }
+  const relay = useStageRemote(matchId, role, {
+    snapshot: () => ({
+      cue: { ...cue.value, layers: layers.value },
+      air: air.value,
+      prepared: prepared.value,
+      showing: showing.value,
+      health: health.value,
+      transport: transport.value,
+      motion: stageMotion(motion.value),
+    }),
+    follow(value) {
+      cue.value = value.cue
+      applyLayers(value.cue.layers)
+      applyMotion(value.motion)
+      prepared.value = value.prepared
+      health.value = value.health
+      transport.value = value.transport
+      failed.value = null
+      picture.value = null
+      receiveOnDesk({ type: 'alive', air: value.air, showing: value.showing })
+    },
+    setMotion: applyMotion,
+    receive(message) {
+      if (role === 'director') return receiveOnDesk(message)
+      if (message.type === 'ask') return relay.snapshot()
+      const before = cue.value.id
+      receiveOnStage(message)
+      if (message.type === 'layers' || (message.type === 'cue' && before !== cue.value.id)) {
+        applyLayers(layers.value)
+        store(storageKey, cue.value)
+        // The local desks must also build their next change on the current scene.
+        if (message.type === 'cue') channel?.postMessage({ type: 'cue', cue: plain(cue.value) })
+      }
+    },
+    leave() {
+      lost()
+      cue.value = parseStageCue(read(storageKey)) ?? DEFAULT_CUE
+      air.value = parseStageAir(read(airKey)) ?? { sceneId: '', scene: cue.value.scene, at: 0 }
+      prepared.value = null
+      channel?.postMessage({ type: 'ask' })
+    },
+  })
+  watch(
+    motion,
+    value => {
+      const fromPeer = receivedMotion === JSON.stringify(stageMotion(value))
+      receivedMotion = ''
+      if (!fromPeer) relay.motion()
+    },
+    { deep: true },
+  )
   function send(next: Omit<StageCue, 'id' | 'takenAt'> & { takenAt?: number }) {
+    if (remoteDesk() && relay.remote.status.value !== 'paired') return
     const taken = next.sceneId !== cue.value.sceneId
     cue.value = plain({
       ...next,
@@ -91,7 +164,7 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
       takenAt: taken ? Date.now() : cue.value.takenAt,
     })
     if (taken) failed.value = null
-    store(storageKey, cue.value)
+    if (!remoteDesk()) store(storageKey, cue.value)
     clearTimeout(answerTimer)
     unanswered.value = false
     if (connected.value && answers)
@@ -140,6 +213,7 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
     post({ type: 'failed', scene: plain(scene) })
   }
   function reportTransport(value: StageTransport) {
+    transport.value = value
     post({ type: 'transport', transport: value })
   }
   /** Stops, restarts or moves what is on air. */
@@ -230,6 +304,8 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
     }
   }
   function lost() {
+    clearTimeout(answerTimer)
+    sentAt = 0
     connected.value = false
     answers = false
     health.value = null
@@ -238,8 +314,15 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
     unanswered.value = false
   }
   function receive(event: MessageEvent<StageMessage>) {
-    if (role === 'stage') receiveOnStage(event.data)
-    else receiveOnDesk(event.data)
+    if (role === 'stage') {
+      const { type } = event.data
+      const changed =
+        type === 'layers'
+          ? JSON.stringify(event.data.layers) !== JSON.stringify(layers.value)
+          : type === 'cue' || type === 'prepare'
+      receiveOnStage(event.data)
+      if (changed) relay.snapshot()
+    } else if (!remoteDesk()) receiveOnDesk(event.data)
   }
   function goodbye() {
     post({ type: 'bye' })
@@ -257,8 +340,11 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
       cue.value = stored
       if (lastAir?.sceneId === stored.sceneId) air.value = lastAir
     }
-    channel = new BroadcastChannel(storageKey)
-    channel.addEventListener('message', receive)
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(storageKey)
+      channel.addEventListener('message', receive)
+    }
+    window.addEventListener('pagehide', relay.remote.disconnect)
     if (role === 'stage') {
       post({ type: 'hello' })
       timer = setInterval(alive, ALIVE_INTERVAL_MS)
@@ -266,33 +352,40 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
     } else {
       post({ type: 'ask' })
       timer = setInterval(() => {
-        if (connected.value && Date.now() - lastAlive > SILENT_AFTER_MS) lost()
-        if (connected.value && !document.hidden) post({ type: 'watch' })
+        if (connected.value && Date.now() - lastAlive > SILENT_AFTER_MS) {
+          if (remoteDesk() && relay.remote.status.value === 'paired') relay.timeoutDesk()
+          else lost()
+        }
+        if (!remoteDesk() && connected.value && !document.hidden) post({ type: 'watch' })
       }, ALIVE_INTERVAL_MS)
     }
   })
-  if (own)
+  if (role === 'director')
     watch(
-      own,
+      settings,
       value => {
-        layers.value = plain(value)
-        if (!channel) return
+        const next = parseStageLayers(value)
+        if (JSON.stringify(next) === JSON.stringify(layers.value)) return
+        layers.value = next
+        if (!channel && !remoteDesk()) return
         // Stored with the cue, so a reloaded big screen has the same layers.
         cue.value = { ...cue.value, layers: layers.value }
-        store(storageKey, cue.value)
+        if (!remoteDesk()) store(storageKey, cue.value)
         post({ type: 'layers', layers: layers.value })
       },
-      { immediate: true },
+      { immediate: true, deep: true },
     )
   onUnmounted(() => {
     if (role === 'stage') goodbye()
     window.removeEventListener('pagehide', goodbye)
+    window.removeEventListener('pagehide', relay.remote.disconnect)
     clearInterval(timer)
     clearTimeout(answerTimer)
     channel?.close()
   })
 
   return {
+    remote: relay.remote,
     cue: readonly(cue),
     connected: readonly(connected),
     air: readonly(air),

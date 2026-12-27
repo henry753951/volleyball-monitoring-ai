@@ -21,6 +21,8 @@ import { stageTeams } from '~/utils/stagePresentation'
 const props = defineProps<{
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
+  compact?: boolean
+  expanded?: boolean
   desk: DirectorDesk
   status: DirectorStatusState
   asked: boolean
@@ -29,7 +31,7 @@ const props = defineProps<{
   sheets: readonly StageSheet[]
   live: boolean
 }>()
-const emit = defineEmits<{ take: [] }>()
+const emit = defineEmits<{ take: []; preview: [] }>()
 const { link, next, air, transport, choose, setPlayback, startFrom, setNumber } = props.desk
 const { clip, health, waiting } = props.status
 
@@ -235,11 +237,20 @@ const few = computed(() => {
 </script>
 
 <template>
-  <section class="next" aria-label="下一個">
+  <section class="next" :class="{ compact }" aria-label="下一個">
     <header>
       <b>下一個</b><span>{{ title }}</span>
+      <button
+        v-if="compact"
+        class="peek"
+        type="button"
+        :aria-expanded="expanded"
+        @click="emit('preview')"
+      >
+        {{ expanded ? '收合' : '預覽' }}
+      </button>
     </header>
-    <div class="next__picture">
+    <div v-if="!compact || expanded" class="next__picture">
       <StageProgram
         :match="match"
         :analytics="analytics"
@@ -262,7 +273,7 @@ const few = computed(() => {
         :style="{ transform: `scaleX(${Math.max(0.02, clip.progress)})` }"
       />
     </button>
-    <div v-if="story" class="next__story">
+    <div v-if="story && (!compact || expanded)" class="next__story">
       <p>
         <b>{{ story.home }}:{{ story.away }}</b
         ><strong>{{ storyTitle(story, names) }}</strong>
@@ -273,6 +284,7 @@ const few = computed(() => {
       </p>
     </div>
     <div
+      v-if="!compact || expanded"
       class="next__more"
       :class="{ cues: next.kind !== 'live', air: already }"
       @pointerdown="press"
@@ -483,5 +495,82 @@ const few = computed(() => {
   margin: 0;
   color: var(--warn);
   font-size: var(--text-sm);
+}
+.next.compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 10px;
+  width: 100%;
+  max-width: none;
+  padding: 10px 12px 10px 16px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--next) 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--next) 24%, var(--line));
+  border-radius: 14px;
+}
+.compact header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  height: auto;
+  gap: 2px 4px;
+}
+.compact header b {
+  background: none;
+  color: var(--next);
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 0;
+}
+.compact header span {
+  grid-row: 2;
+  font-size: 15px;
+}
+.peek {
+  grid-column: 2;
+  grid-row: 1/3;
+  background: none;
+  border: 0;
+  color: var(--text-2);
+  cursor: pointer;
+  font-size: 14px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.compact .next__take {
+  grid-row: 1;
+  grid-column: 2;
+  width: auto;
+  min-width: 74px;
+  max-width: 112px;
+  padding-inline: 13px;
+  height: 44px;
+  line-height: 1.2;
+  font-size: 16px;
+  border-radius: 10px;
+  margin: 0;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 0 4px;
+}
+.compact .next__take:not(:disabled):not(.again) {
+  background: var(--next);
+  color: var(--ink);
+}
+.compact .next__picture,
+.compact .next__story,
+.compact .next__more {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.compact .next__picture {
+  margin: 10px auto 2px;
+  outline: none;
+  border-radius: 8px;
+  width: min(100%, 440px);
+}
+.compact .next__more:empty {
+  display: none;
 }
 </style>

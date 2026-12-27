@@ -17,6 +17,7 @@ import {
 
 /** Where the director looks for footage: one list, in the order of the match, one kind at a time. */
 const props = defineProps<{
+  compact?: boolean
   desk: DirectorDesk
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
@@ -35,6 +36,14 @@ const TABS = [
 ]
 const tab = useState('desk-library', () => 'rallies')
 
+const tabs = computed(() => (props.compact ? [...TABS, { value: 'boards', label: '畫面' }] : TABS))
+watch(
+  () => props.compact,
+  value => {
+    if (!value && tab.value === 'boards') tab.value = 'rallies'
+  },
+  { immediate: true },
+)
 const stories = computed(() => rallyStories(props.match, props.analytics))
 const reasons = computed(() => pointReasons(props.match, props.analytics))
 const checks = usePointChecks(computed(() => props.match))
@@ -93,8 +102,8 @@ const reels = computed(() =>
 </script>
 
 <template>
-  <section class="library" aria-label="可播出的影片">
-    <UiTabs v-model="tab" variant="line" :options="TABS" aria-label="影片種類" />
+  <section class="library" :class="{ compact }" aria-label="可播出的影片">
+    <UiTabs v-model="tab" variant="line" :options="tabs" :fill="compact" aria-label="影片種類" />
     <template v-if="tab === 'rallies'">
       <div v-if="sheets.length" class="library__pick">
         <UiTabs v-model="set" as="filter" fill :options="sets" aria-label="哪一局" />
@@ -154,6 +163,7 @@ const reels = computed(() =>
         </button>
       </div>
     </template>
+    <div v-else-if="tab === 'boards'" class="library__list"><slot /></div>
     <div v-else class="library__list">
       <DirectorPlayers
         v-if="analytics"
@@ -316,5 +326,20 @@ const reels = computed(() =>
 .reels button.air {
   --mark: var(--onair);
   background: color-mix(in srgb, var(--onair) 34%, transparent);
+}
+.compact.library > :first-child {
+  padding-inline: var(--side);
+}
+.compact .library__pick {
+  padding: 10px var(--side);
+}
+.compact .library__list :deep(.rallies button) {
+  height: 56px;
+}
+.compact .library__list :deep(.rallies__word) {
+  display: none;
+}
+.compact .library__list {
+  scrollbar-width: thin;
 }
 </style>
