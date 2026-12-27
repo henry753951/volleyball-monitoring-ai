@@ -1072,12 +1072,14 @@ c438f5fbb18c93299456ebd6f16a8ae8d520a8936abe3f52e0f0511b041115b7  ./web/app/util
 45fb02725a46c853b5471b4b9b3a5ebce74bad959a9b315023ff6d608b094a9e  ./web/codegen.ts
 473afc31d9e54a60a0f1b294d44401d0e62e18c7d73940352b40bd5e353faa0d  ./web/graphql/README.md
 0b83eda11270d137a0bde40b291f2a991dbd2b801b79d0804e3ac2b460244604  ./web/graphql/health.graphql
-ca518c55d5abcefa4f3bd7018d167c745bb0bbc435977e7aa5379b393832bd67  ./web/nuxt.config.ts
+c17168bc495bcbc1836d6acf9d5567fe776a2dcc803dfff72e90d3e1c0ae1fc8  ./web/nuxt.config.ts
 658a14f45ed520f9196b4c299af0042a0845e7d58c36621730f9447ed8902d63  ./web/package.json
 7bc2feec35658553dd2f74ad65155017648b9d465f417f52712cb504aff1bf59  ./web/public/icons/apple-touch-icon.png
 2399c0f8bc6d3c0aa47c91a56f81b6844208fd3a125196f5ff0d2f340d2987f2  ./web/public/icons/pwa-192.png
 ac877bd5cdda0d9e44a6e5f5e11634a14a3ef8758d6ad35d13dcee73155f82fc  ./web/public/icons/pwa-512.png
 b770a1a8751fbd0874c93253cf2000eb56844b02b3aa02e6c93b6e7ae1756a18  ./web/public/icons/pwa-maskable-512.png
+d5abdbc615cfa119a8efd2fcef633202c744026f8eeca590d6df5b12e02c7a8d  ./web/retainAssets.test.ts
+1cc54b9da9634ee14f586e9a682479bcec7932f032ef2232035ba4dc9ab35f79  ./web/retainAssets.ts
 5fb98bd9d830fc30f6d792ba15743d49e17d2b781451418cb5a64def3170bdc7  ./web/server/gzipHtml.test.ts
 b601128aeb1cf2ca63e86c463bb183bca0d08b4995e000cba4aa4697d52a2874  ./web/server/plugins/gzipHtml.ts
 0170642e7b91384c0c9647d2846c732337e47809c816c562ce7b0e7a0d4e4e01  ./web/server/utils/gzipHtml.ts
