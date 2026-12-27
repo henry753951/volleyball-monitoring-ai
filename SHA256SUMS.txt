@@ -637,7 +637,7 @@ fc8acd033dd6ca0210bcd533122ca72834c03d19f96c233e4de251f10b161955  ./web/app/comp
 0a4601560f5caa1d2e2941b3669c290b775c75d05f26e35b095b31d9cc803104  ./web/app/components/MatchRow.vue
 9edb566d8189927189a94a3149cdf726d5157cfddebf462868f27fb19a2a114c  ./web/app/components/MotionControls.vue
 9f3b1f2b95c48c59dacaa513a0a43c048dcf7fde8536cfaef9a59cc704d2058c  ./web/app/components/MotionHud.vue
-3c9f843770cb85b89e02a717e9df466b2f4613e61347cac14a5378d2fa4e8608  ./web/app/components/MotionLayer.vue
+57fa4103a624822fc4323abf6977ef03a85a0e7dc7a97bd9f0fed69eea3d337a  ./web/app/components/MotionLayer.vue
 c3ed4e4d7366cd79c5f77856b0466bcd89848dadd3d72c460e110329249fe9c7  ./web/app/components/PwaInstallBanner.vue
 fb8b33f3c8fc583b48d071c6161b596ae0263d15007e06dca9e20bd3ab43440f  ./web/app/components/ReplayBar.vue
 397927fb3c664edba05d2b73be0b45199b645039b93cf1387406d595667559e4  ./web/app/components/ReplayLayerPicker.vue
@@ -786,8 +786,8 @@ e573ef8b4511938b813cbdc98fe9ba6043873c9ed30480412521a07ef97dc176  ./web/app/comp
 ea68883774839a3b364620cd14ad2c6c1c6776f23122e48743a568afc9b3498d  ./web/app/composables/useMatchTitle.ts
 debc6ca8559f37bb572b4328fa82fe4f4a84e082674781c100544fe19fbc6246  ./web/app/composables/useMediaPlaybackPreferences.ts
 81e886a3c9c915883a09c925dba2dae780f94b648b01b17031fce2ac7b4874c0  ./web/app/composables/useMotionMedia.ts
-3afb87999c159f3a4c70d2c1c3636451c3d753a2bf59823c2193f4ddf8fcc5b7  ./web/app/composables/useMotionPaint.test.ts
-3812dc2cf1577d68266b416dbf04342b94b13a7453ab94d790f94463d991b40c  ./web/app/composables/useMotionPaint.ts
+aa90a390d9a612c5ddca42e60b15094e4d8d97a8bf090e01b1b4f733ade90f9e  ./web/app/composables/useMotionPaint.test.ts
+4ef3f649949086367efd48ce489bca155a467dc5f85bd1cd69b9eba1518772be  ./web/app/composables/useMotionPaint.ts
 5b9399966b1b0d81ba018465461c6fa6e235c0189804133a8236647cade95ed4  ./web/app/composables/useMotionSettings.ts
 6940534dfdc6c3cfd32da47d08dcb43bc1aa04fed62ee07f88beb96f85bb6208  ./web/app/composables/useNetHealth.ts
 106716887d5ea1fee5144500ae3835ffbf884512e98026b7d3f57f6d5abb725c  ./web/app/composables/useOperationsMonitor.ts
