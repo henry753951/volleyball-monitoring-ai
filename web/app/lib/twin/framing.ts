@@ -67,10 +67,31 @@ function framed(x: number, y: number, zoom: number) {
 
 type Crop = Point & { zoom: number }
 const neutral: Crop = { x: 0.5, y: 0.5, zoom: 1 }
+/** A clip may already be playing when analysis arrives. Start the first
+ * push at its first drawable picture. A scrub must immediately restore the
+ * requested composition instead of replaying that catch-up movement. */
+const FOLLOW_ENTRY_SECONDS = 0.78
+export function followEntry() {
+  let origin: number | undefined
+  return {
+    reset() {
+      origin = undefined
+    },
+    elapsed(time: number, from: number, paused: boolean) {
+      if (origin === undefined) origin = paused ? from : Math.max(from, time)
+      if (paused || time < origin || time - origin >= FOLLOW_ENTRY_SECONDS) origin = from
+      return time - origin
+    },
+    seek(from: number) {
+      origin = from
+    },
+  }
+}
+
 /** Establish the court before finding the subject. Finish an ordinary
  * follow shot on the same wide composition as the start of a reprise. */
 export function frameFollow(crop: Crop, elapsed: number, remaining: number) {
-  const amount = glide(Math.min(elapsed / 0.78, remaining / 0.72))
+  const amount = glide(Math.min(elapsed / FOLLOW_ENTRY_SECONDS, remaining / 0.72))
   if (amount === 1) return crop
   const zoom = Math.exp(amount * Math.log(crop.zoom))
   return { x: mix(0.5, crop.x, amount), y: mix(0.5, crop.y, amount), zoom }

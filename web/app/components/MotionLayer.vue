@@ -6,10 +6,10 @@ import { useMotionMedia, type SegmentMedia } from '~/composables/useMotionMedia'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { stablePose, type Edit } from '~/lib/twin/refine'
 import { Move, X, MoveDiagonal2 } from 'lucide-vue-next'
-import { followCrop, frameFollow, rallyCrop } from '~/lib/twin/framing'
+import { followCrop, followEntry, frameFollow, rallyCrop } from '~/lib/twin/framing'
 import { film } from '~/lib/twin/graphics'
 import { videoBall } from '~/lib/twin/tracks'
-import { useElementSize, usePreferredReducedMotion } from '@vueuse/core'
+import { useElementSize, useEventListener, usePreferredReducedMotion } from '@vueuse/core'
 import { drawMotionFigure } from '~/utils/motionFigure'
 import {
   motionEnabled,
@@ -101,6 +101,13 @@ usePictureZone('inset', () => {
   return floating.value && media.value ? [{ x: b.left, y: b.top, width: b.w, height: b.h }] : []
 })
 watch(media, m => emit('ready', m?.frames ?? []))
+const followIn = followEntry()
+watch([media, view, () => props.video], followIn.reset)
+useEventListener(
+  () => props.video,
+  'seeking',
+  () => followIn.seek(props.clipFrom ?? 0),
+)
 const info = ref('')
 // Keep labels and raw analysis on the presented sample. Only geometry runs at display rate.
 const selected = computed(() => {
@@ -365,7 +372,7 @@ function paint() {
     o.view === 'follow'
       ? frameFollow(
           followCrop(m, at, props.hits, props.focus, o.zoom),
-          time - (props.clipFrom ?? 0),
+          followIn.elapsed(time, props.clipFrom ?? 0, !!props.video?.paused),
           finish - time,
         )
       : null

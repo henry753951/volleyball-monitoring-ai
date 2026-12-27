@@ -1,6 +1,6 @@
 import { ANALYSIS_BALL_FLAG, type AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { describe, it, expect } from 'vitest'
-import { followCrop, frameFollow, rallyCrop, softFrame } from './framing'
+import { followCrop, followEntry, frameFollow, rallyCrop, softFrame } from './framing'
 import { motionPerson, type MotionMedia, type MotionPerson } from '../../utils/motionLayers'
 
 function scene(at: (i: number) => number | null): MotionMedia {
@@ -33,6 +33,16 @@ function scene(at: (i: number) => number | null): MotionMedia {
   }
 }
 describe('source camera', () => {
+  it('starts wide when the first track arrives late and never repeats the entrance after a seek', () => {
+    const entry = followEntry()
+    expect(entry.elapsed(16.046, 15.6, false)).toBe(0)
+    expect(entry.elapsed(16.246, 15.6, false)).toBeCloseTo(0.2)
+    entry.seek(15.6)
+    expect(entry.elapsed(16.3, 15.6, false)).toBeCloseTo(0.7)
+    entry.reset()
+    expect(entry.elapsed(6, 0, true)).toBe(6)
+    expect(entry.elapsed(6.2, 0, false)).toBe(6.2)
+  })
   it('opens and leaves ordinary follow in the same wide composition as an edit', () => {
     const target = { x: 0.33, y: 0.53, zoom: 2 }
     const wide = { x: 0.5, y: 0.5, zoom: 1 }
