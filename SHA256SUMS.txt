@@ -509,7 +509,7 @@ c4a31b153adf64e37256067b29cd65fcbe98fd958c9c5fef05a87747cedee470  ./server/src/s
 71765f8b7c5cfa77ba9f694ddd9923cae4b6ab7b2a50bb84e80693a40f17480e  ./server/src/services/effective-contact-frame.ts
 81506c71116a3309907fa34b32a4e91467144686e7d8f37fe2dc9ebaac73c88e  ./server/src/services/hit-kinds.ts
 04b814293544a5e60c0ce186178c52660a53330ffcadaf104af08be480e09bcf  ./server/src/services/jersey-names.ts
-1284f15b3ad42707e21a763642d4a9bcdcd1130ee3f3053e6647c556ee29d852  ./server/src/services/match-administration.ts
+0ed882838e02aa6fbb9d87519554333e0b0606b02800f44d8256720131920ae4  ./server/src/services/match-administration.ts
 1ad158840d76faf4b256c6aa63859b949ddcd88de4757bc9366e4f320f5e42dc  ./server/src/services/match-automation.ts
 6b7479ad485856f1192ff4e866b9372b9b3912058f74da1125ad5cd3586469c0  ./server/src/services/match-cleanup-coordinator.ts
 311fee9d36894fbee83669a408969e1918c7b4457ebc6e62192903b575c182c8  ./server/src/services/match-kits.ts
@@ -520,7 +520,7 @@ c160208635fbeb92a922da8d08d138d6f2394bd1d46825bcba5847ef3681d28e  ./server/src/s
 de75ad15a3c0fc9e95aebad72d15a60d4bea41bf217b143a2b5331c512d1e47a  ./server/src/services/processing-rally-cancellation.ts
 0ea9e79bfd7350a84bb264a463ae4a3dc176fb9319a2be207b63b26ee6004d62  ./server/src/services/provider-artifact-link.ts
 6bbba49871ddb08d50c569ce7c8d23a60eaa7a822b2340f97a82316a0acf65c5  ./server/src/services/provider-jobs.ts
-0c1ff9457edec030a869f0a000945e7f25d06c639e1b5398e587c194a5cf4581  ./server/src/services/rally-administration.ts
+8f29b05a66d6c39beaea681b3bb15bdfa874b8ff0992bb8697a6cf9a3e11f526  ./server/src/services/rally-administration.ts
 3704443186dec7f508ca029ecd955df829cbeb2003dd26baa083b83560d5ad69  ./server/src/services/rally-edit.ts
 d1d1832567a8c4d83b44f676437b19154a55f3a75a7bb193c6508050f98a062b  ./server/src/services/rally-scan.ts
 b3dfdd7e6ec10f5f0647b3283acc82bd7c3e1879e9cf1a68d97866b2d2da6bec  ./server/src/services/reid-association-rerun.ts
@@ -560,7 +560,7 @@ e3e36f10d5f720b767c57462d131167b3d9e07493441e69b816a67ef5c80630c  ./server/tests
 f618477ca33524e805b7757715898d8d9dc2d769f19f79f9b76aae867faf0f5f  ./server/tests/host-storage.test.ts
 46a0ad60c1d78e60f76d86f5ee830be5be28c5d847687c0c8e97599c60a0ae7b  ./server/tests/jersey-names.test.ts
 d7cc2126a4e17ff0c2f3396b6a9b6559936557186f7f5066d97f21e43cadd7f3  ./server/tests/kubernetes-deployments.test.ts
-6ac327c692f2b0a5e7c2d6b7ae35664e0c7e3bf8832d77efe1f306f06cc820d0  ./server/tests/match-administration.test.ts
+6830185d7ceee2fbdaff293e1c348fc13fc0a20b7ba74bbaaf83e5d19f4c3af7  ./server/tests/match-administration.test.ts
 759d43730313fe62bbf3f0c0e9c624cc9f4b32a0c3c1c59f510374db8a0b476d  ./server/tests/match-kits.test.ts
 00b3957e93d587360fbf421969318ec9bebd79286ee28d6297c7ad1d72485477  ./server/tests/media-cursor.integration.test.ts
 ee59818fca1cb0a934cf7dcfd8e90d3e8639b1daf82330d482e77c9bff951d13  ./server/tests/media-cursor.unit.test.ts
@@ -637,7 +637,7 @@ fc8acd033dd6ca0210bcd533122ca72834c03d19f96c233e4de251f10b161955  ./web/app/comp
 0a4601560f5caa1d2e2941b3669c290b775c75d05f26e35b095b31d9cc803104  ./web/app/components/MatchRow.vue
 d2164c44788d543e6b10153b5073de5f254aff32fff1203bfb08723ad1233fd2  ./web/app/components/MotionControls.vue
 9f3b1f2b95c48c59dacaa513a0a43c048dcf7fde8536cfaef9a59cc704d2058c  ./web/app/components/MotionHud.vue
-c5ee21f015567f8cdf3164bd39d6a20509ed17aca85ca0608e604ac3dc4db819  ./web/app/components/MotionLayer.vue
+1c35c37b0f533c547405592202012bb067c21cd0454b9d3f03086333131299e5  ./web/app/components/MotionLayer.vue
 c3ed4e4d7366cd79c5f77856b0466bcd89848dadd3d72c460e110329249fe9c7  ./web/app/components/PwaInstallBanner.vue
 fb8b33f3c8fc583b48d071c6161b596ae0263d15007e06dca9e20bd3ab43440f  ./web/app/components/ReplayBar.vue
 397927fb3c664edba05d2b73be0b45199b645039b93cf1387406d595667559e4  ./web/app/components/ReplayLayerPicker.vue
@@ -1057,8 +1057,8 @@ d7b2655782bf5f33cfe998a8918f9dd54b95a42ad2a198018e8f69e0fe2797ad  ./web/app/util
 40a6d29dd45edf0c8cf358d0d22c798c4a732a8f67e2b9a549574a33ded0dcd8  ./web/app/utils/mediaPlaybackPreferences.ts
 62c12ebf7ec4362c079dff6e66fc7e365765e32be80dc831e96003aae02c176c  ./web/app/utils/motionFigure.test.ts
 76b13a45e495ae88b5bc00b9951d7997c94998957a14247cc986503977c82944  ./web/app/utils/motionFigure.ts
-9f9480a2f821704a444efaa8432dd9a4c55217ce424e18717e6d33ec589eb476  ./web/app/utils/motionLayers.test.ts
-c335a91deae50fca80e66a1bac9df68f1368cbbbe8ef837c49d02258b5c25902  ./web/app/utils/motionLayers.ts
+dfd1a2fa808e24a44f27b10da13ce43d190ab9ea849215987d7f57243aa26af6  ./web/app/utils/motionLayers.test.ts
+56d900f44d68d7557950c64c9d67bb92e4827265af4017d19b0ea46e45891094  ./web/app/utils/motionLayers.ts
 130d5c6f23ca7ae0d1fa6cc9e51cc16e8f9d70a2cf8eda32e0a2b8b883c61c05  ./web/app/utils/motionSwitches.ts
 a6cdd3c88824755f8e693e52f140c63bd9644f7804151cbb2860cda429539282  ./web/app/utils/overlayFrameTimeline.test.ts
 3d604c85fb824b50610b2438064c8aab201a0a14d5693a12bf786484f2c69fa2  ./web/app/utils/overlayFrameTimeline.ts
