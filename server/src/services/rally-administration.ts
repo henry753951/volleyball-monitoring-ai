@@ -52,6 +52,22 @@ type RallyPlacementRow = {
   }
 }
 
+/** Both cleanup paths remove the same immutable submission graph inside their
+ * transaction, after removing jobs, analyses and score references. */
+export async function purgeRallySubmissions(tx: Prisma.TransactionClient, submissionIds: string[]) {
+  if (!submissionIds.length) return
+  const ids = { in: submissionIds }
+  const where = { submissionId: ids }
+  await tx.rallySubmission.updateMany({
+    data: { serviceKeyPointId: null, supersedesSubmissionId: null, terminalKeyPointId: null },
+    where: { id: ids },
+  })
+  await tx.rallySubmissionBoundary.deleteMany({ where })
+  await tx.rallySubmissionBallEvent.deleteMany({ where })
+  await tx.rallySubmissionKeyPoint.deleteMany({ where })
+  await tx.rallySubmission.deleteMany({ where: { id: ids } })
+}
+
 export async function purgeAnalysisRunReidDependencies(
   tx: Prisma.TransactionClient,
   analysisRunIds: readonly string[],
@@ -544,20 +560,7 @@ async function purgeRallyWithMedia(
           await tx.scoreLedgerEntry.deleteMany({
             where: { id: { in: ledgerEntries.map(entry => entry.id) } },
           })
-        await tx.rallySubmission.updateMany({
-          data: { serviceKeyPointId: null, supersedesSubmissionId: null, terminalKeyPointId: null },
-          where: { id: { in: submissionIds } },
-        })
-        await tx.rallySubmissionBoundary.deleteMany({
-          where: { submissionId: { in: submissionIds } },
-        })
-        await tx.rallySubmissionBallEvent.deleteMany({
-          where: { submissionId: { in: submissionIds } },
-        })
-        await tx.rallySubmissionKeyPoint.deleteMany({
-          where: { submissionId: { in: submissionIds } },
-        })
-        await tx.rallySubmission.deleteMany({ where: { id: { in: submissionIds } } })
+        await purgeRallySubmissions(tx, submissionIds)
       }
       await tx.annotationOperation.deleteMany({ where: { rallyId: rally.id } })
       await tx.annotationCommandReceipt.deleteMany({ where: { rallyId: rally.id } })

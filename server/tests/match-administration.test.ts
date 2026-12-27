@@ -37,13 +37,47 @@ function deletionTransaction() {
       updateMany: remove(),
     },
     rallySubmissionBoundary: { deleteMany: remove() },
-    rallySubmissionKeyPoint: { deleteMany: remove(), findMany: vi.fn().mockResolvedValue([]) },
+    rallySubmissionBallEvent: { deleteMany: remove() },
+    rallySubmissionKeyPoint: { deleteMany: remove() },
     scoreLedgerEntry: { deleteMany: remove() },
   }
   return tx
 }
 
 describe('match administration', () => {
+  it('deletes ball events before their key points, scoped to the submissions of this match', async () => {
+    const tx = deletionTransaction()
+    tx.rally.findMany.mockResolvedValueOnce([{ id: 'rally' }])
+    tx.rallySubmission.findMany.mockResolvedValueOnce([{ id: 'first' }, { id: 'revision' }])
+    const database = {
+      $transaction: (work: (client: typeof tx) => Promise<void>) => work(tx),
+      match: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: matchId,
+          captureSessions: [],
+          matchTeams: [],
+          rosterEntries: [],
+        }),
+      },
+      mediaAsset: { findMany: vi.fn().mockResolvedValue([]) },
+    } as unknown as PrismaClient
+    await finalizeMatchDeletion(matchId, {
+      database,
+      recordingRoot: '/recordings',
+      importRoot: '/imports',
+    })
+    expect(tx.rally.findMany).toHaveBeenCalledWith({ select: { id: true }, where: { matchId } })
+    const filter = { where: { submissionId: { in: ['first', 'revision'] } } }
+    expect(tx.rallySubmissionBallEvent.deleteMany).toHaveBeenCalledWith(filter)
+    expect(tx.rallySubmissionKeyPoint.deleteMany).toHaveBeenCalledWith(filter)
+    expect(tx.rallySubmissionBallEvent.deleteMany).toHaveBeenCalledBefore(
+      tx.rallySubmissionKeyPoint.deleteMany,
+    )
+    expect(tx.rallySubmissionKeyPoint.deleteMany).toHaveBeenCalledBefore(
+      tx.rallySubmission.deleteMany,
+    )
+  })
+
   it('deletes match-owned media while retaining shared object storage', async () => {
     const uniqueAsset = {
       bucket: 'media',

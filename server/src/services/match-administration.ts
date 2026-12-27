@@ -1,4 +1,4 @@
-import { purgeAnalysisRunReidDependencies } from './rally-administration.js'
+import { purgeAnalysisRunReidDependencies, purgeRallySubmissions } from './rally-administration.js'
 import { rm } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import type { PrismaClient } from '@volleyball-monitoring/db'
@@ -233,14 +233,6 @@ export async function finalizeMatchDeletion(
           })
         ).map(item => item.id)
       : []
-    const submissionKeyPointIds = submissionIds.length
-      ? (
-          await tx.rallySubmissionKeyPoint.findMany({
-            select: { id: true },
-            where: { submissionId: { in: submissionIds } },
-          })
-        ).map(item => item.id)
-      : []
     const clipJobIds = submissionIds.length
       ? (
           await tx.clipJob.findMany({
@@ -298,18 +290,8 @@ export async function finalizeMatchDeletion(
           ],
         },
       })
-      await tx.rallySubmission.updateMany({
-        data: { serviceKeyPointId: null, supersedesSubmissionId: null, terminalKeyPointId: null },
-        where: { id: { in: submissionIds } },
-      })
-      await tx.rallySubmissionBoundary.deleteMany({
-        where: { submissionId: { in: submissionIds } },
-      })
+      await purgeRallySubmissions(tx, submissionIds)
     }
-    if (submissionKeyPointIds.length)
-      await tx.rallySubmissionKeyPoint.deleteMany({ where: { id: { in: submissionKeyPointIds } } })
-    if (submissionIds.length)
-      await tx.rallySubmission.deleteMany({ where: { id: { in: submissionIds } } })
     if (rallyIds.length) {
       await tx.annotationOperation.deleteMany({ where: { rallyId: { in: rallyIds } } })
       await tx.annotationCommandReceipt.deleteMany({ where: { rallyId: { in: rallyIds } } })
