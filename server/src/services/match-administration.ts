@@ -2,7 +2,7 @@ import { purgeAnalysisRunReidDependencies, purgeRallySubmissions } from './rally
 import { rm } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import type { PrismaClient } from '@volleyball-monitoring/db'
-import { UserRole } from '@volleyball-monitoring/db/client'
+import { type Prisma, UserRole } from '@volleyball-monitoring/db/client'
 import type { AuthenticatedUser } from '../graphql/context.js'
 import { domainError } from '../graphql/errors.js'
 import type { MediaObjectLocation, MediaObjectRemover } from '../media/media-object-remover.js'
@@ -221,7 +221,7 @@ export async function finalizeMatchDeletion(
   const captureIds = match.captureSessions.map(capture => capture.id)
   const teamIds = match.matchTeams.map(item => item.teamId)
   const playerIds = match.rosterEntries.flatMap(item => (item.playerId ? [item.playerId] : []))
-  await database.$transaction(async tx => {
+  const removeRecords = async (tx: Prisma.TransactionClient) => {
     const rallyIds = (await tx.rally.findMany({ select: { id: true }, where: { matchId } })).map(
       item => item.id,
     )
@@ -333,7 +333,10 @@ export async function finalizeMatchDeletion(
       await tx.player.deleteMany({ where: { id: { in: playerIds }, rosterEntries: { none: {} } } })
     if (teamIds.length)
       await tx.team.deleteMany({ where: { id: { in: teamIds }, matchTeams: { none: {} } } })
-  })
+  }
+  // A full match can have thousands of tracklets. Even one cascade through
+  // their evidence can exceed the default five-second transaction timeout.
+  await database.$transaction(removeRecords, { timeout: 180_000 })
 
   return {
     cleanupWarnings: [],

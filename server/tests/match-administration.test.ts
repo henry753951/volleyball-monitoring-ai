@@ -140,6 +140,7 @@ describe('match administration', () => {
         ],
       },
     })
+    expect(transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 180_000 })
     expect(tx.match.delete).toHaveBeenCalledWith({ where: { id: matchId } })
     expect(objectRemover).toHaveBeenCalledTimes(1)
     expect(objectRemover).toHaveBeenCalledWith(expect.objectContaining({ id: uniqueAsset.id }))
