@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import type { StageClipState, StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
-import { closeUpAt, replayWindow, type StageHit } from '~/utils/stageCloseUp'
+import { setRate } from '~/utils/stageClipReady'
+import { highlightAt, replayWindow, type StageHit } from '~/utils/stageCloseUp'
 import { useStageCloseUp } from '~/composables/useStageCloseUp'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 
-/** One stretch of a rally clip. It slows down around the hit that matters. */
+/** One stretch of a rally. A reel can append one close-up after its uncut first pass. */
 const props = withDefaults(
   defineProps<{
     src: string
     from: number
     to: number
+    rate?: number
     hit?: number
     hitTrack?: number | null
     /** When the point is over, in seconds; without it the clip never says so. */
@@ -33,7 +35,7 @@ const props = withDefaults(
       quiet?: boolean
     } | null
   }>(),
-  { hit: undefined, decidedAt: undefined, active: true, overlay: null },
+  { rate: 1, hit: undefined, decidedAt: undefined, active: true, overlay: null },
 )
 const emit = defineEmits<{
   state: [value: Exclude<StageClipState, 'none'>]
@@ -52,36 +54,29 @@ const {
   clear,
   orbitReady,
 } = useStageCloseUp(visible => emit('closeUp', visible))
-const SLOW_BEFORE_S = 0.3
-const SLOW_AFTER_S = 0.45
-let consumed = false
+const allowHighlight = computed(
+  () =>
+    !props.loop &&
+    !!props.overlay?.layers.on &&
+    motionSettings.value.autoHighlight &&
+    (props.hit !== undefined || props.decidedAt !== undefined),
+)
+const consumed = ref(false)
+const finished = ref(false)
 
-function clearCloseUp() {
-  clear()
-  if (video.value) video.value.playbackRate = 1
-}
-
-function showHit(element: HTMLVideoElement, at: number) {
+function replay(element: HTMLVideoElement) {
+  if (!allowHighlight.value || consumed.value) return false
   const hit = replayWindow(candidate.value, Math.min(props.to, element.duration || props.to))
-  // A reel already contains the approach. Join that shot without seeking back or replaying it twice.
-  // A late analysis response or seek must not join a partly zoomed shot.
-  // If there is no approach left, keep the existing slow-motion fallback.
-  if (!consumed && hit && at >= hit.start && hit.seconds - at >= 0.36) {
-    consumed = true
-    const joined = { ...hit, start: at }
-    startCloseUp(element, joined, closeUpAt(joined, at, at, hit.end), {
-      inPlace: true,
-      paused: () => paused.value || !props.active,
-      done: clearCloseUp,
-    })
-  }
-  const slow =
-    !consumed &&
-    props.hit !== undefined &&
-    at > props.hit - SLOW_BEFORE_S &&
-    at < props.hit + SLOW_AFTER_S
-  const rate = highlight.value || slow ? motionSettings.value.rate : 1
-  if (element.playbackRate !== rate) element.playbackRate = rate
+  if (!hit || hit.seconds < props.from || hit.seconds >= hit.end) return false
+  const start = Math.max(props.from, hit.start)
+  if (start >= hit.seconds) return false
+  consumed.value = true
+  held.value?.hold(element)
+  startCloseUp(element, { ...hit, start }, highlightAt(hit, 0), {
+    paused: () => paused.value || !props.active,
+    done: finish,
+  })
+  return true
 }
 
 /** The ball needs a moment to come down before the score may tell. */
@@ -99,55 +94,84 @@ const clip = useStageVideo(
 let frame = 0
 /** Stopped by the director. */
 const paused = ref(false)
-let done = false
 let decided = false
 const gate = useStageGate()
 let round = 0
-let settling = false
 
+// The looping player card keeps its short, in-place slow motion. The reel never
+// changes speed during the original passage, even when the analysis arrives late.
+function applySpeed() {
+  const element = video.value
+  if (!element) return
+  const card =
+    props.loop &&
+    props.hit !== undefined &&
+    element.currentTime > props.hit - 0.3 &&
+    element.currentTime < props.hit + 0.45
+  const rate = highlight.value || card ? motionSettings.value.rate : props.rate
+  if (element.playbackRate !== rate || element.defaultPlaybackRate !== rate) setRate(element, rate)
+}
+watch(
+  [video, () => props.rate, () => motionSettings.value.rate, () => !!highlight.value],
+  applySpeed,
+)
 watch(clip.state, value => emit('state', value), { immediate: true })
 watch(clip.progress, value => emit('progress', value))
 
 function play() {
-  if (paused.value || frozen.value || !props.active) return
+  if (paused.value || frozen.value || finished.value || !props.active) return
   void video.value?.play().catch(() => undefined)
 }
 const held = useTemplateRef<{ hold: (video: HTMLVideoElement | null) => void }>('held')
 function start() {
-  clearCloseUp()
-  consumed = false
+  clear()
+  consumed.value = finished.value = false
   held.value?.hold(video.value)
   if (video.value) video.value.currentTime = props.from
+  applySpeed()
+}
+function decide(at: number, atEnd = false) {
+  if (decided || props.decidedAt === undefined) return
+  // A trimmed source may end immediately after the winning contact.
+  if (at < props.decidedAt + (atEnd ? 0 : DECIDED_AFTER_S)) return
+  decided = true
+  emit('decided')
 }
 function end() {
-  if (highlight.value) clearCloseUp()
+  const element = video.value
+  if (!element || !props.active || finished.value) return
   if (props.loop) {
     start()
     play()
-  } else if (!done && !settling) void finish()
-}
-/** The film goes on meanwhile; where it is over, its last picture stays. */
-async function finish() {
-  settling = true
-  const mine = round
-  const wanted = () => mine === round
-  if (!decided || (await gate.settled(wanted, () => paused.value))) {
-    if (!wanted()) return
-    done = true
-    emit('done')
+    return
   }
+  if (highlight.value) {
+    // The original ended event can arrive after the frame callback sought into the replay.
+    if (element.ended) void finish()
+    return
+  }
+  decide(element.currentTime, true)
+  if (!replay(element)) void finish()
+}
+/** Hold the last picture while the one score announcement completes. */
+async function finish() {
+  if (finished.value || !props.active) return
+  finished.value = true
+  video.value?.pause()
+  clear()
+  const mine = round
+  const wanted = () => mine === round && props.active
+  if (decided && !(await gate.settled(wanted, () => paused.value))) return
+  if (wanted()) emit('done')
 }
 function tick() {
   frame = 0
   if (!props.active) return
   const element = video.value
-  if (element && !element.seeking) {
+  if (element && !element.seeking && !paused.value && !finished.value && !highlight.value) {
     const at = element.currentTime
-    if (!done && !settling) showHit(element, at)
-    if (!decided && props.decidedAt !== undefined && at >= props.decidedAt + DECIDED_AFTER_S) {
-      decided = true
-      emit('decided')
-    }
+    if (props.loop) applySpeed()
+    else decide(at)
     if (at >= props.to) end()
   }
   frame = requestAnimationFrame(tick)
@@ -160,9 +184,9 @@ defineExpose({
   },
   seek(at: number) {
     if (!video.value) return
-    clearCloseUp()
-    consumed = props.hit !== undefined && at >= props.hit
-    done = settling = false
+    // Scrubbing out of a replay does not arm another replay of the same contact.
+    clear()
+    finished.value = false
     round += 1
     held.value?.hold(video.value)
     video.value.currentTime = Math.max(props.from, Math.min(props.to - 0.05, at))
@@ -179,25 +203,24 @@ defineExpose({
 })
 function failed() {
   if (clip.state.value === 'loading') clip.onError()
-  else end()
+  else if (props.loop) end()
+  else void finish()
 }
 useStalledVideo(() => video.value, {
-  playing: () => props.active && !props.loop && !done && !paused.value && !frozen.value,
+  playing: () => props.active && !props.loop && !finished.value && !paused.value && !frozen.value,
   patienceMs: 7_000,
-  onStalled: end,
+  onStalled: finish,
 })
-watch(candidate, hit => {
-  if (highlight.value && (!hit || hit.hitFrame !== highlight.value.hitFrame)) {
-    const resume = frozen.value
-    clearCloseUp()
-    if (resume) play()
-  }
+watch([allowHighlight, candidate], ([allow, hit]) => {
+  const shot = highlight.value
+  if (shot && (!allow || hit?.hitFrame !== shot.hitFrame || hit.trackId !== shot.trackId))
+    void finish()
 })
 watch(
   () => props.active,
   active => {
     if (!active) {
-      clearCloseUp()
+      clear()
       video.value?.pause()
       return
     }
@@ -209,7 +232,7 @@ onMounted(() => {
   if (props.active) frame = requestAnimationFrame(tick)
 })
 onBeforeUnmount(() => {
-  clearCloseUp()
+  clear()
   cancelAnimationFrame(frame)
   round += 1
 })
@@ -234,7 +257,9 @@ onBeforeUnmount(() => {
       v-if="overlay"
       v-bind="overlay"
       :video="video"
-      :allow-highlight="hit !== undefined && !loop"
+      :allow-highlight="allowHighlight"
+      :wide="finished && consumed"
+      :over="finished"
       :reel-hit="hit"
       :clip-from="from"
       :clip-to="to"

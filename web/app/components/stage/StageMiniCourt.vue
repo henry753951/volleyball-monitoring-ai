@@ -4,6 +4,13 @@ import { followCamera } from '~/lib/ballCamera'
 import type { CourtCamera } from '~/lib/courtCamera'
 import type { TeamColors } from '~/lib/stageLink'
 import { drawBallCourt } from '~/utils/ballCourtDrawing'
+import {
+  programmeBall,
+  motionPanels,
+  type MotionFrame,
+  type MotionOptions,
+} from '~/utils/motionLayers'
+import type { StageCloseUp } from '~/utils/stageCloseUp'
 import { ballRoute } from '~/utils/stageBallRoute'
 
 /**
@@ -17,7 +24,34 @@ const props = defineProps<{
   colors: TeamColors
   /** The home team is on the right side in this rally. */
   turned: boolean
+  sample?: MotionFrame
+  settings: MotionOptions
+  showBall: boolean
+  highlight?: StageCloseUp | null
+  over?: boolean
+  corner: 'left' | 'right'
+  edge: 'top' | 'bottom'
 }>()
+const emit = defineEmits<{ ready: [available: boolean] }>()
+const readout = computed(() => {
+  const { sample, settings, showBall, highlight } = props
+  if (!sample || highlight || props.over) return []
+  return programmeBall(motionPanels(sample, null, settings, showBall))
+})
+
+// Reserve the maximum footprint once. Scaling the contents instead of the
+// layout keeps the score and the other callouts still through a slow replay.
+const lift = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
+const scale = computed(() => {
+  const shot = props.highlight
+  const base = 1 / 1.2
+  if (!shot || shot.slow || shot.impact != null || shot.progress <= 0.5) return base
+  const tail = (shot.progress - 0.5) * 2
+  const land = Math.min(0.78, Math.max(0.3, shot.flightPortion ?? 1 / 1.45))
+  const enter = lift((tail / land - 0.38) / 0.6)
+  const release = Math.min(0.8, land + 0.08)
+  return base + (1 - base) * enter * (1 - lift((tail - release) / (1 - release)))
+})
 
 const WIDTH = 560
 const HEIGHT = 330
@@ -34,12 +68,38 @@ const route = computed(() => {
   const path = ballRoute(props.replay, { estimate: true })
   return path?.kind === 'space' ? path : null
 })
+// The fallback HUD owns the readout when the layout cannot place the mini court.
+const visible = ref(false)
+watch(
+  canvas,
+  (element, _old, cleanup) => {
+    const place = element?.closest<HTMLElement>('.place')
+    if (!element || !element.getContext('2d')) {
+      visible.value = false
+      emit('ready', false)
+      return
+    }
+    const sync = () => {
+      visible.value = place?.style.visibility !== 'hidden'
+      emit('ready', visible.value)
+    }
+    sync()
+    if (place) {
+      const observer = new MutationObserver(sync)
+      observer.observe(place, { attributes: true, attributeFilter: ['style'] })
+      cleanup(() => observer.disconnect())
+    }
+  },
+  { flush: 'post' },
+)
 let frame = 0
 let drawnAt = -1
 /** The ball is still in the air. A court of a picture that nobody sees does not count. */
 useStageGate().busy(() => {
   const end = route.value?.landing?.at ?? route.value?.track?.at(-1)?.at
   return (
+    visible.value &&
+    !props.over &&
     end !== undefined &&
     props.clock.at < end - 0.05 &&
     Boolean(canvas.value && !canvas.value.closest('.hidden, .waiting'))
@@ -68,35 +128,97 @@ function draw() {
   })
 }
 function tick() {
-  if (props.clock.at !== drawnAt) draw()
+  if (visible.value && props.clock.at !== drawnAt) draw()
   frame = requestAnimationFrame(tick)
 }
 watch([route, () => props.colors, () => props.turned, canvas], draw, { flush: 'post' })
 onMounted(tick)
-onBeforeUnmount(() => cancelAnimationFrame(frame))
+onBeforeUnmount(() => {
+  cancelAnimationFrame(frame)
+  emit('ready', false)
+})
 </script>
 
 <template>
   <figure v-if="route" class="mini">
-    <canvas ref="canvas" :width="WIDTH" :height="HEIGHT" aria-hidden="true" />
+    <div class="picture" :style="{ transformOrigin: corner + ' ' + edge, '--scale': scale }">
+      <canvas ref="canvas" :width="WIDTH" :height="HEIGHT" aria-hidden="true" />
+      <Transition name="readout">
+        <div v-if="visible && readout.length" class="readout" data-copy="text">
+          <span v-for="([label, value], i) in readout" :key="i">
+            <span v-if="label" class="label">{{ label }}</span>
+            <b>{{ value }}</b>
+          </span>
+        </div>
+      </Transition>
+    </div>
   </figure>
 </template>
 
 <style scoped>
 .mini {
-  width: 440px;
+  width: 528px;
   margin: 0;
-  /* Its lines have to stand out from a bright hall without a box behind them. */
-  filter: drop-shadow(0 2px 5px #000a);
+  pointer-events: none;
 }
 .mini.small {
-  width: 330px;
+  width: 396px;
 }
 .mini.large {
-  width: 600px;
+  width: 720px;
+}
+.picture {
+  position: relative;
+  transform: scale(var(--scale));
 }
 .mini canvas {
   width: 100%;
   display: block;
+  filter: drop-shadow(0 2px 5px #000a);
+}
+.readout-enter-active,
+.readout-leave-active {
+  transition: opacity 180ms ease;
+}
+.readout-enter-from,
+.readout-leave-to {
+  opacity: 0;
+}
+.readout {
+  position: absolute;
+  bottom: 1%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  border-radius: 6px;
+  padding: 6px 16px;
+  background: rgb(10 15 21 / 86%);
+  color: white;
+  font-size: 27px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.readout > span + span {
+  margin-left: 14px;
+  padding-left: 14px;
+  border-left: 1px solid #ffffff52;
+}
+.label {
+  margin-right: 10px;
+  color: #dee4eb;
+  font-size: 0.93em;
+}
+.readout b {
+  font-weight: 650;
+}
+.readout .label + b {
+  color: #ffe58a;
+}
+@media (prefers-reduced-motion: reduce) {
+  .picture {
+    transform: scale(0.833333);
+  }
 }
 </style>

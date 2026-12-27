@@ -1,6 +1,8 @@
 import { useEventListener } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { toast } from 'vue-sonner'
+import type { CoachMatchState } from '~/lib/coachDomain'
+import { rallyAfter } from '~/utils/stageAfter'
 import {
   DEFAULT_COLORS,
   DEFAULT_CUE,
@@ -23,10 +25,12 @@ const PREPARE_AFTER_MS = 200
 const PLAYBACK_KEY = 'vollyai-desk-playback'
 
 /** The state of the director's desk: what is next, what is on air, and how one becomes the other. */
-export function useDirectorDesk(matchId: string) {
+export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['match'] | null) {
   const link = useStageLink(matchId, 'director')
   const storageKey = `vollyai-desk:${matchId}`
   const next = shallowRef<StageScene>({ kind: 'card' })
+  const autoQueued = ref(false)
+  let manual = false
   const pickedAt = ref(0)
   const setNumber = ref<number | null>(null)
   const reelSet = ref<number | null>(null)
@@ -69,6 +73,8 @@ export function useDirectorDesk(matchId: string) {
     }, PREPARE_AFTER_MS)
   }
   function choose(scene: StageScene) {
+    manual = true
+    autoQueued.value = false
     if (sameScene(scene, next.value)) return
     next.value = scene
     pickedAt.value = Date.now() + PREPARE_AFTER_MS
@@ -143,6 +149,10 @@ export function useDirectorDesk(matchId: string) {
 
   // A replay that ended is no longer loaded; it stays "next", so it is loaded again.
   watch(air, (now, before) => {
+    if (now && sameScene(now, next.value)) {
+      manual = false
+      autoQueued.value = false
+    }
     if (before && now && sameScene(before, next.value) && !sameScene(now, next.value)) prepare()
   })
 
@@ -150,6 +160,8 @@ export function useDirectorDesk(matchId: string) {
     try {
       const stored = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null')
       next.value = parseStageScene(stored?.next) ?? next.value
+      manual = stored?.manual ?? next.value.kind !== 'card'
+      if (air.value && sameScene(air.value, next.value)) manual = false
       if (typeof stored?.setNumber === 'number') setNumber.value = stored.setNumber
       if (typeof stored?.reelSet === 'number') reelSet.value = stored.reelSet
     } catch {
@@ -164,12 +176,13 @@ export function useDirectorDesk(matchId: string) {
     } catch {
       // As above.
     }
-    watch([next, setNumber, reelSet], () => {
+    watch([next, setNumber, reelSet, autoQueued], () => {
       try {
         sessionStorage.setItem(
           storageKey,
           JSON.stringify({
             next: next.value,
+            manual,
             setNumber: setNumber.value,
             reelSet: reelSet.value,
           }),
@@ -178,12 +191,35 @@ export function useDirectorDesk(matchId: string) {
         // As above.
       }
     })
+    // Follow the picture actually on air, including automatic advances. A
+    // button press or a pending take is never replaced by a background update.
+    watch(
+      () => {
+        const scene = air.value
+        const cue = link.cue.value
+        if (scene?.kind !== 'rally' || cue.playback.after !== 'next') return null
+        if (cue.scene.kind === 'live' && cue.autoReplay) return null
+        const current = match?.()
+        return current && rallyAfter(current, scene)
+      },
+      scene => {
+        if (!scene || manual || taken.value || (autoQueued.value && sameScene(next.value, scene)))
+          return
+        clearTimeout(prepareTimer)
+        autoQueued.value = true
+        next.value = scene
+        pickedAt.value = Date.now()
+        link.prepare(scene)
+      },
+      { immediate: true, flush: 'post' },
+    )
   })
   onUnmounted(() => clearTimeout(prepareTimer))
 
   return {
     link,
     next,
+    autoQueued,
     pickedAt,
     air,
     taken,

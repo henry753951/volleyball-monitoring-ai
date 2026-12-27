@@ -17,6 +17,7 @@ import {
   motionPerson,
   monoTrail,
   motionPanels,
+  programmePanels,
   needsSegments,
   type MotionScope,
   type MotionFrame,
@@ -40,6 +41,13 @@ const props = defineProps<{
   color?: string
   kits?: { left: string; right: string }
   announcing?: boolean
+  ballOnCourt?: boolean
+  /** Full image rectangle after the same crop used by drawImage, in canvas fractions. */
+  paintFollow?: (
+    ctx: CanvasRenderingContext2D,
+    image: { x: number; y: number; width: number; height: number },
+    frame: number,
+  ) => void
   scoreCorner?: 'left' | 'right'
   highlight?: StageCloseUp | null
   cameraShot?: StageCloseUp | null
@@ -56,9 +64,7 @@ const props = defineProps<{
   showBall?: boolean
 }>()
 const opts = useMotionSettings(props.scope)
-const view = computed(() =>
-  props.wide && opts.value.view === 'follow' ? 'video' : opts.value.view,
-)
+const view = computed(() => (props.wide ? 'video' : opts.value.view))
 const replaySettings = props.scope === 'coach' ? useReplayLayers() : null
 const emit = defineEmits<{
   ready: [frames: MotionFrame[]]
@@ -78,9 +84,7 @@ const host = useTemplateRef<HTMLElement>('host')
 const inset = useTemplateRef<HTMLCanvasElement>('inset')
 const mini = useTwinWindow(host)
 const miniSize = useElementSize(inset)
-const floating = computed(
-  () => opts.value.view === 'window' && !props.highlight && !props.cameraShot,
-)
+const floating = computed(() => view.value === 'window' && !props.highlight && !props.cameraShot)
 const wideRenderer = shallowRef<typeof import('~/lib/twin/renderer').broadcast>()
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const size = useElementSize(canvas)
@@ -123,14 +127,17 @@ const playerSide = computed(() => selected.value?.contact?.side)
 const panels = computed(() => {
   const fr = media.value?.frames[props.frame]
   const who = selected.value
-  if (!fr || !who || props.highlight) return []
-  return motionPanels(
+  if (!fr || !who || props.highlight || (props.wide && props.scope === 'stage')) return []
+  const rows = motionPanels(
     fr,
     who.person,
     opts.value,
     props.showBall !== false,
     who.contact?.person?.jersey,
   )
+  return props.scope === 'stage'
+    ? programmePanels(rows, !!props.ballOnCourt, !!props.announcing)
+    : rows
 })
 const insetReady = ref(false)
 const canOrbit = shallowRef<typeof import('~/lib/twin/renderer').canOrbit>()
@@ -147,7 +154,7 @@ watch(shotCheck, v => emit('orbitReady', v))
 
 const renderer = shallowRef<typeof import('~/lib/twin/renderer').render>()
 const virtualView = computed(
-  () => !!props.highlight || opts.value.view === 'figure' || opts.value.view === 'split',
+  () => !!props.highlight || view.value === 'figure' || view.value === 'split',
 )
 watchEffect(() => {
   if (
@@ -213,7 +220,15 @@ function paint() {
       floating.value || view.value !== opts.value.view
         ? { ...opts.value, view: 'video' as const }
         : opts.value
-  if (!m || !w || !h || !enabled.value || m.runId !== props.runId) return
+  if (
+    !m ||
+    !w ||
+    !h ||
+    !enabled.value ||
+    m.runId !== props.runId ||
+    (props.wide && props.scope === 'stage')
+  )
+    return
   const fr = m.frames[idx]
   if (!fr) return
   const time = props.video?.currentTime ?? 0
@@ -376,7 +391,8 @@ function paint() {
           finish - time,
         )
       : null
-  if (follow && props.video && props.video.readyState >= 2) {
+  const following = follow && props.video && props.video.readyState >= 2
+  if (following && follow && props.video) {
     const z = follow.zoom
     const areaW = m.width * scale,
       areaH = m.height * scale
@@ -416,6 +432,15 @@ function paint() {
       seg,
       focus: props.focus,
     })
+  if (following && props.paintFollow) {
+    ctx.save()
+    props.paintFollow(
+      ctx,
+      { x: dx / w, y: dy / h, width: (m.width * scale) / w, height: (m.height * scale) / h },
+      idx,
+    )
+    ctx.restore()
+  }
 }
 const invalidate = useMotionPaint({
   video: () => props.video,
@@ -431,6 +456,7 @@ const invalidate = useMotionPaint({
     ),
   paint,
 })
+defineExpose({ refresh: () => invalidate() })
 watch(
   [
     canvas,
@@ -462,6 +488,8 @@ watch(
     () => props.kits,
     () => props.scoreCorner,
     () => props.showBall,
+    () => props.paintFollow,
+    () => props.wide,
     () => props.video,
     () => JSON.stringify(opts.value),
   ],
@@ -491,7 +519,7 @@ watch(
     />
     <MotionHud
       v-if="!highlight && !cameraShot && panels.length"
-      :panels="announcing ? panels.filter(p => p.kind !== 'group') : panels"
+      :panels="panels"
       :player-side="playerSide"
       :stage="scope === 'stage'"
       :score-corner="scoreCorner"

@@ -57,11 +57,7 @@ const gate = useStageGate()
 const motionSettings = useMotionSettings('stage')
 const allowHighlight = computed(() =>
   Boolean(
-    props.allowHighlight &&
-    !props.again &&
-    !props.still &&
-    props.layers.on &&
-    motionSettings.value.autoHighlight,
+    props.allowHighlight && !props.still && props.layers.on && motionSettings.value.autoHighlight,
   ),
 )
 const candidate = shallowRef<StageHit | null>(null)

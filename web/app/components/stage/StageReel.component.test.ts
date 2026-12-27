@@ -37,6 +37,7 @@ function mountReel(follower = false) {
     setup(_, { expose }) {
       let paused = false
       expose({
+        seek: vi.fn(),
         times: () => ({ paused, at: 0, duration: 3 }),
         toggle: () => {
           paused = !paused
@@ -65,22 +66,24 @@ function mountReel(follower = false) {
   return { view, player, clips: () => view.findAllComponents(clip) }
 }
 
-it('hides the title only for the on-screen close-up and restores it at the next clip', async () => {
+it('keeps the title in its layout slot and fades only for the on-screen close-up', async () => {
   const { view, clips } = mountReel()
   const [current, waiting] = clips()
   waiting!.vm.$emit('state', 'ready')
   waiting!.vm.$emit('closeUp', true)
   await vue.nextTick()
-  expect(view.find('.reel__title').exists()).toBe(true)
+  const title = view.get('.reel__title').element
+  expect(view.classes()).not.toContain('in-close-up')
   expect(view.emitted('closeUp')).toBeUndefined()
   current!.vm.$emit('closeUp', true)
   waiting!.vm.$emit('closeUp', false)
   await vue.nextTick()
-  expect(view.find('.reel__title').exists()).toBe(false)
-  expect(view.find('.reel__shade').exists()).toBe(false)
+  expect(view.get('.reel__title').element).toBe(title)
+  expect(view.classes()).toContain('in-close-up')
   current!.vm.$emit('done')
   await vue.nextTick()
-  expect(view.find('.reel__title').exists()).toBe(true)
+  expect(view.get('.reel__title').element).toBe(title)
+  expect(view.classes()).not.toContain('in-close-up')
   expect(view.emitted('closeUp')).toEqual([[true], [false]])
   view.unmount()
 })
@@ -133,5 +136,19 @@ it('keeps one on-air player ref after a manual cut settles and still accepts pau
   expect(player.transport()).toMatchObject({ part: 1, duration: 3, paused: false })
   player.control({ action: 'toggle' })
   expect(player.transport().paused).toBe(true)
+  view.unmount()
+})
+
+it('lets a director scrub back while waiting for the next item without an unexpected cut', async () => {
+  const { view, player, clips } = mountReel()
+  const [current, waiting] = clips()
+  current!.vm.$emit('done')
+  player.control({ action: 'seek', at: 1 })
+  waiting!.vm.$emit('state', 'ready')
+  await vue.nextTick()
+  expect(player.transport()).toMatchObject({ part: 0, ended: false })
+  current!.vm.$emit('done')
+  await vue.nextTick()
+  expect(player.transport().part).toBe(1)
   view.unmount()
 })

@@ -38,7 +38,13 @@ export function createStageFollower() {
     }
     const error = value.at - own.at
     const moving = before && value.at !== before.at
-    const restarted = before && value.at < 0.55 && before.at - value.at > 0.6
+    // A running reel also rewinds when it enters its close-up. Seeking the
+    // monitor then would cancel that very shot.
+    const restarted =
+      before &&
+      (value.kind !== 'reel' || own.ended || before.ended) &&
+      value.at < 0.55 &&
+      before.at - value.at > 0.6
     if (restarted && value.kind === 'rally' && (own.ended || before.ended)) {
       player.control({ action: 'restart' })
       return

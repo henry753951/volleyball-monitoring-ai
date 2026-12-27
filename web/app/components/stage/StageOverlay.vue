@@ -17,6 +17,7 @@ import {
   drawTag,
   drawTrail,
   overlayPlayers,
+  projectBoxes,
   steadyBoxes,
   trailAt,
   type StageBox,
@@ -71,7 +72,10 @@ const saver = useDataSaver()
 const showSpotlight = computed(() => props.layers.on && props.level < STAGE_LEVEL.noBoxes)
 const showBoxes = computed(() => showSpotlight.value && props.layers.boxes && !props.only)
 const showTrail = computed(
-  () => props.layers.on && props.layers.ball && props.level < STAGE_LEVEL.noTrail,
+  () =>
+    props.layers.on &&
+    props.layers.ball &&
+    (props.level < STAGE_LEVEL.noTrail || motionActive.value),
 )
 const showLines = computed(
   () => props.layers.on && props.layers.lines && props.level < STAGE_LEVEL.noTrail,
@@ -98,7 +102,7 @@ const needsData = computed(
     props.wanted &&
     (motionActive.value ||
       showBoxes.value ||
-      ((showSpotlight.value || showLines.value) && !saver.active.value)),
+      ((showSpotlight.value || showLines.value || showTrail.value) && !saver.active.value)),
 )
 /** The model of the court is there for the whole rally, or not at all: that is a switch. */
 const showCourt = computed(() => props.layers.on && props.layers.court)
@@ -122,9 +126,11 @@ const candidate = computed(() => {
     fps.num / fps.den,
     data.manifest.value.frame_timing?.clip_time_us,
     touch =>
-      reelHit === undefined ||
-      (Math.abs(touch.seconds - reelHit) < 0.08 &&
-        (reelTrack == null || touch.trackId === reelTrack)),
+      touch.seconds >= (props.clipFrom ?? 0) &&
+      touch.seconds <= (props.clipTo ?? Infinity) &&
+      (reelHit === undefined ||
+        (Math.abs(touch.seconds - reelHit) < 0.08 &&
+          (reelTrack == null || touch.trackId === reelTrack))),
   )
 })
 watch(candidate, value => emit('candidate', value))
@@ -189,7 +195,16 @@ const pixels = computed(() =>
     : { width: STAGE_WIDTH, height: STAGE_HEIGHT },
 )
 
+let sourceBoxes = new Map<number, StageBox>()
 let boxes = new Map<number, StageBox>()
+watch(runId, () => {
+  sourceBoxes.clear()
+  lastFrame = -1
+  chunks = []
+})
+const unit = { x: 0, y: 0, width: 1, height: 1 }
+const miniReady = ref(false)
+const motion = useTemplateRef<{ refresh?: () => void }>('motion')
 let lastFrame = -1
 let drawn = false
 /** Not reactive: it changes with every frame of the video. */
@@ -234,22 +249,18 @@ type Call = InstanceType<typeof StageCall>['$props'] & { id: number }
 type Speed = InstanceType<typeof StageSpeed>['$props'] & { id: number }
 const call = shallowRef<Call | null>(null)
 const speed = shallowRef<Speed | null>(null)
-// A programmed reel owns this shot from the opening through the cut.
-// Never restart ordinary follow once its own camera has returned to wide.
-const wide = computed(
-  () =>
-    motionSettings.value.view === 'follow' &&
-    (!!props.wide || (auto.value && props.reelHit !== undefined && !!candidate.value)),
+// Only the second pass owns a shot. During the first pass the compositor
+// paints source-space graphics through the exact camera used for the film.
+const wide = computed(() => !!props.wide)
+const firstView = computed(() => (wide.value ? 'video' : motionSettings.value.view))
+const ready = computed(() => motionActive.value && !!frames.value[motionFrame.value])
+const following = computed(() => firstView.value === 'follow' && ready.value && !props.highlight)
+const virtual = computed(
+  () => !following.value && !showsOriginalView(firstView.value, ready.value, false),
 )
-const showingTwin = computed(
-  () =>
-    !showsOriginalView(
-      wide.value ? 'video' : motionSettings.value.view,
-      motionActive.value && frames.value.length > 0,
-      !!props.highlight,
-    ),
-)
-const showCalls = computed(() => !props.over && !showingTwin.value)
+const showCalls = computed(() => !props.over && !props.highlight && props.layers.on)
+const showMini = computed(() => showCourt.value && !(ready.value && firstView.value === 'window'))
+const virtualHit = shallowRef<(typeof hits.value)[number] | null>(null)
 useStageGate().busy(() => (call.value !== null || speed.value !== null) && showCalls.value)
 let called = 0
 let callTimer: ReturnType<typeof setTimeout> | undefined
@@ -261,6 +272,7 @@ function announce(
   at: { x: number; y: number },
   side: 'home' | 'away' | null,
   who: string | null,
+  rect: ReturnType<typeof picture>,
 ) {
   if (!BIG.has(hit.label)) return
   clearTimeout(callTimer)
@@ -270,7 +282,7 @@ function announce(
   const kmh = props.layers.speed ? hit.kmh : null
   const width = CALL_SIZE.base + (who ? textRoom(who) : 0) + (kmh && !serve ? SPEED_ROOM : 0)
   // The way the ball is about to take is known: nothing may stand in it.
-  const path = trailAt(chunks, frame + AHEAD_FRAMES, picture()).flat()
+  const path = trailAt(chunks, frame + AHEAD_FRAMES, rect).flat()
   // A serve with a speed is told by its large figure; then only the hit itself is marked.
   const place =
     kmh && serve
@@ -337,15 +349,47 @@ function draw() {
   if (!props.layers.on) return
   if (frame < 0 || !size || !video) return clear(context)
   clear(context)
-  if (showingTwin.value) {
+  if (props.highlight || props.wide || virtual.value) {
+    const hit = current.value
+    virtualHit.value = showCalls.value && hit && clock.at - hit.at < LABEL_S ? hit : null
     called = count.value
     call.value = speed.value = null
     return
   }
+  virtualHit.value = null
+  if (following.value && video.readyState >= 2) {
+    motion.value?.refresh?.()
+    return
+  }
   drawn = true
-  const { width, height } = pixels.value
+  paintSource(context, picture(), frame)
+}
+
+function paintFollow(
+  context: CanvasRenderingContext2D,
+  image: ReturnType<typeof picture>,
+  frame: number,
+) {
+  if (!following.value || hidden.value || frame < 0) return
+  paintSource(
+    context,
+    {
+      x: image.x * STAGE_WIDTH,
+      y: image.y * STAGE_HEIGHT,
+      width: image.width * STAGE_WIDTH,
+      height: image.height * STAGE_HEIGHT,
+    },
+    frame,
+  )
+}
+
+function paintSource(
+  context: CanvasRenderingContext2D,
+  rect: ReturnType<typeof picture>,
+  frame: number,
+) {
+  const { width, height } = context.canvas
   context.setTransform(width / STAGE_WIDTH, 0, 0, height / STAGE_HEIGHT, 0, 0)
-  const rect = coverRect(video.videoWidth, video.videoHeight)
   const taken: Parameters<typeof drawTag>[4] = stage.taken()
   if (showLines.value)
     drawFoundCourt(
@@ -365,10 +409,12 @@ function draw() {
         frame < Number(item.startFrameIndex) + item.frameCount,
     )
     const jumped = Math.abs(frame - lastFrame) > 6
-    const measured = (chunk ? boxesAt(chunk, frame, rect) : []).filter(box =>
+    const measured = (chunk ? boxesAt(chunk, frame, unit) : []).filter(box =>
       players.value.has(box.trackId),
     )
-    if (frame !== lastFrame) boxes = steadyBoxes(jumped ? new Map() : boxes, measured)
+    if (frame !== lastFrame || !sourceBoxes.size)
+      sourceBoxes = steadyBoxes(jumped ? new Map() : sourceBoxes, measured)
+    boxes = projectBoxes(sourceBoxes, rect)
     // Farther players first, so nearer ones lie over them.
     if (showBoxes.value)
       for (const box of [...boxes.values()].toSorted((a, b) => a.y + a.height - b.y - b.height)) {
@@ -417,7 +463,7 @@ function draw() {
     const who = name ?? (side && teams.value ? teams.value[side].name : null)
     if (spot && called !== count.value && age < CALL_WITHIN_S) {
       called = count.value
-      announce(hit, frame, spot, side, who)
+      announce(hit, frame, spot, side, who, rect)
     }
     // Nobody was recognized as the hitter: then the word stands beside the ball itself.
     const marked = hit.trackId !== null && boxes.has(hit.trackId) && showSpotlight.value
@@ -496,7 +542,10 @@ watch(hidden, value => {
 watch(
   [
     motionActive,
-    showingTwin,
+    firstView,
+    ready,
+    () => !!props.highlight,
+    () => props.wide,
     data.manifest,
     showBoxes,
     showTrail,
@@ -537,8 +586,11 @@ const animated = computed(() => !import.meta.client || !prefersStill())
   />
   <MotionLayer
     v-if="motionActive && wanted"
+    ref="motion"
     scope="stage"
-    :announcing="!!(call && showCalls)"
+    :paint-follow="paintFollow"
+    :ball-on-court="showMini && miniReady"
+    :announcing="!!((call || virtualHit) && showCalls)"
     :run-id="runId"
     :video="video"
     :frame="motionFrame"
@@ -564,8 +616,20 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     @orbit-ready="emit('orbitReady', $event)"
     @ready="frames = $event"
   />
-  <!-- Remove the whole transition group on a camera cut, including any leaving callouts. -->
-  <template v-if="!hidden && !showingTwin">
+  <template v-if="!hidden">
+    <Transition name="call">
+      <StagePlace
+        v-if="virtual && virtualHit && showCalls"
+        :key="virtualHit.id"
+        :places="['bottom']"
+        :order="4"
+      >
+        <div class="virtual-hit">
+          {{ virtualHit.label
+          }}<span v-if="layers.names && virtualHit.jersey"> #{{ virtualHit.jersey }}</span>
+        </div>
+      </StagePlace>
+    </Transition>
     <Transition name="call"
       ><StageCall v-if="call && layers.on && showCalls" v-bind="call" :key="call.id"
     /></Transition>
@@ -579,9 +643,17 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         ><StageSpeed v-bind="speed" /></StagePlace
     ></Transition>
     <Transition name="model"
-      ><StagePlace v-if="showCourt && replay" :places="courtPlaces" :order="3" :smallest="0.52"
+      ><StagePlace v-if="showMini && replay" :places="courtPlaces" :order="3" :smallest="0.52"
         ><StageMiniCourt
           :replay="replay"
+          :highlight="highlight"
+          :sample="frames[motionFrame]"
+          :over="over"
+          :settings="motionSettings"
+          :show-ball="layers.ball"
+          :corner="away"
+          :edge="layers.courtPlace"
+          @ready="miniReady = $event"
           :clock="clock"
           :colors="colors"
           :turned="leftIsAway"
@@ -591,6 +663,16 @@ const animated = computed(() => !import.meta.client || !prefersStill())
 </template>
 
 <style scoped>
+.virtual-hit {
+  padding: 9px 22px;
+  background: rgb(9 13 18 / 88%);
+  color: white;
+  font-weight: 750;
+  font-size: 38px;
+}
+.virtual-hit span {
+  font-size: 0.8em;
+}
 .overlay {
   position: absolute;
   inset: 0;
@@ -610,11 +692,13 @@ const animated = computed(() => !import.meta.client || !prefersStill())
 .model-leave-to {
   opacity: 0;
 }
+.call-enter-active,
 .call-leave-active {
   transition:
     opacity 0.18s linear,
     transform 0.22s ease-in;
 }
+.call-enter-from,
 .call-leave-to {
   opacity: 0;
 }

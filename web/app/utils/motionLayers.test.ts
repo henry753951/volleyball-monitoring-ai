@@ -6,6 +6,8 @@ import {
   motionPerson,
   motionFocus,
   motionPanels,
+  programmePanels,
+  programmeBall,
   motionSegments,
   needsSegments,
   smoothedPerson,
@@ -153,4 +155,35 @@ describe('optional motion layers', () => {
     expect(monoTrail(seq, 1)).toEqual([])
     expect(monoTrail(seq, 2)).toEqual([ball])
   })
+})
+
+it('keeps predictions, anonymous motion and duplicate court readouts off the programme', () => {
+  const p = { ...person(1, 1), skill: '', detail: 'side-step', height: 0 }
+  const fr = { ...frame(p), group: 'right winpoint', phase: 'dead', ball: [3, 6, 1.68] }
+  const opts = { ...motionDefaults, info: true }
+  const rows = motionPanels(fr, p, opts, true)
+  expect(rows.map(r => r.kind)).toEqual(['group', 'ball', 'player'])
+  expect(programmePanels(rows, true, false)).toEqual([])
+  expect(programmePanels(rows, false, false).map(r => r.kind)).toEqual(['ball'])
+  const named = motionPanels(fr, p, opts, true, '12')
+  expect(programmePanels(named, true, false)).toEqual([{ kind: 'player', rows: [['#12', '側移']] }])
+  expect(programmePanels(named, true, true)).toEqual([])
+})
+
+it('shows one ball description even when the team prediction conflicts', () => {
+  const fr = { ...frame(), group: 'left spike', phase: 'set', ball: [0, 1, 2.2] }
+  const opts = { ...motionDefaults, info: true }
+  expect(programmeBall(motionPanels(fr, null, opts, true))).toEqual([
+    ['', '舉球'],
+    ['球高', '2.2 m'],
+  ])
+  expect(programmeBall(motionPanels({ ...fr, phase: 'spike' }, null, opts, true))[0]).toEqual([
+    '',
+    '左隊扣球',
+  ])
+  expect(
+    programmeBall(
+      motionPanels({ ...fr, group: 'right winpoint', phase: 'dead' }, null, opts, true),
+    ),
+  ).toEqual([['球高', '2.2 m']])
 })

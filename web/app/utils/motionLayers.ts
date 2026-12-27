@@ -343,6 +343,26 @@ export function motionPanels(
   if (player.length) panels.push({ kind: 'player', rows: player })
   return panels
 }
+/** The score is authoritative. Anonymous movements and predicted winners are
+ * still available for inspection, but have no subject on a public display. */
+export function programmeBall(panels: MotionPanel[]) {
+  const ball = panels.find(p => p.kind === 'ball')
+  const rows = ball?.rows.filter(([, value]) => value !== '死球' && !value.includes('得分')) ?? []
+  // A team prediction can add context, but never contradict the ball phase.
+  const group = panels.find(p => p.kind === 'group')?.rows[0]
+  if (group && !/得分|死球/.test(group[1]) && !rows.some(([label]) => !label)) rows.unshift(group)
+  return rows
+}
+export function programmePanels(panels: MotionPanel[], ballOnCourt: boolean, announcing: boolean) {
+  const result: MotionPanel[] = []
+  if (!ballOnCourt) {
+    const rows = programmeBall(panels)
+    if (rows.length) result.push({ kind: 'ball', rows })
+  }
+  const player = panels.find(p => p.kind === 'player')
+  if (!announcing && player?.rows.some(([label]) => label.startsWith('#'))) result.push(player)
+  return result
+}
 export function monoTrail(frames: MotionFrame[], frame: number) {
   const trail: number[][] = []
   for (let i = frame; i >= Math.max(0, frame - 12); i--) {

@@ -97,3 +97,11 @@ it('resets a finished rally exactly once when the stage actually starts it over'
   report({ at: 0.25 })
   expect(control.mock.calls).toEqual([[{ action: 'restart' }]])
 })
+
+it('lets the local reel enter its own second pass even when the hit is near the start', () => {
+  const { own, control, report } = monitor()
+  own.at = 4.5
+  report({ at: 4.5 })
+  report({ at: 0.14 })
+  expect(control).not.toHaveBeenCalled()
+})

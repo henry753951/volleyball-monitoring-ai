@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
 import type { StagePlayer } from '~/lib/stageLink'
 import type { StageCloseUp } from '~/utils/stageCloseUp'
-import StageClip from './StageClip.vue'
 import StageRally from './StageRally.vue'
 
 const { defineComponent, h, nextTick, ref } = vue
@@ -166,44 +165,6 @@ it('finishes if the motion run disappears mid-replay', async () => {
   view.unmount()
 })
 
-it('falls back to the original slow motion and joins the selected reel contact in place', async () => {
-  const view = mount(StageClip as never, {
-    props: { src: '/clip', from: 2, to: 7, hit: 4, overlay: { rallyId: 'one' } } as never,
-    global: { components: { StageHeld: Held, StageOverlay: Overlay } },
-  })
-  const video = view.get('video').element
-  const overlay = view.getComponent(Overlay)
-  const at = async (seconds: number) => {
-    video.currentTime = seconds
-    await vi.advanceTimersByTimeAsync(20)
-    return overlay.props('highlight')
-  }
-  expect(await at(3.3)).toBeNull()
-  overlay.vm.$emit('candidate', {
-    seconds: 4,
-    trackId: 0,
-    hitFrame: 120,
-    flightEndFrame: 132,
-    landed: true,
-  })
-  expect(await at(3.4)).toMatchObject({ trackId: 0, hitFrame: 120, progress: 0 })
-  overlay.vm.$emit('orbitReady', true)
-  expect(video.playbackRate).toBe(0.4)
-  expect(await at(4)).toMatchObject({ trackId: 0, hitFrame: 120, progress: 0.5 })
-  await vi.advanceTimersByTimeAsync(250)
-  expect(overlay.props('highlight')).toMatchObject({
-    hitFrame: 120,
-    flightEndFrame: 132,
-    landed: true,
-  })
-  expect(video.pause).toHaveBeenCalled()
-  await vi.advanceTimersByTimeAsync(1500)
-  expect(await at(5.12)).toBeNull()
-  expect(video.playbackRate).toBe(1)
-  expect(video.play).toHaveBeenCalled()
-  view.unmount()
-})
-
 it('seeks inside the contact frame even if the playback clock just crossed its timestamp', async () => {
   const { view, select, control, video, highlight, orbitReady } = await rally()
   select(4 + 0.25 / 30)
@@ -266,21 +227,15 @@ it('releases a failed impact only after the director resumes, and forgets readin
   view.unmount()
 })
 
-it('does not jump into an already zoomed shot if analysis arrives just before contact', async () => {
-  const view = mount(StageClip as never, {
-    props: { src: '/clip', from: 2, to: 7, hit: 4, overlay: { rallyId: 'one' } } as never,
-    global: { components: { StageHeld: Held, StageOverlay: Overlay } },
-  })
-  const video = view.get('video').element
-  const overlay = view.getComponent(Overlay)
-  video.currentTime = 3.85
-  overlay.vm.$emit('candidate', { seconds: 4, trackId: 0, hitFrame: 120 })
-  await vi.advanceTimersByTimeAsync(30)
-  expect(overlay.props('highlight')).toBeNull()
-  expect(video.playbackRate).toBe(0.4)
-  video.currentTime = 4.6
-  await vi.advanceTimersByTimeAsync(30)
-  expect(video.playbackRate).toBe(1)
-  expect(overlay.props('highlight')).toBeNull()
+it('plays the selected second pass before a repeated rally restarts', async () => {
+  const { view, select, highlight, end, control } = await rally()
+  await view.setProps({ again: true } as never)
+  select()
+  await end()
+  expect(highlight()?.hitFrame).toBe(120)
+  control({ action: 'next' })
+  await nextTick()
+  expect(view.emitted('restarted')).toHaveLength(1)
+  expect(highlight()).toBeNull()
   view.unmount()
 })

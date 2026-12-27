@@ -73,7 +73,7 @@ function detail(key: MotionSwitch) {
         {{ name }}
       </button>
     </div>
-    <div v-if="scope !== 'annotation'" class="motion-line">
+    <div v-if="scope === 'coach'" class="motion-line">
       <button
         v-for="o in options"
         :key="o.value"
@@ -127,7 +127,7 @@ function detail(key: MotionSwitch) {
       />
       <span>{{ opts.angle }}°</span>
     </div>
-    <div v-if="scope !== 'annotation'" class="motion-line">
+    <div v-if="scope === 'coach'" class="motion-line">
       <button
         type="button"
         :aria-pressed="opts.autoHighlight"
@@ -136,18 +136,6 @@ function detail(key: MotionSwitch) {
         自動精華
       </button>
       <span>單球播完，再看關鍵一擊</span>
-    </div>
-    <div v-if="scope === 'stage'" class="motion-line">
-      <span>精華擊球速度</span
-      ><button
-        v-for="rate in [0.25, 0.4, 0.5, 1]"
-        :key="rate"
-        type="button"
-        :aria-pressed="opts.rate === rate"
-        @click="opts.rate = rate"
-      >
-        {{ rate }}×
-      </button>
     </div>
   </section>
 </template>

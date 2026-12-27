@@ -45,6 +45,20 @@ export function coverRect(videoWidth: number, videoHeight: number) {
 }
 type Rect = ReturnType<typeof coverRect>
 
+/** Smooth in source space before projecting. Otherwise a pan adds a second delay to the boxes. */
+export function projectBoxes(source: ReadonlyMap<number, StageBox>, rect: Rect) {
+  const result = new Map<number, StageBox>()
+  for (const [trackId, box] of source) {
+    const x = rect.x + box.x * rect.width
+    const y = rect.y + box.y * rect.height
+    const width = box.width * rect.width
+    const height = box.height * rect.height
+    if (x + width < 0 || x > STAGE_WIDTH || y + height < 0 || y > STAGE_HEIGHT) continue
+    result.set(trackId, { trackId, x, y, width, height })
+  }
+  return result
+}
+
 /** The first points of the found court are the ends of its lines; the others lie between them. */
 const COURT_ANCHORS = 10
 
@@ -147,6 +161,7 @@ export function trailAt(
   rect: Rect,
 ): StageSpot[][] {
   const stretches: StageSpot[][] = []
+  const limit = LONGEST_STEP * Math.max(1, rect.width / STAGE_WIDTH, rect.height / STAGE_HEIGHT)
   for (let at = Math.max(0, frame - TRAIL_FRAMES); at <= frame; at += 1) {
     const chunk = chunks.find(item => localFrame(item, at) !== null)
     if (!chunk) continue
@@ -160,7 +175,7 @@ export function trailAt(
     }
     const last = stretches.at(-1)?.at(-1)
     const gap = last ? at - last.frame : 0
-    if (last && gap <= 2 && Math.hypot(spot.x - last.x, spot.y - last.y) <= LONGEST_STEP * gap)
+    if (last && gap <= 2 && Math.hypot(spot.x - last.x, spot.y - last.y) <= limit * gap)
       stretches.at(-1)!.push(spot)
     else stretches.push([spot])
   }

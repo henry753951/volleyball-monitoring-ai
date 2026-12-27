@@ -30,6 +30,7 @@ const SPEED_PLACES = [
 
 <template>
   <div class="over">
+    <DirectorPlaybackModes class="play-modes" />
     <slot name="playback" />
     <section>
       <label
@@ -95,6 +96,12 @@ const SPEED_PLACES = [
 
 <style scoped>
 /* Wide and low: it opens below the picture that is being changed, not over it. */
+.play-modes {
+  grid-column: 1 / -1;
+  padding: 0 var(--s2) var(--s3);
+  margin-bottom: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
 .motion-desk {
   grid-column: 1/-1;
   margin-top: var(--s2);
@@ -109,7 +116,7 @@ const SPEED_PLACES = [
   font-size: var(--text-sm);
 }
 .over :deep(label),
-.over section > div,
+.over > section:not(.play-modes) > div,
 .over footer > div {
   min-height: 40px;
   display: flex;

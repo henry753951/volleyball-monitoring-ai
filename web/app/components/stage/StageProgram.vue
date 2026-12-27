@@ -601,6 +601,16 @@ const scoreAbout = computed(() =>
   scene.value.kind === 'live' && isLive.value ? 'live' : (shownRally.value?.id ?? null),
 )
 const showsScore = computed(() => isPictureScene(look.value) && props.cue.scorebug)
+const motionSettings = useMotionSettings('stage')
+// The point is decided just before the camera moves. Keep the same corner
+// announcement throughout, without launching a second score across the court.
+const compactScore = computed(
+  () =>
+    scene.value.kind === 'reel' ||
+    (scene.value.kind === 'rally' &&
+      layers.value.on &&
+      (motionSettings.value.view === 'follow' || motionSettings.value.autoHighlight)),
+)
 const caption = computed(() => {
   if (!score.value) return null
   const onLive = scene.value.kind === 'live' && isLive.value
@@ -862,7 +872,7 @@ defineExpose({
           :match="match"
           :analytics="analytics"
           :rally-id="overlay.scene.rallyId"
-          :allow-highlight="!automatic.has(overlay.id) && after(overlay.scene) !== 'next'"
+          :allow-highlight="!automatic.has(overlay.id)"
           :rate="cue.playback.rate"
           :again="repeats(overlay)"
           @restarted="decided.delete(overlay.id)"
@@ -886,6 +896,7 @@ defineExpose({
           :match="match"
           :analytics="analytics"
           :scene="overlay.scene"
+          :rate="cue.playback.rate"
           :again="repeats(overlay)"
           :playing="played.has(overlay.id) && !still"
           :early="overlay.stored"
@@ -906,7 +917,7 @@ defineExpose({
         ><StageWho
           v-if="who"
           :key="who.player.id"
-          class="above"
+          class="above subject"
           v-bind="who"
           :kind="place.kind"
           :corner="cue.scorebug ? cue.corner : 'left'"
@@ -920,11 +931,11 @@ defineExpose({
       />
       <StageTeams
         v-if="score"
-        class="above"
+        class="above scoreboard"
         :score="score"
         :shown="showsScore"
         :about="scoreAbout"
-        :plain="scene.kind === 'reel'"
+        :plain="compactScore"
         :corner="cue.corner"
         :note="caption"
       />
@@ -956,8 +967,26 @@ defineExpose({
 .above {
   z-index: 1000000;
 }
-.stage.in-close-up > .above {
-  visibility: hidden;
+/* Keep the score legible and all layout reservations stable across a camera move. */
+.scoreboard :deep(.bug__score),
+.scoreboard :deep(p),
+.names,
+.subject :deep(b) {
+  transition: opacity 280ms ease-in-out;
+}
+.subject :deep(h1) {
+  transition:
+    transform var(--focus),
+    opacity 280ms ease-in-out;
+}
+.stage.in-close-up > .scoreboard :deep(.bug__score),
+.stage.in-close-up > .scoreboard :deep(p) {
+  opacity: 0.94;
+}
+.stage.in-close-up > .names,
+.stage.in-close-up > .subject :deep(h1),
+.stage.in-close-up > .subject :deep(b) {
+  opacity: 0.78;
 }
 .stage {
   position: absolute;

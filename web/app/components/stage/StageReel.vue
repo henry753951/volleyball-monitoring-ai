@@ -20,6 +20,7 @@ const props = defineProps<{
   scene: Extract<StageScene, { kind: 'reel' }>
   /** On screen. Before that the first clip is loaded and stands still. */
   playing: boolean
+  rate?: number
   layers: StageLayers
   colors: TeamColors
   level: number
@@ -211,7 +212,9 @@ function control(value: StageControl) {
   const now = onScreen.value % count
   const clip = clips.get(onScreen.value)
   if (value.action === 'seek') {
-    if (props.follower) stands = false
+    // A seek back into the current clip cancels the pending automatic cut.
+    due = stands = false
+    clearTimeout(waiting)
     clip?.seek((current.value?.from ?? 0) + value.at)
   } else if (value.action === 'restart' || (value.action === 'toggle' && stands)) jump(0)
   else if (value.action === 'toggle') clip?.toggle()
@@ -258,7 +261,7 @@ onBeforeUnmount(() => clearTimeout(waiting))
 </script>
 
 <template>
-  <div class="reel">
+  <div class="reel" :class="{ 'in-close-up': inCloseUp }">
     <StageCurtain
       v-for="item in loaded"
       :key="item.at"
@@ -269,6 +272,7 @@ onBeforeUnmount(() => clearTimeout(waiting))
       <StageClip
         :ref="node => keepClip(item.at, node as ClipView | null)"
         :src="item.moment.src"
+        :rate="rate"
         :from="item.moment.from"
         :to="item.moment.to"
         :hit="item.moment.kind === 'long' ? undefined : item.moment.at"
@@ -298,8 +302,8 @@ onBeforeUnmount(() => clearTimeout(waiting))
         @done="next(item.at)"
       />
     </StageCurtain>
-    <div v-if="!inCloseUp" class="reel__shade" />
-    <StagePlace v-if="!inCloseUp" :places="titlePlaces" :order="1" :smallest="0.7">
+    <!-- Keep our place while the camera moves, including during a cut to the next clip. -->
+    <StagePlace :places="titlePlaces" :order="1" :smallest="0.7">
       <div class="reel__title" :class="{ left: corner === 'right' }">
         <strong>{{ title }}</strong
         ><span aria-hidden="true"
@@ -324,15 +328,15 @@ onBeforeUnmount(() => clearTimeout(waiting))
   position: absolute;
   inset: 0;
 }
-.reel__shade {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(225deg, #0b0d1099, transparent 26%);
-}
 .reel__title {
   display: grid;
   justify-items: end;
   gap: 16px;
+  text-shadow: 0 2px 6px #0b0d10aa;
+  transition: opacity 280ms ease-in-out;
+}
+.in-close-up .reel__title {
+  opacity: 0.8;
 }
 .reel__title.left {
   justify-items: start;
@@ -343,6 +347,7 @@ onBeforeUnmount(() => clearTimeout(waiting))
   align-items: center;
   margin: 0;
   padding-right: 14px;
+  text-shadow: none;
   background: #0b0d10;
   font-size: 26px;
   font-weight: 640;

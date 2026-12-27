@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent } from 'vue'
+import { defineComponent, nextTick, shallowRef } from 'vue'
+import type { CoachMatchState } from '~/lib/coachDomain'
 import { useDirectorDesk, useDirectorKeys, type DirectorKeys } from './useDirectorDesk'
 
 class Channel extends EventTarget {
@@ -14,12 +15,12 @@ class Channel extends EventTarget {
 const rally = { kind: 'rally', rallyId: 'r1' } as const
 let unmount: () => void = () => undefined
 
-function openDesk() {
+function openDesk(match?: () => CoachMatchState['match'] | null) {
   let desk!: ReturnType<typeof useDirectorDesk>
   const view = mount(
     defineComponent({
       setup() {
-        desk = useDirectorDesk('match')
+        desk = useDirectorDesk('match', match)
         return () => null
       },
     }),
@@ -177,5 +178,78 @@ describe('useDirectorKeys', () => {
     expect(keys.live).not.toHaveBeenCalled()
     press('Escape')
     expect(keys.live).toHaveBeenCalledOnce()
+  })
+})
+
+function matchWith(...ids: string[]) {
+  return {
+    rallies: ids.map((id, index) => ({
+      id,
+      display_set_number: index + 1,
+      display_ordinal: 1,
+      submission: { clip: { status: 'completed' } },
+    })),
+  } as unknown as CoachMatchState['match']
+}
+
+describe('advance preparation on the director desk', () => {
+  const two = { kind: 'rally', rallyId: 'two' } as const
+  const three = { kind: 'rally', rallyId: 'three' } as const
+  it('prepares the following playable rally as soon as the first goes on air, never takes it', async () => {
+    const desk = openDesk(() => matchWith('r1', 'two', 'three'))
+    desk.setPlayback({ after: 'next' })
+    desk.choose(rally)
+    desk.take()
+    Channel.sent = []
+    desk.rehearsed.value = rally
+    await nextTick()
+    expect(desk.next.value).toEqual(two)
+    expect(desk.autoQueued.value).toBe(true)
+    expect(Channel.sent).toMatchObject([{ type: 'prepare', scene: two }])
+    vi.advanceTimersByTime(300)
+    expect(Channel.sent).toHaveLength(1)
+    desk.rehearsed.value = two
+    await nextTick()
+    expect(desk.next.value).toEqual(three)
+    expect(Channel.sent.at(-1)).toMatchObject({ type: 'prepare', scene: three })
+    desk.rehearsed.value = three
+    await nextTick()
+    expect(desk.next.value).toEqual(three)
+    expect(desk.autoQueued.value).toBe(false)
+  })
+  it('picks up new footage without replacing a manual choice or a pending take', async () => {
+    const match = shallowRef(matchWith('r1'))
+    const desk = openDesk(() => match.value)
+    desk.choose(rally)
+    desk.take()
+    desk.rehearsed.value = rally
+    await nextTick()
+    desk.setPlayback({ after: 'next' })
+    match.value = matchWith('r1', 'two')
+    await nextTick()
+    expect(desk.next.value).toEqual(two)
+    desk.choose({ kind: 'sets' })
+    match.value = matchWith('r1', 'two', 'three')
+    desk.rehearsed.value = two
+    await nextTick()
+    expect(desk.next.value).toEqual({ kind: 'sets' })
+    expect(desk.autoQueued.value).toBe(false)
+    desk.take()
+    match.value = matchWith('r1', 'two', 'three', 'four')
+    await nextTick()
+    expect(desk.next.value).toEqual({ kind: 'sets' })
+  })
+  it('does not queue rallies while looping or when replaying a live cut', async () => {
+    const desk = openDesk(() => matchWith('r1', 'two'))
+    desk.setPlayback({ after: 'next' })
+    desk.rehearsed.value = rally
+    await nextTick()
+    expect(desk.next.value).toEqual({ kind: 'card' })
+    desk.setPlayback({ after: 'repeat' })
+    desk.choose(two)
+    desk.take()
+    desk.rehearsed.value = two
+    await nextTick()
+    expect(desk.autoQueued.value).toBe(false)
   })
 })

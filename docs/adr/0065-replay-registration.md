@@ -49,11 +49,11 @@ interpolated for the virtual court. The numerical display retains the original
 Mono position. Keep the selected clip, analysis run and shot together when
 reusing a canvas.
 
-| Surface               | Source view                                          | Follow or 3D                                                        | At a replay boundary                                        |
-| --------------------- | ---------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Annotation            | Source geometry for picking                          | Picking uses the original camera                                    | Never advances the programme                                |
-| Match and replay      | Source annotations and optional movable court        | Crop and annotations use the same transform, or render the 3D scene | No reprise by default. Manual replay restores the transport |
-| Programme and preview | Score, calls and data register with the stage layout | Source-space calls and court give way to the active camera          | Only the on-air shot can suppress programme graphics        |
+| Surface               | Source view                                          | Follow or 3D                                                                   | At a replay boundary                                        |
+| --------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Annotation            | Source geometry for picking                          | Picking uses the original camera                                               | Never advances the programme                                |
+| Match and replay      | Source annotations and optional movable court        | Crop and annotations use the same transform, or render the 3D scene            | No reprise by default. Manual replay restores the transport |
+| Programme and preview | Score, calls and data register with the stage layout | Project calls and trails with the film crop. Virtual views draw their own ball | Keep the scoreboard and the route through the close-up      |
 
 Use showsOriginalView and allowsMotionOption for visibility decisions.
 The replay pages share useCoachPlayback and ReplayLayerPicker. The stage owns
@@ -94,11 +94,16 @@ back must paint the current sample without restarting the programme.
 
 ## Shot continuity
 
-A reel with an eligible in-place highlight owns one camera move from its
-opening wide view through the cut. Follow may resume on the next scene.
+Play a selected rally or each reel segment in its chosen view first. Append
+at most one close-up when enabled and eligible, before proceeding to the
+next scene or repeating. The first pass uses the programme speed. Only the
+close-up uses its own speed. The film compositor supplies the actual image
+rectangle for follow graphics. Smooth boxes before projection so a camera
+move cannot pull a label off its player. Keep measured ball data with the
+court when available. Predicted results never compete with the scoreboard.
+
 Use the same film crop and timing for the projection, its slow-motion fallback
-and the return to video. Hold the composition briefly at the destination,
-then release once. A late candidate needs enough lead time for a new approach.
+and the return to video. Hold briefly at the destination, then release once.
 
 Use the existing bounded analysis cache to frame a flight across adjacent
 chunks. Camera guides can hold through a dropout or ease wide on a discontinuity.

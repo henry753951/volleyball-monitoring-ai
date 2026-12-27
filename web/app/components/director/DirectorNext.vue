@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useElementSize, useIntervalFn } from '@vueuse/core'
-import { ListVideo, Pause, Play } from 'lucide-vue-next'
+import { ChevronDown, ListVideo, Pause, Play } from 'lucide-vue-next'
 import type StageRally from '~/components/stage/StageRally.vue'
 import { createReplayClock } from '~/utils/replayClock'
 
@@ -14,13 +14,16 @@ import {
   type StagePlayback,
   type StageScene,
 } from '~/lib/stageLink'
+import { directorHighlight, directorView } from '~/utils/directorPlayback'
+import { motionEnabled } from '~/utils/motionLayers'
 import { cueWord } from '~/utils/cueWord'
 import { ENOUGH_BALLS, isIn, sceneSpots, type ZonesScene } from '~/utils/courtZones'
 import { pointReasons } from '~/utils/pointReason'
 import { rallyStories, storyTitle } from '~/utils/rallyStory'
 import { showShare } from '~/utils/directorStatus'
 import type { StageSheet } from '~/utils/stageHighlights'
-import { stageTeams } from '~/utils/stagePresentation'
+import { rallyClipUrl, stageTeams } from '~/utils/stagePresentation'
+import { holdClip } from '~/composables/useClipStore'
 
 /** What was picked: how it will look, the few things that can be chosen for it, and the button. */
 const props = defineProps<{
@@ -40,6 +43,44 @@ const props = defineProps<{
 const emit = defineEmits<{ take: []; browse: [] }>()
 const { link, next, air, transport, choose, setPlayback, startFrom, setNumber } = props.desk
 const { clip, health, waiting } = props.status
+// The phone shows only one monitor. Warm the next clip in the shared store
+// without starting a second player while the director watches the programme.
+watch(
+  () => {
+    const scene = next.value
+    if (!props.compact || !props.desk.autoQueued.value || scene.kind !== 'rally') return null
+    const rally = props.playable.find(item => item.id === scene.rallyId)
+    return rally && rallyClipUrl(rally)
+  },
+  (url, _, cleanup) => {
+    if (url) cleanup(holdClip(url))
+  },
+  { immediate: true },
+)
+const modesOpen = ref(false)
+const motion = useMotionSettings('stage')
+const saver = useDataSaver()
+const first = computed(() => directorView(link.layers.value.on ? motion.value.view : 'video'))
+const second = computed(() => {
+  const scene = next.value
+  const selected =
+    scene.kind === 'rally' ? props.match.rallies.find(rally => rally.id === scene.rallyId) : null
+  // A paired phone cannot observe the screen's local data-saver setting.
+  const saving =
+    link.remote.status.value !== 'paired' &&
+    saver.active.value &&
+    (saver.mode.value === 'on' || !motionEnabled(motion.value))
+  return directorHighlight(
+    scene,
+    link.layers.value.on,
+    motion.value.autoHighlight,
+    selected?.submission.analysis?.status,
+    saving,
+  )
+})
+watch(next, () => {
+  modesOpen.value = false
+})
 
 const cue = computed<StageCue>(() => {
   const { scorebug, corner, colors, playback } = link.cue.value as StageCue
@@ -294,6 +335,7 @@ const few = computed(() => {
             :colors="cue.colors"
             :layers="link.layers.value"
             :level="0"
+            :stored="desk.autoQueued.value"
             playing
             again
             @state="failed = $event === 'failed'"
@@ -316,9 +358,9 @@ const few = computed(() => {
           {{ failed ? '這段預覽讀不到' : '載入預覽中…' }}
         </span>
       </div>
-      <div v-if="compact && expanded" class="preview-controls">
-        <template v-if="next.kind === 'rally'">
-          <div class="preview-summary">
+      <div v-if="compact ? expanded : second" :class="{ 'preview-controls': compact }">
+        <div v-if="second" class="preview-info">
+          <div v-if="compact && next.kind === 'rally'" class="preview-summary">
             <template v-if="story"
               ><b>{{ story.home }} : {{ story.away }}</b
               ><span>{{ storyTitle(story, names) }}</span
@@ -326,27 +368,43 @@ const few = computed(() => {
             >
             <span v-else>{{ title }}</span>
           </div>
-          <div class="preview-transport">
-            <UiIconButton
-              :label="paused ? '播放待播預覽' : '暫停待播預覽'"
-              :disabled="!duration"
-              @click="togglePreview"
-            >
-              <Play v-if="paused" :size="18" fill="currentColor" /><Pause
-                v-else
-                :size="18"
-                fill="currentColor"
-              />
-            </UiIconButton>
-            <ReplayTimeline
-              :clock="clock"
-              :duration="duration"
-              :touches="[]"
-              @seek="preview?.control({ action: 'seek', at: $event })"
+          <UiPopover v-model:open="modesOpen" aria-label="待播播放方式" quiet>
+            <template #trigger>
+              <button type="button" class="preview-mode" data-own-enter>
+                <span
+                  >第一次 <strong>{{ first.label }}</strong></span
+                >
+                <span
+                  >第二次 <strong>{{ second.label }}</strong></span
+                >
+                <ChevronDown :size="16" aria-hidden="true" />
+              </button>
+            </template>
+            <div class="mode-menu">
+              <DirectorPlaybackModes :note="second.note" />
+            </div>
+          </UiPopover>
+        </div>
+        <div v-if="compact && next.kind === 'rally'" class="preview-transport">
+          <UiIconButton
+            :label="paused ? '播放待播預覽' : '暫停待播預覽'"
+            :disabled="!duration"
+            @click="togglePreview"
+          >
+            <Play v-if="paused" :size="18" fill="currentColor" /><Pause
+              v-else
+              :size="18"
+              fill="currentColor"
             />
-          </div>
-        </template>
-        <p v-else>預覽中，按「{{ word }}」切換畫面</p>
+          </UiIconButton>
+          <ReplayTimeline
+            :clock="clock"
+            :duration="duration"
+            :touches="[]"
+            @seek="preview?.control({ action: 'seek', at: $event })"
+          />
+        </div>
+        <p v-else-if="compact">預覽中，按「{{ word }}」切換畫面</p>
       </div>
     </Teleport>
     <button v-if="compact" type="button" class="browse" data-own-enter @click="emit('browse')">
@@ -680,8 +738,53 @@ const few = computed(() => {
   align-items: center;
   gap: 12px;
 }
+.preview-mode {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 36px;
+  margin-top: 6px;
+  gap: 10px;
+  padding: 0 4px;
+  border-radius: 8px;
+  border: 0;
+  background: var(--surface-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.3;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.preview-mode strong {
+  color: var(--text);
+}
+.preview-mode svg {
+  flex: none;
+}
+.preview-mode:hover,
+.preview-mode[aria-expanded='true'] {
+  background: var(--surface-3, var(--line));
+}
+.mode-menu {
+  width: min(338px, 100vw - 46px);
+  padding: 4px 8px 8px;
+  max-height: calc(var(--reka-popover-content-available-height, 85dvh) - 22px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.preview-controls .preview-info {
+  min-width: 0;
+}
+.preview-controls .preview-mode {
+  min-height: 40px;
+  margin-top: 0;
+  font-size: 14px;
+  background: transparent;
+  gap: 12px;
+}
 .preview-summary {
-  height: 58px;
+  height: 20px;
   overflow: hidden;
   white-space: nowrap;
 }

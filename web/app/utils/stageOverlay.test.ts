@@ -1,7 +1,15 @@
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { describe, expect, it } from 'vitest'
 import type { CoachRallyReplay } from '~/lib/coachDomain'
-import { boxesAt, coverRect, freePlace, overlayPlayers, steadyBoxes, trailAt } from './stageOverlay'
+import {
+  boxesAt,
+  coverRect,
+  projectBoxes,
+  freePlace,
+  overlayPlayers,
+  steadyBoxes,
+  trailAt,
+} from './stageOverlay'
 
 const half = 32_767.5
 function chunk(start: number, balls: ([number, number] | null)[]) {
@@ -87,4 +95,32 @@ describe('stage overlay', () => {
       [2, { side: 'home', jersey: '9', name: 'Lin', id: 'p' }],
     ])
   })
+})
+
+it('projects players and the entire trail through the same pan, without adding camera lag', () => {
+  const cropped = { x: -960, y: -540, width: 3840, height: 2160 }
+  const boxes = new Map([
+    [7, { trackId: 7, x: 0.5, y: 0.5, width: 0.1, height: 0.2 }],
+    [8, { trackId: 8, x: 0, y: 0, width: 0.1, height: 0.2 }],
+  ])
+  expect([...projectBoxes(boxes, cropped).values()]).toEqual([
+    { trackId: 7, x: 960, y: 540, width: 384, height: 432 },
+  ])
+  expect(
+    trailAt(
+      [
+        chunk(0, [
+          [0.5, 0.5],
+          [0.55, 0.5],
+        ]),
+      ],
+      1,
+      cropped,
+    ),
+  ).toEqual([
+    [
+      { frame: 0, x: 960, y: 540 },
+      { frame: 1, x: 1152, y: 540 },
+    ],
+  ])
 })

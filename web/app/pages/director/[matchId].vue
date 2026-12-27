@@ -15,12 +15,12 @@ const matchId = String(route.params.matchId)
 const state = useCoachMatchState(matchId)
 const analytics = useCoachAnalytics(matchId, { refreshIntervalMs: 15_000, profile: 'summary' })
 useCoachSocket()
-const desk = useDirectorDesk(matchId)
-const { link } = desk
 /** Known data can be here before the page from the server is taken over, which must look the same. */
 const ready = ref(!useNuxtApp().isHydrating)
 onMounted(() => (ready.value = true))
 const match = computed(() => (ready.value ? (state.data.value?.match ?? null) : null))
+const desk = useDirectorDesk(matchId, () => match.value)
+const { link } = desk
 const status = useDirectorStatus(desk, match)
 const title = useMatchTitle(match)
 useHead({ title: () => `導播台 · ${match.value ? title.value.label : 'VollyAI'}` })
@@ -123,7 +123,7 @@ watch(desk.next, () => {
   // Restoring the last choice on mount should leave the opening picture visible.
   if (!desk.pickedAt.value) return
   selected.value = true
-  if (compact.value) previewChoice()
+  if (compact.value && !desk.autoQueued.value) previewChoice()
 })
 watch(desk.taken, scene => {
   if (scene && compact.value) monitor.value = 'air'
