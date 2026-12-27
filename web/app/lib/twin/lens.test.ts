@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest'
 import * as T from 'three'
-import { solveLens, sensor, fromFilm, register } from './lens'
+import { solveLens, sensor, fromFilm, register, orbitFrame, guardOrbit } from './lens'
 import { shot } from './graphics'
 
 const aspect = 16 / 9
@@ -111,4 +111,58 @@ it('eases both ends of the turn, with continuous movement between two video samp
     expect(steps[i]).toBeLessThan(steps[i - 1]!)
     expect(steps[i - 1]! - steps[i]!).toBeCloseTo((steps[0]! - steps[8]!) / 8, 8)
   }
+})
+
+it('carries the same film magnification through a returning orbit without a second pullback', () => {
+  const lens = solveLens(marks, aspect)!
+  const anchor = new T.Vector3(7, 1.6, 5)
+  const direction = new T.Vector3(-0.81, 0.07, 0.59).normalize()
+  const w = 1280,
+    h = 720
+  for (let i = 0; i <= 40; i++) {
+    const follow = i / 40
+    const crop = { x: -445 - follow * 190, top: -354, width: 2560, height: 1440 }
+    const frame = orbitFrame({ lens, crop }, anchor, w, h, follow)
+    const camera = new T.PerspectiveCamera(
+      (2 * Math.atan(frame.span / 11.1) * 180) / Math.PI,
+      aspect,
+      0.05,
+      400,
+    )
+    camera.position.copy(frame.focus).addScaledVector(direction, 5.55)
+    camera.lookAt(frame.focus)
+    fromFilm(camera, frame.focus, { lens, crop }, w, h, 1 - follow)
+    const depth = -frame.focus.clone().applyMatrix4(camera.matrixWorldInverse).z
+    const scale = (h * 0.5 * camera.projectionMatrix.elements[5]!) / depth
+    const expected =
+      (lens.focal * crop.width) /
+      -anchor.clone().sub(lens.eye).applyQuaternion(lens.rotation.clone().invert()).z
+    expect(scale).toBeCloseTo(expected, 6)
+    if (i === 0) expect(frame.focus.distanceTo(anchor)).toBeLessThan(1e-8)
+    if (i === 40) {
+      const point = frame.focus.clone().project(camera)
+      expect(point.x).toBeCloseTo(0, 7)
+      expect(point.y).toBeCloseTo(0, 7)
+      expect(camera.position.distanceTo(lens.eye)).toBeLessThan(1e-7)
+    }
+  }
+})
+
+it('keeps the hand and ball inside the orbit by panning only, and never offsets the film', () => {
+  const camera = source.clone()
+  camera.updateMatrixWorld()
+  const ball = new T.Vector3(1.13, 0.1, 0.98).unproject(camera)
+  const hand = new T.Vector3(0.98, 0.23, 0.98).unproject(camera)
+  const foot = new T.Vector3(0.67, -0.72, 0.98).unproject(camera)
+  const start = camera.projectionMatrix.clone()
+  guardOrbit(camera, [hand, foot], ball, 0)
+  expect(camera.projectionMatrix.equals(start)).toBe(true)
+  guardOrbit(camera, [hand, foot], ball, 0.6)
+  for (const p of [hand, foot, ball]) {
+    const q = p.clone().project(camera)
+    expect(Math.max(Math.abs(q.x), Math.abs(q.y))).toBeLessThan(0.94)
+    expect(q.unproject(camera).distanceTo(p)).toBeLessThan(1e-6)
+  }
+  for (const index of [0, 5])
+    expect(camera.projectionMatrix.elements[index]).toBe(start.elements[index])
 })

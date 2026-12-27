@@ -143,6 +143,23 @@ export interface Take {
   imageBall?: Mark
 }
 
+/** Lock the turn to the plane of the held contact. The film editor owns both
+ * the pan and zoom. Reproject its crop centre onto that plane instead of
+ * independently chasing the falling player or every observed ball position. */
+export function orbitFrame(take: Take, anchor: T.Vector3, w: number, h: number, follow: number) {
+  const { lens, crop } = take
+  const start = anchor.clone().sub(lens.eye).applyQuaternion(lens.rotation.clone().invert())
+  const metresPerPixel = -start.z / (lens.focal * crop.width)
+  const centre = new T.Vector3(
+    ((w - crop.width) * 0.5 - crop.x) * metresPerPixel,
+    (crop.top + (crop.height - h) * 0.5) * metresPerPixel,
+    start.z,
+  )
+    .applyQuaternion(lens.rotation)
+    .add(lens.eye)
+  return { focus: anchor.clone().lerp(centre, follow), span: h * metresPerPixel }
+}
+
 /** Follow the framed subject, not a line between the camera positions. Depth
  * and projected pixels/metre both change by a constant ratio along the path.
  * This avoids a final rush towards the subject on a long dolly. */
@@ -193,4 +210,43 @@ export function register(lens: Lens, at: T.Vector3, u: number, v: number) {
   return new T.Vector3((-u * q.z) / lens.focal - q.x, (-v * q.z) / lens.focal - q.y, 0)
     .clampLength(0, 0.75)
     .applyQuaternion(lens.rotation)
+}
+
+/** During the turn, perspective can take the ball outside even a well-framed
+ * video crop. Pan the frustum only, never zoom or roll. The hitter gives way
+ * to the flight before the dissolve onto the exactly aligned film. */
+export function guardOrbit(
+  camera: T.PerspectiveCamera,
+  joints: T.Vector3[],
+  ball: T.Vector3 | null,
+  orbit: number,
+) {
+  if (orbit <= 0) return
+  const body = T.MathUtils.smootherstep(orbit, 0.13, 0.62)
+  const sphere = T.MathUtils.smootherstep(orbit, 0, 0.16)
+  const range = new T.Box2()
+  const projected = new T.Vector3()
+  if (body > 0)
+    for (const joint of joints) {
+      projected.copy(joint).project(camera)
+      if (projected.z < 1) range.expandByPoint(new T.Vector2(projected.x, projected.y))
+    }
+  const centre = ball?.clone().project(camera)
+  // A quadratic shoulder starts the correction gently before the safe edge.
+  function beyond(v: number) {
+    const d = v - 0.76
+    return d <= 0 ? 0 : d < 0.28 ? (d * d) / 0.56 : d - 0.14
+  }
+  function pan(axis: 'x' | 'y') {
+    const shift = body * (beyond(range.max[axis]) - beyond(-range.min[axis]))
+    if (!centre || centre.z >= 1) return shift
+    const offset = centre[axis] - shift
+    return shift + sphere * (beyond(offset) - beyond(-offset))
+  }
+  const x = pan('x'),
+    y = pan('y')
+  if (!x && !y) return
+  camera.projectionMatrix.elements[8] += x
+  camera.projectionMatrix.elements[9] += y
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
 }

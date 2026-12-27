@@ -2,8 +2,17 @@ import { ANALYSIS_BALL_FLAG, type AnalysisFrameChunk } from '@volleyball-monitor
 import { fit } from './refine'
 import { courtPlayersAt } from '../../utils/replayOverlay'
 import type { CourtSide } from '../../utils/replayTouches'
-export function videoBall(chunk: AnalysisFrameChunk | null | undefined, index: number | undefined) {
-  if (!chunk || index == null) return
+export type BallFrames = AnalysisFrameChunk | readonly AnalysisFrameChunk[]
+export function videoBall(source: BallFrames | null | undefined, index: number | undefined) {
+  if (!source || index == null) return
+  const chunk =
+    'frameCount' in source
+      ? source
+      : source.find(item => {
+          const start = Number(item.startFrameIndex)
+          return index >= start && index < start + item.frameCount
+        })
+  if (!chunk) return
   const i = index - Number(chunk.startFrameIndex)
   const p = chunk.ballFramePositions[i]
   if (p && (chunk.ballFlags[i] ?? 0) & ANALYSIS_BALL_FLAG.framePosition)

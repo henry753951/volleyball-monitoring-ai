@@ -91,3 +91,17 @@ supplies its own camera ticks while the video stays still.
 Coalesce display invalidations in useMotionPaint. Keep ordinary overlays on
 the media cadence and stop continuous drawing in hidden previews. Switching
 back must paint the current sample without restarting the programme.
+
+## Shot continuity
+
+A reel with an eligible in-place highlight owns one camera move from its
+opening wide view through the cut. Follow may resume on the next scene.
+Use the same film crop and timing for the projection, its slow-motion fallback
+and the return to video. Hold the composition briefly at the destination,
+then release once. A late candidate needs enough lead time for a new approach.
+
+Use the existing bounded analysis cache to frame a flight across adjacent
+chunks. Camera guides can hold through a dropout or ease wide on a discontinuity.
+They must not change measured ball positions or decide whether a hit occurred.
+Only the programme advances a paired reel. The local monitor follows its clip
+selection without treating ordinary clock drift as a request to seek.

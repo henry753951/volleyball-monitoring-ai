@@ -6,7 +6,7 @@ import { useMotionMedia, type SegmentMedia } from '~/composables/useMotionMedia'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { stablePose, type Edit } from '~/lib/twin/refine'
 import { Move, X, MoveDiagonal2 } from 'lucide-vue-next'
-import { followCrop, rallyCrop } from '~/lib/twin/framing'
+import { followCrop, frameFollow, rallyCrop } from '~/lib/twin/framing'
 import { film } from '~/lib/twin/graphics'
 import { videoBall } from '~/lib/twin/tracks'
 import { useElementSize, usePreferredReducedMotion } from '@vueuse/core'
@@ -45,13 +45,20 @@ const props = defineProps<{
   cameraShot?: StageCloseUp | null
   fps?: number
   suspended?: boolean
+  wide?: boolean
+  clipFrom?: number
+  clipTo?: number
   timeline?: readonly string[] | null
   chunk?: AnalysisFrameChunk | null
+  nearby?: readonly AnalysisFrameChunk[]
   inspect?: boolean
   forCourt?: boolean
   showBall?: boolean
 }>()
 const opts = useMotionSettings(props.scope)
+const view = computed(() =>
+  props.wide && opts.value.view === 'follow' ? 'video' : opts.value.view,
+)
 const replaySettings = props.scope === 'coach' ? useReplayLayers() : null
 const emit = defineEmits<{
   ready: [frames: MotionFrame[]]
@@ -161,7 +168,14 @@ const hint = computed(() =>
 function sampleShot(shot: StageCloseUp, time: number): Edit {
   if (!shot.timing || props.video?.paused || shot.impact !== undefined) return shot
   const { start, hit, end } = shot.timing
-  return { ...shot, progress: closeUpProgress(time, start, hit, end) }
+  const progress = closeUpProgress(time, start, hit, end)
+  // The presentation callback decides whether contact has been held. Crossing
+  // it early on the media clock must never flash a fully rotated camera.
+  return {
+    ...shot,
+    progress:
+      shot.progress < 0.5 ? Math.min(0.5 - Number.EPSILON, progress) : Math.max(0.5, progress),
+  }
 }
 function paint() {
   if (props.suspended) return
@@ -188,7 +202,10 @@ function paint() {
 
   const m = media.value,
     idx = props.frame,
-    o = floating.value ? { ...opts.value, view: 'video' as const } : opts.value
+    o =
+      floating.value || view.value !== opts.value.view
+        ? { ...opts.value, view: 'video' as const }
+        : opts.value
   if (!m || !w || !h || !enabled.value || m.runId !== props.runId) return
   const fr = m.frames[idx]
   if (!fr) return
@@ -203,16 +220,17 @@ function paint() {
           props.fps,
           props.cameraShot || (!props.highlight && o.view === 'follow') ? 'camera' : 'sample',
         )
+  const ballAt = (frame: number | undefined) => videoBall(props.nearby ?? props.chunk, frame)
   const destination = (edit: Edit) =>
-    props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ??
-    videoBall(props.chunk, edit.flightEndFrame)
+    props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ?? ballAt(edit.flightEndFrame)
   if (props.cameraShot && props.video) {
     const crop = rallyCrop(
       m,
       at,
       sampleShot(props.cameraShot, time),
-      false,
+      props.scope === 'stage' || opts.value.reprise === 'orbit',
       destination(props.cameraShot),
+      props.nearby ?? props.chunk,
     )
     if (reduced.value !== 'reduce') film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
     return
@@ -288,6 +306,7 @@ function paint() {
       renderer.value?.(ctx, w, h, {
         media: m,
         chunk: props.chunk,
+        nearby: props.nearby,
         index: idx,
         frameTime: at,
         edit,
@@ -310,7 +329,14 @@ function paint() {
       })
     )
       return
-    if (edit) return
+    if (edit) {
+      // A slow WebGL import must not force a wide frame mid-approach.
+      if (props.video && reduced.value !== 'reduce') {
+        const crop = rallyCrop(m, at, edit, true, destination(edit), props.nearby ?? props.chunk)
+        film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
+      }
+      return
+    }
     if (p?.xyz && p.ground) {
       drawMotionFigure(ctx, w, h, {
         joints: p.xyz,
@@ -330,7 +356,19 @@ function paint() {
   let scale = factor(w / m.width, h / m.height),
     dx = (w - m.width * scale) / 2,
     dy = (h - m.height * scale) / 2
-  const follow = o.view === 'follow' ? followCrop(m, at, props.hits, props.focus, o.zoom) : null
+  const duration = props.video?.duration
+  const finish = Math.min(
+    props.clipTo ?? Infinity,
+    duration && Number.isFinite(duration) ? duration : Infinity,
+  )
+  const follow =
+    o.view === 'follow'
+      ? frameFollow(
+          followCrop(m, at, props.hits, props.focus, o.zoom),
+          time - (props.clipFrom ?? 0),
+          finish - time,
+        )
+      : null
   if (follow && props.video && props.video.readyState >= 2) {
     const z = follow.zoom
     const areaW = m.width * scale,
@@ -382,7 +420,7 @@ const invalidate = useMotionPaint({
       media.value &&
       !props.suspended &&
       reduced.value !== 'reduce' &&
-      (props.cameraShot || virtualView.value || floating.value || opts.value.view === 'follow')
+      (props.cameraShot || virtualView.value || floating.value || view.value === 'follow')
     ),
   paint,
 })
@@ -404,7 +442,11 @@ watch(
     () => props.timeline,
     () => props.fps,
     () => props.suspended,
+    () => props.clipFrom,
+    () => props.clipTo,
+    view,
     () => props.chunk,
+    () => props.nearby,
     () => props.highlight,
     () => props.cameraShot,
     () => props.focus,
@@ -428,7 +470,7 @@ watch(
     v-if="enabled"
     ref="host"
     class="motion-layer"
-    :data-view="cameraShot ? 'slow' : highlight ? 'replay' : opts.view"
+    :data-view="cameraShot ? 'slow' : highlight ? 'replay' : view"
     :data-impact="highlight?.impact"
     :data-ready="!!media"
     :data-frame="frame"
@@ -436,7 +478,7 @@ watch(
   >
     <!-- A seek within a shot may hold that shot, but never an earlier scene. -->
     <canvas
-      :key="[runId, cameraShot ? 'slow' : highlight ? 'replay' : opts.view].join('/')"
+      :key="[runId, cameraShot || highlight ? 'shot' : view].join('/')"
       ref="canvas"
       aria-hidden="true"
     />

@@ -90,7 +90,7 @@ describe('choosing a rally highlight', () => {
   it('prefers an attack received on the next contact and never follows through it to the floor', () => {
     const selected = pickRallyHighlight([hit(80), hit(110, 'receive'), hit(180)], frames)
     expect(selected).toMatchObject({ hitFrame: 80, flightEndFrame: 110, landed: false })
-    expect(selected?.bounds.end).toBeCloseTo(110 / 60 + 0.1)
+    expect(selected?.bounds.end).toBeCloseTo(110 / 60 + 0.5)
     const reel = pickRallyHighlight(
       [hit(80), hit(110, 'receive'), hit(180)],
       frames,

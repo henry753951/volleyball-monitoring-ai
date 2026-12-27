@@ -328,6 +328,54 @@ describe('highlight transport', () => {
     expect(media.playbackRate).toBe(1.5)
     scope.stop()
   })
+  it.each(['slow', 'orbit'] as const)(
+    'counts a manual %s preview once for this pass, allowing automatic replays on a new pass',
+    async mode => {
+      const { reel, media, finish, advance, ended, reprise, scope } = setup()
+      reprise.value = mode
+      media.currentTime = 1
+      await media.play()
+      reel.ready(frames)
+      reel.replayHighlight()
+      await advance(3.11)
+      await flushPromises()
+      expect(media.currentTime).toBe(1)
+      expect(media.paused).toBe(false)
+      expect(reel.wide.value).toBe(false)
+      expect(finish).not.toHaveBeenCalled()
+      media.paused = true
+      reel.onEnded()
+      expect(finish).toHaveBeenCalledOnce()
+      expect(reel.highlight.value).toBeNull()
+      ended.value = false
+      reel.onEnded()
+      expect(reel.highlight.value).not.toBeNull()
+      scope.stop()
+    },
+  )
+  it('keeps the final wide frame across manual previews without a second playlist advance', async () => {
+    const { reel, media, finish, advance, ended, events, scope } = setup()
+    reel.ready(frames)
+    reel.onEnded()
+    await advance(3.11)
+    await flushPromises()
+    expect(reel.wide.value).toBe(true)
+    expect(media.currentTime).toBe(3.11)
+    reel.replayHighlight()
+    expect(reel.wide.value).toBe(false)
+    await advance(1)
+    reel.skip()
+    expect(media.currentTime).toBe(3.11)
+    ended.value = false
+    events.dispatchEvent(new Event('seeked'))
+    reel.onEnded()
+    expect(reel.wide.value).toBe(true)
+    expect(finish).toHaveBeenCalledOnce()
+    reel.replayHighlight()
+    reel.cancel()
+    expect(reel.wide.value).toBe(false)
+    scope.stop()
+  })
   it('returns a manual reprise to the original cursor without advancing', async () => {
     const { reel, media, finish, scope } = setup()
     media.currentTime = 1

@@ -9,6 +9,7 @@ import {
   type MotionOptions,
   type MotionFrame,
 } from '~/utils/motionLayers'
+import { requestMediaPlay } from '~/utils/mediaPlaybackIntent'
 import { replayVideoLayers } from '~/utils/replayOverlay'
 import { personLabel, type ReplayTouch } from '~/utils/replayTouches'
 import { providePictureLayout } from './usePictureLayout'
@@ -16,6 +17,8 @@ import { useRallyHighlight, type HighlightPlayer } from './useRallyHighlight'
 import type { ReplayLayers } from './useReplayLayers'
 
 interface CoachPlayback extends Omit<HighlightPlayer, 'reprise'> {
+  duration: Readonly<Ref<number>>
+  showFrame: (seconds: number) => void
   layers: Readonly<Ref<ReplayLayers>>
   motion: Readonly<Ref<MotionOptions>>
   chunk: Readonly<Ref<AnalysisFrameChunk | null>>
@@ -83,6 +86,21 @@ export function useCoachPlayback(player: CoachPlayback) {
     reprise: () => (layers.value.on && !player.singleTouch?.() ? motion.value.reprise : 'off'),
   })
   const { highlight, slow, hasMotion, motionFrames, repriseNote } = reel
+  function seek(seconds: number) {
+    const element = player.video.value
+    if (!element?.readyState || !Number.isFinite(seconds)) return
+    reel.cancel()
+    // A picked touch calls play immediately, before the browser posts "seeking".
+    player.ended.value = false
+    element.currentTime = Math.max(0, Math.min(player.duration.value || seconds, seconds))
+    player.showFrame(element.currentTime)
+  }
+  async function play() {
+    const element = player.video.value
+    if (!element) return
+    if (player.ended.value || (element.ended && !element.seeking)) seek(0)
+    await requestMediaPlay(element).catch(() => undefined)
+  }
   const inspecting = ref(false)
   const inspect = computed(() => inspecting.value && !!run.value && !highlight.value)
   function onInspect(open: boolean) {
@@ -107,10 +125,11 @@ export function useCoachPlayback(player: CoachPlayback) {
   watch(loadMotion, load => {
     if (!load) reel.ready([])
   })
+  const wide = computed(() => motion.value.view === 'follow' && reel.wide.value)
   const wholeCourt = computed(() => {
     const ready =
       motionVisible.value && hasMotion.value === true && !!motionFrames.value[clock.frame.value]
-    return showsOriginalView(motion.value.view, ready, !!highlight.value)
+    return wide.value || showsOriginalView(motion.value.view, ready, !!highlight.value)
   })
   const pictureLayers = computed(() =>
     replayVideoLayers(layers.value, motion.value, motionFrames.value, player.focus?.()),
@@ -121,6 +140,7 @@ export function useCoachPlayback(player: CoachPlayback) {
   }
   const motionProps = computed(() => ({
     scope: 'coach' as const,
+    wide: wide.value,
     runId: run.value,
     frame: clock.frame.value,
     hits: player.touches.value,
@@ -152,6 +172,8 @@ export function useCoachPlayback(player: CoachPlayback) {
   const showCentrePlay = computed(() => !motionVisible.value && !(run.value && layers.value.on))
   return {
     reel,
+    seek,
+    play,
     showCentrePlay,
     motionVisible,
     loadMotion,

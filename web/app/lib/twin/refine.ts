@@ -18,6 +18,7 @@ export interface Edit {
   progress: number
   impact?: number
   flightEndFrame?: number
+  flightPortion?: number
   landed?: boolean
 }
 

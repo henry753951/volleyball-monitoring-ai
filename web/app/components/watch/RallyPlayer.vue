@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Maximize2, Minimize2, Pause, Play, RotateCcw, Route } from 'lucide-vue-next'
 import type { CoachMatchState } from '~/lib/coachDomain'
-import { requestMediaPause, requestMediaPlay } from '~/utils/mediaPlaybackIntent'
+import { requestMediaPause } from '~/utils/mediaPlaybackIntent'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import { createReplayClock } from '~/utils/replayClock'
 import { namedTracks, replayTouches, trackSides, type ReplayTouch } from '~/utils/replayTouches'
@@ -132,6 +132,8 @@ function finish() {
 }
 const {
   reel,
+  play,
+  seek,
   showCentrePlay,
   motionVisible,
   loadMotion,
@@ -141,6 +143,8 @@ const {
   pickerProps,
 } = useCoachPlayback({
   video,
+  duration: length,
+  showFrame,
   run: analysisId,
   fps,
   clipTimeUs: () => frames.manifest.value?.frame_timing?.clip_time_us,
@@ -179,23 +183,10 @@ watch(rate, value => {
   rateOpen.value = false
 })
 
-async function play() {
-  const element = video.value
-  if (!element) return
-  if (element.ended || ended.value) element.currentTime = 0
-  await requestMediaPlay(element).catch(() => undefined)
-}
 function toggle() {
   if (reel.toggleImpact()) return
   if (video.value?.paused === false) requestMediaPause(video.value)
   else void play()
-}
-function seek(seconds: number) {
-  const element = video.value
-  if (!element?.readyState || !Number.isFinite(seconds)) return
-  reel.cancel()
-  element.currentTime = Math.max(0, Math.min(length.value || seconds, seconds))
-  showFrame(element.currentTime)
 }
 function pick(touch: ReplayTouch) {
   limited = false
@@ -327,7 +318,12 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
           :colors="colors"
           :fps="fps"
         />
-        <MotionLayer v-if="loadMotion" v-show="motionVisible" v-bind="motionProps" />
+        <MotionLayer
+          v-if="loadMotion"
+          v-show="motionVisible"
+          v-bind="motionProps"
+          :nearby="frames.nearby?.value"
+        />
       </div>
       <div v-if="sideNames && shown && wholeCourt" class="player__sides" :style="place">
         <SideNames :left="sideNames.left" :right="sideNames.right" />

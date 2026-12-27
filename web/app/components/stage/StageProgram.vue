@@ -55,6 +55,8 @@ const props = defineProps<{
   still?: boolean
   /** The director's copy of what is on air: it plays no video and decides nothing. */
   mirror?: boolean
+  /** Plays its own video, but only the on-air stage chooses the next clip. */
+  follower?: boolean
   /** The picture on air, for `mirror` and `still`. */
   picture?: StagePictureMessage | null
   /** For `mirror`: what the big screen measured. */
@@ -105,12 +107,12 @@ type Curtain = InstanceType<typeof StageCurtain>
 const automatic = reactive(new Set<number>())
 const after = (scene: StageScene) => afterFor(props.cue.playback.after, scene.kind, holdLive.value)
 const repeats = (overlay: Overlay) =>
-  after(overlay.scene) === 'repeat' && !automatic.has(overlay.id)
+  !props.follower && after(overlay.scene) === 'repeat' && !automatic.has(overlay.id)
 const overlays = shallowRef<Overlay[]>([])
 const curtains = new Map<number, Curtain>()
 const liveCurtain = useTemplateRef<Curtain>('liveCurtain')
 const copy = useTemplateRef<InstanceType<typeof StagePicture>>('copy')
-const players = new Map<number, StagePlayer>()
+const players = new Map<number, StagePlayer & { followPart?: (part: number) => void }>()
 const matchPlayer = useTemplateRef<StagePlayer>('matchPlayer')
 function keepPlayer(id: number, node: StagePlayer | null) {
   if (node) players.set(id, node)
@@ -137,7 +139,12 @@ function control(value: StageControl) {
   void stinger.value.cover(faceOf(scene, rally), start, canPlay)
 }
 function transport(): StageTransport {
+  if (props.follower && shownId.value !== null && !played.has(shownId.value)) return NO_TRANSPORT
   return onAirPlayer()?.transport() ?? NO_TRANSPORT
+}
+function followPart(part: number) {
+  if (!props.follower || shownId.value === null || onAir.value.kind !== 'reel') return
+  players.get(shownId.value)?.followPart?.(part)
 }
 const loads = reactive(new Map<number, { state: StageClipState; progress: number }>())
 const played = reactive(new Set<number>())
@@ -674,7 +681,7 @@ function rest() {
 }
 /** Never leaves the last picture standing. Something that is still loading goes on air later. */
 function ended(id: number) {
-  if (props.still || shownId.value !== id) return
+  if (props.still || props.follower || shownId.value !== id) return
   if (automatic.has(id)) {
     void go({ kind: 'live' }, null)
     return
@@ -749,6 +756,7 @@ function videoOnScreen() {
 defineExpose({
   control,
   transport,
+  followPart,
   videoOnScreen,
   size: () => ({ width: Math.round(width.value), height: Math.round(height.value) }),
   /** Loading of the scene that was taken, or else of the one that is prepared. */
@@ -873,6 +881,7 @@ defineExpose({
         />
         <StageReel
           v-else-if="analytics"
+          :follower="follower"
           :ref="node => keepPlayer(overlay.id, node as StagePlayer | null)"
           :match="match"
           :analytics="analytics"

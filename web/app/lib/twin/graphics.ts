@@ -33,13 +33,18 @@ export function shot(edit: Edit, index: number) {
       ? ((edit.frameTime ?? index) - hitFrame) / (end - hitFrame)
       : tail * 1.45
   // A reel can cut off the flight. Get back to the uncropped film by its out point.
-  const flight = release ? Math.min(1, Math.max(tail, travel)) : 0
+  const flight = release
+    ? Math.min(1, Math.max(tail, edit.flightPortion ? tail / edit.flightPortion : travel))
+    : 0
   const back = glide((flight - 0.74) / 0.26)
   const blend = glide(held / 0.28) * (1 - back)
   const orbit = glide((held - 0.28) / 0.72) * (1 - glide(flight / 0.74))
   const edge = glide((held - 0.19) / 0.18) * (1 - glide((held - 0.74) / 0.25))
   const follow = glide(flight / 0.74)
-  const pullout = glide(tail)
+  // Give the eye a beat at the destination. A truncated shot still needs
+  // room to settle, even if a second contact happens at the very end.
+  const settle = edit.flightPortion != null ? Math.min(0.82, edit.flightPortion + 0.055) : 0.52
+  const pullout = glide((tail - settle) / (1 - settle))
   return { approach, blend, orbit, edge, follow, flight, back, pullout }
 }
 

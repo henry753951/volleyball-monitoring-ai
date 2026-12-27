@@ -78,7 +78,8 @@ export function useRallyHighlight(player: HighlightPlayer) {
   const impact = ref<number>()
   let raf = 0
   let clearEndRestore: (() => void) | undefined
-  // Scrubbing out of an automatic reprise must not start another when that same pass ends.
+  // A manual preview or a scrub out of a reprise also counts for this pass.
+  const automaticEnd = ref(false)
   let consumed = false
   const highlight = computed(() => {
     const session = active.value
@@ -103,6 +104,7 @@ export function useRallyHighlight(player: HighlightPlayer) {
   }
   function cancel() {
     clearEndRestore?.()
+    automaticEnd.value = false
     const session = active.value
     if (!session) return
     active.value = null
@@ -120,10 +122,16 @@ export function useRallyHighlight(player: HighlightPlayer) {
     if (!previous || previous.ended) finishedNote.value = notice ?? repriseNote.value
     // During the orbit the video itself is paused even while its animation plays.
     const pausedByViewer = !playing.value && !element.ended
+    const returnWide = !previous || (previous.ended && automaticEnd.value)
     cancel()
+    automaticEnd.value = returnWide
     requestMediaPause(element)
     playing.value = false
-    if (!previous) return player.finish()
+    if (!previous) {
+      // Leave the last wide shot on screen. Seeking the media to its duration here
+      // can trigger a second ended event while the playlist opens the next clip.
+      return player.finish()
+    }
     if (element.error) return
     if (previous.ended) {
       // The player's seeking handler clears ended. Restore it only for our own seek.
@@ -167,7 +175,7 @@ export function useRallyHighlight(player: HighlightPlayer) {
       previous: automatic
         ? null
         : {
-            seconds: ended.value ? element.duration : element.currentTime,
+            seconds: ended.value && !automaticEnd.value ? element.duration : element.currentTime,
             playing: !element.paused,
             ended: ended.value,
           },
@@ -175,7 +183,7 @@ export function useRallyHighlight(player: HighlightPlayer) {
     clearEndRestore?.()
     finishedNote.value = ''
     active.value = session
-    if (automatic) consumed = true
+    consumed = true
     ended.value = false
     element.playbackRate = HIGHLIGHT_RATE
     element.currentTime = session.start
@@ -247,10 +255,17 @@ export function useRallyHighlight(player: HighlightPlayer) {
       animate()
     } else if (seconds >= session.end) skip()
   })
-  watch(ended, done => {
-    if (done) consumed = false
-    else finishedNote.value = ''
-  })
+  watch(
+    ended,
+    done => {
+      if (done) consumed = false
+      else {
+        finishedNote.value = ''
+        if (!active.value && !clearEndRestore) automaticEnd.value = false
+      }
+    },
+    { flush: 'sync' },
+  )
   watch(player.reprise, () => {
     finishedNote.value = ''
   })
@@ -279,6 +294,7 @@ export function useRallyHighlight(player: HighlightPlayer) {
     highlight,
     enabled,
     slow,
+    wide: computed(() => automaticEnd.value && !active.value),
     highlightRate: HIGHLIGHT_RATE,
     ready,
     orbitReady,

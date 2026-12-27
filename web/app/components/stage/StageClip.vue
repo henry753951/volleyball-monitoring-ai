@@ -64,9 +64,12 @@ function clearCloseUp() {
 function showHit(element: HTMLVideoElement, at: number) {
   const hit = replayWindow(candidate.value, Math.min(props.to, element.duration || props.to))
   // A reel already contains the approach. Join that shot without seeking back or replaying it twice.
-  if (!consumed && hit && at >= hit.start && at <= hit.seconds) {
+  // A late analysis response or seek must not join a partly zoomed shot.
+  // If there is no approach left, keep the existing slow-motion fallback.
+  if (!consumed && hit && at >= hit.start && hit.seconds - at >= 0.36) {
     consumed = true
-    startCloseUp(element, hit, closeUpAt(hit, at, hit.start, hit.end), {
+    const joined = { ...hit, start: at }
+    startCloseUp(element, joined, closeUpAt(joined, at, at, hit.end), {
       inPlace: true,
       paused: () => paused.value || !props.active,
       done: clearCloseUp,
@@ -233,6 +236,8 @@ onBeforeUnmount(() => {
       :video="video"
       :allow-highlight="hit !== undefined && !loop"
       :reel-hit="hit"
+      :clip-from="from"
+      :clip-to="to"
       :reel-track="hitTrack"
       :highlight="highlight"
       @orbit-ready="orbitReady"

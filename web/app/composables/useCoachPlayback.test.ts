@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import ReplayLayerPicker from '~/components/ReplayLayerPicker.vue'
 import { describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref, shallowRef } from 'vue'
@@ -20,7 +20,26 @@ function setup(forCourt = false) {
   const clock = createReplayClock()
   const focus = ref<number | null>(null)
   const timeline = ['0', '16667']
-  const finish = vi.fn()
+  const ended = ref(false)
+  const finish = vi.fn(() => {
+    ended.value = true
+  })
+  const showFrame = vi.fn()
+  const media = {
+    currentTime: 5,
+    readyState: 4,
+    duration: 5,
+    paused: true,
+    seeking: false,
+    ended: false,
+    play: vi.fn(async () => {
+      media.paused = false
+      ended.value = false
+    }),
+    pause: vi.fn(() => {
+      media.paused = true
+    }),
+  }
   const touches = shallowRef<ReplayTouch[]>([])
   const player = scope.run(() =>
     useCoachPlayback({
@@ -33,9 +52,11 @@ function setup(forCourt = false) {
       chunk: shallowRef(null),
       touches,
       kits: ref({ left: '#fff', right: '#000' }),
-      video: shallowRef(null),
+      video: shallowRef(media as unknown as HTMLVideoElement),
+      duration: ref(media.duration),
+      showFrame,
       playing: ref(false),
-      ended: ref(false),
+      ended,
       rate: ref('1'),
       clipTimeUs: () => timeline,
       focus: () => focus.value,
@@ -54,6 +75,9 @@ function setup(forCourt = false) {
     focus,
     player,
     timeline,
+    media,
+    ended,
+    showFrame,
     touches,
     finish,
   }
@@ -89,6 +113,17 @@ describe('shared coach playback', () => {
       scope.stop()
     },
   )
+  it('plays a picked touch from the requested point even before seeking events arrive', async () => {
+    const { player, ended, media, showFrame, scope } = setup()
+    ended.value = media.ended = media.seeking = true
+    player.seek(2.75)
+    expect(ended.value).toBe(false)
+    await player.play()
+    expect(showFrame).toHaveBeenCalledWith(2.75)
+    expect(media.currentTime).toBe(2.75)
+    expect(media.play).toHaveBeenCalledOnce()
+    scope.stop()
+  })
   it('preloads the separate court only if permitted and releases data on unload', async () => {
     const { scope, layers, saveData, player } = setup(true)
     layers.value.on = false
@@ -129,27 +164,72 @@ describe('shared coach playback', () => {
   })
 })
 
+const sample: MotionFrame = {
+  ...frame,
+  ball: [9.5, 6, 2.5],
+  people: [0, 1].map(id => ({
+    id,
+    sourceId: id + 30,
+    box: [5, 5, 55, 105],
+    ground: [-0.5, 5, 0],
+    uv: [],
+    xyz: Array.from({ length: 17 }, (_, joint) => [0, 0, joint / 10]),
+    foot: null,
+    height: null,
+    airborne: false,
+    body: '',
+    skill: '',
+    action: 'serve',
+    detail: 'jump set',
+    prob: 0.84,
+  })),
+}
+describe('coach follow camera after a replay', () => {
+  it.each(['seek', 'play'] as const)('holds a wide shot until %s', async action => {
+    const { player, motion, touches, media, clock, finish, scope } = setup()
+    motion.value.view = 'follow'
+    motion.value.reprise = 'slow'
+    touches.value = [
+      {
+        trackId: 0,
+        frame: 120,
+        seconds: 2,
+        group: 'attack',
+        landing: false,
+        id: 'hit',
+        index: 1,
+        label: '',
+        person: null,
+        side: null,
+        ball: null,
+        kmh: null,
+        result: null,
+      },
+    ]
+    player.reel.ready(Array.from({ length: 300 }, () => sample))
+    expect(player.wholeCourt.value).toBe(false)
+    player.reel.onEnded()
+    await flushPromises()
+    expect(player.motionProps.value.cameraShot).toBeTruthy()
+    clock.seconds.value = media.currentTime = 3.11
+    await nextTick()
+    expect(finish).toHaveBeenCalledOnce()
+    expect(player.motionProps.value.wide).toBe(true)
+    expect(player.wholeCourt.value).toBe(true)
+    expect(media.currentTime).toBe(3.11)
+    motion.value.view = 'figure'
+    expect(player.motionProps.value.wide).toBe(false)
+    expect(player.wholeCourt.value).toBe(false)
+    motion.value.view = 'follow'
+    if (action === 'seek') player.seek(1)
+    else await player.play()
+    expect(media.currentTime).toBe(action === 'seek' ? 1 : 0)
+    expect(player.motionProps.value.wide).toBe(false)
+    expect(player.wholeCourt.value).toBe(false)
+    scope.stop()
+  })
+})
 describe('opt-in technical details', () => {
-  const sample: MotionFrame = {
-    ...frame,
-    ball: [9.5, 6, 2.5],
-    people: [0, 1].map(id => ({
-      id,
-      sourceId: id + 30,
-      box: [5, 5, 55, 105],
-      ground: [-0.5, 5, 0],
-      uv: [],
-      xyz: Array.from({ length: 17 }, (_, joint) => [0, 0, joint / 10]),
-      foot: null,
-      height: null,
-      airborne: false,
-      body: '',
-      skill: '',
-      action: 'serve',
-      detail: 'jump set',
-      prob: 0.84,
-    })),
-  }
   it('only shows the measurements in the expanded data tab and closes them on tab change', async () => {
     const { scope, player, motion, focus } = setup()
     focus.value = 0

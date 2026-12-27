@@ -6,7 +6,16 @@ import { createShadows } from './shadow'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { createHalo, impactTitle } from './halo'
 import { stableCourt } from './stableCourt'
-import { solveLens, fromFilm, place, register, type Take, type Lens } from './lens'
+import {
+  solveLens,
+  fromFilm,
+  orbitFrame,
+  guardOrbit,
+  place,
+  register,
+  type Take,
+  type Lens,
+} from './lens'
 import * as T from 'three'
 import { createAthlete } from './rig'
 import { print } from './figure'
@@ -34,6 +43,7 @@ import {
 import type { MotionFigureInput } from '../../utils/motionFigure'
 
 type Ctx = CanvasRenderingContext2D
+type ReplayTake = Take & { anchor: T.Vector3 }
 const world = (p: number[]) => new T.Vector3(p[0]!, p[2]!, p[1]!)
 function surface() {
   const canvas = document.createElement('canvas')
@@ -107,7 +117,7 @@ function cinema(view: View) {
     media: MotionMedia,
     index: number,
     edit?: Edit | null,
-    take?: Take,
+    take?: ReplayTake,
     title?: ReturnType<typeof impactTitle>,
     at = index,
   ) => {
@@ -157,17 +167,26 @@ function cinema(view: View) {
     const aim = world(joints[11]!)
       .lerp(world(joints[12]!), 0.5)
       .lerp(world(joints[5]!).lerp(world(joints[6]!), 0.5), 0.42)
-    const follow = move?.follow ?? 0
+    const frame = take && move ? orbitFrame(take, take.anchor, w, h, move.follow) : null
     const peak = Math.max(...joints.map(q => q[2]!))
-    const focus = aim.clone()
-    focus.y = mix(Math.max(1.02, peak * 0.54), aim.y, move?.approach ?? 0)
-    if (move && ball) focus.lerp(world(ball), follow)
-    const pitch = move ? 4 + follow * 9 : 12
-    const range = move ? 5.55 + follow * 1.8 : 6.3
-    const span = (move ? 3.25 + 1.15 * follow : Math.max(2.8, peak * 1.29)) / input.zoom
+    const focus = frame?.focus ?? aim.clone().setY(Math.max(1.02, peak * 0.54))
+    // fromFilm already interpolates to the original lens. Varying this
+    // endpoint again during the return introduces a second dolly and tilt.
+    const pitch = move ? 4 : 12
+    const range = move ? 5.55 : 6.3
+    const span = frame?.span ?? Math.max(2.8, peak * 1.29) / input.zoom
     cameraAt(focus, turn, pitch, range, w, h, (h * range) / span)
     if (take) {
       fromFilm(camera, focus, take, w, h, orbit)
+      if (orbit > 0) {
+        const pin = actor.group.position.clone().sub(world(ground))
+        guardOrbit(
+          camera,
+          joints.map(q => world(q).add(pin)),
+          ball ? orb.mesh.position : null,
+          orbit,
+        )
+      }
       view.court.update(focus.x, focus.z, camera)
     }
     const people = media.frames[index]?.people ?? []
@@ -383,7 +402,12 @@ function orbitLens(media: MotionMedia, hit: Contact, chunk: AnalysisFrameChunk |
   const pose = alignedPose(frames, hit.frame, actor, hit, width, height)
   if (!pose.xyz || ![9, 10].some(i => world(pose.xyz![i]!).distanceTo(world(ball)) <= 0.62))
     return null
-  return capture(chunk, media, hit.frame)
+  const lens = capture(chunk, media, hit.frame)
+  if (!lens) return null
+  const anchor = world(pose.xyz[11]!)
+    .lerp(world(pose.xyz[12]!), 0.5)
+    .lerp(world(pose.xyz[5]!).lerp(world(pose.xyz[6]!), 0.5), 0.42)
+  return { lens, anchor }
 }
 
 export function canOrbit(
@@ -404,6 +428,7 @@ interface Playback {
   frameTime?: number
   programme?: boolean
   chunk?: AnalysisFrameChunk | null
+  nearby?: readonly AnalysisFrameChunk[]
   media: MotionMedia
   index: number
   edit?: Edit | null
@@ -426,7 +451,7 @@ interface Playback {
 export function render(ctx: Ctx, w: number, h: number, options: Playback) {
   const { media, index, video, edit, mode, track, hit, kits } = options
   const { frames, width, height } = media
-  let take: Take | undefined
+  let take: ReplayTake | undefined
   const move = edit ? shot(edit, index) : null
   const at = edit?.impact != null ? index : (options.frameTime ?? edit?.frameTime ?? index)
   const k = edit ? Math.min(index, edit.hitFrame) : index
@@ -451,7 +476,14 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
       : broadcastBall(media, at)
     : null
   if (edit && video && move) {
-    const crop = rallyCrop(media, edit.frameTime ?? index, edit, true, options.destination)
+    const crop = rallyCrop(
+      media,
+      edit.frameTime ?? index,
+      edit,
+      true,
+      options.destination,
+      options.nearby ?? options.chunk,
+    )
     const framing = film(ctx, video, w, h, crop.x, crop.y, options.reduced ? 1 : crop.zoom)
     const landing = options.landing
     if (
@@ -482,13 +514,13 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
       }
     }
     if (!move.blend || options.reduced || !pose?.xyz || !pose.ground) return true
-    const lens = orbitLens(
+    const camera = orbitLens(
       media,
       { ...hit, frame: edit.hitFrame, trackId: edit.trackId },
       options.chunk,
     )
-    if (!lens) return true
-    take = { lens, crop: framing, imageBall: options.imageBall }
+    if (!camera) return true
+    take = { ...camera, crop: framing, imageBall: options.imageBall }
   }
   if (!pose?.xyz || !pose.ground || pose.xyz.length < 17) return false
   const input: MotionFigureInput = {

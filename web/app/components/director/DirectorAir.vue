@@ -13,6 +13,7 @@ import {
   type StageScene,
   type StageTransport,
 } from '~/lib/stageLink'
+import { createStageFollower } from '~/utils/stageFollower'
 import { createReplayClock } from '~/utils/replayClock'
 import { replayTouches } from '~/utils/replayTouches'
 import { afterChoices, afterFor, doneText, rallyAfter } from '~/utils/stageAfter'
@@ -99,26 +100,24 @@ const followCue = computed<StageCue>(() => ({
       : null,
 }))
 const follower = useTemplateRef<InstanceType<typeof StageProgram>>('follower')
-const DRIFT_S = 0.8
-watch(now, (value, before) => {
-  const own = follower.value?.transport()
-  if (!own || !value || own.kind !== value.kind || own.rallyId !== value.rallyId) return
-  // A seek exits the automatic close-up. Cross its boundary using the player's own controls.
-  if (value.kind === 'rally' && own.part !== value.part) {
-    follower.value?.control({ action: own.part < value.part ? 'next' : 'previous' })
-    return
-  }
-  if (own.paused !== value.paused && !value.ended) follower.value?.control({ action: 'toggle' })
-  // A window that is covered may stand still; then its time says nothing.
-  const moves = value.paused || (before && value.at !== before.at)
-  if (
-    moves &&
-    !value.ended &&
-    !(value.kind === 'rally' && value.part > 0) &&
-    Math.abs(own.at - value.at) > (value.paused ? 0.04 : DRIFT_S)
-  )
-    follower.value?.control({ action: 'seek', at: value.at })
+const monitorSync = createStageFollower()
+watch([follower, () => followCue.value.sceneId], monitorSync.reset, { flush: 'sync' })
+watch(now, value => {
+  if (!value || !follower.value) return monitorSync.reset()
+  monitorSync.follow(follower.value, value)
 })
+function seek(at: number) {
+  control({ action: 'seek', at })
+  // A deliberate scrub is also valid during a close-up. No media crosses the link.
+  const own = follower.value?.transport()
+  if (
+    own &&
+    own.kind === now.value?.kind &&
+    own.rallyId === now.value.rallyId &&
+    own.part === now.value.part
+  )
+    follower.value?.control({ action: 'seek', at })
+}
 const plays = computed(() => ['rally', 'reel', 'match'].includes(now.value?.kind ?? ''))
 /** An old big screen cannot be controlled; it has to be loaded again. */
 const old = computed(
@@ -225,6 +224,7 @@ function cycleRate() {
       <StageProgram
         v-if="followingStage"
         ref="follower"
+        :follower="paired"
         :match="match"
         :analytics="analytics"
         :cue="followCue"
@@ -273,8 +273,8 @@ function cycleRate() {
         :clock="clock"
         :duration="now.duration"
         :touches="touches"
-        @seek="control({ action: 'seek', at: $event })"
-        @pick="control({ action: 'seek', at: Math.max(0, $event.seconds - 1) })"
+        @seek="seek"
+        @pick="seek(Math.max(0, $event.seconds - 1))"
       />
       <p v-else>
         {{ now?.kind === 'live' ? '直播中，可從回合列表挑一球回放' : '這個畫面沒有播放中的影片' }}

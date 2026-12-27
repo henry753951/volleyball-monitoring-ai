@@ -5,6 +5,7 @@ export const IMPACT_MS = 1500
 const LEAD_S = 1.35
 const FOLLOW_S = 1.1
 const AFTER_LANDING_S = 0.6
+const AFTER_CONTACT_S = 0.5
 const MIN_LEAD_S = 0.55
 const FLOOR_M = 0.25
 type Bounds = { start: number; end: number }
@@ -43,6 +44,7 @@ export interface HighlightFlight {
   trackId: number
   hitFrame: number
   flightEndFrame?: number
+  flightSeconds?: number
   landed?: boolean
 }
 
@@ -112,7 +114,7 @@ export function pickRallyHighlight(
     const end =
       flightEndFrame === undefined
         ? seconds + FOLLOW_S
-        : timeAt(flightEndFrame) + (landed ? AFTER_LANDING_S : 0.1)
+        : timeAt(flightEndFrame) + (landed ? AFTER_LANDING_S : AFTER_CONTACT_S)
     if (!(start < seconds && seconds < end)) continue
     // Prefer a known outcome and an unbroken approach, then the later action.
     const rank =
@@ -128,7 +130,9 @@ export function pickRallyHighlight(
       hitFrame: frame,
       freezeAt: seconds + (timeAt(frame + 1) - seconds) * 0.25,
       bounds: { start, end },
-      ...(flightEndFrame === undefined ? {} : { flightEndFrame, landed }),
+      ...(flightEndFrame === undefined
+        ? {}
+        : { flightEndFrame, flightSeconds: timeAt(flightEndFrame), landed }),
     }
   }
   return best

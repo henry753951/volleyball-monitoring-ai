@@ -28,6 +28,8 @@ const props = defineProps<{
   /** The big screen is loading these clips already. */
   wait?: boolean
   still?: boolean
+  /** A local copy waits for the stage's transport before changing clips. */
+  follower?: boolean
   /** Starts over instead of ending. */
   again?: boolean
 }>()
@@ -78,7 +80,9 @@ const following = computed(() =>
 const loaded = computed(() =>
   [
     onScreen.value,
-    ...(asked.value === null ? [] : [asked.value]),
+    // During a cut, bring() changes onScreen before answer() clears asked.
+    // Mounting the same key twice drops the surviving player's ref on cleanup.
+    ...(asked.value === null || asked.value === onScreen.value ? [] : [asked.value]),
     ...following.value
       .filter(place => place !== asked.value)
       .slice(0, props.still || asked.value !== null ? 0 : AHEAD),
@@ -160,7 +164,7 @@ async function bring(at: number) {
     onScreen.value = at
     void nextTick(() => curtains.get(at)?.set(1))
   }
-  if (!cover || !rally) return swap()
+  if (props.follower || !cover || !rally) return swap()
   await cover(rally, swap, `${title.value} ${(at % moments.length) + 1} / ${moments.length}`)
 }
 async function answer() {
@@ -177,7 +181,23 @@ function jump(moment: number) {
   while (at % moments.length !== moment) at += 1
   limit.value = Math.max(limit.value, (Math.floor(at / moments.length) + 1) * moments.length)
   asked.value = at
-  if (states.get(at) === 'ready') void answer()
+  if (states.get(at) === 'ready' && (!props.follower || clips.has(at))) void answer()
+}
+function followPart(part: number) {
+  if (
+    !props.follower ||
+    !props.playing ||
+    !Number.isInteger(part) ||
+    part < 0 ||
+    part >= moments.length
+  )
+    return
+  if (part === onScreen.value % moments.length) {
+    asked.value = null
+    return
+  }
+  if (asked.value !== null && part === asked.value % moments.length) return
+  jump(part)
 }
 type ClipView = InstanceType<typeof StageClipView>
 const clips = new Map<number, ClipView>()
@@ -190,8 +210,10 @@ function control(value: StageControl) {
   if (!count) return
   const now = onScreen.value % count
   const clip = clips.get(onScreen.value)
-  if (value.action === 'seek') clip?.seek((current.value?.from ?? 0) + value.at)
-  else if (value.action === 'restart' || (value.action === 'toggle' && stands)) jump(0)
+  if (value.action === 'seek') {
+    if (props.follower) stands = false
+    clip?.seek((current.value?.from ?? 0) + value.at)
+  } else if (value.action === 'restart' || (value.action === 'toggle' && stands)) jump(0)
   else if (value.action === 'toggle') clip?.toggle()
   else if (value.action === 'next') jump((now + 1) % count)
   else jump((now - 1 + count) % count)
@@ -209,9 +231,16 @@ function transport(): StageTransport {
     parts: moments.length,
   }
 }
-defineExpose({ control, transport })
+defineExpose({ control, transport, followPart })
 function next(at: number) {
-  if (at !== onScreen.value || asked.value !== null || due || !props.playing) return
+  if (at !== onScreen.value || due || !props.playing) return
+  if (props.follower) {
+    stands = true
+    const clip = clips.get(at)
+    if (clip && !clip.times().paused) clip.toggle()
+    return
+  }
+  if (asked.value !== null) return
   due = true
   waiting = setTimeout(over, PATIENCE_MS)
   advance()

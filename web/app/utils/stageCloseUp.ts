@@ -8,6 +8,7 @@ export interface StageHit extends HighlightFlight {
 export interface StageCloseUp extends HighlightFlight {
   /** Film time, with contact always at the midpoint. */
   progress: number
+  flightPortion?: number
   timing?: { start: number; hit: number; end: number }
   /** Camera time while the film is held at contact. */
   impact?: number
@@ -29,7 +30,11 @@ export function closeUpAt(
   const start = Math.max(from, hit.bounds?.start ?? from)
   const end = Math.min(to, hit.bounds?.end ?? to)
   if (at < start || at > end || hit.seconds < start || hit.seconds > end) return null
-  return highlightAt(hit, closeUpProgress(at, start, hit.seconds, end))
+  const shot = highlightAt(hit, closeUpProgress(at, start, hit.seconds, end))
+  if (hit.flightSeconds != null && hit.flightSeconds > hit.seconds && end > hit.seconds) {
+    shot.flightPortion = (hit.flightSeconds - hit.seconds) / (end - hit.seconds)
+  }
+  return shot
 }
 
 /** The transport owns entry/exit and contact. The camera can sample between pictures. */

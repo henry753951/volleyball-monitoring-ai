@@ -43,6 +43,9 @@ const props = defineProps<{
   wanted: boolean
   /** The point is over. */
   over?: boolean
+  wide?: boolean
+  clipFrom?: number
+  clipTo?: number
   /** The picture is about one hit: nobody but its player is marked, and no other hit. */
   only?: StageFocus | null
   /** Nothing is said about the hits. */
@@ -227,10 +230,17 @@ type Call = InstanceType<typeof StageCall>['$props'] & { id: number }
 type Speed = InstanceType<typeof StageSpeed>['$props'] & { id: number }
 const call = shallowRef<Call | null>(null)
 const speed = shallowRef<Speed | null>(null)
+// A programmed reel owns this shot from the opening through the cut.
+// Never restart ordinary follow once its own camera has returned to wide.
+const wide = computed(
+  () =>
+    motionSettings.value.view === 'follow' &&
+    (!!props.wide || (auto.value && props.reelHit !== undefined && !!candidate.value)),
+)
 const showingTwin = computed(
   () =>
     !showsOriginalView(
-      motionSettings.value.view,
+      wide.value ? 'video' : motionSettings.value.view,
       motionActive.value && frames.value.length > 0,
       !!props.highlight,
     ),
@@ -529,6 +539,9 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :video="video"
     :frame="motionFrame"
     :suspended="hidden"
+    :wide="wide"
+    :clip-from="clipFrom"
+    :clip-to="clipTo"
     :fps="
       data.manifest.value
         ? data.manifest.value.video.fps.num / data.manifest.value.video.fps.den
@@ -541,6 +554,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :focus="only?.trackId"
     :show-ball="layers.ball"
     :chunk="data.currentChunk.value"
+    :nearby="data.nearby?.value"
     :highlight="auto && !highlight?.slow ? (highlight ?? null) : null"
     :camera-shot="auto && highlight?.slow ? highlight : null"
     @orbit-ready="emit('orbitReady', $event)"

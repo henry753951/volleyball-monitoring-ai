@@ -15,7 +15,7 @@ import {
 } from 'lucide-vue-next'
 import { useLocalStorage } from '@vueuse/core'
 import type { ReplayLayers } from '~/composables/useReplayLayers'
-import { requestMediaPause, requestMediaPlay } from '~/utils/mediaPlaybackIntent'
+import { requestMediaPause } from '~/utils/mediaPlaybackIntent'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import { createReplayClock, formatClock } from '~/utils/replayClock'
 import { coachRallyNeighbours, coachRallyScore } from '~/utils/coachPresentation'
@@ -221,6 +221,8 @@ function finish() {
 }
 const {
   reel,
+  play,
+  seek,
   showCentrePlay,
   motionVisible,
   loadMotion,
@@ -230,6 +232,8 @@ const {
   pickerProps,
 } = useCoachPlayback({
   video,
+  duration,
+  showFrame,
   run: analysisId,
   fps,
   clipTimeUs: () => overlay.manifest.value?.frame_timing?.clip_time_us,
@@ -259,23 +263,10 @@ function onTime() {
   // Without frame callbacks the clock of the player has to do.
   if (video.value && !callback) showFrame(video.value.currentTime)
 }
-async function play() {
-  const element = video.value
-  if (!element) return
-  if (element.ended || ended.value) element.currentTime = 0
-  await requestMediaPlay(element).catch(() => undefined)
-}
 function togglePlayback() {
   if (reel.toggleImpact()) return
   if (video.value?.paused === false) requestMediaPause(video.value)
   else void play()
-}
-function seek(seconds: number) {
-  const element = video.value
-  if (!element || !Number.isFinite(seconds) || !element.readyState) return
-  reel.cancel()
-  element.currentTime = Math.max(0, Math.min(duration.value || seconds, seconds))
-  showFrame(element.currentTime)
 }
 function stepFrame(by: -1 | 1) {
   if (!video.value) return
@@ -514,7 +505,12 @@ const touchDetail = (touch: ReplayTouch) =>
               :colors="colors"
               :fps="fps"
             />
-            <MotionLayer v-if="loadMotion" v-show="motionVisible" v-bind="motionProps" />
+            <MotionLayer
+              v-if="loadMotion"
+              v-show="motionVisible"
+              v-bind="motionProps"
+              :nearby="overlay.nearby?.value"
+            />
           </div>
           <UiState v-if="replay && !replay.clip" title="影片還在處理" line="好了就會出現在這裡。" />
           <UiState

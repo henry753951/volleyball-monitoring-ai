@@ -225,6 +225,7 @@ useStalledVideo(() => video.value, {
       :level="level"
       :wanted="clip.state.value === 'ready'"
       :over="finished"
+      :wide="finished && consumed"
       :allow-highlight="allowHighlight"
       :highlight="highlight"
       @orbit-ready="orbitReady"

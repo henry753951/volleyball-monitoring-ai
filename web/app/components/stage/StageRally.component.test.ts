@@ -178,8 +178,7 @@ it('falls back to the original slow motion and joins the selected reel contact i
     await vi.advanceTimersByTimeAsync(20)
     return overlay.props('highlight')
   }
-  expect(await at(3.8)).toBeNull()
-  expect(video.playbackRate).toBe(0.4)
+  expect(await at(3.3)).toBeNull()
   overlay.vm.$emit('candidate', {
     seconds: 4,
     trackId: 0,
@@ -187,8 +186,10 @@ it('falls back to the original slow motion and joins the selected reel contact i
     flightEndFrame: 132,
     landed: true,
   })
-  expect(await at(4)).toMatchObject({ trackId: 0, hitFrame: 120, progress: 0.5 })
+  expect(await at(3.4)).toMatchObject({ trackId: 0, hitFrame: 120, progress: 0 })
   overlay.vm.$emit('orbitReady', true)
+  expect(video.playbackRate).toBe(0.4)
+  expect(await at(4)).toMatchObject({ trackId: 0, hitFrame: 120, progress: 0.5 })
   await vi.advanceTimersByTimeAsync(250)
   expect(overlay.props('highlight')).toMatchObject({
     hitFrame: 120,
@@ -262,5 +263,24 @@ it('releases a failed impact only after the director resumes, and forgets readin
   video.currentTime = 4.01
   await vi.advanceTimersByTimeAsync(80)
   expect(highlight()?.slow).toBe(true)
+  view.unmount()
+})
+
+it('does not jump into an already zoomed shot if analysis arrives just before contact', async () => {
+  const view = mount(StageClip as never, {
+    props: { src: '/clip', from: 2, to: 7, hit: 4, overlay: { rallyId: 'one' } } as never,
+    global: { components: { StageHeld: Held, StageOverlay: Overlay } },
+  })
+  const video = view.get('video').element
+  const overlay = view.getComponent(Overlay)
+  video.currentTime = 3.85
+  overlay.vm.$emit('candidate', { seconds: 4, trackId: 0, hitFrame: 120 })
+  await vi.advanceTimersByTimeAsync(30)
+  expect(overlay.props('highlight')).toBeNull()
+  expect(video.playbackRate).toBe(0.4)
+  video.currentTime = 4.6
+  await vi.advanceTimersByTimeAsync(30)
+  expect(video.playbackRate).toBe(1)
+  expect(overlay.props('highlight')).toBeNull()
   view.unmount()
 })
