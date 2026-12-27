@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+import { retainAssets } from './retainAssets'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -13,7 +15,19 @@ const developmentBackendOrigin = process.env.NUXT_DEV_BACKEND_ORIGIN ?? 'https:/
 export default defineNuxtConfig({
   compatibilityDate: '2026-08-01',
   devtools: { enabled: true },
-  modules: ['@nuxtjs/tailwindcss', '@pinia/nuxt', '@vite-pwa/nuxt'],
+  modules: [
+    '@nuxtjs/tailwindcss',
+    '@pinia/nuxt',
+    '@vite-pwa/nuxt',
+    // Register after the PWA module so earlier chunks stay out of its precache.
+    (_options, nuxt) => {
+      const previous = process.env.VOLLEY_PREVIOUS_NUXT
+      if (!previous || nuxt.options.dev || !existsSync(previous)) return
+      nuxt.hook('nitro:build:public-assets', nitro =>
+        retainAssets(previous, join(nitro.options.output.publicDir, '_nuxt')),
+      )
+    },
+  ],
   css: ['~/assets/css/main.css'],
   app: {
     head: {
