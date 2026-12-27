@@ -20,7 +20,8 @@ import { drawBallCourt, drawCourtFigure, stretches } from '~/utils/ballCourtDraw
 import { courtFloorPoint, courtFloorViewBox } from '~/utils/courtFloor'
 import { ballSpot, flownUntil, lineStrength, type BallRoute } from '~/utils/stageBallRoute'
 import { hitVar } from '~/utils/hitColors'
-import { courtTracks } from '~/lib/twin/tracks'
+import { motionFrameTime, useMotionPaint } from '~/composables/useMotionPaint'
+import { courtSeconds, createCourtSampler } from '~/utils/courtPlayback'
 import type { MotionFrame } from '~/utils/motionLayers'
 import { shallowRef } from 'vue'
 import { drawPlate, touchNow } from '~/utils/replayOverlay'
@@ -44,6 +45,8 @@ import {
 const props = withDefaults(
   defineProps<{
     clock: ReplayClock
+    video?: HTMLVideoElement | null
+    timeline?: readonly string[] | null
     paths: ReplayPath[]
     touches: ReplayTouch[]
     motionFrames?: MotionFrame[]
@@ -124,7 +127,8 @@ const view3d = computed({
     const already = inSpace.value
     chosen.value = value
     byHand.value = false
-    if (value !== 'top') swing(already ? from : { ...ORBITS[nameOf(value)], height: 88 })
+    if (value === 'top') running?.stop()
+    else swing(already ? from : { ...ORBITS[nameOf(value)], height: 88 })
   },
 })
 let running: ReturnType<typeof animate> | null = null
@@ -142,7 +146,7 @@ function swing(from: Orbit) {
         height: from.height + (to.height - from.height) * at,
         zoom: from.zoom + (to.zoom - from.zoom) * at,
       }
-      draw()
+      invalidate()
     },
   })
 }
@@ -165,7 +169,7 @@ function drag(event: PointerEvent) {
   if (wide) orbit = zoomOrbit(orbit, spread() / wide)
   else orbit = turnOrbit(orbit, event.clientX - before.x, event.clientY - before.y)
   byHand.value = true
-  draw()
+  invalidate()
 }
 const release = (event: PointerEvent) => fingers.delete(event.pointerId)
 function wheel(event: WheelEvent) {
@@ -174,7 +178,7 @@ function wheel(event: WheelEvent) {
   running?.stop()
   orbit = zoomOrbit(orbit, Math.exp(-event.deltaY * 0.0025))
   byHand.value = true
-  draw()
+  invalidate()
 }
 function turnByKey(event: KeyboardEvent) {
   const moves: Record<string, [number, number]> = {
@@ -187,9 +191,10 @@ function turnByKey(event: KeyboardEvent) {
   if (!by || !inSpace.value) return
   event.preventDefault()
   event.stopPropagation()
+  running?.stop()
   orbit = turnOrbit(orbit, ...by)
   byHand.value = true
-  draw()
+  invalidate()
 }
 function reset() {
   byHand.value = false
@@ -204,6 +209,15 @@ function step(by: -1 | 1) {
 /* Players, ball and plates move with every picture: a canvas costs no layout. */
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const size = ref({ width: 0, height: 0 })
+const sampleCourt = createCourtSampler()
+const fitted = computed(() =>
+  fitDistance(ORBITS[nameOf(chosen.value)], size.value.width, size.value.height),
+)
+const invalidate = useMotionPaint({
+  video: () => props.video,
+  continuous: () => measured.value && size.value.width > 0 && size.value.height > 0,
+  paint: draw,
+})
 const studio = shallowRef<typeof import('~/lib/twin/renderer').courtView>()
 watch(
   inSpace,
@@ -212,7 +226,7 @@ watch(
       void import('~/lib/twin/renderer')
         .then(module => {
           studio.value = module.courtView
-          draw()
+          invalidate()
         })
         .catch(() => {})
   },
@@ -228,11 +242,13 @@ function draw() {
   const ratio = Math.min(2, window.devicePixelRatio || 1)
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, width, height)
-  const tracks = courtTracks(props.chunk, props.clock.frame.value, props.sides)
+  const frame = props.clock.frame.value
+  const atFrame = motionFrameTime(props.video, frame, props.timeline, props.fps)
+  const seconds = courtSeconds(frame, atFrame, props.clock.seconds.value, props.timeline, props.fps)
+  const tracks = sampleCourt(props.chunk, frame, atFrame, props.sides)
   if (inSpace.value && props.route) {
-    const fitted = fitDistance(ORBITS[nameOf(chosen.value)], width, height)
     const hitter = touchNow(props.touches, props.clock.frame.value, props.fps)?.trackId
-    const camera = orbitCamera(orbit, width, height, fitted)
+    const camera = orbitCamera(orbit, width, height, fitted.value)
     const players = tracks
       .filter(player => props.showOthers || player.trackId === hitter)
       .map(player => ({
@@ -250,13 +266,15 @@ function draw() {
         camera,
         players,
         props.motionFrames ?? [],
-        props.clock.frame.value,
+        frame,
         props.touches,
-        measured.value ? ballSpot(props.route, props.clock.seconds.value) : null,
+        ballSpot(props.route, seconds),
+        'rail',
+        atFrame,
       ) ?? false
     drawBallCourt(context, {
       route: props.route,
-      at: props.clock.seconds.value,
+      at: seconds,
       camera,
       rendered,
       names: { left: props.leftTeam, right: props.rightTeam },
@@ -275,7 +293,6 @@ function draw() {
     x: left + (point.x - view.x) * scale,
     y: top + (point.y - view.y) * scale,
   })
-  const frame = props.clock.frame.value
   const route = routes.value[focus.value]
   const now = touchNow(props.touches, frame, props.fps)
   const hitter = now?.trackId ?? route?.touch?.trackId ?? null
@@ -301,7 +318,7 @@ function draw() {
     )
   }
   if (measured.value && props.route) {
-    drawFromAbove(context, props.route, spot =>
+    drawFromAbove(context, props.route, seconds, spot =>
       at(
         courtFloorPoint(
           { x: spot.x / (HALF_LENGTH * 2) + 0.5, y: 0.5 - spot.y / (HALF_WIDTH * 2) },
@@ -345,7 +362,7 @@ function draw() {
       )
     }
 
-  const progress = routeProgress(route, frame)
+  const progress = routeProgress(route, atFrame)
   for (const [behind, radius, alpha] of [
     [0.09, 3, 0.25],
     [0.045, 4, 0.5],
@@ -365,9 +382,9 @@ function draw() {
 function drawFromAbove(
   context: CanvasRenderingContext2D,
   route: BallRoute,
+  seconds: number,
   place: (spot: { x: number; y: number }) => { x: number; y: number },
 ) {
-  const seconds = props.clock.seconds.value
   const flights = flownUntil(route, seconds)
   const newest = lineStrength(route, seconds)
   flights.forEach((spots, index) => {
@@ -424,17 +441,23 @@ function drawFromAbove(
 let observer: ResizeObserver | null = null
 function measure() {
   const element = canvas.value
-  if (!element?.clientWidth) return
+  if (!element?.clientWidth || !element.clientHeight) {
+    size.value = { width: 0, height: 0 }
+    return
+  }
   const ratio = Math.min(2, window.devicePixelRatio || 1)
   size.value = { width: element.clientWidth, height: element.clientHeight }
   element.width = Math.round(element.clientWidth * ratio)
   element.height = Math.round(element.clientHeight * ratio)
-  draw()
+  invalidate()
 }
-watch(() => props.clock.frame.value, draw, { flush: 'sync' })
 watch(
   () => [
     routes.value,
+    props.clock.frame.value,
+    props.clock.seconds.value,
+    props.timeline,
+    props.fps,
     props.chunk,
     props.motionFrames,
     props.sides,
@@ -445,13 +468,13 @@ watch(
     inSpace.value,
     props.route,
   ],
-  draw,
+  invalidate,
   { flush: 'post' },
 )
 onMounted(() => {
   orbit = ORBITS[nameOf(chosen.value)]
   measure()
-  void document.fonts?.ready.then(draw)
+  void document.fonts?.ready.then(invalidate)
   if (typeof ResizeObserver === 'undefined' || !canvas.value) return
   observer = new ResizeObserver(measure)
   observer.observe(canvas.value)

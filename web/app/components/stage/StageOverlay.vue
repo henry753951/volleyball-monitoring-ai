@@ -26,7 +26,7 @@ import type { Anchor } from '~/utils/stageLayout'
 import { quietPlace } from '~/utils/quietPlace'
 import { rallyHits } from '~/utils/stageRally'
 import { stageTeams } from '~/utils/stagePresentation'
-import { STAGE_CORNER } from '~/lib/stageLink'
+import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN } from '~/lib/stageLink'
 import type StageCall from './StageCall.vue'
 import type StageSpeed from './StageSpeed.vue'
 
@@ -59,6 +59,7 @@ const BIG = new Set(['發球', '殺球', '攔網'])
 /** How long a label stays at the place of the hit. */
 const LABEL_S = 1.1
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
+const hidden = inject(STAGE_PREVIEW_HIDDEN, ref(false))
 const saver = useDataSaver()
 /**
  * By itself only the one who plays the ball is marked, from just before the hit until it has left
@@ -150,6 +151,11 @@ const teams = computed(() => stageTeams(props.match))
 const leftIsAway = computed(
   () => replay.value !== null && replay.value.rally.left_team.id === teams.value?.away.id,
 )
+const kits = computed(() =>
+  leftIsAway.value
+    ? { left: props.colors.away, right: props.colors.home }
+    : { left: props.colors.home, right: props.colors.away },
+)
 const hits = computed(() => {
   if (props.quiet) return []
   const all = rallyHits(
@@ -178,16 +184,18 @@ const pixels = computed(() =>
 
 let boxes = new Map<number, StageBox>()
 let lastFrame = -1
-let skipped = false
 let drawn = false
 /** Not reactive: it changes with every frame of the video. */
 const clock = { at: 0 }
 
 function frameAt(seconds: number) {
   const timing = data.manifest.value?.frame_timing
+  const video = data.manifest.value?.video
+  // A seek to duration still displays the last sample. Its end PTS is exclusive.
+  if (video && props.video && props.video.duration > 0 && seconds >= props.video.duration)
+    return (timing?.clip_time_us.length ?? Number(video.total_frames)) - 1
   const us = String(Math.round(seconds * 1_000_000))
   if (timing) return resolveFrameFromTimeline(us, timing.clip_time_us, timing.clip_end_time_us)
-  const video = data.manifest.value?.video
   return video ? resolveFrameFromRate(us, video.fps, video.total_frames) : -1
 }
 /* The hits that decide a rally are called out loud; the others only get a small label. */
@@ -235,6 +243,7 @@ let speedTimer: ReturnType<typeof setTimeout> | undefined
 const stage = useStageLayout()
 function announce(
   hit: (typeof hits.value)[number],
+  frame: number,
   at: { x: number; y: number },
   side: 'home' | 'away' | null,
   who: string | null,
@@ -247,7 +256,7 @@ function announce(
   const kmh = props.layers.speed ? hit.kmh : null
   const width = CALL_SIZE.base + (who ? textRoom(who) : 0) + (kmh && !serve ? SPEED_ROOM : 0)
   // The way the ball is about to take is known: nothing may stand in it.
-  const path = trailAt(chunks, lastFrame + AHEAD_FRAMES, picture()).flat()
+  const path = trailAt(chunks, frame + AHEAD_FRAMES, picture()).flat()
   // A serve with a speed is told by its large figure; then only the hit itself is marked.
   const place =
     kmh && serve
@@ -293,6 +302,12 @@ function clear(context: CanvasRenderingContext2D) {
   context.clearRect(0, 0, context.canvas.width, context.canvas.height)
 }
 function draw() {
+  // Keep the hit and its camera data available to the local player. A hidden
+  // monitor does not need any canvas work, labels or a second miniature court.
+  const size = data.manifest.value?.chunk_frame_count
+  const frame = size && props.video ? frameAt(clock.at) : -1
+  if (size && frame >= 0 && props.layers.on) block.value = Math.floor(frame / size) * size
+  if (hidden.value) return
   const touches = hits.value.filter(hit => hit.at <= clock.at + 0.04).length
   if (touches < count.value) {
     // Moved back: the hits are called again.
@@ -303,13 +318,10 @@ function draw() {
   const context = canvas.value?.getContext('2d')
   const { video } = props
   if (!context) return
-  const size = data.manifest.value?.chunk_frame_count
-  const frame = size && video ? frameAt(clock.at) : -1
   if (motionActive.value) motionFrame.value = frame
   // Switched off, the last drawing fades out.
   if (!props.layers.on) return
   if (frame < 0 || !size || !video) return clear(context)
-  block.value = Math.floor(frame / size) * size
   clear(context)
   if (showingTwin.value) {
     called = count.value
@@ -391,7 +403,7 @@ function draw() {
     const who = name ?? (side && teams.value ? teams.value[side].name : null)
     if (spot && called !== count.value && age < CALL_WITHIN_S) {
       called = count.value
-      announce(hit, spot, side, who)
+      announce(hit, frame, spot, side, who)
     }
     // Nobody was recognized as the hitter: then the word stands beside the ball itself.
     const marked = hit.trackId !== null && boxes.has(hit.trackId) && showSpotlight.value
@@ -410,21 +422,43 @@ function follow(video: HTMLVideoElement | null) {
   stop = null
   if (!video) return
   let id = 0
-  const shown = (seconds: number) => {
-    clock.at = seconds
-    if (!props.highlight && props.level >= STAGE_LEVEL.halfRate) {
-      skipped = !skipped
-      if (skipped) return
-    }
+  let skipNext = false
+  let pending = false
+  const refresh = () => {
+    skipNext = pending = false
     draw()
   }
-  if (typeof video.requestVideoFrameCallback === 'function') {
+  const seeked = () => {
+    clock.at = video.currentTime
+    refresh()
+  }
+  const paused = () => {
+    // The skipped presentation may be the last notification this video sends.
+    if (pending && !video.seeking) refresh()
+  }
+  video.addEventListener('seeked', seeked)
+  video.addEventListener('pause', paused)
+  const decoded = typeof video.requestVideoFrameCallback === 'function'
+  stop = () => {
+    video.removeEventListener('seeked', seeked)
+    video.removeEventListener('pause', paused)
+    if (decoded) video.cancelVideoFrameCallback(id)
+    else cancelAnimationFrame(id)
+  }
+  const shown = (seconds: number) => {
+    clock.at = seconds
+    const thin =
+      !video.paused && !video.seeking && !props.highlight && props.level >= STAGE_LEVEL.halfRate
+    pending = thin && skipNext
+    skipNext = thin && !skipNext
+    if (!pending) draw()
+  }
+  if (decoded) {
     const next = (_now: number, meta: VideoFrameCallbackMetadata) => {
       shown(meta.mediaTime)
       id = video.requestVideoFrameCallback(next)
     }
     id = video.requestVideoFrameCallback(next)
-    stop = () => video.cancelVideoFrameCallback(id)
     return
   }
   const next = () => {
@@ -432,9 +466,18 @@ function follow(video: HTMLVideoElement | null) {
     id = requestAnimationFrame(next)
   }
   next()
-  stop = () => cancelAnimationFrame(id)
 }
 watch(() => props.video, follow, { immediate: true, flush: 'post' })
+watch(hidden, value => {
+  if (value) {
+    call.value = speed.value = null
+    return
+  }
+  // The browser may throttle presentation callbacks for a covered video.
+  const video = props.video
+  if (video && !video.seeking && !video.ended) clock.at = video.currentTime
+  draw()
+})
 // A switch has to work at once, also on a picture that stands still.
 watch(
   [
@@ -485,14 +528,16 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :run-id="runId"
     :video="video"
     :frame="motionFrame"
+    :suspended="hidden"
+    :fps="
+      data.manifest.value
+        ? data.manifest.value.video.fps.num / data.manifest.value.video.fps.den
+        : undefined
+    "
     :timeline="data.manifest.value?.frame_timing?.clip_time_us"
     :hits="motionHits"
     :score-corner="corner === 'right' ? 'right' : 'left'"
-    :kits="
-      leftIsAway
-        ? { left: colors.away, right: colors.home }
-        : { left: colors.home, right: colors.away }
-    "
+    :kits="kits"
     :focus="only?.trackId"
     :show-ball="layers.ball"
     :chunk="data.currentChunk.value"
@@ -502,7 +547,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     @ready="frames = $event"
   />
   <!-- Remove the whole transition group on a camera cut, including any leaving callouts. -->
-  <template v-if="!showingTwin">
+  <template v-if="!hidden && !showingTwin">
     <Transition name="call"
       ><StageCall v-if="call && layers.on && showCalls" v-bind="call" :key="call.id"
     /></Transition>

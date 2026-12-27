@@ -85,7 +85,8 @@ export function useRallyHighlight(player: HighlightPlayer) {
     if (!session) return null
     const { start, end, hit } = session
     if (impact.value !== undefined) return highlightAt(hit, 0.5, impact.value)
-    return closeUpAt(hit, clock.seconds.value, start, end) ?? highlightAt(hit, 0)
+    const shot = closeUpAt(hit, clock.seconds.value, start, end) ?? highlightAt(hit, 0)
+    return { ...shot, timing: { start, hit: hit.seconds, end } }
   })
 
   function ready(value: MotionFrame[]) {

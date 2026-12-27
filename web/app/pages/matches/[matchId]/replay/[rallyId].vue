@@ -555,6 +555,8 @@ const touchDetail = (touch: ReplayTouch) =>
           </template>
         </div>
         <CourtPathView
+          :video="video"
+          :timeline="overlay.manifest.value?.frame_timing?.clip_time_us"
           :motion-frames="motionFrames"
           class="replay__court"
           :clock="clock"

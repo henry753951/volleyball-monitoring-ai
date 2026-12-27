@@ -103,10 +103,10 @@ export function createHalo(actor: T.SkinnedMesh, ball?: T.Mesh) {
   // Keep a full-resolution cutout for the inner edge, then diffuse at lower resolution.
   const mask = new T.WebGLRenderTarget(1, 1, {
     format: T.RGFormat,
-    samples: 4,
+    samples: 0,
     depthBuffer: false,
-    generateMipmaps: true,
-    minFilter: T.LinearMipmapLinearFilter,
+    generateMipmaps: false,
+    minFilter: T.LinearFilter,
   })
   const horizontal = new T.WebGLRenderTarget(1, 1, { format: T.RedFormat, depthBuffer: false })
   const stepX = new T.Vector2()
@@ -206,7 +206,7 @@ export function createHalo(actor: T.SkinnedMesh, ball?: T.Mesh) {
     const { x: w, y: h } = size
     if (!w || !h) return
     const f = Math.min(1, strength)
-    const scale = Math.min(1, 300 / h)
+    const scale = Math.min(1, 240 / h)
     mask.setSize(w, h)
     horizontal.setSize(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)))
     const radius = h * (0.0017 + f * 0.0028)

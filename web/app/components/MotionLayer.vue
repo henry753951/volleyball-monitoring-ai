@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useMotionPaint, motionFrameTime } from '~/composables/useMotionPaint'
+import { closeUpProgress, type StageCloseUp } from '~/utils/stageCloseUp'
 import { drawAnnotations } from '~/lib/twin/annotations'
 import { useMotionMedia, type SegmentMedia } from '~/composables/useMotionMedia'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
@@ -7,7 +9,7 @@ import { Move, X, MoveDiagonal2 } from 'lucide-vue-next'
 import { followCrop, rallyCrop } from '~/lib/twin/framing'
 import { film } from '~/lib/twin/graphics'
 import { videoBall } from '~/lib/twin/tracks'
-import { useElementSize, useEventListener, usePreferredReducedMotion } from '@vueuse/core'
+import { useElementSize, usePreferredReducedMotion } from '@vueuse/core'
 import { drawMotionFigure } from '~/utils/motionFigure'
 import {
   motionEnabled,
@@ -15,7 +17,6 @@ import {
   motionPerson,
   monoTrail,
   motionPanels,
-  type MotionPanel,
   needsSegments,
   type MotionScope,
   type MotionFrame,
@@ -40,8 +41,10 @@ const props = defineProps<{
   kits?: { left: string; right: string }
   announcing?: boolean
   scoreCorner?: 'left' | 'right'
-  highlight?: Edit | null
-  cameraShot?: Edit | null
+  highlight?: StageCloseUp | null
+  cameraShot?: StageCloseUp | null
+  fps?: number
+  suspended?: boolean
   timeline?: readonly string[] | null
   chunk?: AnalysisFrameChunk | null
   inspect?: boolean
@@ -92,16 +95,38 @@ usePictureZone('inset', () => {
 })
 watch(media, m => emit('ready', m?.frames ?? []))
 const info = ref('')
-const panels = shallowRef<MotionPanel[]>([])
-const playerSide = ref<'left' | 'right' | null>()
+// Keep labels and raw analysis on the presented sample. Only geometry runs at display rate.
+const selected = computed(() => {
+  const m = media.value
+  if (!m || m.runId !== props.runId || !m.frames[props.frame] || props.cameraShot) return null
+  const id = motionFocus(props.hits, props.frame, props.highlight?.trackId ?? props.focus)
+  const raw = motionPerson(m.frames, props.frame, id)
+  const person = raw && opts.value.smooth ? stablePose(m.frames, props.frame, raw) : raw
+  const contact = props.hits.find(q => q.trackId === id)
+  return { id, person, contact }
+})
+const playerSide = computed(() => selected.value?.contact?.side)
+const panels = computed(() => {
+  const fr = media.value?.frames[props.frame]
+  const who = selected.value
+  if (!fr || !who || props.highlight) return []
+  return motionPanels(
+    fr,
+    who.person,
+    opts.value,
+    props.showBall !== false,
+    who.contact?.person?.jersey,
+  )
+})
 const insetReady = ref(false)
 const canOrbit = shallowRef<typeof import('~/lib/twin/renderer').canOrbit>()
 const reduced = usePreferredReducedMotion()
+const hitFrame = computed(() => props.highlight?.hitFrame)
+const hitTrack = computed(() => props.highlight?.trackId)
 const shotCheck = computed(() => {
-  const m = media.value,
-    edit = props.highlight
-  if (!m || !edit || !canOrbit.value) return false
-  const hit = props.hits.find(h => h.frame === edit.hitFrame && h.trackId === edit.trackId)
+  const m = media.value
+  if (!m || hitFrame.value == null || !canOrbit.value) return false
+  const hit = props.hits.find(h => h.frame === hitFrame.value && h.trackId === hitTrack.value)
   return !!hit && canOrbit.value(m, hit, props.chunk, reduced.value === 'reduce')
 })
 watch(shotCheck, v => emit('orbitReady', v))
@@ -133,7 +158,13 @@ const hint = computed(() =>
     ? ''
     : status.value || segmentStatus.value,
 )
+function sampleShot(shot: StageCloseUp, time: number): Edit {
+  if (!shot.timing || props.video?.paused || shot.impact !== undefined) return shot
+  const { start, hit, end } = shot.timing
+  return { ...shot, progress: closeUpProgress(time, start, hit, end) }
+}
 function paint() {
+  if (props.suspended) return
   const c = canvas.value,
     ctx = c?.getContext('2d')
   if (!c || !ctx) return
@@ -152,9 +183,8 @@ function paint() {
   if (c.height !== h) c.height = h
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.clearRect(0, 0, w, h)
-  info.value = ''
-  panels.value = []
-  insetReady.value = false
+  if (info.value) info.value = ''
+  if (!floating.value || !media.value) insetReady.value = false
 
   const m = media.value,
     idx = props.frame,
@@ -163,32 +193,28 @@ function paint() {
   const fr = m.frames[idx]
   if (!fr) return
   const time = props.video?.currentTime ?? 0
-  const t0 = Number(props.timeline?.[idx]),
-    t1 = Number(props.timeline?.[idx + 1])
   const at =
-    idx +
-    (t1 > t0 && props.highlight?.impact === undefined
-      ? Math.max(0, Math.min(1, (time * 1e6 - t0) / (t1 - t0)))
-      : 0)
+    props.highlight?.impact !== undefined || reduced.value === 'reduce'
+      ? idx
+      : motionFrameTime(props.video, idx, props.timeline, props.fps)
   const destination = (edit: Edit) =>
     props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ??
     videoBall(props.chunk, edit.flightEndFrame)
   if (props.cameraShot && props.video) {
-    const crop = rallyCrop(m, at, props.cameraShot, false, destination(props.cameraShot))
+    const crop = rallyCrop(
+      m,
+      at,
+      sampleShot(props.cameraShot, time),
+      false,
+      destination(props.cameraShot),
+    )
     if (reduced.value !== 'reduce') film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
     return
   }
-  const id = motionFocus(props.hits, idx, props.highlight?.trackId ?? props.focus)
-  const raw = motionPerson(m.frames, idx, id)
-  const p = raw && o.smooth ? stablePose(m.frames, idx, raw) : raw
+  const id = selected.value?.id ?? null
+  const p = selected.value?.person ?? null
   const tone = props.color ?? '#29b18c'
   const seg = segments.value?.sha256 === m.sha256 ? segments.value.frames[idx] : null
-  if (!props.highlight) {
-    const contact = props.hits.find(q => q.trackId === id)
-    playerSide.value = contact?.side
-    const jersey = contact?.person?.jersey
-    panels.value = motionPanels(fr, p, o, props.showBall !== false, jersey)
-  }
   const orbit = !!o.autoOrbit && reduced.value !== 'reduce'
   if (floating.value) {
     const miniCanvas = inset.value,
@@ -245,7 +271,7 @@ function paint() {
     info.value = id === null ? '這段沒有對應的擊球球員，顯示原片' : '這一幀缺少球員資料，顯示原片'
   }
   if (virtualView.value) {
-    const edit = props.highlight ? { ...props.highlight, frameTime: at } : null
+    const edit = props.highlight ? { ...sampleShot(props.highlight, time), frameTime: at } : null
     const hit = props.hits
       .filter(q => q.trackId === id)
       .sort(
@@ -257,6 +283,7 @@ function paint() {
         media: m,
         chunk: props.chunk,
         index: idx,
+        frameTime: at,
         edit,
         hit,
         kits: props.kits,
@@ -339,7 +366,20 @@ function paint() {
       focus: props.focus,
     })
 }
-useEventListener(() => props.video, ['loadeddata', 'seeked'], paint)
+const invalidate = useMotionPaint({
+  video: () => props.video,
+  continuous: () =>
+    !!(
+      canvas.value &&
+      size.width.value &&
+      size.height.value &&
+      media.value &&
+      !props.suspended &&
+      reduced.value !== 'reduce' &&
+      (props.cameraShot || virtualView.value || floating.value || opts.value.view === 'follow')
+    ),
+  paint,
+})
 watch(
   [
     canvas,
@@ -355,6 +395,9 @@ watch(
     media,
     segments,
     () => props.frame,
+    () => props.timeline,
+    () => props.fps,
+    () => props.suspended,
     () => props.chunk,
     () => props.highlight,
     () => props.cameraShot,
@@ -367,7 +410,10 @@ watch(
     () => props.video,
     () => JSON.stringify(opts.value),
   ],
-  paint,
+  () => {
+    if (props.highlight?.impact !== undefined) invalidate.paintNow()
+    else invalidate()
+  },
   { flush: 'post' },
 )
 </script>

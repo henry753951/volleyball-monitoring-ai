@@ -67,6 +67,10 @@ export const STAGE_COVER: InjectionKey<
 /** Which corner the score has; graphics keep out of its way. */
 export const STAGE_CORNER: InjectionKey<Ref<string>> = Symbol('stage-corner')
 
+/** Local to a director's on-air player while the queued monitor covers it. */
+export const STAGE_PREVIEW_HIDDEN: InjectionKey<Readonly<Ref<boolean>>> =
+  Symbol('stage-preview-hidden')
+
 export interface StageCue {
   id: string
   /** Changes only when something is put on air, not when an option changes. */

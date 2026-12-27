@@ -13,7 +13,16 @@ import { print } from './figure'
 import { createCourt } from './court'
 import { squad, type Player } from './squad'
 import type { CourtCamera } from '../courtCamera'
-import { ease, mix, stablePose, alignedPose, type Contact, type Edit } from './refine'
+import {
+  ease,
+  mix,
+  stablePose,
+  samplePose,
+  bridgeCourtPose,
+  alignedPose,
+  type Contact,
+  type Edit,
+} from './refine'
 import { shot, film } from './graphics'
 import {
   motionPerson,
@@ -88,6 +97,8 @@ function cinema(view: View) {
   const { cameraAt, camera, draw, project, scene } = view
   scene.add(actor.group, shade.mesh)
   let jersey = ''
+  let lastJoints: number[][] | undefined
+  const offsets = new WeakMap<MotionPerson, { lens: Lens; offset: T.Vector3 }>()
   return (
     ctx: Ctx,
     w: number,
@@ -98,6 +109,7 @@ function cinema(view: View) {
     edit?: Edit | null,
     take?: Take,
     title?: ReturnType<typeof impactTitle>,
+    at = index,
   ) => {
     const next = input.jersey?.match(/^\d{1,2}$/)?.[0] ?? ''
     if (next !== jersey) {
@@ -112,7 +124,10 @@ function cinema(view: View) {
       z = ground[1]!
     actor.group.position.set(x, 0, z)
 
-    actor.pose(joints, ground)
+    if (lastJoints !== joints) {
+      actor.pose(joints, ground)
+      lastJoints = joints
+    }
     actor.kit(input.color)
     const move = edit ? shot(edit, index) : null
     const orbit = move?.orbit ?? 1
@@ -134,7 +149,7 @@ function cinema(view: View) {
     }
     shade.reset()
     shade.add(actor.group.position, joints, ground)
-    orb.draw(ball, input.trail, index, registration, take)
+    orb.draw(ball, input.trail, at, registration, take)
     const side = edit
       ? (motionPerson(media.frames, edit.hitFrame, edit.trackId)?.ground?.[0] ?? x)
       : x
@@ -146,14 +161,7 @@ function cinema(view: View) {
     const peak = Math.max(...joints.map(q => q[2]!))
     const focus = aim.clone()
     focus.y = mix(Math.max(1.02, peak * 0.54), aim.y, move?.approach ?? 0)
-    if (move && ball) {
-      const at = edit?.frameTime ?? index
-      const next = media.frames[index + 1]?.ball
-      const destination = world(ball)
-      if (next && world(next).distanceTo(destination) < 1.5)
-        destination.lerp(world(next), Math.min(1, Math.max(0, at - index)))
-      focus.lerp(destination, follow)
-    }
+    if (move && ball) focus.lerp(world(ball), follow)
     const pitch = move ? 4 + follow * 9 : 12
     const range = move ? 5.55 + follow * 1.8 : 6.3
     const span = (move ? 3.25 + 1.15 * follow : Math.max(2.8, peak * 1.29)) / input.zoom
@@ -167,9 +175,16 @@ function cinema(view: View) {
     if (edit)
       for (const p of people) {
         if (!p.ground || p.id == null || p.id === edit.trackId || !p.xyz) continue
-        const person = stablePose(media.frames, index, p)
+        const person = samplePose(media.frames, index, p, at)
         const q = world(person.ground!)
-        if (take) q.add(place(take.lens, person, media.width, media.height))
+        if (take) {
+          let entry = offsets.get(person)
+          if (entry?.lens !== take.lens) {
+            entry = { lens: take.lens, offset: place(take.lens, person, media.width, media.height) }
+            offsets.set(person, entry)
+          }
+          q.add(entry.offset)
+        }
         if (q.distanceTo(camera.position) < range * 0.48) continue
 
         others.push({
@@ -177,6 +192,7 @@ function cinema(view: View) {
           y: 4.5 - q.z,
           color: q.x < 9 ? (input.leftColor ?? '#edf2f8') : (input.rightColor ?? '#088566'),
           trackId: p.id,
+          sampled: person,
         })
       }
     view.team.draw(others, media.frames, index, [])
@@ -184,7 +200,7 @@ function cinema(view: View) {
       ? aim.clone().add(actor.group.position).sub(world(ground)).project(camera)
       : undefined
     if (
-      !draw(ctx, w, h, Math.min(1, 1440 / w, 900 / h), () =>
+      !draw(ctx, w, h, Math.min(1, 1024 / w, 640 / h), () =>
         halo.draw(view.renderer, camera, move?.edge ?? 0, title, torso),
       )
     )
@@ -259,6 +275,8 @@ export function courtView(
   hits: readonly Contact[],
   ball: BallPlace | null,
   target: 'rail' | 'programme' = 'rail',
+  at = index,
+  outputWidth = w,
 ) {
   try {
     if (courts[target] === undefined) courts[target] = surface()
@@ -274,7 +292,7 @@ export function courtView(
       1700,
       cam.screenY / h,
     )
-    wide.orb.draw(ball ? [ball.x + 9, 4.5 - ball.y, Math.max(0.105, ball.z)] : null, [], index, 0)
+    wide.orb.draw(ball ? [ball.x + 9, 4.5 - ball.y, Math.max(0.105, ball.z)] : null, [], at, 0)
     if (ball) {
       // Preserve a legible ball on the narrow rail without covering the hand
       // with the much larger tactical marker used on a flat map.
@@ -286,23 +304,43 @@ export function courtView(
     }
     wide.team.draw(
       players.map(player => {
-        const hit = hits.find(t => t.trackId === player.trackId && Math.abs(t.frame - index) < 25)
-        const actor = hit && motionPerson(frames, index, player.trackId)
-        if (!actor || !hit) return player
-        const pose = alignedPose(frames, index, actor, hit)
-        if (!pose.ground || pose === stablePose(frames, index, actor)) return player
-        const w = ease(1 - Math.abs(hit.frame - index) / 25)
+        if (player.sampled) return player
+        const hit =
+          player.trackId == null
+            ? undefined
+            : hits.find(t => t.trackId === player.trackId && Math.abs(t.frame - index) < 25)
+        const actor = player.observed ?? motionPerson(frames, index, player.trackId)
+        if (!actor?.ground || !actor.xyz) return player
+        const sampled = samplePose(frames, index, actor, at, hit)
+        if (!sampled.ground) return player
+        // The tactical rail supplies its own interpolated positions. Only
+        // the full court follows the pose provider's ground coordinates.
+        const ground = target === 'programme' ? sampled.ground : null
+        const x = ground ? ground[0]! - 9 : player.x
+        const y = ground ? 4.5 - ground[1]! : player.y
+        const lock =
+          hit && alignedPose(frames, index, actor, hit) !== stablePose(frames, index, actor)
+        if (!lock || !hit) return { ...player, x, y, sampled }
+        const weight = ease(1 - Math.abs(hit.frame - at) / 25)
+        const base = ground ? samplePose(frames, index, actor, at).ground : null
         return {
           ...player,
-          x: mix(player.x, pose.ground[0]! - 9, w),
-          y: mix(player.y, 4.5 - pose.ground[1]!, w),
+          sampled,
+          x: mix(base ? base[0]! - 9 : x, sampled.ground[0]! - 9, weight),
+          y: mix(base ? 4.5 - base[1]! : y, 4.5 - sampled.ground[1]!, weight),
         }
       }),
       frames,
       index,
       hits,
     )
-    return wide.draw(ctx, w, h, Math.min(1.5, 1024 / w, 980 / h))
+    // The programme may be a 360px inset with a virtual 1920px projection.
+    return wide.draw(
+      ctx,
+      w,
+      h,
+      Math.min(((target === 'rail' ? 1.25 : 1) * outputWidth) / w, 896 / w, 640 / h),
+    )
   } catch {
     courts[target] = null
     return false
@@ -363,6 +401,7 @@ export function canOrbit(
 }
 
 interface Playback {
+  frameTime?: number
   programme?: boolean
   chunk?: AnalysisFrameChunk | null
   media: MotionMedia
@@ -389,16 +428,28 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
   const { frames, width, height } = media
   let take: Take | undefined
   const move = edit ? shot(edit, index) : null
+  const at = edit?.impact != null ? index : (options.frameTime ?? edit?.frameTime ?? index)
   const k = edit ? Math.min(index, edit.hitFrame) : index
   const raw = motionPerson(frames, k, track)
   const under = edit ? motionPerson(frames, index, track) : raw
   const actor = under ?? raw
   const pose = actor
-    ? mode.smooth || edit
-      ? alignedPose(frames, under ? index : k, actor, hit, width, height)
-      : actor
+    ? samplePose(
+        frames,
+        under ? index : k,
+        actor,
+        under ? at : k,
+        hit,
+        width,
+        height,
+        mode.smooth || !!edit,
+      )
     : null
-  const ball = options.ball ? frames[index]?.ball : null
+  const ball = options.ball
+    ? edit?.impact != null
+      ? frames[index]?.ball
+      : broadcastBall(media, at)
+    : null
   if (edit && video && move) {
     const crop = rallyCrop(media, edit.frameTime ?? index, edit, true, options.destination)
     const framing = film(ctx, video, w, h, crop.x, crop.y, options.reduced ? 1 : crop.zoom)
@@ -460,7 +511,7 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
   try {
     ctx.globalAlpha = move?.blend ?? 1
     const title = impactTitle(options.programme, hit, edit?.impact)
-    return !!closeUp()?.(ctx, w, h, input, media, index, edit, take, title) || !!edit
+    return !!closeUp()?.(ctx, w, h, input, media, index, edit, take, title, at) || !!edit
   } catch {
     main = null
     return !!edit
@@ -524,6 +575,20 @@ export function broadcast(
       observed: p,
     })
   }
+  if (!people.length) {
+    for (const person of frame.people) {
+      const sampled = bridgeCourtPose(frames, index, person, at)
+      if (!sampled?.ground) continue
+      const x = sampled.ground[0]!
+      players.push({
+        x: x - 9,
+        y: 4.5 - sampled.ground[1]!,
+        trackId: person.id,
+        color: x < 9 ? (kits?.left ?? '#1dbe89') : (kits?.right ?? '#f1f6fc'),
+        sampled,
+      })
+    }
+  }
   if (!players.length) return false
   const width = 1920,
     height = (width * h) / w
@@ -542,6 +607,8 @@ export function broadcast(
     hits,
     q ? { x: q[0]! - 9, y: 4.5 - q[1]!, z: q[2]!, strength: 1, guessed: false } : null,
     'programme',
+    at,
+    w,
   )
   ctx.restore()
   return rendered

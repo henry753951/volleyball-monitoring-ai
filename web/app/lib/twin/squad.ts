@@ -13,6 +13,7 @@ export interface Player {
   active?: boolean
   trackId: number | null
   observed?: MotionPerson
+  sampled?: MotionPerson
   jersey?: string | null
 }
 
@@ -156,7 +157,8 @@ export function squad() {
       figure.group.position.set(x, 0, z)
       const raw = p.observed ?? people?.find(q => q.id === p.trackId)
       const pose =
-        raw?.xyz && raw.xyz.length >= 17 && raw.ground ? alignedPose(frames, at, raw, hit) : null
+        p.sampled ??
+        (raw?.xyz && raw.xyz.length >= 17 && raw.ground ? alignedPose(frames, at, raw, hit) : null)
       if (pose?.xyz && pose.ground) figure.pose(pose.xyz, pose.ground)
       else figure.pose(x < 9 ? left : right, origin)
 

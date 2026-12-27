@@ -27,7 +27,9 @@ vi.mock('three', async importOriginal => {
   }
 })
 vi.mock('./court', () => ({ createCourt: () => ({ group: new T.Group(), update: vi.fn() }) }))
-vi.mock('./ball', () => ({ matchBall: () => ({ group: new T.Group(), draw: vi.fn() }) }))
+vi.mock('./ball', () => ({
+  matchBall: () => ({ group: new T.Group(), mesh: new T.Mesh(), draw: vi.fn() }),
+}))
 vi.mock('./squad', () => ({ squad: () => ({ group: new T.Group(), draw: gpu.team }) }))
 afterEach(() => {
   vi.restoreAllMocks()
@@ -126,8 +128,8 @@ it('does not resize backbuffers when the programme and tactical rail alternate',
     expect(courtView(ctx, 360, 240, camera, [], input.frames, 0, [], null)).toBe(true)
   }
   expect(gpu.resize.mock.calls).toEqual([
-    [1024, 576],
-    [540, 360],
+    [896, 504],
+    [450, 300],
   ])
   expect(
     broadcast(
@@ -145,4 +147,29 @@ it('does not resize backbuffers when the programme and tactical rail alternate',
       false,
     ),
   ).toBe(true)
+})
+
+it('renders a floating window at display resolution and interpolates the squad before posing', () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as WebGL2RenderingContext)
+  const ctx = {
+    save: vi.fn(),
+    scale: vi.fn(),
+    restore: vi.fn(),
+    drawImage: vi.fn(),
+  } as unknown as CanvasRenderingContext2D
+  const input = media()
+  input.frames.push(media([player(5, 7.2, 1)]).frames[0]!)
+  expect(broadcast(ctx, 360, 203, input, 0, 0.5, [], undefined, 0, true, false, true)).toBe(true)
+  expect(gpu.resize).toHaveBeenLastCalledWith(360, 203)
+  const p = gpu.team.mock.lastCall?.[0][0]
+  expect(p.x).toBeCloseTo(-1.9)
+  expect(p.sampled.ground[0]).toBeCloseTo(7.1)
+  const camera = { turn: 0, height: 18, distance: 24, screenX: 180, screenY: 125, light: 1 }
+  const players = [{ trackId: 5, color: '#00ffff', x: -2.2, y: 1.1 }]
+  expect(courtView(ctx, 360, 240, camera, players, input.frames, 0, [], null, 'rail', 0.5)).toBe(
+    true,
+  )
+  const rail = gpu.team.mock.lastCall?.[0][0]
+  expect(rail.x).toBe(-2.2)
+  expect(rail.sampled.ground[0]).toBeCloseTo(7.1)
 })

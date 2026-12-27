@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { alignedPose, fit, stablePose } from './refine'
+import { alignedPose, bridgeCourtPose, fit, samplePose, stablePose } from './refine'
 import type { MotionPerson, MotionFrame } from '../../utils/motionLayers'
 
 function sample(i: number): MotionFrame {
@@ -68,4 +68,83 @@ it('uses a bounded arm reach only for a matching wrist and never changes recorde
     expect(alignedPose(frames, 0, p, other, 200, 200)).toBe(stablePose(frames, 0, p))
   }
   expect(frames).toEqual(before)
+})
+
+it('interpolates world joints and ground at the same subframe without modifying either sample', () => {
+  const frames = [sample(0), sample(1)]
+  const before = structuredClone(frames)
+  const a = frames[0]!.people[0]!,
+    b = frames[1]!.people[0]!
+  const start = stablePose(frames, 0, a),
+    end = stablePose(frames, 1, b)
+  const pose = samplePose(frames, 0, a, 0.25)
+  expect(pose.ground![0]).toBeCloseTo(0.75 * start.ground![0]! + 0.25 * end.ground![0]!)
+  expect(pose.xyz![9]![2]).toBeCloseTo(0.75 * start.xyz![9]![2]! + 0.25 * end.xyz![9]![2]!)
+  const early = samplePose(frames, 1, b, 0.25)
+  expect(early.ground![0]).toBeCloseTo(pose.ground![0]!)
+  expect(early.xyz![9]![2]).toBeCloseTo(pose.xyz![9]![2]!)
+  expect(samplePose(frames, 0, a, 1)).toBe(end)
+  expect(samplePose(frames, 0, a, 0)).toBe(start)
+  expect(frames).toEqual(before)
+})
+
+it('never interpolates across missing observations, changed IDs or teleports', () => {
+  for (const mutate of [
+    (p: MotionPerson) => {
+      p.id = 4
+    },
+    (p: MotionPerson) => {
+      p.id = null
+    },
+    (p: MotionPerson) => {
+      p.sourceId = 8
+    },
+    (p: MotionPerson) => {
+      p.ground = null
+    },
+    (p: MotionPerson) => {
+      p.xyz = null
+    },
+    (p: MotionPerson) => {
+      p.ground![0] = 15
+    },
+    (p: MotionPerson) => {
+      p.xyz![9]![0] = 15
+    },
+  ]) {
+    const frames = [sample(0), sample(1)]
+    const p = frames[0]!.people[0]!
+    mutate(frames[1]!.people[0]!)
+    expect(samplePose(frames, 0, p, 0.5)).toBe(stablePose(frames, 0, p))
+  }
+})
+
+it('reuses the contact pose during an orbit until calibration or identity changes', () => {
+  const frames = [sample(0)]
+  const p = frames[0]!.people[0]!
+  const hit = { frame: 0, trackId: 0, group: 'attack', ball: { x: 0.5, y: 0.4 } }
+  const contact = alignedPose(frames, 0, p, hit, 200, 200)
+  expect(samplePose(frames, 0, p, 0, { ...hit }, 200, 200)).toBe(contact)
+  expect(samplePose(frames, 0, p, 0, hit, 1920, 1080)).not.toBe(contact)
+})
+
+it('bridges only brief whole-court depth gaps with unbroken 2D identities', () => {
+  const frames = Array.from({ length: 5 }, (_, i) => sample(i))
+  for (const row of frames.slice(1, 4)) {
+    row.people[0]!.ground = null
+    row.people[0]!.xyz = null
+  }
+  const p = frames[2]!.people[0]!
+  const bridge = () => bridgeCourtPose(frames, 2, p, 2.5)
+  expect(bridge()?.ground?.[0]).toBeCloseTo(5.3)
+  expect(p.ground).toBeNull()
+  frames[1]!.people[0]!.sourceId = 40
+  expect(bridge()).toBeNull()
+  frames[1]!.people[0]!.sourceId = 7
+  frames[4]!.people[0]!.ground = [15, 3, 0]
+  expect(bridge()).toBeNull()
+  frames.splice(4, 1, structuredClone(frames[3]!), sample(5))
+  expect(bridge()).toBeNull()
+  frames[1]!.people = []
+  expect(bridge()).toBeNull()
 })

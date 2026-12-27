@@ -126,6 +126,7 @@ export function useCoachPlayback(player: CoachPlayback) {
     hits: player.touches.value,
     video: player.video.value,
     timeline: player.clipTimeUs?.(),
+    fps: player.fps.value,
     chunk: player.chunk.value,
     kits: player.kits.value,
     focus: player.focus?.(),

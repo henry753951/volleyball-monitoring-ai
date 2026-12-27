@@ -209,7 +209,7 @@ function contactLock(
 
 /** A bounded two-link IK solve in the original elbow plane. Move the root
  * gently over the approach and landing, leave the Mono samples untouched. */
-export function alignedPose(
+function align(
   frames: MotionFrame[],
   index: number,
   p: MotionPerson,
@@ -249,4 +249,127 @@ export function alignedPose(
     xyz[9 + side] = between(wrist, end, weight)
   }
   return { ...pose, ground, xyz }
+}
+
+// A freeze has the same actor, contact and calibration on every camera tick.
+// Cache only the most recent association for each immutable source pose.
+const registered = new WeakMap<MotionPerson, { key: string; pose: MotionPerson }>()
+export function alignedPose(
+  frames: MotionFrame[],
+  index: number,
+  p: MotionPerson,
+  hit: Contact | undefined,
+  width = 1920,
+  height = 1080,
+) {
+  if (!hit || Math.abs(hit.frame - index) > 25) return stablePose(frames, index, p)
+  const key = [
+    index,
+    hit.frame,
+    hit.trackId,
+    hit.group,
+    hit.ball?.x,
+    hit.ball?.y,
+    width,
+    height,
+  ].join('/')
+  const saved = registered.get(p)
+  if (saved?.key === key) return saved.pose
+  const pose = align(frames, index, p, hit, width, height)
+  registered.set(p, { key, pose })
+  return pose
+}
+
+/** Only interpolate between consecutive samples of the same person. Reject
+ * implausible jumps before stabilization can smooth over an ID switch. */
+export function samplePose(
+  frames: MotionFrame[],
+  index: number,
+  p: MotionPerson,
+  at: number,
+  hit?: Contact,
+  width = 1920,
+  height = 1080,
+  smooth = true,
+): MotionPerson {
+  const first = smooth ? alignedPose(frames, index, p, hit, width, height) : p
+  const neighbor = at < index ? index - 1 : index + 1
+  if (at === index) return first
+  return interpolatePose(frames, index, neighbor, at, p, first, hit, width, height, smooth) ?? first
+}
+
+/** Full-court display only. A short 3D outage may still have uninterrupted 2D
+ * tracking. Require both endpoints, the same identity throughout and plausible
+ * motion. Do not create a new measurement or make an impact eligible. */
+export function bridgeCourtPose(frames: MotionFrame[], index: number, p: MotionPerson, at: number) {
+  if (p.id === null || p.sourceId < 0 || p.ground || p.xyz) return null
+  function endpoint(step: number) {
+    for (let i = 1; i <= 3; i++) {
+      const frame = index + step * i
+      const person = frames[frame]?.people.find(q => q.id === p.id && q.sourceId === p.sourceId)
+      if (!person) return null
+      if (person.ground && person.xyz) return { frame, person }
+    }
+    return null
+  }
+  const a = endpoint(-1),
+    b = endpoint(1)
+  if (!a || !b || b.frame - a.frame > 4) return null
+  return interpolatePose(
+    frames,
+    a.frame,
+    b.frame,
+    at,
+    a.person,
+    stablePose(frames, a.frame, a.person),
+  )
+}
+
+function interpolatePose(
+  frames: MotionFrame[],
+  index: number,
+  neighbor: number,
+  at: number,
+  p: MotionPerson,
+  first: MotionPerson,
+  hit?: Contact,
+  width = 1920,
+  height = 1080,
+  smooth = true,
+): MotionPerson | null {
+  const t = (at - index) / (neighbor - index)
+  if (
+    !(t >= 0 && t <= 1) ||
+    p.id === null ||
+    p.sourceId < 0 ||
+    !p.ground ||
+    !p.xyz ||
+    p.xyz.length !== 17 ||
+    !first.xyz ||
+    !first.ground
+  )
+    return null
+  const q = frames[neighbor]?.people.find(
+    other => other.sourceId === p.sourceId && other.id === p.id,
+  )
+  if (
+    !q?.ground ||
+    q.xyz?.length !== 17 ||
+    Math.hypot(q.ground[0]! - p.ground[0]!, q.ground[1]! - p.ground[1]!) > 0.85
+  )
+    return null
+  for (let j = 0; j < 17; j++) {
+    const a = p.xyz[j]!,
+      b = q.xyz[j]!
+    const distance = Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!)
+    if (!(distance <= (j === 9 || j === 10 ? 1.2 : 0.92))) return null
+  }
+  const second = smooth ? alignedPose(frames, neighbor, q, hit, width, height) : q
+  if (!second.ground || !second.xyz || length(first.ground, second.ground) > 0.85) return null
+  if (t === 1) return second
+  return {
+    ...first,
+    ground: between(first.ground, second.ground, t),
+    xyz: first.xyz.map((v, j) => between(v, second.xyz![j]!, t)),
+  }
 }

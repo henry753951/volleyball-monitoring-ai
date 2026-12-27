@@ -77,3 +77,17 @@ that cannot fit is omitted. Keep exactly one typographic accent in the
 programme's impact hold. The render pass isolates the actor and ball from
 the background veil. An ordinary replay and the annotation canvas never
 request that typography.
+
+## Display timing
+
+Use the presented video sample for identities, hit decisions, annotations and
+measurements. Use the display refresh for a moving camera, rendered poses and
+the ball. The media clock can fall on either side of a presentation callback.
+Use the adjacent interval from the clip timeline, or the clip rate when no
+timeline exists. Never extrapolate through a missing sample or across a change
+of identity. A seek or pause returns to the observed sample. A held impact
+supplies its own camera ticks while the video stays still.
+
+Coalesce display invalidations in useMotionPaint. Keep ordinary overlays on
+the media cadence and stop continuous drawing in hidden previews. Switching
+back must paint the current sample without restarting the programme.

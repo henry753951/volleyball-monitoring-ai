@@ -8,6 +8,7 @@ export interface StageHit extends HighlightFlight {
 export interface StageCloseUp extends HighlightFlight {
   /** Film time, with contact always at the midpoint. */
   progress: number
+  timing?: { start: number; hit: number; end: number }
   /** Camera time while the film is held at contact. */
   impact?: number
   /** Continue the real camera crop when the contact cannot be rendered in 3D. */
@@ -28,13 +29,14 @@ export function closeUpAt(
   const start = Math.max(from, hit.bounds?.start ?? from)
   const end = Math.min(to, hit.bounds?.end ?? to)
   if (at < start || at > end || hit.seconds < start || hit.seconds > end) return null
-  const progress =
-    at === hit.seconds
-      ? 0.5
-      : at < hit.seconds
-        ? (0.5 * (at - start)) / (hit.seconds - start)
-        : 0.5 + (0.5 * (at - hit.seconds)) / (end - hit.seconds)
-  return highlightAt(hit, progress)
+  return highlightAt(hit, closeUpProgress(at, start, hit.seconds, end))
+}
+
+/** The transport owns entry/exit and contact. The camera can sample between pictures. */
+export function closeUpProgress(seconds: number, start: number, hit: number, end: number) {
+  const at = Math.max(start, Math.min(end, seconds))
+  if (at === hit) return 0.5
+  return at < hit ? (0.5 * (at - start)) / (hit - start) : 0.5 + (0.5 * (at - hit)) / (end - hit)
 }
 
 /** The reel has its own edit. A single rally can instead replay a short passage once. */
