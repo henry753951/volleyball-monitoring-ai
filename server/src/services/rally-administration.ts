@@ -68,7 +68,27 @@ export async function purgeRallySubmissions(tx: Prisma.TransactionClient, submis
   await tx.rallySubmission.deleteMany({ where: { id: ids } })
 }
 
-export async function purgeAnalysisRunReidDependencies(
+/** A corrected submission can reuse an earlier run. Unlink only records that
+ * are being purged. References from a retained submission must block deletion. */
+export async function purgeAnalysisRuns(
+  tx: Prisma.TransactionClient,
+  analysisRunIds: string[],
+  submissionIds: string[],
+) {
+  if (!analysisRunIds.length) return
+  await tx.rallySubmission.updateMany({
+    data: { analysisSourceRunId: null },
+    where: { id: { in: submissionIds }, analysisSourceRunId: { in: analysisRunIds } },
+  })
+  await tx.providerJob.updateMany({
+    data: { analysisRunId: null },
+    where: { analysisRunId: { in: analysisRunIds } },
+  })
+  await purgeAnalysisRunReidDependencies(tx, analysisRunIds)
+  await tx.analysisRun.deleteMany({ where: { id: { in: analysisRunIds } } })
+}
+
+async function purgeAnalysisRunReidDependencies(
   tx: Prisma.TransactionClient,
   analysisRunIds: readonly string[],
 ) {
@@ -524,10 +544,6 @@ async function purgeRallyWithMedia(
 
       await tx.rally.update({ data: { activeSubmissionId: null }, where: { id: rally.id } })
       if (analysisRunIds.length) {
-        await tx.rallySubmission.updateMany({
-          data: { analysisSourceRunId: null },
-          where: { analysisSourceRunId: { in: analysisRunIds } },
-        })
         const providerCancellationAt = new Date()
         await tx.providerJob.updateMany({
           data: {
@@ -544,12 +560,7 @@ async function purgeRallyWithMedia(
             status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] },
           },
         })
-        await tx.providerJob.updateMany({
-          data: { analysisRunId: null },
-          where: { analysisRunId: { in: analysisRunIds } },
-        })
-        await purgeAnalysisRunReidDependencies(tx, analysisRunIds)
-        await tx.analysisRun.deleteMany({ where: { id: { in: analysisRunIds } } })
+        await purgeAnalysisRuns(tx, analysisRunIds, submissionIds)
       }
       if (aiJobs.length)
         await tx.aiJob.deleteMany({ where: { id: { in: aiJobs.map(job => job.id) } } })

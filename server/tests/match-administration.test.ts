@@ -19,6 +19,14 @@ function deletionTransaction() {
     analysisRun: { deleteMany: remove(), findMany: vi.fn().mockResolvedValue([]) },
     annotationCommandReceipt: { deleteMany: remove() },
     annotationOperation: { deleteMany: remove() },
+    providerJob: { updateMany: remove() },
+    reidEvidenceSet: { findMany: vi.fn().mockResolvedValue([]) },
+    reidIdentityCorrection: { findMany: vi.fn().mockResolvedValue([]) },
+    reidAssignmentRevision: { findMany: vi.fn().mockResolvedValue([]) },
+    reidActiveProjection: { deleteMany: remove() },
+    reidJerseySuggestionRun: { deleteMany: remove() },
+    reidAssociationRerunRequest: { deleteMany: remove() },
+    reidFeatureRebuildRequest: { deleteMany: remove() },
     providerJobArtifact: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     livePresentationAnchor: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     captureEpoch: { deleteMany: remove() },
@@ -48,6 +56,7 @@ describe('match administration', () => {
   it('deletes ball events before their key points, scoped to the submissions of this match', async () => {
     const tx = deletionTransaction()
     tx.rally.findMany.mockResolvedValueOnce([{ id: 'rally' }])
+    tx.analysisRun.findMany.mockResolvedValueOnce([{ id: 'shared-run' }])
     tx.rallySubmission.findMany.mockResolvedValueOnce([{ id: 'first' }, { id: 'revision' }])
     const database = {
       $transaction: (work: (client: typeof tx) => Promise<void>) => work(tx),
@@ -67,6 +76,11 @@ describe('match administration', () => {
       importRoot: '/imports',
     })
     expect(tx.rally.findMany).toHaveBeenCalledWith({ select: { id: true }, where: { matchId } })
+    expect(tx.rallySubmission.updateMany).toHaveBeenCalledWith({
+      data: { analysisSourceRunId: null },
+      where: { id: { in: ['first', 'revision'] }, analysisSourceRunId: { in: ['shared-run'] } },
+    })
+    expect(tx.rallySubmission.updateMany).toHaveBeenCalledBefore(tx.analysisRun.deleteMany)
     const filter = { where: { submissionId: { in: ['first', 'revision'] } } }
     expect(tx.rallySubmissionBallEvent.deleteMany).toHaveBeenCalledWith(filter)
     expect(tx.rallySubmissionKeyPoint.deleteMany).toHaveBeenCalledWith(filter)
