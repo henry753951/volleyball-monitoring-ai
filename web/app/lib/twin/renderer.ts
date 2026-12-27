@@ -1,45 +1,97 @@
+import { matchBall } from './ball'
+import { createShadows } from './shadow'
+import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
+import { createHalo } from './halo'
+import { stableCourt } from './stableCourt'
+import { solveLens, fromFilm, place, register, type Take, type Lens } from './lens'
 import * as T from 'three'
 import { createAthlete } from './rig'
 import { print } from './figure'
+import { createCourt } from './court'
+import { squad, type Player } from './squad'
+import type { CourtCamera } from '../courtCamera'
+import { ease, mix, stablePose, alignedPose, type Contact, type Edit } from './refine'
+import { shot, film } from './graphics'
+import {
+  motionPerson,
+  monoTrail,
+  type MotionMedia,
+  type MotionFrame,
+} from '../../utils/motionLayers'
 import type { MotionFigureInput } from '../../utils/motionFigure'
 
-/** One reusable surface for programme, preview and replay. Only the composited
- * image lives in the player. In particular we don't create a WebGL context per clip. */
-function studio() {
+type Ctx = CanvasRenderingContext2D
+const world = (p: number[]) => new T.Vector3(p[0]!, p[2]!, p[1]!)
+function surface() {
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('webgl2', { alpha: true, antialias: true })
   if (!context) return null
-  const renderer = new T.WebGLRenderer({ canvas, context, alpha: true, antialias: true })
+  const renderer = new T.WebGLRenderer({ canvas, context, antialias: true, alpha: true })
   const scene = new T.Scene()
-  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 40)
-  const mask = document.createElement('canvas')
-  const ink = mask.getContext('2d')!
-  const actor = createAthlete('#07ae81')
-  let jersey = ''
-  scene.add(actor.group)
-  return (
-    ctx: CanvasRenderingContext2D,
+  scene.background = new T.Color('#102838')
+  const court = createCourt()
+  const team = squad()
+  scene.add(court.group, team.group)
+  const camera = new T.PerspectiveCamera(40, 16 / 9, 0.05, 400)
+  const cameraAt = (
+    target: T.Vector3,
+    turn: number,
+    pitch: number,
+    range: number,
     w: number,
     h: number,
-    scale: number,
-    baseline: number,
-    pitch: number,
-    input: MotionFigureInput,
+    focal: number,
+    anchorY = 0.5,
   ) => {
-    if (context.isContextLost()) return false
-    const ratio = Math.min(1, 1440 / w, 900 / h)
-    const width = Math.round(w * ratio),
-      height = Math.round(h * ratio)
-    if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false)
-    const theta = (input.angle * Math.PI) / 180
-    const r = 12 * Math.cos(pitch)
-    camera.position.set(Math.sin(theta) * r, 12 * Math.sin(pitch), Math.cos(theta) * r)
-    camera.lookAt(0, 0, 0)
-    camera.left = -w / (2 * scale)
-    camera.right = -camera.left
-    camera.top = baseline / scale
-    camera.bottom = (baseline - h) / scale
+    const theta = (turn * Math.PI) / 180,
+      phi = (pitch * Math.PI) / 180
+    camera.position
+      .set(Math.sin(theta) * Math.cos(phi), Math.sin(phi), Math.cos(theta) * Math.cos(phi))
+      .multiplyScalar(range)
+      .add(target)
+    camera.lookAt(target)
+    camera.aspect = w / h
+    camera.fov = (2 * Math.atan(h / (2 * focal)) * 180) / Math.PI
     camera.updateProjectionMatrix()
+    camera.projectionMatrix.elements[9] = 2 * anchorY - 1
+    camera.updateMatrixWorld()
+    court.update(target.x, target.z, camera)
+  }
+  function draw(ctx: Ctx, w: number, h: number, ratio: number, overlay?: () => void) {
+    if (renderer.getContext().isContextLost()) return false
+    const width = Math.max(1, Math.round(w * ratio)),
+      height = Math.max(1, Math.round(h * ratio))
+    if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false)
+    renderer.render(scene, camera)
+    overlay?.()
+    ctx.drawImage(canvas, 0, 0, w, h)
+    return true
+  }
+  function project(p: number[], w: number, h: number) {
+    const v = world(p).project(camera)
+    return { x: (w * (v.x + 1)) / 2, y: (h * (1 - v.y)) / 2, visible: v.z <= 1 && v.z >= -1 }
+  }
+  return { cameraAt, camera, draw, project, team, scene, renderer, court }
+}
+type View = NonNullable<ReturnType<typeof surface>>
+function cinema(view: View) {
+  const actor = createAthlete('#009d77')
+  const orb = matchBall()
+  const shade = createShadows(1)
+  const halo = createHalo(actor.mesh)
+  const { cameraAt, camera, draw, project, scene } = view
+  scene.add(actor.group, shade.mesh, orb.group)
+  let jersey = ''
+  return (
+    ctx: Ctx,
+    w: number,
+    h: number,
+    input: MotionFigureInput,
+    media: MotionMedia,
+    index: number,
+    edit?: Edit | null,
+    take?: Take,
+  ) => {
     const next = input.jersey?.match(/^\d{1,2}$/)?.[0] ?? ''
     if (next !== jersey) {
       jersey = next
@@ -48,39 +100,316 @@ function studio() {
       material.map = jersey ? print(Number(jersey)) : null
       material.needsUpdate = true
     }
+    const { ground, joints, ball } = input
+    const x = ground[0]!,
+      z = ground[1]!
+    actor.group.position.set(x, 0, z)
+
+    actor.pose(joints, ground)
     actor.kit(input.color)
-    actor.pose(input.joints, input.ground)
-    renderer.render(scene, camera)
-    if (input.impact != null) {
-      if (mask.width !== width || mask.height !== height) {
-        mask.width = width
-        mask.height = height
+    const move = edit ? shot(edit, index) : null
+    const orbit = move?.orbit ?? 1
+    const registration = 1 - ease(orbit / 0.7)
+    const star = motionPerson(media.frames, index, edit?.trackId ?? null)
+    if (take && star && registration > 0) {
+      const jointIds = [5, 6, 11, 12]
+      const torso = jointIds
+        .reduce((a, i) => a.add(world(joints[i]!)), new T.Vector3())
+        .multiplyScalar(0.25)
+      const observed = (i: number) => jointIds.reduce((a, j) => a + star.uv[j]![i]! * 0.25, 0)
+      const pin = register(
+        take.lens,
+        torso,
+        observed(0) / media.width - 0.5,
+        (media.height * 0.5 - observed(1)) / media.width,
+      )
+      actor.group.position.addScaledVector(pin, registration)
+    }
+    shade.reset()
+    shade.add(actor.group.position, joints, ground)
+    orb.draw(ball, input.trail, index, registration, take)
+    const turn = move ? move.orbit * (x < 9 ? -58 : 58) : input.angle
+    const aim = world(joints[11]!)
+      .lerp(world(joints[12]!), 0.5)
+      .lerp(world(joints[5]!).lerp(world(joints[6]!), 0.5), 0.42)
+    const follow = move?.follow ?? 0
+    const peak = Math.max(...joints.map(q => q[2]!))
+    const focus = aim.clone()
+    focus.y = mix(Math.max(1.02, peak * 0.54), aim.y, move?.approach ?? 0)
+    if (move && ball) focus.lerp(world(ball), follow)
+    const pitch = move ? mix(13, 4, move.orbit) + follow * 9 : 12
+    const range = move ? mix(10, 5.55, move.orbit) + follow * 1.8 : 6.3
+    const span =
+      (move ? mix(3.65, 3.25, move.orbit) + 1.15 * follow : Math.max(2.8, peak * 1.29)) / input.zoom
+    cameraAt(focus, turn, pitch, range, w, h, (h * range) / span)
+    if (take) {
+      fromFilm(camera, focus, take, w, h, orbit)
+      view.court.update(focus.x, focus.z, camera)
+    }
+    const people = media.frames[index]?.people ?? []
+    const others: Player[] = []
+    if (edit)
+      for (const p of people) {
+        if (!p.ground || p.id == null || p.id === edit.trackId || !p.xyz) continue
+        const person = stablePose(media.frames, index, p)
+        const q = world(person.ground!)
+        if (take) q.add(place(take.lens, person, media.width, media.height))
+        if (q.distanceTo(camera.position) < range * 0.48) continue
+
+        others.push({
+          x: q.x - 9,
+          y: 4.5 - q.z,
+          color: q.x < 9 ? (input.leftColor ?? '#edf2f8') : (input.rightColor ?? '#088566'),
+          trackId: p.id,
+        })
       }
-      ink.globalCompositeOperation = 'copy'
-      ink.drawImage(canvas, 0, 0)
-      ink.globalCompositeOperation = 'source-in'
-      const distance = h * (0.04 + 0.04 * Math.sin(input.impact * Math.PI))
-      for (const [offset, tint] of [
-        [2.45, '#12617b'],
-        [1.18, '#00bfad'],
-        [0.22, '#e0ff73'],
+    view.team.draw(others, media.frames, index, [])
+    if (
+      !draw(ctx, w, h, Math.min(1, 1440 / w, 900 / h), () =>
+        halo.draw(view.renderer, camera, move?.edge ?? 0),
+      )
+    )
+      return false
+    if (input.projection) {
+      const pos = project(ground, w, h)
+      ctx.beginPath()
+      ctx.ellipse(pos.x, pos.y, h * 0.073, h * 0.016, 0, 0, 2 * Math.PI)
+      ctx.strokeStyle = '#72ffdc'
+      ctx.lineWidth = h * 0.004
+      ctx.stroke()
+    }
+    if (input.skeleton) {
+      const pts = joints.map(p => project(p, w, h))
+      ctx.lineCap = 'round'
+      ctx.beginPath()
+      for (const [a, b] of [
+        [5, 6],
+        [5, 7],
+        [7, 9],
+        [6, 8],
+        [8, 10],
+        [5, 11],
+        [6, 12],
+        [11, 12],
+        [11, 13],
+        [13, 15],
+        [12, 14],
+        [14, 16],
       ] as const) {
-        ink.fillStyle = tint
-        ink.fillRect(0, 0, width, height)
-        ctx.drawImage(mask, -distance * offset, distance * offset * 0.26, w, h)
+        ctx.moveTo(pts[a]!.x, pts[a]!.y)
+        ctx.lineTo(pts[b]!.x, pts[b]!.y)
+      }
+      ctx.strokeStyle = '#09293788'
+      ctx.lineWidth = h * 0.007
+      ctx.stroke()
+      ctx.strokeStyle = '#96ffe0'
+      ctx.lineWidth = h * 0.003
+      ctx.stroke()
+      for (const p of pts.slice(5)) {
+        ctx.beginPath()
+        ctx.arc(p.x, p.y, h * 0.006, 0, 7)
+        ctx.fillStyle = '#132b40'
+        ctx.fill()
+        ctx.stroke()
       }
     }
-    ctx.drawImage(canvas, 0, 0, w, h)
     return true
   }
 }
-let shared: ReturnType<typeof studio> | undefined
-export function paintMesh(...args: Parameters<NonNullable<ReturnType<typeof studio>>>) {
+// Keep the two resolutions independent. Resizing the backbuffer on every
+// small-court redraw stalls the main replay on mobile GPUs.
+let wide: View | null | undefined
+let main: ReturnType<typeof cinema> | null | undefined
+export function courtView(
+  ctx: Ctx,
+  w: number,
+  h: number,
+  cam: CourtCamera,
+  players: Player[],
+  frames: MotionFrame[],
+  index: number,
+  hits: readonly Contact[],
+) {
   try {
-    if (shared === undefined) shared = studio()
-    return shared?.(...args) ?? false
+    if (wide === undefined) wide = surface()
+    if (!wide) return false
+    wide.cameraAt(
+      new T.Vector3(9 + (cam.look?.x ?? 0), 0, 4.5 - (cam.look?.y ?? 0)),
+      cam.turn,
+      cam.height,
+      cam.distance,
+      w,
+      h,
+      1700,
+      cam.screenY / h,
+    )
+    wide.team.draw(
+      players.map(player => {
+        const hit = hits.find(t => t.trackId === player.trackId && Math.abs(t.frame - index) < 25)
+        const actor = hit && motionPerson(frames, index, player.trackId)
+        if (!actor || !hit) return player
+        const pose = alignedPose(frames, index, actor, hit)
+        if (!pose.ground || pose === stablePose(frames, index, actor)) return player
+        const w = ease(1 - Math.abs(hit.frame - index) / 25)
+        return {
+          ...player,
+          x: mix(player.x, pose.ground[0]! - 9, w),
+          y: mix(player.y, 4.5 - pose.ground[1]!, w),
+        }
+      }),
+      frames,
+      index,
+      hits,
+    )
+    return wide.draw(ctx, w, h, Math.min(1.5, 1024 / w, 980 / h))
   } catch {
-    shared = null
+    wide = null
     return false
+  }
+}
+
+const lenses = new WeakMap<MotionFrame, Lens | null>()
+function capture(chunk: AnalysisFrameChunk | null | undefined, media: MotionMedia, index: number) {
+  const key = media.frames[index]
+  if (!key || !chunk) return null
+  if (lenses.has(key)) return lenses.get(key)
+  const local = index - Number(chunk.startFrameIndex)
+  if (local < 0 || local >= chunk.frameCount) return null
+  const lens = solveLens(stableCourt(chunk, local), media.width / media.height)
+  lenses.set(key, lens)
+  return lens
+}
+
+interface Playback {
+  chunk?: AnalysisFrameChunk | null
+  media: MotionMedia
+  index: number
+  edit?: Edit | null
+  video: HTMLVideoElement | null
+  hit?: Contact & { person?: { jersey: string | null } | null; side?: 'left' | 'right' | null }
+  kits?: { left: string; right: string }
+  color: string
+  mode: { angle: number; zoom: boolean; skeleton: boolean; projection: boolean; smooth: boolean }
+  ball: boolean
+  reduced: boolean
+  track: number | null
+  imageBall?: { x: number; y: number }
+  landing?: { x: number; y: number }
+}
+export function render(ctx: Ctx, w: number, h: number, options: Playback) {
+  const { media, index, video, edit, mode, track, hit, kits } = options
+  const { frames, width, height } = media
+  let take: Take | undefined
+  const move = edit ? shot(edit, index) : null
+  const k = edit ? Math.min(index, edit.hitFrame) : index
+  const raw = motionPerson(frames, k, track)
+  const under = edit ? motionPerson(frames, index, track) : raw
+  const actor = under ?? raw
+  const pose = actor
+    ? mode.smooth || edit
+      ? alignedPose(frames, under ? index : k, actor, hit, width, height)
+      : actor
+    : null
+  const ball = options.ball ? frames[index]?.ball : null
+  const focus = raw ? alignedPose(frames, k, raw, hit, width, height) : pose
+  if (edit && video && move) {
+    const hips = focus?.uv
+    const torso = (i: number) =>
+      hips ? [5, 6, 11, 12].reduce((a, j) => a + hips[j]![i]! * 0.25, 0) : 0
+    const u = hips ? torso(0) / width : 0.5,
+      v = hips ? torso(1) / height : 0.5
+    // Choose a single magnification from contact. A changing arm span must
+    // not pump the zoom during the approach.
+    const at = motionPerson(frames, edit.hitFrame, track)
+    const subject = at ? stablePose(frames, edit.hitFrame, at) : focus
+    const pixelHeight = subject ? Math.max(40, subject.box[3]! - subject.box[1]!) : height * 0.35
+    const shotHeight = subject?.xyz
+      ? Math.max(...subject.xyz.map(q => q[2]!)) - Math.min(...subject.xyz.map(q => q[2]!)) + 0.26
+      : 2
+    const zoom = Math.max(1, Math.min(4.4, (height / pixelHeight) * (shotHeight / 3.65)))
+    const lead = move.approach * (1 - move.pullout)
+    const ballPx = options.imageBall ?? options.landing
+    const follow = ballPx ? move.follow : 0
+    const scale = options.reduced ? 1 : mix(1, mix(zoom, 1.84, move.follow), lead)
+    const framing = film(
+      ctx,
+      video,
+      w,
+      h,
+      mix(u, ballPx?.x ?? u, follow),
+      mix(v, ballPx?.y ?? v, follow),
+      scale,
+    )
+    const landing = options.landing
+    if (
+      landing &&
+      edit.landed &&
+      edit.flightEndFrame != null &&
+      options.ball &&
+      index >= edit.flightEndFrame
+    ) {
+      const t = (index - edit.flightEndFrame) / 16
+      if (t <= 1) {
+        ctx.save()
+        ctx.globalAlpha = 1 - t
+        ctx.lineWidth = h * 0.005
+        ctx.strokeStyle = '#fff27b'
+        ctx.beginPath()
+        ctx.ellipse(
+          framing.x + landing.x * framing.width,
+          framing.top + landing.y * framing.height,
+          h * (0.025 + 0.068 * ease(t)),
+          h * (0.009 + 0.019 * ease(t)),
+          0,
+          0,
+          Math.PI * 2,
+        )
+        ctx.stroke()
+        ctx.restore()
+      }
+    }
+    if (!move.blend || options.reduced || !pose?.xyz || !pose.ground) return true
+    const lens =
+      capture(options.chunk, media, edit.hitFrame) ?? capture(options.chunk, media, index)
+    if (!lens) return true
+    take = { lens, crop: framing, imageBall: options.imageBall }
+    // Do not zoom in on an irreconcilable association. Keep the film crop instead.
+    const contact = frames[edit.hitFrame]?.ball
+    if (at && contact) {
+      const xyz = alignedPose(frames, edit.hitFrame, at, hit, width, height).xyz
+      if (!xyz || Math.min(...[9, 10].map(i => world(xyz[i]!).distanceTo(world(contact)))) > 0.62)
+        return true
+    }
+  }
+  if (!pose?.xyz || !pose.ground || pose.xyz.length < 17) return false
+  const input: MotionFigureInput = {
+    joints: pose.xyz,
+    ground: pose.ground,
+    ball: ball ?? null,
+    trail: ball
+      ? monoTrail(frames, index).slice(edit ? -Math.max(1, index - edit.hitFrame + 1) : 0)
+      : [],
+    projection: !edit && mode.projection,
+    skeleton: !edit && mode.skeleton,
+    zoom: edit ? 1 : mode.zoom ? 1.26 : 1,
+    angle: mode.angle,
+    jersey: hit?.person?.jersey,
+    color: (hit?.side && kits?.[hit.side]) || options.color,
+    leftColor: kits?.left,
+    rightColor: kits?.right,
+  }
+  ctx.save()
+  try {
+    if (main === undefined) {
+      const view = surface()
+      main = view ? cinema(view) : null
+    }
+    ctx.globalAlpha = move?.blend ?? 1
+    return !!main?.(ctx, w, h, input, media, index, edit, take) || !!edit
+  } catch {
+    main = null
+    return !!edit
+  } finally {
+    ctx.restore()
   }
 }

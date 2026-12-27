@@ -1,0 +1,181 @@
+import * as T from 'three'
+import type { MotionPerson } from '../../utils/motionLayers'
+
+const lines = [0, 6, 9, 12, 18, 18, 12, 9, 6, 0]
+export interface Lens {
+  eye: T.Vector3
+  rotation: T.Quaternion
+  focal: number
+  rms: number
+}
+type Mark = { x: number; y: number }
+const origin = new T.Vector3(9, 0, 4.5)
+const basis = (p: number[]) => new T.Quaternion().setFromEuler(new T.Euler(p[0], p[1], p[2], 'ZXY'))
+const translation = (p: number[]) => new T.Vector3(p[3], p[4], p[5])
+function solve(a: number[][]) {
+  const n = a.length
+  for (let k = 0; k < n; k++) {
+    let pivot = k
+    for (let i = k + 1; i < n; i++) if (Math.abs(a[i]![k]!) > Math.abs(a[pivot]![k]!)) pivot = i
+    const row = a[pivot]!
+    a[pivot] = a[k]!
+    a[k] = row
+    const d = row[k]!
+    if (Math.abs(d) < 1e-12) return null
+    for (let j = k; j <= n; j++) row[j] = row[j]! / d
+    for (let i = 0; i < n; i++) {
+      if (i === k) continue
+      const r = a[i]!,
+        factor = r[k]!
+      for (let j = k; j <= n; j++) r[j] = r[j]! - factor * row[j]!
+    }
+  }
+  return a.map(r => r[n]!)
+}
+
+/** Fit a pinhole camera to the 10 measured floor intersections. Principal point at
+ * frame centre, square pixels. Do not use the interpolated edge marks as evidence.
+ * Units for residuals and focal length are fractions of source image width. */
+export function solveLens(points: Map<number, Mark>, aspect: number): Lens | null {
+  const marks = lines.flatMap((x, i) => {
+    const q = points.get(i)
+    return q
+      ? [
+          {
+            at: new T.Vector3(x, 0, i < 5 ? 0 : 9).sub(origin),
+            u: q.x / 65535 - 0.5,
+            v: (0.5 - q.y / 65535) / aspect,
+          },
+        ]
+      : []
+  })
+  if ([false, true].some(near => marks.filter(m => m.at.z > 0 === near).length < 3)) return null
+  const residual = (p: number[]) => {
+    const q = basis(p),
+      shift = translation(p)
+    return marks.flatMap(m => {
+      const a = m.at.clone().applyQuaternion(q).add(shift)
+      return [(-p[6]! * a.x) / a.z - m.u, (-p[6]! * a.y) / a.z - m.v]
+    })
+  }
+  let p = [0.065, 0, 0, 0, -3, -22, 0.96]
+  for (let pass = 0; pass < 15; pass++) {
+    const r = residual(p)
+    const columns = p.map((_, i) =>
+      residual(p.map((v, j) => (i === j ? v + 0.00001 : v))).map((v, j) => (v - r[j]!) * 1e5),
+    )
+    const weights = r.map(v => 1 / (1 + (v / (pass < 4 ? 0.06 : 0.006)) ** 2))
+    const prod = (a: number[], b: number[]) => a.reduce((s, x, k) => s + x * b[k]! * weights[k]!, 0)
+    const delta = solve(
+      columns.map((a, i) => [
+        ...columns.map((b, j) => prod(a, b) + (i === j ? 1e-8 : 0)),
+        -prod(a, r),
+      ]),
+    )
+    if (!delta) return null
+    const gain = Math.min(
+      1,
+      8 / Math.max(1, Math.abs(delta[5]!)),
+      0.3 / Math.max(0.001, Math.abs(delta[6]!)),
+    )
+    p = p.map((v, i) => v + gain * delta[i]!)
+    if (Math.hypot(...delta) < 1e-7) break
+  }
+  const rms = Math.hypot(...residual(p)) / Math.sqrt(marks.length)
+  const rotation = basis(p).invert()
+  const eye = origin.clone().sub(translation(p).applyQuaternion(rotation))
+  const focal = p[6]!
+  if (!(rms < 0.012 && focal > 0.28 && focal < 5 && eye.y > 1 && eye.y < 40 && eye.z > 9))
+    return null
+  return { eye, rotation, focal, rms }
+}
+export function sensor(lens: Lens, at: T.Vector3) {
+  const a = at.clone().sub(lens.eye).applyQuaternion(lens.rotation.clone().invert())
+  return { x: 0.5 - (lens.focal * a.x) / a.z, y: (lens.focal * a.y) / a.z }
+}
+
+/** Reconcile a pose with the shot using torso and ankles, with the jump height
+ * held fixed. This is a rendering offset only. Avoid using a moving wrist as a root. */
+export function place(lens: Lens, p: MotionPerson, width: number, height: number) {
+  const offset = new T.Vector3()
+  if (!p.xyz || !p.ground) return offset
+  const rot = lens.rotation.clone().invert()
+  let xx = 0,
+    zz = 0,
+    xz = 0,
+    xr = 0,
+    zr = 0
+  for (const id of [5, 6, 11, 12, 13, 14, 15, 16]) {
+    const uv = p.uv[id],
+      joint = p.xyz[id]
+    if (!uv || !joint) continue
+    const rel = new T.Vector3(joint[0], joint[2], joint[1]).sub(lens.eye)
+    const q = rel.clone().applyQuaternion(rot)
+    const u = (uv[0]! - 0.5 * width) / (lens.focal * width),
+      v = (0.5 * height - uv[1]!) / (lens.focal * width)
+    const w = id < 13 ? 1 : 0.65
+    for (const [r, n] of [
+      [q.x + u * q.z, new T.Vector3(1, 0, u)],
+      [q.y + v * q.z, new T.Vector3(0, 1, v)],
+    ] as const) {
+      n.applyQuaternion(lens.rotation)
+      xx += w * n.x * n.x
+      zz += w * n.z * n.z
+      xz += w * n.x * n.z
+      xr -= w * r * n.x
+      zr -= w * r * n.z
+    }
+  }
+  const d = xx * zz - xz * xz
+  if (d < 1e-6) return offset
+  return offset.set((xr * zz - zr * xz) / d, 0, (zr * xx - xr * xz) / d).clampLength(0, 5)
+}
+
+export interface Crop {
+  x: number
+  top: number
+  width: number
+  height: number
+}
+export interface Take {
+  lens: Lens
+  crop: Crop
+  imageBall?: Mark
+}
+
+/** Orbit about the subject, interpolating the optical offset and focal length
+ * with the dolly. At zero the film and WebGL use the same off-axis frustum. */
+export function fromFilm(
+  camera: T.PerspectiveCamera,
+  subject: T.Vector3,
+  take: Take,
+  w: number,
+  h: number,
+  t: number,
+) {
+  const { lens, crop } = take
+  const dest = subject
+    .clone()
+    .sub(camera.position)
+    .applyQuaternion(camera.quaternion.clone().invert())
+  const start = subject.clone().sub(lens.eye).applyQuaternion(lens.rotation.clone().invert())
+  camera.quaternion.slerp(lens.rotation, 1 - t)
+  camera.position.copy(subject).sub(start.lerp(dest, t).applyQuaternion(camera.quaternion))
+  const f =
+    (1 - t) * lens.focal * crop.width + (t * h) / (2 * Math.tan((camera.fov * Math.PI) / 360))
+  camera.fov = (Math.atan(h / (2 * f)) * 360) / Math.PI
+  camera.updateProjectionMatrix()
+  camera.projectionMatrix.elements[8] = (1 - t) * (1 - (2 * crop.x + crop.width) / w)
+  camera.projectionMatrix.elements[9] = (1 - t) * ((2 * crop.top + crop.height) / h - 1)
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
+  camera.updateMatrixWorld()
+}
+
+/** A bounded screen-space registration while the video is still visible.
+ * Keep depth, body proportions and the original Mono trajectory unchanged. */
+export function register(lens: Lens, at: T.Vector3, u: number, v: number) {
+  const q = at.clone().sub(lens.eye).applyQuaternion(lens.rotation.clone().invert())
+  return new T.Vector3((-u * q.z) / lens.focal - q.x, (-v * q.z) / lens.focal - q.y, 0)
+    .clampLength(0, 0.75)
+    .applyQuaternion(lens.rotation)
+}

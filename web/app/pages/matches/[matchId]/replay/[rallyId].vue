@@ -87,11 +87,12 @@ const layers = computed<ReplayLayers>(() => ({
   on: chosen.value.on && (!saver.active.value || asked.value),
 }))
 const allPlayers = useLocalStorage('vollyai-replay-all-players', true, { initOnMounted: true })
+const highlightActive = ref(false)
 const analysisId = computed(() => replay.value?.analysis?.id ?? null)
 const overlay = useAnalysisFrameChunks(
   analysisId,
   clock.frame,
-  computed(() => Boolean(analysisId.value) && layers.value.on),
+  computed(() => Boolean(analysisId.value) && (layers.value.on || highlightActive.value)),
 )
 function switchLayers(on: boolean) {
   asked.value = on
@@ -239,13 +240,17 @@ const reel = useRallyHighlight({
     playing.value = waiting.value = false
   },
 })
-const { highlight, available } = reel
+const { highlight, available, motionFrames } = reel
+watch(
+  () => !!highlight.value,
+  active => {
+    highlightActive.value = active
+  },
+)
 const motionVisible = computed(
   () => !!highlight.value || (layers.value.on && motionEnabled(motion.value)),
 )
-const loadMotion = computed(
-  () => motionVisible.value || (motion.value.autoHighlight && !saver.active.value),
-)
+const loadMotion = computed(() => motionVisible.value || layers.value.on || !saver.active.value)
 watch(loadMotion, load => {
   if (!load) reel.ready([])
 })
@@ -528,6 +533,8 @@ const touchDetail = (touch: ReplayTouch) =>
               :hits="touches"
               :video="video"
               :show-ball="layers.ball"
+              :chunk="overlay.currentChunk.value"
+              :for-court="true"
               :kits="colors"
             />
           </div>
@@ -540,7 +547,9 @@ const touchDetail = (touch: ReplayTouch) =>
             @retry="reloadClip"
           />
           <template v-else>
-            <p v-if="overlayNote" class="replay__note" role="status">{{ overlayNote }}</p>
+            <p v-if="overlayNote && !highlight" class="replay__note" role="status">
+              {{ overlayNote }}
+            </p>
             <span v-if="waiting || !shown" class="replay__wait" role="status">影片載入中</span>
             <div v-else-if="ended" class="replay__end">
               <UiButton variant="secondary" size="lg" @click="play"
@@ -566,6 +575,7 @@ const touchDetail = (touch: ReplayTouch) =>
           </template>
         </div>
         <CourtPathView
+          :motion-frames="motionFrames"
           class="replay__court"
           :clock="clock"
           :paths="replay?.analysis?.paths ?? []"

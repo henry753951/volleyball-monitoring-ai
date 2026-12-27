@@ -2,14 +2,18 @@ import { motionPerson, type MotionFrame } from './motionLayers'
 import type { ReplayTouch } from './replayTouches'
 
 export const HIGHLIGHT_RATE = 0.4
-export const IMPACT_MS = 900
-const HALF_WINDOW = 1.1
+export const IMPACT_MS = 1500
+const LEAD_S = 1.35
+const FOLLOW_S = 1.1
+const AFTER_LANDING_S = 0.6
+const MIN_LEAD_S = 0.55
+const FLOOR_M = 0.25
 type Bounds = { start: number; end: number }
 
 export function highlightWindow(seconds: number, duration: number, bounds?: Bounds) {
   return {
-    start: Math.max(0, seconds - HALF_WINDOW, bounds?.start ?? 0),
-    end: Math.min(duration, seconds + HALF_WINDOW, bounds?.end ?? duration),
+    start: Math.max(0, seconds - LEAD_S, bounds?.start ?? 0),
+    end: Math.min(duration, bounds?.end ?? seconds + FOLLOW_S),
   }
 }
 
@@ -36,58 +40,97 @@ function playable(frames: readonly MotionFrame[], index: number, id: number) {
   )
 }
 
-function clipBounds(
-  frames: readonly MotionFrame[],
-  frame: number,
-  id: number,
-  fps: number,
-  timeAt: (index: number) => number,
-) {
-  if (!playable(frames, frame, id)) return null
-  const limit = Math.ceil(HALF_WINDOW * fps)
-  let before = 0
-  let after = 0
-  while (before < limit && playable(frames, frame - before - 1, id)) before++
-  while (after < limit && playable(frames, frame + after + 1, id)) after++
-  // Keep at least 0.2 s either side and 1 s overall. Leave a frame of room for seek rounding.
-  if (Math.min(before, after) < fps * 0.2 || before + after < fps) return null
-  return {
-    start: timeAt(frame - before + (before === limit ? 0 : 1)),
-    end: timeAt(frame + after - (after === limit ? 0 : 1)),
-  }
+export interface HighlightFlight {
+  trackId: number
+  hitFrame: number
+  flightEndFrame?: number
+  landed?: boolean
 }
 
-/** Prefer the last playable attack, then the last block or serve. Motion media defaults to 60 fps. */
+export type RallyHighlight = ReplayTouch & HighlightFlight & { bounds: Bounds; freezeAt: number }
+
+/** Use the same near-floor threshold as the court view. Never extrapolate through a missing arc. */
+function measuredLanding(
+  frames: readonly MotionFrame[],
+  hit: number,
+  timeAt: (i: number) => number,
+) {
+  let previous = hit
+  let height = frames[hit]?.ball?.[2]
+  for (let i = hit + 1; i < frames.length; i++) {
+    const z = frames[i]?.ball?.[2]
+    if (timeAt(i) - timeAt(previous) > 0.12) break
+    if (z == null || !Number.isFinite(z)) continue
+    if (height != null && height > FLOOR_M && z <= FLOOR_M && timeAt(i) - timeAt(hit) > 0.1)
+      return i
+    previous = i
+    height = z
+  }
+  return undefined
+}
+
+/** A selected reel contact still needs the full list to find the next touch. */
 export function pickRallyHighlight(
   touches: readonly ReplayTouch[],
   frames: readonly MotionFrame[],
   fps = 60,
   clipTimeUs?: readonly string[],
+  eligible: (touch: ReplayTouch) => boolean = () => true,
 ) {
   if (!frames.length || !Number.isFinite(fps) || fps <= 0) return null
-  // The resolved contact frame may differ from the original event anchor by several frames.
   function timeAt(index: number) {
     const stamp = clipTimeUs?.[index]
     return stamp === undefined ? index / fps : Number(stamp) / 1_000_000
   }
-  let best: (ReplayTouch & { trackId: number; bounds: Bounds }) | null = null
-  for (const hit of touches) {
+  const ordered = touches
+    .filter(t => Number.isInteger(t.frame) && t.frame >= 0 && t.frame < frames.length)
+    .sort((a, b) => a.frame - b.frame)
+  let best: RallyHighlight | null = null
+  let bestRank = -1
+  for (const hit of ordered) {
     const { trackId, group, frame } = hit
-    const seconds = timeAt(frame)
     if (
       trackId == null ||
       hit.landing ||
-      !Number.isFinite(seconds) ||
-      seconds < 0 ||
-      (group !== 'attack' && group !== 'block' && group !== 'serve')
+      !eligible(hit) ||
+      (group !== 'attack' && group !== 'block' && group !== 'serve') ||
+      !playable(frames, frame, trackId)
     )
       continue
-    if (best && (best.group === 'attack') !== (group === 'attack')) {
-      if (best.group === 'attack') continue
-    } else if (best && best.seconds >= seconds) continue
-    const bounds = clipBounds(frames, frame, trackId, fps, timeAt)
-    if (bounds && bounds.start < seconds && seconds < bounds.end)
-      best = { ...hit, seconds, trackId, bounds }
+
+    // The figure is needed through impact. From there the real video follows the ball.
+    const seconds = timeAt(frame)
+    let first = frame
+    while (first > 0 && seconds - timeAt(first) < LEAD_S && playable(frames, first - 1, trackId))
+      first--
+    if (seconds - timeAt(first) < MIN_LEAD_S) continue
+    const fullLead = seconds - timeAt(first) >= LEAD_S
+    const start = fullLead ? seconds - LEAD_S : timeAt(first + 1)
+    const next = ordered.find(t => t.frame > frame)
+    const landing = !next || next.landing ? measuredLanding(frames, frame, timeAt) : undefined
+    const flightEndFrame = landing ?? (next?.landing ? undefined : next?.frame)
+    const landed = landing !== undefined
+    const end =
+      flightEndFrame === undefined
+        ? seconds + FOLLOW_S
+        : timeAt(flightEndFrame) + (landed ? AFTER_LANDING_S : 0.1)
+    if (!(start < seconds && seconds < end)) continue
+    // Prefer a known outcome and an unbroken approach, then the later action.
+    const rank =
+      (group === 'attack' ? 4 : 0) +
+      (landed ? 3 : next?.group === 'receive' ? 2 : flightEndFrame !== undefined ? 1 : 0) +
+      (fullLead ? 0.5 : 0)
+    if (rank < bestRank) continue
+    bestRank = rank
+    best = {
+      ...hit,
+      trackId,
+      seconds,
+      hitFrame: frame,
+      freezeAt: seconds + (timeAt(frame + 1) - seconds) * 0.25,
+      bounds: { start, end },
+      ...(flightEndFrame === undefined ? {} : { flightEndFrame, landed }),
+    }
   }
   return best
 }

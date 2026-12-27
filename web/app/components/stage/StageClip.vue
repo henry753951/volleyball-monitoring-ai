@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import type { StageClipState, StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
-import { closeUpAt, type StageCloseUp, type StageHit } from '~/utils/stageCloseUp'
+import {
+  closeUpAt,
+  playCloseUp,
+  replayWindow,
+  type StageCloseUp,
+  type StageHit,
+} from '~/utils/stageCloseUp'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 
 /** One stretch of a rally clip. It slows down around the hit that matters. */
@@ -43,19 +49,44 @@ const emit = defineEmits<{
 }>()
 const motionSettings = useMotionSettings('stage')
 const candidate = shallowRef<StageHit | null>(null)
-const slowTime = ref<number | null>(null)
+const highlight = shallowRef<StageCloseUp | null>(null)
+const frozen = computed(() => highlight.value?.impact !== undefined && highlight.value.impact < 1)
 const SLOW_BEFORE_S = 0.3
 const SLOW_AFTER_S = 0.45
-const highlight = computed<StageCloseUp | null>(() =>
-  slowTime.value !== null && candidate.value && props.hit !== undefined
-    ? closeUpAt(
-        candidate.value,
-        slowTime.value,
-        Math.max(props.from, props.hit - SLOW_BEFORE_S),
-        Math.min(props.to, props.hit + SLOW_AFTER_S),
-      )
-    : null,
-)
+let stopCloseUp: (() => void) | null = null
+let consumed = false
+
+function clearCloseUp() {
+  stopCloseUp?.()
+  stopCloseUp = null
+  highlight.value = null
+  if (video.value) video.value.playbackRate = 1
+}
+
+function showHit(element: HTMLVideoElement, at: number) {
+  const hit = replayWindow(candidate.value, Math.min(props.to, element.duration || props.to))
+  // A reel already contains the approach. Join that shot without seeking back or replaying it twice.
+  if (!consumed && hit && at >= hit.start && at <= hit.seconds) {
+    consumed = true
+    highlight.value = closeUpAt(hit, at, hit.start, hit.end)
+    stopCloseUp = playCloseUp(element, hit, {
+      inPlace: true,
+      paused: () => paused.value || !props.active,
+      show: view => {
+        highlight.value = view
+      },
+      done: clearCloseUp,
+    })
+  }
+  const slow =
+    !consumed &&
+    props.hit !== undefined &&
+    at > props.hit - SLOW_BEFORE_S &&
+    at < props.hit + SLOW_AFTER_S
+  const rate = highlight.value || slow ? motionSettings.value.rate : 1
+  if (element.playbackRate !== rate) element.playbackRate = rate
+}
+
 /** The ball needs a moment to come down before the score may tell. */
 const DECIDED_AFTER_S = 0.4
 const video = useTemplateRef<HTMLVideoElement>('video')
@@ -81,15 +112,18 @@ watch(clip.state, value => emit('state', value), { immediate: true })
 watch(clip.progress, value => emit('progress', value))
 
 function play() {
-  if (paused.value) return
+  if (paused.value || frozen.value || !props.active) return
   void video.value?.play().catch(() => undefined)
 }
 const held = useTemplateRef<{ hold: (video: HTMLVideoElement | null) => void }>('held')
 function start() {
+  clearCloseUp()
+  consumed = false
   held.value?.hold(video.value)
   if (video.value) video.value.currentTime = props.from
 }
 function end() {
+  if (highlight.value) clearCloseUp()
   if (props.loop) {
     start()
     play()
@@ -112,11 +146,7 @@ function tick() {
   const element = video.value
   if (element && !element.seeking) {
     const at = element.currentTime
-    const slow =
-      props.hit !== undefined && at > props.hit - SLOW_BEFORE_S && at < props.hit + SLOW_AFTER_S
-    const rate = slow ? motionSettings.value.rate : 1
-    slowTime.value = slow ? at : null
-    if (element.playbackRate !== rate) element.playbackRate = rate
+    if (!done && !settling) showHit(element, at)
     if (!decided && props.decidedAt !== undefined && at >= props.decidedAt + DECIDED_AFTER_S) {
       decided = true
       emit('decided')
@@ -133,7 +163,8 @@ defineExpose({
   },
   seek(at: number) {
     if (!video.value) return
-    slowTime.value = null
+    clearCloseUp()
+    consumed = props.hit !== undefined && at >= props.hit
     done = settling = false
     round += 1
     held.value?.hold(video.value)
@@ -154,14 +185,22 @@ function failed() {
   else end()
 }
 useStalledVideo(() => video.value, {
-  playing: () => props.active && !props.loop && !done && !paused.value,
+  playing: () => props.active && !props.loop && !done && !paused.value && !frozen.value,
   patienceMs: 7_000,
   onStalled: end,
+})
+watch(candidate, hit => {
+  if (highlight.value && (!hit || hit.hitFrame !== highlight.value.hitFrame)) {
+    const resume = frozen.value
+    clearCloseUp()
+    if (resume) play()
+  }
 })
 watch(
   () => props.active,
   active => {
     if (!active) {
+      clearCloseUp()
       video.value?.pause()
       return
     }
@@ -173,6 +212,7 @@ onMounted(() => {
   if (props.active) frame = requestAnimationFrame(tick)
 })
 onBeforeUnmount(() => {
+  clearCloseUp()
   cancelAnimationFrame(frame)
   round += 1
 })

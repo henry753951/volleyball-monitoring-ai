@@ -70,7 +70,7 @@ async function rally(allowHighlight = true) {
     view,
     video: video.element,
     select: (freezeAt?: number) =>
-      overlay.vm.$emit('candidate', { seconds: 4, trackId: 3, freezeAt }),
+      overlay.vm.$emit('candidate', { seconds: 4, trackId: 3, hitFrame: 120, freezeAt }),
     clear: () => overlay.vm.$emit('candidate', null),
     highlight: () => overlay.props('highlight') as StageCloseUp | null,
     end: () => video.trigger('ended'),
@@ -84,7 +84,7 @@ it('replays just the hit, holds the impact through a manual pause and then ends 
   select()
   expect(transport()).toMatchObject({ part: 0, parts: 2 })
   await end()
-  expect(video.currentTime).toBeCloseTo(2.9)
+  expect(video.currentTime).toBeCloseTo(2.65)
   expect(video.playbackRate).toBe(0.4)
   expect(transport()).toMatchObject({ part: 1, parts: 2, ended: false })
   video.currentTime = 4.05
@@ -97,7 +97,7 @@ it('replays just the hit, holds the impact through a manual pause and then ends 
   await vi.advanceTimersByTimeAsync(1400)
   expect(highlight()?.impact).toBe(impact)
   control({ action: 'toggle' })
-  await vi.advanceTimersByTimeAsync(900)
+  await vi.advanceTimersByTimeAsync(1500)
   expect(highlight()?.impact).toBeUndefined()
   video.currentTime = 5.15
   await vi.advanceTimersByTimeAsync(50)
@@ -160,7 +160,7 @@ it('finishes if the motion run disappears mid-replay', async () => {
   view.unmount()
 })
 
-it('keeps the reel moving through contact and falls back to its original slow motion without a pose', async () => {
+it('falls back to the original slow motion and joins the selected reel contact in place', async () => {
   const view = mount(StageClip as never, {
     props: { src: '/clip', from: 2, to: 7, hit: 4, overlay: { rallyId: 'one' } } as never,
     global: { components: { StageHeld: Held, StageOverlay: Overlay } },
@@ -174,11 +174,25 @@ it('keeps the reel moving through contact and falls back to its original slow mo
   }
   expect(await at(3.8)).toBeNull()
   expect(video.playbackRate).toBe(0.4)
-  overlay.vm.$emit('candidate', { seconds: 4, trackId: 0 })
-  expect(await at(4)).toEqual({ trackId: 0, progress: 0.5 })
-  expect(await at(4.46)).toBeNull()
+  overlay.vm.$emit('candidate', {
+    seconds: 4,
+    trackId: 0,
+    hitFrame: 120,
+    flightEndFrame: 132,
+    landed: true,
+  })
+  expect(await at(4)).toMatchObject({ trackId: 0, hitFrame: 120, progress: 0.5 })
+  await vi.advanceTimersByTimeAsync(250)
+  expect(overlay.props('highlight')).toMatchObject({
+    hitFrame: 120,
+    flightEndFrame: 132,
+    landed: true,
+  })
+  expect(video.pause).toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(await at(5.12)).toBeNull()
   expect(video.playbackRate).toBe(1)
-  expect(video.pause).not.toHaveBeenCalled()
+  expect(video.play).toHaveBeenCalled()
   view.unmount()
 })
 

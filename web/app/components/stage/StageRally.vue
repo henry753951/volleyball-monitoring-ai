@@ -7,7 +7,13 @@ import type {
   StageTransport,
   TeamColors,
 } from '~/lib/stageLink'
-import { playCloseUp, replayWindow, type StageCloseUp, type StageHit } from '~/utils/stageCloseUp'
+import {
+  highlightAt,
+  playCloseUp,
+  replayWindow,
+  type StageCloseUp,
+  type StageHit,
+} from '~/utils/stageCloseUp'
 import { setRate } from '~/utils/stageClipReady'
 import { rallyClipUrl } from '~/utils/stagePresentation'
 
@@ -108,7 +114,7 @@ function endOfFilm() {
   paused.value = false
   emit('decided')
   held.value?.hold(element)
-  highlight.value = { trackId: hit.trackId, progress: 0 }
+  highlight.value = highlightAt(hit, 0)
   stopReplay = playCloseUp(element, hit, {
     paused: () => paused.value || !props.playing,
     show: frame => {

@@ -1,17 +1,20 @@
-import { highlightWindow, IMPACT_MS } from './rallyHighlight'
+import { highlightWindow, IMPACT_MS, type HighlightFlight } from './rallyHighlight'
 
-export interface StageHit {
+export interface StageHit extends HighlightFlight {
   seconds: number
   freezeAt?: number
-  trackId: number
   bounds?: { start: number; end: number }
 }
-export interface StageCloseUp {
-  trackId: number
+export interface StageCloseUp extends HighlightFlight {
   /** Film time, with contact always at the midpoint. */
   progress: number
   /** Camera time while the film is held at contact. */
   impact?: number
+}
+
+export function highlightAt(hit: HighlightFlight, progress: number, impact?: number): StageCloseUp {
+  const { trackId, hitFrame, flightEndFrame, landed } = hit
+  return { trackId, hitFrame, flightEndFrame, landed, progress, impact }
 }
 
 export function closeUpAt(
@@ -29,7 +32,7 @@ export function closeUpAt(
       : at < hit.seconds
         ? (0.5 * (at - start)) / (hit.seconds - start)
         : 0.5 + (0.5 * (at - hit.seconds)) / (end - hit.seconds)
-  return { trackId: hit.trackId, progress }
+  return highlightAt(hit, progress)
 }
 
 /** The reel has its own edit. A single rally can instead replay a short passage once. */
@@ -51,6 +54,7 @@ export function playCloseUp(
   video: HTMLVideoElement,
   hit: NonNullable<ReturnType<typeof replayWindow>>,
   options: {
+    inPlace?: boolean
     paused: () => boolean
     show: (frame: StageCloseUp) => void
     done: () => void
@@ -75,15 +79,11 @@ export function playCloseUp(
       // Seek inside the resolved sample, including when the clock only just crossed it.
       video.currentTime = Math.min(hit.freezeAt ?? hit.seconds, hit.end)
       previous = now
-      options.show({ trackId: hit.trackId, progress: 0.5, impact: 0 })
+      options.show(highlightAt(hit, 0.5, 0))
     } else if (struck && elapsed < IMPACT_MS) {
       if (previous !== null) elapsed += now - previous
       previous = now
-      options.show({
-        trackId: hit.trackId,
-        progress: 0.5,
-        impact: Math.min(1, elapsed / IMPACT_MS),
-      })
+      options.show(highlightAt(hit, 0.5, Math.min(1, elapsed / IMPACT_MS)))
       if (elapsed >= IMPACT_MS) play()
     } else if (video.currentTime >= hit.end) {
       options.done()
@@ -94,8 +94,10 @@ export function playCloseUp(
     }
     frame = requestAnimationFrame(tick)
   }
-  video.currentTime = hit.start
-  play()
+  if (!options.inPlace) {
+    video.currentTime = hit.start
+    play()
+  }
   frame = requestAnimationFrame(tick)
   return () => {
     cancelled = true

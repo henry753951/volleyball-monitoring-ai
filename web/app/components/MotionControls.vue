@@ -7,7 +7,6 @@ const options = [
   { value: 'video', label: '原片' },
   { value: 'follow', label: '跟拍' },
   { value: 'figure', label: '虛擬球員' },
-  { value: 'split', label: '真人＋3D' },
 ] as const
 const presetKeys = Object.keys(motionPresets) as (keyof typeof motionPresets)[]
 function preset(name: keyof typeof motionPresets) {
@@ -55,12 +54,11 @@ function toggle(key: (typeof switches)[number][0]) {
         v-for="o in options"
         :key="o.value"
         type="button"
-        :aria-pressed="opts.view === o.value"
+        :aria-pressed="opts.view === o.value || (opts.view === 'split' && o.value === 'figure')"
         @click="changeView(o.value)"
       >
         {{ o.label }}
       </button>
-      <span v-if="opts.view === 'figure' || opts.view === 'split'">單鏡頭估算</span>
     </div>
     <div class="motion-line">
       <template v-for="[key, label] in switches" :key="key">

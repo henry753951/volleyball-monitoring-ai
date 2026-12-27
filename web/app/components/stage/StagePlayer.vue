@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import { replayTouches } from '~/utils/replayTouches'
+import type { MotionMedia } from '~/utils/motionLayers'
 import type { StagePictureMessage } from '~/lib/stageLink'
 import { busiestZone, ENOUGH_BALLS, isIn, sceneSpots, zoneName } from '~/utils/courtZones'
 import type { Side } from '~/utils/stageHighlights'
@@ -53,10 +55,89 @@ const clip = computed(() => {
     : null
 })
 const ready = ref(false)
+const portrait = useTemplateRef<HTMLCanvasElement>('portrait')
+const featured = ref(false)
+const saver = useDataSaver()
+const action = computed(() => {
+  const hit = props.player.highlight
+  return (
+    hit &&
+    props.analytics.action_events?.find(
+      event =>
+        event.roster_entry_id === props.player.id &&
+        event.rally_id === hit.rallyId &&
+        Number(event.anchor_time_us) / 1_000_000 === hit.atSeconds,
+    )
+  )
+})
+const replay = useStageReplay(() =>
+  action.value?.analysis_run_id &&
+  !saver.active.value &&
+  (ready.value || props.mirror || !clip.value)
+    ? action.value.rally_id
+    : null,
+)
+// A track belongs to one run. An explicit assignment on the replay takes precedence over
+// the original association in the match statistics, but may never name a different player.
+const contact = computed(() => {
+  const event = action.value
+  const analysis = replay.value?.analysis
+  if (!event || !analysis || event.analysis_run_id !== analysis.id) return null
+  const index = analysis.contact_events.findIndex(item =>
+    item.ball_event
+      ? event.id === `ball:${event.rally_id}:${item.ball_event.ordinal}`
+      : item.anchor_time_us === event.anchor_time_us,
+  )
+  const source = analysis.contact_events[index]
+  if (!source) return null
+  const hit = replayTouches(replay.value)[index]
+  if (!hit || hit.landing || hit.trackId === null) return null
+  const owner =
+    source.ball_event?.actor?.roster_entry_id ??
+    analysis.tracks.find(item => item.track_id === hit.trackId)?.identity?.roster_entry_id
+  if (owner ? owner !== props.player.id : event.track_id !== hit.trackId) return null
+  return { ...hit, runId: analysis.id, trackId: hit.trackId }
+})
+
+watch(
+  [
+    portrait,
+    () => contact.value?.runId,
+    () => contact.value?.frame,
+    () => contact.value?.trackId,
+    () => props.player.jersey,
+  ],
+  async ([canvas], _, cleanup) => {
+    featured.value = false
+    const hit = contact.value
+    if (!canvas || !hit) return
+    const request = new AbortController()
+    cleanup(() => request.abort())
+    try {
+      const response = await fetch(
+        '/api/v1/analysis-runs/' + encodeURIComponent(hit.runId) + '/motion',
+        {
+          credentials: 'include',
+          signal: request.signal,
+        },
+      )
+      if (!response.ok || request.signal.aborted) return
+      const media = (await response.json()) as MotionMedia
+      if (request.signal.aborted || media.runId !== hit.runId || !media.frames?.[hit.frame]) return
+      const { paintPortrait } = await import('~/lib/twin/portrait')
+      if (request.signal.aborted) return
+      const kit = getComputedStyle(canvas).getPropertyValue('--kit').trim()
+      featured.value = paintPortrait(canvas, media, hit, kit, props.player.jersey)
+    } catch {
+      // Missing pose data or WebGL support leaves the existing video and statistics intact.
+    }
+  },
+  { flush: 'post' },
+)
 </script>
 
 <template>
-  <div class="player" :class="side">
+  <div class="player" :class="[side, { featured, compact: enough }]">
     <div class="player__picture" :class="{ ready: ready || (mirror && picture) }">
       <StagePicture v-if="mirror && picture" :picture="picture" />
       <StageClip
@@ -73,6 +154,15 @@ const ready = ref(false)
       />
     </div>
     <i class="player__shade" />
+    <figure v-show="featured" class="portrait">
+      <div class="portrait__art">
+        <canvas ref="portrait" width="768" height="960" aria-hidden="true" />
+      </div>
+      <figcaption v-if="contact && action">
+        <b>{{ contact.label }} · 3D 重建</b>
+        <span>第 {{ action.set_number }} 局　第 {{ action.rally_ordinal }} 球</span>
+      </figcaption>
+    </figure>
     <div v-if="enough" class="player__court">
       <CourtZones :spots="spots" color="var(--kit)" :marked="top" :dots="false" />
       <p>
@@ -150,6 +240,10 @@ const ready = ref(false)
   bottom: 84px;
   width: 560px;
   perspective: 1500px;
+  transition:
+    width var(--focus),
+    right var(--focus),
+    bottom var(--focus);
   animation: rise var(--board-in) 0.26s both;
 }
 .player__court > .zones {
@@ -159,6 +253,83 @@ const ready = ref(false)
 .player__court p {
   margin-top: 26px;
   text-align: center;
+}
+/* The right column is reserved for the pose. The name and all four statistics stay on the left. */
+.featured .player__shade::after {
+  position: absolute;
+  inset: 0 0 0 47%;
+  content: '';
+  background: linear-gradient(100deg, transparent 10%, #081321dd 58%, #08121f 100%);
+}
+.portrait {
+  position: absolute;
+  top: 74px;
+  right: 110px;
+  width: 636px;
+  height: 910px;
+  margin: 0;
+  isolation: isolate;
+  animation: rise var(--board-in) both;
+}
+.portrait__art {
+  position: absolute;
+  inset: 0 0 74px;
+  background: radial-gradient(
+    ellipse at 50% 52%,
+    color-mix(in srgb, var(--kit) 42%, transparent),
+    transparent 70%
+  );
+}
+.portrait__art::before,
+.portrait__art::after {
+  position: absolute;
+  inset: 11% 23% 9% 29%;
+  z-index: -1;
+  content: '';
+  transform: skewX(-13deg);
+  background: linear-gradient(175deg, color-mix(in srgb, var(--kit) 47%, transparent), transparent);
+  border-top: 4px solid var(--kit);
+}
+.portrait__art::after {
+  inset: 23% 17% 18% 82%;
+  opacity: 0.6;
+}
+.portrait canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(10px 16px 10px #02061188);
+}
+.portrait figcaption {
+  position: absolute;
+  inset: auto 26px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 16px;
+  border-top: 2px solid #ffffff4a;
+  font-size: 28px;
+  font-weight: 550;
+  color: #d5dbe2;
+}
+.portrait b {
+  border-left: 8px solid var(--kit);
+  padding-left: 18px;
+  color: var(--chalk);
+  font-size: 32px;
+}
+.compact .portrait {
+  top: 32px;
+  height: 493px;
+}
+.featured .player__court {
+  right: 242px;
+  bottom: 62px;
+  width: 372px;
+}
+.featured .player__court p {
+  margin: 20px -80px 0;
+  font-size: 28px;
 }
 @keyframes rise {
   from {

@@ -1,3 +1,4 @@
+import { stableCourt } from '~/lib/twin/stableCourt'
 import { COURT_LINE_PATHS } from './volleyballOverlayRenderer'
 import {
   ANALYSIS_BALL_FLAG,
@@ -360,18 +361,20 @@ export function drawFoundCourt(
   frame: number,
   rect: Rect,
   colors: { left: string; right: string },
+  stabilize = false,
 ) {
   const chunk = chunks.find(item => localFrame(item, frame) !== null)
   if (!chunk) return
   const local = localFrame(chunk, frame)!
+  const fitted = stabilize ? stableCourt(chunk, local) : null
   const start = chunk.courtKeypointFrameOffsets[local] ?? 0
   const end = chunk.courtKeypointFrameOffsets[local + 1] ?? start
   const points = new Map<number, { x: number; y: number }>()
   for (let index = start; index < end; index += 1) {
-    const position = chunk.courtKeypointPositions[index]
     const id = chunk.courtKeypointIds[index]
-    if (!position || id === undefined || (chunk.courtKeypointConfidences[index] ?? 0) < SURE)
-      continue
+    if (id === undefined || (chunk.courtKeypointConfidences[index] ?? 0) < SURE) continue
+    const position = fitted ? fitted.get(id) : chunk.courtKeypointPositions[index]
+    if (!position) continue
     points.set(id, {
       x: rect.x + (position.x / MOST) * rect.width,
       y: rect.y + (position.y / MOST) * rect.height,

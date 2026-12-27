@@ -1,5 +1,4 @@
 import { spotlight } from '../lib/twin/graphics'
-import type { paintMesh } from '../lib/twin/renderer'
 /** World metres. +x runs along the 18 m side, +y towards the sideline camera, +z up. */
 export interface MotionFigureInput {
   joints: number[][]
@@ -12,10 +11,9 @@ export interface MotionFigureInput {
   projection: boolean
   zoom: number
   color: string
+  leftColor?: string
+  rightColor?: string
   jersey?: string | null
-  impact?: number
-  word?: string
-  render?: typeof paintMesh
 }
 
 type Point = [number, number, number]
@@ -156,7 +154,7 @@ function jersey(ctx: Context, p: Point[], scale: number, color: string) {
   ctx.restore()
 }
 
-function volleyball(ctx: Context, p: Point, r: number) {
+export function volleyball(ctx: Context, p: Point, r: number) {
   const [x, y] = p
   ctx.save()
   oval(ctx, p, r, r, '#ffdc38')
@@ -325,7 +323,7 @@ export function drawMotionFigure(
   }
   ctx.save()
   ctx.lineCap = 'round'
-  spotlight(ctx, width, height, input.impact, input.word)
+  spotlight(ctx, width, height)
   floor(ctx, width, height, project, scale)
   const p = joints.map(project)
   const foot = project(input.ground)
@@ -353,9 +351,7 @@ export function drawMotionFigure(
     }
     previous = current
   }
-  if (input.render?.(ctx, width, height, scale, baseline, pitch, input)) {
-    if (ball) volleyball(ctx, ball, 0.105 * scale)
-  } else athlete(ctx, p, scale, input, ball)
+  athlete(ctx, p, scale, input, ball)
   if (input.skeleton) skeleton(ctx, p, scale)
   ctx.restore()
 }

@@ -70,14 +70,16 @@ describe('choosing a rally highlight', () => {
       damaged[120] = frame(person)
       expect(pickRallyHighlight([hit(120)], damaged)).toBeNull()
     }
-    expect(pickRallyHighlight([hit(80, 'serve'), hit(298)], frames)).toMatchObject(hit(80, 'serve'))
+    expect(pickRallyHighlight([hit(80, 'serve'), hit(298, 'set')], frames)).toMatchObject(
+      hit(80, 'serve'),
+    )
     expect(pickRallyHighlight([hit(0, 'set'), { ...hit(0), trackId: null }], frames)).toBeNull()
   })
-  it('trims the replay at holes and skips shots without enough continuous motion', () => {
+  it('only requires a continuous figure during the approach', () => {
     const damaged = frames.slice()
     damaged[136] = frame({ ...player, xyz: null })
     const selected = pickRallyHighlight([hit(120)], damaged)
-    expect(selected?.bounds.end).toBeCloseTo(2 + 14 / 60)
+    expect(selected?.bounds.end).toBeCloseTo(3.1)
     expect(highlightWindow(2, 5, selected?.bounds).end).toBe(selected?.bounds.end)
     damaged[111] = frame({ ...player, ground: null })
     expect(pickRallyHighlight([hit(120)], damaged)).toBeNull()
@@ -87,7 +89,37 @@ describe('choosing a rally highlight', () => {
     const times = frames.map((_, index) => String(index * 33333 + 12000))
     const selected = pickRallyHighlight([{ ...hit(120), seconds: 3.9 }], frames, 30, times)
     expect(selected?.seconds).toBeCloseTo(4.01196, 5)
-    expect(selected?.bounds.start).toBeCloseTo(2.912, 3)
+    expect(selected?.bounds.start).toBeCloseTo(2.662, 3)
+  })
+  it('prefers an attack received on the next contact and never follows through it to the floor', () => {
+    const selected = pickRallyHighlight([hit(80), hit(110, 'receive'), hit(180)], frames)
+    expect(selected).toMatchObject({ hitFrame: 80, flightEndFrame: 110, landed: false })
+    expect(selected?.bounds.end).toBeCloseTo(110 / 60 + 0.1)
+    const reel = pickRallyHighlight(
+      [hit(80), hit(110, 'receive'), hit(180)],
+      frames,
+      60,
+      undefined,
+      h => h.frame === 80,
+    )
+    expect(reel?.flightEndFrame).toBe(110)
+  })
+  it('shows an observed descent and at least half a second of film after landing', () => {
+    const flight = frames.slice()
+    for (let i = 120; i <= 150; i++) flight[i] = { ...frame(), ball: [9, 4, 3.2 - (i - 120) / 10] }
+    const selected = pickRallyHighlight([hit(120)], flight)
+    expect(selected).toMatchObject({ hitFrame: 120, flightEndFrame: 150, landed: true })
+    expect(selected?.bounds.end).toBeGreaterThanOrEqual(3)
+    // A genuine touch before the low observation ends this flight instead.
+    expect(pickRallyHighlight([hit(120), hit(141, 'block')], flight)).toMatchObject({
+      hitFrame: 120,
+      flightEndFrame: 141,
+      landed: false,
+    })
+    flight.fill(frame(), 125, 140)
+    const missing = pickRallyHighlight([hit(120)], flight)
+    expect(missing?.landed).toBeUndefined()
+    expect(missing?.flightEndFrame).toBeUndefined()
   })
   it('clips both ends to the rally', () => {
     expect(highlightWindow(0, 7)).toEqual({ start: 0, end: 1.1 })
@@ -168,13 +200,13 @@ describe('highlight transport', () => {
     reel.onEnded()
     await nextTick()
     expect(media.playbackRate).toBe(0.4)
-    expect(media.currentTime).toBeCloseTo(0.9)
+    expect(media.currentTime).toBeCloseTo(0.65)
     expect(finish).not.toHaveBeenCalled()
     await advance(2)
     reel.onPause()
     expect(playing.value).toBe(true)
     expect(reel.highlight.value?.progress).toBeCloseTo(0.5)
-    vi.advanceTimersByTime(450)
+    vi.advanceTimersByTime(750)
     const frozen = reel.highlight.value?.impact
     expect(frozen).toBeCloseTo(0.5, 1)
     expect(reel.toggleImpact()).toBe(true)
@@ -182,7 +214,7 @@ describe('highlight transport', () => {
     expect(reel.highlight.value?.impact).toBe(frozen)
     expect(playing.value).toBe(false)
     reel.toggleImpact()
-    vi.advanceTimersByTime(500)
+    vi.advanceTimersByTime(800)
     expect(reel.highlight.value?.impact).toBeUndefined()
     expect(media.paused).toBe(false)
     await advance(3.11)

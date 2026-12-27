@@ -57,11 +57,12 @@ watch(playing, value => emit('playing', value))
 
 /* The AI layers, the same as in the full replay */
 const { layers, set: setLayer } = useReplayLayers()
+const highlightActive = ref(false)
 const analysisId = computed(() => replay.value?.analysis?.id ?? null)
 const frames = useAnalysisFrameChunks(
   analysisId,
   clock.frame,
-  computed(() => Boolean(analysisId.value) && layers.value.on),
+  computed(() => Boolean(analysisId.value) && (layers.value.on || highlightActive.value)),
 )
 const touches = computed(() => replayTouches(replay.value))
 const sides = computed(() => trackSides(replay.value))
@@ -146,6 +147,12 @@ const reel = useRallyHighlight({
   },
 })
 const { highlight, available } = reel
+watch(
+  () => !!highlight.value,
+  active => {
+    highlightActive.value = active
+  },
+)
 const motionVisible = computed(
   () => !!highlight.value || (layers.value.on && motionEnabled(motion.value)),
 )
@@ -337,6 +344,7 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
           :hits="touches"
           :video="video"
           :show-ball="layers.ball"
+          :chunk="frames.currentChunk.value"
           :kits="colors"
           :focus="focus ? named.keys().next().value : null"
         />
@@ -344,7 +352,7 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
       <div v-if="sideNames && shown && wholeCourt" class="player__sides" :style="place">
         <SideNames :left="sideNames.left" :right="sideNames.right" />
       </div>
-      <div v-if="$slots.corner" class="player__corner"><slot name="corner" /></div>
+      <div v-if="$slots.corner && !highlight" class="player__corner"><slot name="corner" /></div>
       <p v-if="failed && !shown" class="player__word" role="status">影片暫時讀不到，會自動再試</p>
       <p v-else-if="waiting || !shown" class="player__word late" role="status">影片載入中</p>
       <button

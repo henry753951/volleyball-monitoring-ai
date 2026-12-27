@@ -5,8 +5,9 @@ import {
   IMPACT_MS,
   highlightWindow,
   pickRallyHighlight,
+  type RallyHighlight,
 } from '~/utils/rallyHighlight'
-import { closeUpAt } from '~/utils/stageCloseUp'
+import { closeUpAt, highlightAt } from '~/utils/stageCloseUp'
 import type { MotionFrame } from '~/utils/motionLayers'
 import type { ReplayClock } from '~/utils/replayClock'
 import type { ReplayTouch } from '~/utils/replayTouches'
@@ -29,7 +30,7 @@ interface Session {
   element: HTMLVideoElement
   start: number
   end: number
-  hit: ReplayTouch & { trackId: number }
+  hit: RallyHighlight
   held: boolean
   /** A manual preview returns to where the viewer was. Only automatic ones advance a playlist. */
   previous: { seconds: number; playing: boolean; ended: boolean } | null
@@ -51,14 +52,8 @@ export function useRallyHighlight(player: HighlightPlayer) {
     const session = active.value
     if (!session) return null
     const { start, end, hit } = session
-    return {
-      trackId: hit.trackId,
-      progress:
-        impact.value !== undefined
-          ? 0.5
-          : (closeUpAt(hit, clock.seconds.value, start, end)?.progress ?? 0),
-      impact: impact.value,
-    }
+    if (impact.value !== undefined) return highlightAt(hit, 0.5, impact.value)
+    return closeUpAt(hit, clock.seconds.value, start, end) ?? highlightAt(hit, 0)
   })
 
   function ready(value: MotionFrame[]) {
@@ -171,7 +166,7 @@ export function useRallyHighlight(player: HighlightPlayer) {
       // A dropped frame or timeupdate fallback may have passed contact. Seek back to the hit.
       if (frame !== session.hit.frame) {
         // Seek inside the frame, avoiding a browser rounding a timestamp to its predecessor.
-        session.element.currentTime = session.hit.seconds + 0.25 / player.fps.value
+        session.element.currentTime = session.hit.freezeAt
       }
       animate()
     } else if (seconds >= session.end) skip()
@@ -197,6 +192,7 @@ export function useRallyHighlight(player: HighlightPlayer) {
     skip,
     cancel,
     toggleImpact,
+    motionFrames: frames,
     available: computed(() => !!hit.value),
     replayHighlight: () => start(false),
   }

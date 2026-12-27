@@ -107,26 +107,17 @@ watch([runId, motionActive, () => props.wanted], () => {
 const candidate = computed(() => {
   if (!auto.value || !props.wanted || !data.manifest.value || !frames.value.length) return null
   const { reelHit, reelTrack } = props
-  const touches =
-    reelHit === undefined
-      ? motionHits.value
-      : motionHits.value.filter(
-          touch =>
-            Math.abs(touch.seconds - reelHit) < 0.08 &&
-            (reelTrack == null || touch.trackId === reelTrack),
-        )
   const fps = data.manifest.value.video.fps
-  const selected = pickRallyHighlight(
-    touches,
+  return pickRallyHighlight(
+    motionHits.value,
     frames.value,
     fps.num / fps.den,
     data.manifest.value.frame_timing?.clip_time_us,
+    touch =>
+      reelHit === undefined ||
+      (Math.abs(touch.seconds - reelHit) < 0.08 &&
+        (reelTrack == null || touch.trackId === reelTrack)),
   )
-  if (!selected) return null
-  const next = data.manifest.value.frame_timing?.clip_time_us?.[selected.frame + 1]
-  const span = next ? Number(next) / 1e6 - selected.seconds : 0
-  const step = span > 0 ? span : fps.den / fps.num
-  return { ...selected, freezeAt: selected.seconds + step * 0.25 }
 })
 watch(candidate, value => emit('candidate', value))
 /** The block before stays, so the trail does not break where a new one begins. */
@@ -318,6 +309,11 @@ function draw() {
   if (frame < 0 || !size || !video) return clear(context)
   block.value = Math.floor(frame / size) * size
   clear(context)
+  if (props.highlight) {
+    called = count.value
+    call.value = speed.value = null
+    return
+  }
   drawn = true
   const { width, height } = pixels.value
   context.setTransform(width / STAGE_WIDTH, 0, 0, height / STAGE_HEIGHT, 0, 0)
@@ -332,6 +328,7 @@ function draw() {
       leftIsAway.value
         ? { left: props.colors.away, right: props.colors.home }
         : { left: props.colors.home, right: props.colors.away },
+      true,
     )
   if (showSpotlight.value) {
     const chunk = chunks.find(
@@ -440,6 +437,7 @@ watch(() => props.video, follow, { immediate: true, flush: 'post' })
 watch(
   [
     motionActive,
+    () => !!props.highlight,
     data.manifest,
     showBoxes,
     showTrail,
@@ -472,6 +470,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
   <canvas
     ref="canvas"
     class="overlay"
+    :data-stage-highlight="!!highlight || undefined"
     :class="{ off: !layers.on, animated }"
     :width="pixels.width"
     :height="pixels.height"
@@ -492,6 +491,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     "
     :focus="only?.trackId"
     :show-ball="layers.ball"
+    :chunk="data.currentChunk.value"
     :highlight="auto ? (highlight ?? null) : null"
     @ready="frames = $event"
   />
@@ -521,6 +521,13 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         :class="layers.courtSize" /></StagePlace
   ></Transition>
 </template>
+
+<style>
+/* The programme's score, side names and player caption sit above the active curtain. */
+.stage:has(canvas[data-stage-highlight]) > .above {
+  visibility: hidden;
+}
+</style>
 
 <style scoped>
 .overlay {

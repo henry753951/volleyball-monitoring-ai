@@ -16,11 +16,14 @@ import {
   type OrbitName,
 } from '~/lib/ballCamera'
 import { courtSpot, HALF_LENGTH, HALF_WIDTH } from '~/lib/courtCamera'
-import { drawBallCourt, stretches } from '~/utils/ballCourtDrawing'
+import { drawBallCourt, drawCourtFigure, stretches } from '~/utils/ballCourtDrawing'
 import { courtFloorPoint, courtFloorViewBox } from '~/utils/courtFloor'
 import { ballSpot, flownUntil, lineStrength, type BallRoute } from '~/utils/stageBallRoute'
 import { hitVar } from '~/utils/hitColors'
-import { courtPlayersAt, drawPlate, touchNow } from '~/utils/replayOverlay'
+import { courtTracks } from '~/lib/twin/tracks'
+import type { MotionFrame } from '~/utils/motionLayers'
+import { shallowRef } from 'vue'
+import { drawPlate, touchNow } from '~/utils/replayOverlay'
 import {
   curvePath,
   pointOnCurve,
@@ -43,6 +46,7 @@ const props = withDefaults(
     clock: ReplayClock
     paths: ReplayPath[]
     touches: ReplayTouch[]
+    motionFrames?: MotionFrame[]
     chunk?: AnalysisFrameChunk | null
     sides?: ReadonlyMap<number, CourtSide>
     named?: ReadonlyMap<number, ReplayPerson>
@@ -200,6 +204,20 @@ function step(by: -1 | 1) {
 /* Players, ball and plates move with every picture: a canvas costs no layout. */
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const size = ref({ width: 0, height: 0 })
+const studio = shallowRef<typeof import('~/lib/twin/renderer').courtView>()
+watch(
+  inSpace,
+  value => {
+    if (value && !studio.value && import.meta.client)
+      void import('~/lib/twin/renderer')
+        .then(module => {
+          studio.value = module.courtView
+          draw()
+        })
+        .catch(() => {})
+  },
+  { immediate: true },
+)
 const view = courtFloorViewBox('upright')
 
 function draw() {
@@ -210,23 +228,41 @@ function draw() {
   const ratio = Math.min(2, window.devicePixelRatio || 1)
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, width, height)
+  const tracks = courtTracks(props.chunk, props.clock.frame.value, props.sides)
   if (inSpace.value && props.route) {
     const fitted = fitDistance(ORBITS[nameOf(chosen.value)], width, height)
     const hitter = touchNow(props.touches, props.clock.frame.value, props.fps)?.trackId
+    const camera = orbitCamera(orbit, width, height, fitted)
+    const players = tracks
+      .filter(player => props.showOthers || player.trackId === hitter)
+      .map(player => ({
+        ...courtSpot(player),
+        trackId: player.trackId,
+        jersey: props.named.get(player.trackId)?.jersey,
+        color: props.colors[player.side],
+        active: player.trackId === hitter,
+      }))
+    const rendered =
+      studio.value?.(
+        context,
+        width,
+        height,
+        camera,
+        players,
+        props.motionFrames ?? [],
+        props.clock.frame.value,
+        props.touches,
+      ) ?? false
     drawBallCourt(context, {
       route: props.route,
       at: props.clock.seconds.value,
-      camera: orbitCamera(orbit, width, height, fitted),
+      camera,
+      rendered,
       names: { left: props.leftTeam, right: props.rightTeam },
       left: props.colors.left,
       right: props.colors.right,
-      players: courtPlayersAt(props.chunk, props.clock.frame.value, props.sides)
-        .filter(player => props.showOthers || player.trackId === hitter)
-        .map(player => ({
-          ...courtSpot(player),
-          color: props.colors[player.side],
-          active: player.trackId === hitter,
-        })),
+      players: rendered ? [] : players,
+      showNumbers: props.showNames,
       size: Math.min(1.7, Math.max(0.9, Math.min(width, height) / 330)),
     })
     return
@@ -243,33 +279,26 @@ function draw() {
   const now = touchNow(props.touches, frame, props.fps)
   const hitter = now?.trackId ?? route?.touch?.trackId ?? null
 
-  context.textAlign = 'center'
-  context.textBaseline = 'middle'
-  for (const player of courtPlayersAt(props.chunk, frame, props.sides)) {
+  const markerSize = Math.min(1.35, Math.max(0.8, scale * 4))
+  const figures = tracks.toSorted(
+    (a, b) => Number(a.trackId === hitter) - Number(b.trackId === hitter),
+  )
+  for (const player of figures) {
     const plays = player.trackId === hitter
     if (!props.showOthers && !plays) continue
-    const { x, y } = at(courtFloorPoint(player, 'upright'))
+    const place = at(courtFloorPoint(player, 'upright'))
     const person = props.named.get(player.trackId) ?? (plays ? (now?.person ?? null) : null)
-    const number = props.showNames ? person?.jersey : null
-    context.globalAlpha = plays ? 1 : 0.62
-    context.beginPath()
-    context.arc(x, y, number ? 10 : 5.5, 0, Math.PI * 2)
-    context.fillStyle = props.colors[player.side]
-    context.fill()
-    if (plays) {
-      context.lineWidth = 2
-      context.strokeStyle = '#ffffff'
-      context.stroke()
-    }
-    if (number) {
-      context.globalAlpha = 1
-      context.fillStyle = '#0b0d10'
-      context.font = "700 12px 'Archivo Variable', system-ui, sans-serif"
-      context.fillText(number, x, y + 0.5)
-    }
+    drawCourtFigure(
+      context,
+      place,
+      {
+        color: props.colors[player.side],
+        active: plays,
+        jersey: props.showNames ? person?.jersey : null,
+      },
+      markerSize,
+    )
   }
-  context.globalAlpha = 1
-  context.textAlign = 'left'
   if (measured.value && props.route) {
     drawFromAbove(context, props.route, spot =>
       at(
@@ -406,6 +435,7 @@ watch(
   () => [
     routes.value,
     props.chunk,
+    props.motionFrames,
     props.sides,
     props.named,
     props.colors,

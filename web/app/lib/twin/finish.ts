@@ -34,14 +34,23 @@ export function matte(print: T.Texture | null, ink: T.Color, tone: Tones) {
         vec3 toEye=normalize(vViewPosition);
         vec3 daylight=normalize(mat3(viewMatrix)*vec3(.45,1.,-.22));
         vec3 aside=normalize(mat3(viewMatrix)*vec3(-.86,.12,.50));
-        float band=.66+.36*smoothstep(-.6,.85,dot(daylight,normal))+
-            .10*smoothstep(-.8,.8,dot(aside,normal));
-        vec3 shade=mix(vec3(.80,.86,1.),vec3(1.03,1.,.96),smoothstep(.62,.98,band));
-        float edge=1.-abs(dot(normal,toEye));
+        float band=.56+.44*smoothstep(-.6,.85,dot(daylight,normal))+
+            .14*smoothstep(-.8,.8,dot(aside,normal));
+        vec3 shade=mix(vec3(.77,.86,1.),vec3(1.04,1.,.95),smoothstep(.55,1.,band));
+        float edge=clamp(1.-abs(dot(normal,toEye)),0.,1.);
         vec3 paint=diffuseColor.rgb;
-        outgoingLight=paint*band*shade;
-        outgoingLight+=(.02+paint*.10)*edge*edge*smoothstep(.0,.6,normal.y);
+        // Use the court's up direction, even as the camera orbits or pitches down.
+        float up=dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.));
+        vec3 bounce=vec3(.095,.052,.027)*smoothstep(-.1,.92,-up);
+        float rim=edge*edge*edge*smoothstep(-.45,.82,dot(aside,normal));
+        outgoingLight=paint*(band*shade+bounce);
+        outgoingLight+=(.012+paint*.075)*edge*edge*smoothstep(.0,.6,up);
+        outgoingLight+=(vec3(.025,.052,.075)+paint*.09)*rim;
         outgoingLight*=courtLamp;
+        // Compress only the brightest values, preserving hue and white fabric folds.
+        float peak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
+        float above=max(peak-.80,0.);
+        outgoingLight*=1.-(above-above/(1.+3.4*above))/max(peak,.80);
         if(courtQuiet>0.){
           vec3 figure=vec3(.012,.05,.085)+courtGlow*vec3(.10,.46,.58)*edge*edge*edge;
           outgoingLight=mix(outgoingLight,figure,courtQuiet);
