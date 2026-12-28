@@ -24,6 +24,7 @@ import {
   type MotionFrame,
   type MotionMedia,
 } from '~/utils/motionLayers'
+import { HALF_LENGTH, HALF_WIDTH } from '~/lib/courtCamera'
 import { drawBallCourt } from '~/utils/ballCourtDrawing'
 import type { SpeedReading } from '~/utils/hitSpeed'
 import type { BallRoute } from '~/utils/stageBallRoute'
@@ -31,6 +32,8 @@ import type { BallRoute } from '~/utils/stageBallRoute'
 /** How long a measured stretch can be seen, and how strong lines are on a picture 1920 wide. */
 const SPEED_ARC_S = 1.4
 const LINE_SIZE = 1.7
+const LINES_STAY_S = 1.3
+const HAND_REACH_M = 3
 const props = defineProps<{
   scope: MotionScope
   runId: string | null
@@ -217,6 +220,24 @@ const sampleShot = (shot: StageCloseUp, time: number, frameTime: number): Edit =
   at: props.video ? time : shot.at,
   frameTime,
 })
+/**
+ * At a touch the ball is put into the hands of the figure, so its line has to go there as well. The
+ * same way as on every court, with the places that the figures give it.
+ */
+const drawnRoute = computed<BallRoute | null>(() => {
+  const { route, fps = 60 } = props
+  const frames = media.value?.frames
+  if (route?.kind !== 'space' || !route.track || !frames) return null
+  const inHand = <T extends { at: number; x: number; y: number; z: number }>(spot: T): T => {
+    const ball = frames[Math.round(spot.at * fps)]?.ball
+    if (!ball) return spot
+    const [x, y, z] = [ball[0]! - HALF_LENGTH, HALF_WIDTH - ball[1]!, Math.max(0, ball[2]!)]
+    return Math.hypot(x - spot.x, y - spot.y, z - spot.z) < HAND_REACH_M
+      ? { ...spot, x, y, z }
+      : spot
+  }
+  return { ...route, track: route.track.map(inHand), stops: route.stops.map(inHand) }
+})
 /** The virtual court with the way of the ball in it. */
 function drawWide(
   ...[context, width, height, media_, index, at, hits, kits, ...rest]: Parameters<
@@ -225,9 +246,11 @@ function drawWide(
 ) {
   const view = wideRenderer.value?.(context, width, height, media_, index, at, hits, kits, ...rest)
   if (!view) return false
-  const { route } = props
-  if (route?.kind !== 'space' || props.showBall === false) return true
+  const route = drawnRoute.value
+  if (!route || props.showBall === false) return true
   const seconds = at / (props.fps ?? 60)
+  // Then the picture belongs to the player who made the point.
+  if (route.landing && seconds > route.landing.at + LINES_STAY_S) return true
   const hit = props.hits.findLast(item => item.frame <= at)
   const samples = hit && at - hit.frame < SPEED_ARC_S * (props.fps ?? 60) ? hit.samples : undefined
   context.save()
