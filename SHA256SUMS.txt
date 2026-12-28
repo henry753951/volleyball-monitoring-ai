@@ -1172,8 +1172,8 @@ a2b2067721b2e4a6902f674b3ebfca1bb78ee7b9624f8ebd00093b5e473fc1bc  ./web/app/util
 be07e54784b6c455e56270ed8ee937077b056202a65beb775cdf03c66c76c641  ./web/app/utils/rosterText.ts
 d58a86c7d9f95a017d311b49b0244cbf840e2579175bd20efd91db8ed6c63ada  ./web/app/utils/runList.test.ts
 d4eeea5211dfb436f2a5ab33b549a25dd17c3ff332dd71a71dfb55a45e775758  ./web/app/utils/runList.ts
-2b2e26d37282cdc0e51eadc7d52903d57649a0ecd7b31e1d2c3b5396a9ddf9ac  ./web/app/utils/scenarios.test.ts
-f1b571a3cf69c43fefc679eaa3ec5f6273c830f5390ba0b7f718f3b811749bd5  ./web/app/utils/scenarios.ts
+5f33c7b47b0cb692d21d20699f0a34631e615060f10ee9ff7bcb7a43a2c83301  ./web/app/utils/scenarios.test.ts
+fb723f14749ead6f3483afa99d903a3c8779d1b21e0a35c2bab04349672cf857  ./web/app/utils/scenarios.ts
 d38b2c98e5baefb3a5eb492c8d7b8d787cd1134e69121b783041ae8b19fda058  ./web/app/utils/scoreProgress.ts
 803a684c17058e65bd5c5197061dba45e897115dbe4848b221624ba269fafec5  ./web/app/utils/scoutDisplay.ts
 271fdacffeefd201bdd6c6fa8637f1db8c03fdba1ff659cc1810f4014145a2d8  ./web/app/utils/scoutReport.test.ts
