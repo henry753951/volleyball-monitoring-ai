@@ -41,7 +41,6 @@ defineProps<{
   align-items: stretch;
   width: max-content;
   height: 78px;
-  background: #0b0d10;
   color: #fff;
   font-variant-numeric: tabular-nums;
 }
@@ -65,6 +64,7 @@ defineProps<{
 }
 .plate .fit {
   display: grid;
+  background: #0b0d10;
   padding: 0 28px 0 24px;
 }
 .plate strong {

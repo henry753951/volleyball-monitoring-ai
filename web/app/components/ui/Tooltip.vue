@@ -15,7 +15,8 @@ withDefaults(
 </script>
 
 <template>
-  <TooltipProvider :delay-duration="delay">
+  <!-- It only says something: the pointer goes through it to what lies below. -->
+  <TooltipProvider :delay-duration="delay" disable-hoverable-content>
     <TooltipRoot>
       <TooltipTrigger as-child><slot /></TooltipTrigger>
       <TooltipPortal
@@ -28,8 +29,12 @@ withDefaults(
 </template>
 
 <style>
+[data-reka-popper-content-wrapper]:has(> .ui-tooltip) {
+  pointer-events: none;
+}
 .ui-tooltip {
   z-index: var(--z-tooltip);
+  pointer-events: none;
   max-width: 248px;
   padding: 8px 12px;
   border-radius: 10px;
