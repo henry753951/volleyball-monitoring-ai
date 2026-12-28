@@ -37,7 +37,10 @@ describe('readBallPath', () => {
     expect(path.landing).toMatchObject({ along: 9, across: 4.5, seen: true })
     expect(path.landing!.at).toBeCloseTo(11 / 60)
     expect(path.points.map(point => point[1])).toContain(11)
-    expect(read({ calculated: [[10, 12]] }).landing!.seen).toBe(false)
+    const hidden = { calculated: [[10, 12]] }
+    expect(read(hidden).landing!.seen).toBe(false)
+    const bounced = { ...lands, seen: true, calculated: true }
+    expect(readBallPath(domain(frames, hidden, 'height_m', bounced), 60)!.landing!.seen).toBe(true)
   })
   it('knows when there is none', () => {
     expect(readBallPath({}, 60)).toBeNull()

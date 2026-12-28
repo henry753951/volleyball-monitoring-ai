@@ -71,7 +71,8 @@ function readLanding(
     at,
     along: x * COURT_M,
     across: y * WIDTH_M,
-    seen: lands.calculated !== true && !calculated(Math.round(at * fps)),
+    // Seen to jump up from there, although just the picture of the bounce itself may be missing.
+    seen: lands.seen === true || (lands.calculated !== true && !calculated(Math.round(at * fps))),
   }
 }
 
