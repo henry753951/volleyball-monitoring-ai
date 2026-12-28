@@ -99,63 +99,75 @@ const after = computed({
       </button>
     </header>
 
-    <template v-if="!advanced && !folded">
-      <LookCards :state="state" :shortcuts="SCENARIO_KEYS" />
-      <div class="quick">
-        <LookToggle
-          v-for="item in quick"
-          :key="item.key"
-          :label="item.label"
-          :on="item.on && !off"
-          :lit="lit(item.key)"
-          :disabled="off"
-          :aria-keyshortcuts="item.shortcut"
-          @click="state.edit(toggleLook(look, item.key, 'stage'))"
-        />
-      </div>
-      <div class="replay" :class="{ lit: lit('replay') }" :inert="off">
-        <span
-          >得分重播<small v-if="note">{{ note }}</small></span
-        >
-        <UiTabs v-model="replay" as="filter" :options="replayChoices" aria-label="得分重播" />
-      </div>
-    </template>
-
-    <LookDetails v-else-if="advanced" :state="state" :without="compact ? [] : quickKeys">
-      <section class="screen" aria-label="大螢幕">
-        <h3>大螢幕</h3>
-        <LookToggle
-          v-if="live"
-          label="新的一球自動回放"
-          :on="link.cue.value.autoReplay"
-          @click="setAutoReplay(!link.cue.value.autoReplay)"
-        />
-        <div class="row">
-          <span>角落比分</span
-          ><UiTabs v-model="corner" as="filter" :options="CORNERS" aria-label="角落比分" />
+    <Transition
+      :name="advanced ? 'deeper' : 'back'"
+      :duration="{ enter: 440, leave: 90 }"
+      mode="out-in"
+    >
+      <div v-if="!advanced && !folded" key="scenarios" class="body">
+        <LookCards :state="state" :shortcuts="SCENARIO_KEYS" />
+        <div class="quick">
+          <LookToggle
+            v-for="item in quick"
+            :key="item.key"
+            :label="item.label"
+            :on="item.on && !off"
+            :lit="lit(item.key)"
+            :disabled="off"
+            :aria-keyshortcuts="item.shortcut"
+            @click="state.edit(toggleLook(look, item.key, 'stage'))"
+          />
         </div>
-        <template v-if="compact && (transport?.kind === 'rally' || transport?.kind === 'reel')">
-          <div class="row">
-            <span>播完後</span
-            ><UiTabs
-              v-model="after"
-              as="filter"
-              :options="afterChoices(kind, live)"
-              aria-label="播完後"
-            />
-          </div>
-          <UiButton
-            v-if="transport.parts > 1"
-            variant="secondary"
-            @click="control({ action: 'restart' })"
-            >從頭播</UiButton
+        <div class="replay" :class="{ lit: lit('replay') }" :inert="off">
+          <span
+            >得分重播<small v-if="note">{{ note }}</small></span
           >
-        </template>
-      </section>
-      <UiButton class="save" variant="secondary" size="sm" @click="state.saveOwn()"
-        >存成{{ OWN }}</UiButton
+          <UiTabs v-model="replay" as="filter" :options="replayChoices" aria-label="得分重播" />
+        </div>
+      </div>
+
+      <LookDetails
+        v-else-if="advanced"
+        key="details"
+        class="body"
+        :state="state"
+        :without="compact ? [] : quickKeys"
       >
-    </LookDetails>
+        <section class="screen" aria-label="大螢幕">
+          <h3>大螢幕</h3>
+          <LookToggle
+            v-if="live"
+            label="新的一球自動回放"
+            :on="link.cue.value.autoReplay"
+            @click="setAutoReplay(!link.cue.value.autoReplay)"
+          />
+          <div class="row">
+            <span>角落比分</span
+            ><UiTabs v-model="corner" as="filter" :options="CORNERS" aria-label="角落比分" />
+          </div>
+          <template v-if="compact && (transport?.kind === 'rally' || transport?.kind === 'reel')">
+            <div class="row">
+              <span>播完後</span
+              ><UiTabs
+                v-model="after"
+                as="filter"
+                :options="afterChoices(kind, live)"
+                aria-label="播完後"
+              />
+            </div>
+            <UiButton
+              v-if="transport.parts > 1"
+              variant="secondary"
+              @click="control({ action: 'restart' })"
+              >從頭播</UiButton
+            >
+          </template>
+        </section>
+        <UiButton class="save" variant="secondary" size="sm" @click="state.saveOwn()"
+          >存成{{ OWN }}</UiButton
+        >
+      </LookDetails>
+    </Transition>
   </section>
 </template>
 
@@ -221,8 +233,9 @@ button.title:not(.warn):hover {
   color: var(--text);
 }
 .apply {
-  background: var(--onair);
-  color: #fff;
+  background: color-mix(in srgb, var(--onair) 26%, transparent);
+  box-shadow: inset 0 0 0 1px var(--onair);
+  color: var(--text);
   font-weight: var(--weight-strong);
 }
 :is(.more, .apply, .title):focus-visible {
@@ -238,6 +251,12 @@ button.title:not(.warn):hover {
 .quick {
   display: flex;
   justify-content: space-between;
+}
+@media (max-width: 1100px) {
+  .quick > * {
+    gap: 5px;
+    padding-inline: 4px;
+  }
 }
 .replay {
   min-height: 36px;
@@ -270,6 +289,11 @@ button.title:not(.warn):hover {
   padding: 0 10px;
   font-size: var(--text-sm);
 }
+@media (max-width: 1100px) {
+  .replay :deep(.ui-tabs__trigger) {
+    padding: 0 8px;
+  }
+}
 [inert] {
   opacity: 0.4;
 }
@@ -283,6 +307,53 @@ button.title:not(.warn):hover {
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+.body {
+  min-width: 0;
+  display: grid;
+  gap: var(--s2);
+}
+/* Into the details and back: the old content leaves quickly, the new rows follow each other. */
+.deeper-leave-active,
+.back-leave-active {
+  transition:
+    opacity 90ms var(--ease-in),
+    transform 90ms var(--ease-in);
+}
+.deeper-leave-to {
+  opacity: 0;
+  transform: translateX(-14px);
+}
+.back-leave-to {
+  opacity: 0;
+  transform: translateX(14px);
+}
+:is(.deeper-enter-active, .back-enter-active) > :deep(*) {
+  --from: 18px;
+  animation: row-in var(--t-slow) var(--ease-out) backwards;
+}
+.back-enter-active > :deep(*) {
+  --from: -18px;
+}
+:is(.deeper-enter-active, .back-enter-active) > :deep(:nth-child(2)) {
+  animation-delay: 35ms;
+}
+:is(.deeper-enter-active, .back-enter-active) > :deep(:nth-child(3)) {
+  animation-delay: 70ms;
+}
+:is(.deeper-enter-active, .back-enter-active) > :deep(:nth-child(n + 4)) {
+  animation-delay: 105ms;
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--from));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.deeper-enter-active, .back-enter-active) > :deep(*) {
+    animation: none;
+  }
 }
 .compact header {
   height: 48px;

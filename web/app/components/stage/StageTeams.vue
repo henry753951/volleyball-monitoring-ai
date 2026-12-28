@@ -6,7 +6,6 @@ import type { StageScore } from '~/utils/stagePresentation'
 const props = defineProps<{
   score: StageScore
   shown: boolean
-  sourceInset?: number
   /** What the score belongs to. Only a point won while this stays the same is told. */
   about: string | null
   /** The picture says already who scored; here only the number changes and lights up. */
@@ -43,7 +42,7 @@ useStageSize(root, () => {
   })
 })
 watch(
-  () => [props.shown, props.corner, props.sourceInset] as const,
+  () => [props.shown, props.corner] as const,
   async ([shown]) => {
     if (!shown) return block('score', null)
     await nextTick()
@@ -140,13 +139,7 @@ onBeforeUnmount(settle)
 
 <template>
   <Transition name="bug">
-    <div
-      v-if="shown"
-      ref="root"
-      class="bug"
-      :class="corner"
-      :style="sourceInset && corner !== 'right' ? { top: sourceInset + 'px' } : undefined"
-    >
+    <div v-if="shown" ref="root" class="bug" :class="corner">
       <div v-if="flying" class="fly" :class="flying.side">
         <p class="fly__who">
           <b>{{ score[flying.side].team.name }}</b

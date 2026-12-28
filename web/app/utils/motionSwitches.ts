@@ -12,7 +12,7 @@ export const motionSwitches = {
     ['action', '動作'],
     ['body', '姿勢'],
     ['lift', '離地高度'],
-    ['motionBoxes', '逐幀人物框'],
+    ['motionBoxes', '人物框'],
     ['smooth', '減少抖動'],
   ],
   數據: [

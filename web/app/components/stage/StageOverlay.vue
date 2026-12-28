@@ -20,8 +20,6 @@ import {
   coverRect,
   drawBox,
   drawFoundCourt,
-  drawHitLabel,
-  drawTag,
   drawTrail,
   overlayPlayers,
   projectBoxes,
@@ -245,7 +243,7 @@ function frameAt(seconds: number) {
   if (timing) return resolveFrameFromTimeline(us, timing.clip_time_us, timing.clip_end_time_us)
   return video ? resolveFrameFromRate(us, video.fps, video.total_frames) : -1
 }
-/* The hits that decide a rally are called out loud; the others only get a small label. */
+
 const CALL_WITHIN_S = 0.35
 const BEFORE_S = 0.4
 const AFTER_S = 0.75
@@ -256,7 +254,8 @@ function spotlight(since: number) {
   return Math.min(1, (since + BEFORE_S) / FADE_S, (AFTER_S - since) / FADE_S)
 }
 const CALL_MS = 1350
-const CALL_WITH_SPEED_MS = 2200
+const CALL_WITH_SPEED_MS = 1600
+const TOUCH_MS = 950
 const AHEAD_FRAMES = 40
 function picture() {
   const { video } = props
@@ -299,18 +298,63 @@ function announce(
   at: { x: number; y: number },
   rect: ReturnType<typeof picture>,
 ) {
-  if (!BIG.has(hit.label)) return
   const side = hitSide(hit)
-  const name =
-    props.layers.names && hit.name ? [hit.jersey, hit.name].filter(Boolean).join(' ') : null
-  const who = name ?? (side && teams.value ? teams.value[side].name : null)
+  const who = props.layers.names ? [hit.jersey, hit.name].filter(Boolean).join(' ') || null : null
   const serve = hit.label === '發球'
-  const kmh = props.layers.speed ? hit.kmh : null
-  const path = trailAt(chunks, frame + AHEAD_FRAMES, rect).flat()
-  const paired = [hits.value[id - 2], hits.value[id]].some(
-    other => other && BIG.has(other.label) && Math.abs(other.at - hit.at) < CALL_MS / 1000,
+  const accent = BIG.has(hit.label)
+  const kmh = props.layers.speed && accent ? hit.kmh : null
+  const available = data.nearby?.value ?? chunks
+  const path = trailAt(available, frame + AHEAD_FRAMES, rect).flat()
+  const other =
+    hit.label === '殺球' ? hits.value[id] : hit.label === '攔網' ? hits.value[id - 2] : null
+  const attack = hit.label === '殺球' ? hit : other
+  const block = hit.label === '攔網' ? hit : other
+  const paired =
+    attack?.label === '殺球' &&
+    block?.label === '攔網' &&
+    isAttackBlock(
+      { ...attack, side: attack.teamId },
+      { ...block, side: block.teamId },
+      block.at - attack.at,
+    )
+  const divider = paired && other?.ball ? (at.x + rect.x + other.ball.x * rect.width) / 2 : at.x
+  const wing = paired
+    ? side
+      ? (side === 'away') === leftIsAway.value
+        ? 'left'
+        : 'right'
+      : at.x < divider
+        ? 'left'
+        : 'right'
+    : null
+  const crowded = [hits.value[id - 2], hits.value[id]].some(
+    next => next && Math.abs(next.at - hit.at) < 0.85,
   )
-  const wing = paired && side ? ((side === 'away') === leftIsAway.value ? 'left' : 'right') : null
+  const detail =
+    hit.trackId == null || accent
+      ? hit.label
+      : (contactDetail(
+          frames.value,
+          frameAt(hit.at),
+          hit.trackId,
+          motionSettings.value,
+          hit.label,
+          false,
+        ) ?? hit.label)
+  // Reserve room for the player's jump and the next contact before the word opens.
+  const nearbyPlayers = [
+    ...boxes.values(),
+    ...available.flatMap(chunk => boxesAt(chunk, frame + 12, rect)),
+  ]
+  for (const next of hits.value.slice(id, id + 2)) {
+    if (next.at - hit.at < 1 && next.ball)
+      path.push({
+        x: rect.x + next.ball.x * rect.width,
+        y: rect.y + next.ball.y * rect.height,
+        frame: frameAt(next.at),
+      })
+  }
+  const what = crowded || detail.length > 9 ? hit.label : detail
   const layout =
     kmh && serve
       ? { place: null, who: null, kmh: null }
@@ -321,18 +365,21 @@ function announce(
           number: props.layers.names ? hit.jersey : null,
           wing,
           path,
-          players: [...boxes.values()],
+          compact: crowded || !accent,
+          divider,
+          letters: what.length,
+          players: nearbyPlayers,
           blocked: [...stage.taken(), ...callAreas()],
         })
   // Each caption owns its own lifetime. An incoming block must not cancel the attack.
-  const entry: Call = { id, what: hit.label, side, at, hard: !serve, ...layout }
+  const entry: Call = { id, what, side, at, hard: accent && !serve, ...layout }
   calls.value = [...calls.value, entry]
   const timer = setTimeout(
     () => {
       calls.value = calls.value.filter(item => item !== entry)
       timers.delete(timer)
     },
-    layout.kmh ? CALL_WITH_SPEED_MS : CALL_MS,
+    layout.kmh ? CALL_WITH_SPEED_MS : accent ? CALL_MS : TOUCH_MS,
   )
   timers.add(timer)
   if (!kmh || !serve) return
@@ -362,7 +409,7 @@ function draw() {
   const frame = size && props.video ? frameAt(clock.at) : -1
   if (size && frame >= 0 && props.layers.on) block.value = Math.floor(frame / size) * size
   if (hidden.value) return
-  const touches = hits.value.filter(hit => hit.at <= clock.at + 0.04).length
+  const touches = hits.value.filter(hit => hit.at <= clock.at + 0.001).length
   if (touches < count.value) {
     // Moved back: the hits are called again.
     called = 0
@@ -419,7 +466,6 @@ function paintSource(
   const { width, height } = context.canvas
   context.setTransform(width / STAGE_WIDTH, 0, 0, height / STAGE_HEIGHT, 0, 0)
   const trail = trailAt(chunks, frame, rect)
-  const taken: Parameters<typeof drawTag>[4] = [...stage.taken(), ...callAreas()]
   if (showLines.value)
     drawFoundCourt(
       context,
@@ -459,42 +505,18 @@ function paintSource(
         if (!box || !player) continue
         context.globalAlpha = strength
         drawBox(context, box, props.colors[player.side])
-        // The event plate owns the name. A neighbouring touch must not duplicate it.
-        if (BIG.has(hit.label) || hit !== current.value || calls.value.length) continue
-        const shown = props.layers.names
-          ? { ...player, jersey: player.jersey ?? hit.jersey, name: player.name ?? hit.name }
-          : { ...player, jersey: null, name: null }
-        drawTag(
-          context,
-          box,
-          shown,
-          props.colors[player.side],
-          [
-            ...taken,
-            ...(showTrail.value
-              ? trail
-                  .flat()
-                  .map(point => ({ x: point.x - 16, y: point.y - 16, width: 32, height: 32 }))
-              : []),
-          ],
-          // The big ones are called beside the ball.
-          contactDetail(
-            frames.value,
-            frameAt(hit.at),
-            box.trackId,
-            motionSettings.value,
-            hit.label,
-            false,
-          ),
-        )
       }
     context.globalAlpha = 1
   }
   if (showTrail.value) drawTrail(context, trail, frame)
-  const spotOf = (hit: (typeof hits.value)[number]) =>
-    hit.ball
-      ? { x: rect.x + hit.ball.x * rect.width, y: rect.y + hit.ball.y * rect.height }
-      : trail.at(-1)?.at(-1)
+  const spotOf = (hit: (typeof hits.value)[number]) => {
+    if (hit.ball)
+      return { x: rect.x + hit.ball.x * rect.width, y: rect.y + hit.ball.y * rect.height }
+    const point = trailAt(chunks, frameAt(hit.at), rect).at(-1)?.at(-1)
+    if (point && Math.abs(point.frame - frameAt(hit.at)) <= 2) return point
+    const player = hit.trackId == null ? null : boxes.get(hit.trackId)
+    return player ? { x: player.x + player.width / 2, y: player.y } : null
+  }
   if (showCalls.value && !props.over) {
     for (const item of pendingCalls(hits.value, called, count.value, clock.at)) {
       const spot = spotOf(item.hit)
@@ -503,21 +525,6 @@ function paintSource(
       announce(item.hit, item.id, frame, spot, rect)
     }
     if (current.value && clock.at - current.value.at >= CALL_WITHIN_S) called = count.value
-  }
-  const hit = showCalls.value ? current.value : null
-  if (hit) {
-    const age = clock.at - hit.at
-    const spot = spotOf(hit)
-    const side = hitSide(hit)
-    const name =
-      props.layers.names && hit.name ? [hit.jersey, hit.name].filter(Boolean).join(' ') : null
-    const who = name ?? (side && teams.value ? teams.value[side].name : null)
-    // Nobody was recognized as the hitter: then the word stands beside the ball itself.
-    const marked = hit.trackId !== null && boxes.has(hit.trackId) && showSpotlight.value
-    if (spot && age < LABEL_S && !BIG.has(hit.label) && !marked && !calls.value.length) {
-      const strength = Math.min(1, (LABEL_S - age) / 0.25)
-      drawHitLabel(context, spot, hit.label, who, side ? props.colors[side] : '#98a2ae', strength)
-    }
   }
   lastFrame = frame
 }

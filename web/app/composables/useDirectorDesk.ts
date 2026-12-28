@@ -1,4 +1,3 @@
-import { recordedBroadcast } from '~/utils/stagePresentation'
 import { BOARD_SHORTCUTS } from '~/utils/directorScenes'
 import { useEventListener } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
@@ -30,7 +29,7 @@ const PLAYBACK_KEY = 'vollyai-desk-playback'
 
 /** The state of the director's desk: what is next, what is on air, and how one becomes the other. */
 export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['match'] | null) {
-  const link = useStageLink(matchId, 'director', () => recordedBroadcast(match?.()))
+  const link = useStageLink(matchId, 'director')
   const ai = useAiLayers()
   const motion = useMotionSettings('stage')
   /** How rallies look: tried out in the preview first, on air with the next take or `apply`. */

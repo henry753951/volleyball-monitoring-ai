@@ -478,7 +478,7 @@ const few = computed(() => {
       <div
         v-if="!compact || expanded"
         class="next__more"
-        :class="{ cues: next.kind !== 'live', air: already }"
+        :class="{ cues: next.kind !== 'live', match: next.kind === 'live', air: already }"
         @pointerdown="press"
         @click="pressed"
         @pointerover="hover"
@@ -597,8 +597,8 @@ const few = computed(() => {
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  margin: 8px -4px 0;
-  padding: 2px 4px var(--s2);
+  margin-top: 8px;
+  padding: 2px 0 var(--s2);
 }
 .next__below > * {
   flex: none;
@@ -703,6 +703,12 @@ const few = computed(() => {
 .next__more {
   display: grid;
   gap: var(--s2);
+}
+.next__more.match {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.next__more.match > :only-child {
+  grid-column: 1 / -1;
 }
 .next__more:empty {
   display: none;

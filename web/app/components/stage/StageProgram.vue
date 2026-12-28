@@ -26,7 +26,6 @@ import { afterFor, rallyAfter, restScene } from '~/utils/stageAfter'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
 import {
   liveCaptureId,
-  recordedBroadcast,
   playableRallies,
   rallyClipUrl,
   sidesOf,
@@ -607,19 +606,6 @@ const playerSide = computed(() =>
 const scoreAbout = computed(() =>
   scene.value.kind === 'live' && isLive.value ? 'live' : (shownRally.value?.id ?? null),
 )
-// A broadcast recording commonly has the original scoreboard baked into the upper left.
-const sourceInset = computed(() =>
-  isPictureScene(look.value) && recordedBroadcast(props.match) ? 246 : 0,
-)
-watch(
-  sourceInset,
-  height =>
-    stageLayout.block(
-      'source-score',
-      height ? { x: 0, y: 0, width: 526, height: height - 18 } : null,
-    ),
-  { immediate: true },
-)
 const showsScore = computed(() => isPictureScene(look.value) && props.cue.scorebug)
 const replay = computed(() => scene.value.kind === 'reel' || scene.value.kind === 'rally')
 const pointWinner = computed(() => {
@@ -942,7 +928,6 @@ defineExpose({
           v-if="who"
           :key="who.player.id"
           class="above subject"
-          :source-inset="sourceInset"
           v-bind="who"
           :kind="place.kind"
           :corner="cue.scorebug ? cue.corner : 'left'"
@@ -957,7 +942,6 @@ defineExpose({
       <StageTeams
         v-if="score"
         class="above scoreboard"
-        :source-inset="sourceInset"
         :score="score"
         :shown="showsScore"
         :about="scoreAbout"

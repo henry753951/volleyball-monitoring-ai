@@ -338,9 +338,11 @@ useDirectorKeys({
             :live="live"
             @open="openStage"
           />
-          <section v-if="compact" v-show="settings" id="director-options">
-            <DirectorLook v-model:advanced="advanced" compact :desk="desk" :live="live" />
-          </section>
+          <Transition name="sheet">
+            <section v-if="compact" v-show="settings" id="director-options">
+              <DirectorLook v-model:advanced="advanced" compact :desk="desk" :live="live" />
+            </section>
+          </Transition>
           <DirectorBoards
             v-if="!compact"
             class="director__boards"
@@ -442,6 +444,42 @@ useDirectorKeys({
 }
 .director__screens.advanced > .director__boards {
   grid-area: 3 / 2;
+  animation-name: boards-aside;
+}
+@keyframes boards-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes boards-aside {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+.sheet-enter-active,
+.sheet-leave-active {
+  transition:
+    transform var(--t-slow) var(--ease-out),
+    opacity var(--t-base) var(--ease-out);
+}
+.sheet-leave-active {
+  transition-duration: var(--t-base), var(--t-fast);
+  transition-timing-function: var(--ease-in);
+}
+.sheet-enter-from,
+.sheet-leave-to {
+  opacity: 0;
+  transform: translateY(24px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .director__screens > .director__boards,
+  .sheet-enter-active,
+  .sheet-leave-active {
+    animation: none;
+    transition: none;
+  }
 }
 .compact #director-options {
   flex: 1 0 168px;
@@ -468,6 +506,7 @@ useDirectorKeys({
 }
 .director__boards {
   grid-area: 3 / 1 / auto / -1;
+  animation: boards-in var(--t-slow) var(--ease-out);
   align-self: end;
 }
 .director__wait {

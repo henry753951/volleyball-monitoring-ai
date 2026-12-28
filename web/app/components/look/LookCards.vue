@@ -99,7 +99,7 @@ button[aria-pressed='true'] {
 }
 button:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 button:active:not(:disabled) {
   transform: translateY(1px);

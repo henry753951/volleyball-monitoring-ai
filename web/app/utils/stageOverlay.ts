@@ -339,48 +339,6 @@ export function drawTag(
   context.fillText(second, x + number + 34, y + TAG_HEIGHT / 2 + 1)
 }
 
-const HIT_FONT = "700 30px 'Archivo Variable', 'Noto Sans TC Variable', sans-serif"
-const WHO_FONT = "500 25px 'Archivo Variable', 'Noto Sans TC Variable', sans-serif"
-const LABEL_HEIGHT = 46
-
-/** What just happened, at the place where it happened. */
-export function drawHitLabel(
-  context: CanvasRenderingContext2D,
-  at: { x: number; y: number },
-  label: string,
-  who: string | null,
-  color: string,
-  strength: number,
-) {
-  const first = widthOf(context, HIT_FONT, label)
-  const second = who ? widthOf(context, WHO_FONT, who) : 0
-  const width = first + 36 + (second ? second + 32 : 0)
-  const x = Math.min(STAGE_WIDTH - width - 12, Math.max(12, at.x + 34))
-  const y = Math.max(12, at.y - LABEL_HEIGHT - 22)
-  context.globalAlpha = strength
-  context.strokeStyle = '#ffffffb0'
-  context.lineWidth = 2.5
-  context.beginPath()
-  context.moveTo(at.x + 14, at.y - 10)
-  context.lineTo(x, y + LABEL_HEIGHT)
-  context.stroke()
-  context.fillStyle = color
-  context.fillRect(x, y, first + 36, LABEL_HEIGHT)
-  context.textAlign = 'left'
-  context.textBaseline = 'middle'
-  context.fillStyle = inkOn(color)
-  context.font = HIT_FONT
-  context.fillText(label, x + 18, y + LABEL_HEIGHT / 2 + 1)
-  if (who) {
-    context.fillStyle = '#0b0d10e6'
-    context.fillRect(x + first + 36, y, second + 32, LABEL_HEIGHT)
-    context.fillStyle = '#ffffff'
-    context.font = WHO_FONT
-    context.fillText(who, x + first + 52, y + LABEL_HEIGHT / 2 + 1)
-  }
-  context.globalAlpha = 1
-}
-
 const SURE = 64
 /**
  * The court as it was found in this frame: its lines and the places that were measured. The marks

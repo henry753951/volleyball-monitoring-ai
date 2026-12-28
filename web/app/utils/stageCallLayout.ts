@@ -2,10 +2,10 @@ import { STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stageMotion'
 import { quietPlace, type Rect } from './quietPlace'
 import type { RallyHit } from './stageRally'
 
-const ROOM = { x: 48, y: 200, width: STAGE_WIDTH - 96, height: STAGE_HEIGHT - 340 }
+const ROOM = { x: 48, y: 48, width: STAGE_WIDTH - 96, height: STAGE_HEIGHT - 160 }
 type Spot = { x: number; y: number }
 const textRoom = (text: string) =>
-  20 + [...text].reduce((sum, letter) => sum + (letter > '\u2e80' ? 28 : 17), 0)
+  12 + [...text].reduce((sum, letter) => sum + (letter > '\u2e80' ? 24 : 14), 0)
 
 /** Include both touches when an attack and its block share one decoded video frame. */
 export function pendingCalls(
@@ -33,28 +33,35 @@ export function stageCallLayout(input: {
   path: Spot[]
   blocked: Rect[]
   wing: 'left' | 'right' | null
+  compact?: boolean
+  divider?: number
+  letters?: number
 }) {
   const { at, who, number, kmh, players, path, blocked, wing } = input
-  const half = (ROOM.width - 56) / 2
-  const side = { ...ROOM, x: wing === 'left' ? ROOM.x : ROOM.x + half + 56, width: half }
+  // A crop or a side camera can put the net well away from the centre.
+  const divider = input.divider ?? STAGE_WIDTH / 2
+  const side =
+    wing === 'left'
+      ? { ...ROOM, width: divider - ROOM.x - 14 }
+      : { ...ROOM, x: divider + 14, width: ROOM.x + ROOM.width - divider - 14 }
   const compact = number ? '#' + number : null
+  const short = wing || input.compact
   const choices = [
-    { who, kmh },
+    { who: short ? compact : who, kmh: wing ? null : kmh },
     { who: compact, kmh: null },
     { who: null, kmh: null },
   ]
-  const avoid = blocked.map(rect => ({
-    x: rect.x - 18,
-    y: rect.y - 16,
-    width: rect.width + 36,
-    height: rect.height + 32,
-  }))
+  const height = short ? 44 : 48
+  const word = 32 * Math.max(2, input.letters ?? 2) + 26
   for (const room of wing ? [side, ROOM] : [ROOM]) {
     for (const option of choices) {
-      const width = 156 + (option.who ? textRoom(option.who) : 0) + (option.kmh ? 220 : 0)
-      if (width > room.width) continue
-      const place = quietPlace({ width, height: 74 }, at, players, path, room, avoid)
+      const width = word + (option.who ? textRoom(option.who) : 0) + (option.kmh ? 134 : 0)
+      if (width > Math.min(room.width, 360)) continue
+      const place = quietPlace({ width, height }, at, players, path, room, blocked)
       if (!place) continue
+      const dx = place.x + place.width / 2 - at.x,
+        dy = place.y + place.height / 2 - at.y
+      if (Math.hypot(dx, dy) > 240 && (option.who || option.kmh || room !== ROOM)) continue
       return { ...option, place }
     }
   }

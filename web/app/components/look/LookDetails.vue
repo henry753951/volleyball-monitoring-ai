@@ -138,18 +138,19 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
           @click="state.edit(toggleLook(look, part.key, scope))"
         />
       </div>
-      <template v-if="stage && group.name === '畫面'">
-        <div v-for="item in lookPlaces" :key="item.key" class="row" :inert="off">
-          <span>{{ item.label }}</span
-          ><UiTabs
-            :model-value="placeOf(item.key)"
-            as="filter"
-            :options="item.options"
-            :aria-label="item.label"
-            @update:model-value="place(item.key, $event)"
-          />
-        </div>
-      </template>
+    </section>
+    <section v-if="stage" aria-label="位置">
+      <h3>位置</h3>
+      <div v-for="item in lookPlaces" :key="item.key" class="row" :inert="off">
+        <span>{{ item.label }}</span
+        ><UiTabs
+          :model-value="placeOf(item.key)"
+          as="filter"
+          :options="item.options"
+          :aria-label="item.label"
+          @update:model-value="place(item.key, $event)"
+        />
+      </div>
     </section>
     <slot />
   </div>
@@ -176,7 +177,7 @@ h3,
 }
 .parts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
 }
 .row,
 .look-details :slotted(.row) {

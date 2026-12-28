@@ -151,6 +151,11 @@ const cueOf = (item: DirectorBoard): StageCue => {
   opacity: 0;
   pointer-events: none;
 }
+/* The word may be wider than its picture, but not than the row. */
+.boards button:last-child em {
+  right: 0;
+  left: auto;
+}
 .boards button:hover:not(:disabled) {
   --mark: var(--text);
 }
@@ -184,6 +189,9 @@ const cueOf = (item: DirectorBoard): StageCue => {
 }
 /* On a low window the names stand alone, so the word stands above them. */
 @media (max-height: 759px) {
+  .boards:not(.compact) {
+    padding-top: 20px;
+  }
   .boards em {
     top: -20px;
   }
@@ -255,11 +263,18 @@ const cueOf = (item: DirectorBoard): StageCue => {
 /* A narrow place, also while the details of the look are open: two rows of names. */
 @container (max-width: 927px) {
   .boards:not(.compact) {
+    padding-top: 0;
+  }
+  .boards:not(.compact) small {
+    display: none;
+  }
+  .boards:not(.compact) {
     grid-auto-flow: row;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 4px;
   }
   .boards:not(.compact) strong {
+    justify-content: center;
     border: 1px solid var(--mark);
     background: var(--surface);
     border-radius: var(--r2);
