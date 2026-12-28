@@ -95,7 +95,7 @@ describe('the look of the rallies', () => {
     await nextTick()
     expect(desk.look.pending.value).toBe(false)
     expect(onAir().motion).toMatchObject({ skeleton: true, everyone: true, rate: 0.25 })
-    expect(sent()).toMatchObject([{ type: 'layers', layers: { speed: false, lines: true } }])
+    expect(sent()).toMatchObject([{ type: 'layers', layers: { speed: true, lines: true } }])
   })
   it('goes on air with the preview, not with another scene', async () => {
     const desk = openDesk()
