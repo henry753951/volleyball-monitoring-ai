@@ -44,3 +44,28 @@ describe('adjacent attack and block captions', () => {
     ).toBeNull()
   })
 })
+
+it('pairs short labels around the actual contact when the net is off centre', () => {
+  const common = {
+    who: '55 Radan Salehi',
+    number: '55',
+    kmh: 91,
+    divider: 765,
+    players: [],
+    path: [],
+  }
+  const attack = stageCallLayout({ ...common, at: { x: 730, y: 434 }, wing: 'left', blocked: [] })
+  const block = stageCallLayout({
+    ...common,
+    at: { x: 800, y: 440 },
+    number: '9',
+    wing: 'right',
+    blocked: [attack.place!],
+  })
+  expect(attack.who).toBe('#55')
+  expect(attack.place!.x + attack.place!.width).toBeLessThan(765)
+  expect(block.place!.x).toBeGreaterThan(765)
+  expect(block.place!.x).toBeLessThan(900)
+  expect(attack.place!.width).toBeLessThan(160)
+  expect(attack.place!.height).toBeLessThan(50)
+})
