@@ -352,19 +352,44 @@ export function drawBallCourt(
   if (live) context.restore()
   const down = path.landing && at >= path.landing.at ? project({ ...path.landing, z: 0 }) : null
   if (down) {
+    const { guessed, at: contact } = path.landing!
+    context.save()
+    // A brief expanding wave on impact, then a high-contrast target that stays
+    // visible after the ball and its shadow have faded. Follow the media clock.
+    const phase = Math.min(1, (at - contact) / 0.42)
+    if (glass && phase < 1) {
+      const radius = (15 + 18 * phase) * size
+      context.beginPath()
+      context.ellipse(down.x, down.y, radius, radius * 0.54, 0, 0, 7)
+      context.globalAlpha = 1 - phase
+      context.strokeStyle = '#ffffff'
+      context.lineWidth = 2.5 * size
+      context.stroke()
+      context.globalAlpha = 1
+    }
     context.beginPath()
     context.ellipse(down.x, down.y, 13 * size, 7 * size, 0, 0, 7)
+    context.strokeStyle = '#08111ed9'
+    context.lineWidth = 6 * size
+    context.stroke()
     context.strokeStyle = BALL
-    context.lineWidth = 2.5 * size
+    context.lineWidth = 3 * size
     // Not seen, only calculated: that has to be told at once from a place that was measured.
-    const { guessed } = path.landing!
     if (guessed) context.setLineDash([5 * size, 4 * size])
     context.stroke()
     context.setLineDash([])
     context.fillStyle = '#ffffff'
-    context.font = `600 ${20 * size}px system-ui, sans-serif`
-    context.textAlign = 'center'
-    context.fillText(guessed ? '推估落點' : '落點', down.x, down.y + 28 * size)
+    if (glass) {
+      // The mini court has its own readout below the near baseline.
+      context.beginPath()
+      context.arc(down.x, down.y, 3.8 * size, 0, Math.PI * 2)
+      context.fill()
+    } else {
+      context.font = `600 ${20 * size}px system-ui, sans-serif`
+      context.textAlign = 'center'
+      context.fillText(guessed ? '推估落點' : '落點', down.x, down.y + 28 * size)
+    }
+    context.restore()
   }
   if (!ball) return
   context.globalAlpha = ball.strength

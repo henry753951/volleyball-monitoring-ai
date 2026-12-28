@@ -172,3 +172,24 @@ it('keeps public ball status under the court through replay and removes it with 
   expect(view.text()).toBe('')
   view.unmount()
 })
+
+it('holds a floor mark with the score, but never borrows one from beyond a short cut', async () => {
+  const film = replay()
+  film.analysis!.ball_track = [
+    [0.1, 5, 4.5, 3],
+    [0.2, 6, 4.5, 2.5],
+    [0.3, 7, 4.5, 1.7],
+    [0.4, 8, 4.5, 0.9],
+    [0.5, 9, 4.5, 0.18],
+  ]
+  const view = mount(StageMiniCourt, { props: { ...options(), replay: film, over: true } })
+  await vue.nextTick()
+  expect(view.text()).toBe('死球')
+  await view.setProps({ clock: { at: 0.48 } })
+  expect(view.text()).toBe('落地')
+  await view.setProps({ clock: { at: 0.9 } })
+  expect(view.text()).toBe('落地')
+  await view.setProps({ over: false, clock: { at: 0.3 } })
+  expect(view.text()).toContain('扣球')
+  view.unmount()
+})

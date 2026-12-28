@@ -109,3 +109,41 @@ describe('ballRoute', () => {
     expect(ballSpot(route, 4.5)).toBeNull()
   })
 })
+
+describe('final contacts in the mini court', () => {
+  const attack = { ...hit(1, 0.2), ball_event: { kind: 'spike' } }
+  const final = { ...hit(1.52, 0.85), actors: [], ball_event: { kind: 'contact', actor: null } }
+  const bounce = (min: number, x = 15) =>
+    Array.from({ length: 19 }, (_, i) => {
+      const dt = (i - 15) / 30
+      return [1.5 + dt, x + dt * 8, 4.5, min + (dt < 0 ? -7 : 3) * dt]
+    })
+  const show = (track: number[][], mark: unknown = final) =>
+    ballRoute(replay([attack, mark], track), { estimate: true })?.landing
+  it('takes the descending floor sample even when the last contact is one frame late', () => {
+    const track = bounce(0.15)
+    expect(show(track)).toMatchObject({ at: 1.5, x: 6, z: 0.15 })
+    expect(show(track)?.guessed).toBeUndefined()
+    expect(show(track, { ...final, ball_event: { kind: 'receive' } })).toBeNull()
+  })
+  it('marks inferred rebounds separately, skipping contested ones and the net', () => {
+    expect(show(bounce(0.5))).toMatchObject({ guessed: true, at: 1.5 })
+    expect(show(bounce(0.5), { ...final, actors: [{ association_confidence: 0.9 }] })).toBeNull()
+    expect(show(bounce(0.5, 9))).toBeNull()
+    expect(show(bounce(1.9, 9))).toBeNull()
+    // A single rising sample is not enough to confirm a bounce.
+    expect(show(bounce(0.5).slice(0, 17))).toBeNull()
+  })
+  it('never paints the last airborne sample as a landing when a flight is cut short', () => {
+    const track = Array.from({ length: 15 }, (_, i) => {
+      const t = i / 30
+      return [1 + t, 6 + 13 * t, 4.5, 3 - 3 * t - 4.905 * t * t]
+    })
+    const down = show(track)
+    expect(down?.guessed).toBe(true)
+    expect(down!.at).toBeGreaterThan(track.at(-1)![0]!)
+    expect(down!.z).toBeCloseTo(0.2)
+    expect(show(track.slice(0, 10))).toBeNull()
+    expect(show(track.slice(0, 6).concat(track.slice(12)))).toBeNull()
+  })
+})

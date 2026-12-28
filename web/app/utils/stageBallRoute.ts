@@ -54,6 +54,16 @@ const TOUCHED = 6
 /** A flight that was lost is followed to the floor only this far, and from at least so many places. */
 const FOLLOW = { places: 5, from: 8, falling: -1, seconds: 0.3, rms: 0.05, outside: 4 }
 const FLOOR_M = 0.2
+const NET_MARGIN_M = 0.5
+const ANCHOR_LAG_S = 0.2
+
+function canProject(point: RouteStop) {
+  return (
+    Math.abs(point.x) > NET_MARGIN_M &&
+    Math.abs(point.x) <= HALF_LENGTH + FOLLOW.outside &&
+    Math.abs(point.y) <= HALF_WIDTH + FOLLOW.outside
+  )
+}
 
 const speedBetween = (from: RouteStop, to: RouteStop) => {
   const time = to.at - from.at
@@ -68,16 +78,31 @@ interface Fall {
   touched: boolean
 }
 /** Follows the ball from the last hit to the floor. After a hole nobody knows what came first. */
-function fall(points: readonly RouteStop[], last: number): Fall {
-  const start = points.findIndex(point => point.at >= last + 0.03)
+function fall(points: readonly RouteStop[], last: number, floorWindow?: number): Fall {
+  // A final, unassigned contact can mark the floor itself. Read the approach
+  // before that mark so a bounce within one or two frames is not skipped.
+  const start = points.findIndex(
+    point => point.at >= (floorWindow == null ? last + 0.03 : floorWindow - JOINED_S),
+  )
   if (start < 0) return { down: -1, end: -1, touched: false }
   let touched = false
   for (let index = start; index < points.length; index += 1) {
     const point = points[index]!
     if (index > start && point.at - points[index - 1]!.at > JOINED_S)
       return { down: -1, end: index - 1, touched }
-    if (point.at <= last + 0.1) continue
-    if (point.z <= DOWN_M) return { down: index, end: index, touched }
+    if (point.at < (floorWindow ?? last + 0.1)) continue
+    const previous = points[index - 1]
+    const before = points[index - 2]
+    if (
+      point.z <= DOWN_M &&
+      previous &&
+      before &&
+      point.at - before.at <= JOINED_S * 2 &&
+      before.z > previous.z &&
+      previous.z > point.z &&
+      before.z - point.z >= 0.06
+    )
+      return { down: index, end: index, touched }
     const [from, to] = [points[index - SIDE_STEPS], points[index + SIDE_STEPS]]
     if (index < start + SIDE_STEPS || !from || !to || to.at - from.at > JOINED_S * 3) continue
     const came = speedBetween(from, point)
@@ -102,7 +127,9 @@ function fall(points: readonly RouteStop[], last: number): Fall {
 function rest(flown: readonly RouteStop[]): RouteStop[] {
   const seen = flown.slice(-FOLLOW.from)
   const lost = seen.at(-1)
-  if (!lost || seen.length < FOLLOW.places) return []
+  if (!lost || lost.z <= DOWN_M || seen.length < FOLLOW.places) return []
+  if (seen.some((p, i) => i > 0 && (p.at <= seen[i - 1]!.at || p.at - seen[i - 1]!.at > JOINED_S)))
+    return []
   const times = seen.map(point => point.at - lost.at)
   const middle = times.reduce((sum, time) => sum + time, 0) / times.length
   const spread = times.reduce((sum, time) => sum + (time - middle) ** 2, 0)
@@ -132,8 +159,9 @@ function rest(flown: readonly RouteStop[]): RouteStop[] {
   const end = spot(length)
   if (
     length > FOLLOW.seconds ||
-    Math.abs(end.x) > HALF_LENGTH + FOLLOW.outside ||
-    Math.abs(end.y) > HALF_WIDTH + FOLLOW.outside
+    // A projection cannot decide whether the ball cleared or hit the net.
+    lost.x * end.x <= 0 ||
+    !canProject(end)
   )
     return []
   const steps: RouteStop[] = []
@@ -179,9 +207,7 @@ function filled(track: readonly RouteStop[], hits: readonly RouteStop[]): RouteS
 type Hits = NonNullable<CoachRallyReplay['analysis']>['contact_events']
 /** The last hit was a serve or an attack, and the ball is on the other side of the net. */
 function fliesOver(hits: Hits, ball: RouteStop) {
-  const last = hits
-    .toSorted((left, right) => Number(left.anchor_time_us) - Number(right.anchor_time_us))
-    .at(-1)
+  const last = hits.at(-1)
   const stood = last?.actors[0]?.court_pos
   if (!last || !stood) return false
   const kind = replayBallEventKindKey(hits, last)
@@ -207,22 +233,57 @@ export function ballRoute(
     y: HALF_WIDTH - across,
     z: Math.max(0, z),
   }))
-  const hits = analysis.contact_events
-    .map(event => seconds(event.anchor_time_us))
-    .toSorted((left, right) => left - right)
+  const events = analysis.contact_events.toSorted(
+    (a, b) => seconds(a.anchor_time_us) - seconds(b.anchor_time_us),
+  )
+  const hits = events.map(event => seconds(event.anchor_time_us))
   if (points.length > 1 && hits.length) {
     const first = hits[0]!
     const last = hits.at(-1)!
-    const { down, end, touched } = fall(points, last)
+    const final = events.at(-1)!
+    const defended = (final.actors[0]?.association_confidence ?? 0) >= 0.5
+    const unassigned = final.ball_event?.kind === 'contact' && !final.ball_event.actor
+    const floorWindow =
+      estimate && unassigned
+        ? Math.max(last - JOINED_S, (hits.at(-2) ?? -Infinity) + 0.03)
+        : undefined
+    const { down, end, touched } = fall(points, last, floorWindow)
     const lost = estimate && down < 0 && end >= 0 && !touched
-    const added =
-      lost && fliesOver(analysis.contact_events, points[end]!)
+    let added =
+      lost && fliesOver(events, points[end]!)
         ? rest(points.slice(0, end + 1).filter(point => point.at >= last + 0.03))
         : []
-    const landing = down < 0 ? (added.at(-1) ?? null) : points[down]!
+    // If the track ends just before the final unassigned mark, fit only
+    // the uninterrupted incoming flight of the preceding serve or attack.
+    const tail = points.at(-1)!
+    if (
+      estimate &&
+      down < 0 &&
+      !touched &&
+      !added.length &&
+      unassigned &&
+      !defended &&
+      tail.at <= last &&
+      last - tail.at <= ANCHOR_LAG_S &&
+      tail.z <= 1.2 &&
+      canProject(tail) &&
+      fliesOver(events.slice(0, -1), tail)
+    ) {
+      const approach = rest(points.filter(point => point.at > (hits.at(-2) ?? 0) + 0.03))
+      if (approach.length && Math.abs(approach.at(-1)!.at - last) <= ANCHOR_LAG_S) added = approach
+    }
+    const observed = points[down]
+    let landing: RouteStop | null = observed ?? added.at(-1) ?? null
+    if (estimate && observed && observed.z > DOWN_M) {
+      // A rebound near a likely defender can be a dig. Without a floor sample
+      // the mini court only marks low, uncontested rebounds, as estimates.
+      const contested = Math.abs(observed.at - last) <= JOINED_S && defended
+      landing =
+        canProject(observed) && !contested ? { ...observed, z: FLOOR_M, guessed: true } : null
+    }
     // Without a landing the ball is drawn for as long as it was seen, but not when it lies about.
     const until = points.findIndex(point => point.at > last + 0.1 && point.z <= DOWN_M)
-    const cut = down >= 0 ? down : added.length ? end : until
+    const cut = down >= 0 && landing ? down : added.length ? end : until
     const hands = analysis.contact_events.flatMap(event => {
       const stood = event.actors[0]?.court_pos
       return stood ? [{ ...courtSpot(stood), z: HAND, at: seconds(event.anchor_time_us) }] : []

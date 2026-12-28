@@ -35,6 +35,13 @@ const props = defineProps<{
   edge: 'top' | 'bottom'
 }>()
 const emit = defineEmits<{ ready: [available: boolean] }>()
+/** The last decoded frame may precede the clip boundary by one frame. A
+ * shortened reel must never reveal a later landing from the full rally. */
+function courtTime() {
+  const at = props.clock.at
+  const down = route.value?.landing
+  return props.over && down && down.at >= at && down.at - at <= 0.05 ? down.at : at
+}
 const readout = computed(() => {
   const { sample, settings, showBall } = props
   if (
@@ -46,9 +53,9 @@ const readout = computed(() => {
   )
     return []
   const down = route.value?.landing
-  if (props.over || (down && !down.guessed && props.clock.at >= down.at)) {
-    return settings.phase || settings.info ? [['', '死球']] : []
-  }
+  if (down && courtTime() >= down.at)
+    return settings.phase || settings.info ? [['', down.guessed ? '推估落點' : '落地']] : []
+  if (props.over) return settings.phase || settings.info ? [['', '死球']] : []
   const rows = sample ? programmeBall(motionPanels(sample, null, settings, showBall)) : []
   if (settings.phase && !rows.some(([key]) => !key)) {
     const path = route.value
@@ -137,7 +144,7 @@ function draw() {
   const context = canvas.value?.getContext('2d')
   const path = route.value
   if (!context || !path) return
-  const { at } = props.clock
+  const at = courtTime()
   drawnAt = at
   context.setTransform(1, 0, 0, 1, 0, 0)
   context.clearRect(0, 0, WIDTH, HEIGHT)
@@ -152,7 +159,9 @@ function draw() {
     ...[-HALF_LENGTH, HALF_LENGTH].map(x => project({ x, y: -HALF_WIDTH })?.y ?? 0),
   )
   const picture = canvas.value?.parentElement
-  const offset = Math.min(100, (Math.round(edge + 9) / HEIGHT) * 100).toFixed(1) + '%'
+  const landing = path.landing && at >= path.landing.at ? project({ ...path.landing, z: 0 }) : null
+  const bottom = Math.max(edge, landing ? landing.y + 13 : 0)
+  const offset = Math.min(100, (Math.round(bottom + 9) / HEIGHT) * 100).toFixed(1) + '%'
   if (picture && picture.style.getPropertyValue('--edge') !== offset)
     picture.style.setProperty('--edge', offset)
   drawBallCourt(context, {
@@ -167,7 +176,7 @@ function draw() {
   })
 }
 function tick() {
-  if (visible.value && props.clock.at !== drawnAt) draw()
+  if (visible.value && courtTime() !== drawnAt) draw()
   frame = requestAnimationFrame(tick)
 }
 watch([route, () => props.speedArc, () => props.colors, () => props.turned, canvas], draw, {
