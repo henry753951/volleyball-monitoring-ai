@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { DirectorOption } from '~/utils/directorPlayback'
 import { useElementSize, useIntervalFn } from '@vueuse/core'
 import { ChevronDown, ListVideo, Pause, Play } from 'lucide-vue-next'
 import type StageRally from '~/components/stage/StageRally.vue'
@@ -15,7 +14,9 @@ import {
   type StagePlayback,
   type StageScene,
 } from '~/lib/stageLink'
-import { directorHighlight, directorView } from '~/utils/directorPlayback'
+import { PREVIEW_MOTION } from '~/composables/useMotionSettings'
+import { directorHighlight } from '~/utils/directorPlayback'
+import { lookReplay } from '~/utils/scenarios'
 import { motionEnabled } from '~/utils/motionLayers'
 import { cueWord } from '~/utils/cueWord'
 import { ENOUGH_BALLS, isIn, sceneSpots, type ZonesScene } from '~/utils/courtZones'
@@ -40,6 +41,8 @@ const props = defineProps<{
   playable: readonly CoachRally[]
   sheets: readonly StageSheet[]
   live: boolean
+  /** The details of the look are open. */
+  trying?: boolean
 }>()
 const emit = defineEmits<{ take: []; browse: [] }>()
 const { link, next, air, transport, choose, setPlayback, startFrom, setNumber } = props.desk
@@ -87,10 +90,14 @@ watch(
   },
   { immediate: true },
 )
-const option = defineModel<DirectorOption>('option', { required: true })
-const motion = useMotionSettings('stage')
+const settings = defineModel<boolean>('settings', { required: true })
+const { look, active, changed, pending } = props.desk.look
 const saver = useDataSaver()
-const first = computed(() => directorView(link.layers.value.on ? motion.value.view : 'video'))
+// Everything drawn in here shows the look that is tried out, not the one on air.
+provide(
+  PREVIEW_MOTION,
+  computed(() => look.value.motion),
+)
 const second = computed(() => {
   const scene = next.value
   const selected =
@@ -99,17 +106,14 @@ const second = computed(() => {
   const saving =
     link.remote.status.value !== 'paired' &&
     saver.active.value &&
-    (saver.mode.value === 'on' || !motionEnabled(motion.value))
+    (saver.mode.value === 'on' || !motionEnabled(look.value.motion))
   return directorHighlight(
     scene,
-    link.layers.value.on,
-    motion.value.autoHighlight,
+    look.value.layers.on ? lookReplay(look.value, 'stage') : 'off',
     selected?.submission.analysis?.status,
     saving,
-    motion.value.orbitHighlight,
   )
 })
-defineExpose({ second })
 
 const cue = computed<StageCue>(() => {
   const { scorebug, corner, colors, playback } = link.cue.value as StageCue
@@ -144,6 +148,18 @@ const stageLoads = computed(() => {
     state === 'loading' ||
     (state === 'checking' && health.value.at - props.desk.pickedAt.value < ANSWER_MS)
   )
+})
+/**
+ * The rally that plays in the preview. The desk only plays one while a look is tried out: a second
+ * video would cost the big screen on the same computer its smoothness.
+ */
+const film = computed(() => {
+  const scene = next.value
+  if (props.compact) return scene.kind === 'rally' ? scene.rallyId : null
+  if (!props.trying && !pending.value && !changed.value.length) return null
+  if (scene.kind === 'rally') return scene.rallyId
+  const now = transport.value
+  return scene.kind === 'live' && now?.kind === 'match' ? now.rallyId : null
 })
 // Keep the queued rally and its controls local, even on a paired phone.
 const preview = useTemplateRef<InstanceType<typeof StageRally>>('preview')
@@ -331,6 +347,11 @@ const ROUTES = [
   { value: 'spike', label: '殺球' },
   { value: 'won', label: '得分' },
 ]
+/** A board that is set up here and shows no rally. */
+const ownSettings = computed(
+  () =>
+    featured.value.length > 0 || ['flow', 'zones', 'speeds', 'routes'].includes(next.value.kind),
+)
 const few = computed(() => {
   if (!zones.value || !teams.value || !props.analytics) return null
   const count = sceneSpots(props.analytics, teams.value, zones.value).filter(isIn).length
@@ -350,28 +371,8 @@ const few = computed(() => {
         class="next__picture"
         :class="{ mobile: compact }"
       >
-        <div
-          v-if="compact && next.kind === 'rally'"
-          class="preview-film"
-          :style="{ transform: 'scale(' + width / 1920 + ')' }"
-        >
-          <StageRally
-            :key="next.rallyId"
-            ref="preview"
-            :rally-id="next.rallyId"
-            :match="match"
-            :analytics="analytics"
-            :colors="cue.colors"
-            :layers="link.layers.value"
-            :level="0"
-            :stored="desk.autoQueued.value"
-            playing
-            again
-            @state="failed = $event === 'failed'"
-          />
-        </div>
         <StageProgram
-          v-else
+          v-if="!compact || !film"
           :match="match"
           :analytics="analytics"
           :cue="cue"
@@ -379,17 +380,37 @@ const few = computed(() => {
           :wait="stageLoads"
           still
         />
-        <span
-          v-if="compact && next.kind === 'rally' && !duration"
-          class="preview-loading"
-          role="status"
+        <div
+          v-if="film"
+          class="preview-film"
+          :class="{ ready: compact || duration }"
+          :style="{ transform: 'scale(' + width / 1920 + ')' }"
         >
+          <StageRally
+            :key="film"
+            ref="preview"
+            :rally-id="film"
+            :match="match"
+            :analytics="analytics"
+            :colors="cue.colors"
+            :layers="look.layers"
+            :level="0"
+            :stored="compact && desk.autoQueued.value"
+            :wait="!compact && stageLoads"
+            playing
+            again
+            allow-highlight
+            @state="failed = $event === 'failed'"
+          />
+        </div>
+        <LookChanges class="preview-changes" :changes="changed" />
+        <span v-if="film && !duration" class="preview-loading" role="status">
           {{ failed ? '這段預覽讀不到' : '載入預覽中…' }}
         </span>
       </div>
-      <div v-if="compact ? expanded : second" :class="{ 'preview-controls': compact }">
+      <div v-if="compact && expanded" class="preview-controls">
         <div v-if="second" class="preview-info">
-          <div v-if="compact && next.kind === 'rally'" class="preview-summary">
+          <div v-if="next.kind === 'rally'" class="preview-summary">
             <template v-if="story"
               ><b>{{ story.home }} : {{ story.away }}</b
               ><span>{{ storyTitle(story, names) }}</span
@@ -402,19 +423,19 @@ const few = computed(() => {
             class="preview-mode"
             data-own-enter
             aria-controls="director-options"
-            :aria-expanded="option === 'playback'"
-            @click="option = option === 'playback' ? null : 'playback'"
+            :aria-expanded="settings"
+            @click="settings = !settings"
           >
             <span
-              >第一次 <strong>{{ first.label }}</strong></span
+              >畫面 <strong>{{ active.name }}</strong></span
             >
             <span
-              >第二次 <strong>{{ second.label }}</strong></span
+              >重播 <strong>{{ second.label }}</strong></span
             >
             <ChevronDown :size="16" aria-hidden="true" />
           </button>
         </div>
-        <div v-if="compact && next.kind === 'rally'" class="preview-transport">
+        <div v-if="next.kind === 'rally'" class="preview-transport">
           <UiIconButton
             :label="paused ? '播放待播預覽' : '暫停待播預覽'"
             :disabled="!duration"
@@ -433,7 +454,7 @@ const few = computed(() => {
             @seek="preview?.control({ action: 'seek', at: $event })"
           />
         </div>
-        <p v-else-if="compact">預覽中，按「{{ word }}」切換畫面</p>
+        <p v-else>預覽中，按「{{ word }}」切換畫面</p>
       </div>
     </Teleport>
     <button v-if="compact" type="button" class="browse" data-own-enter @click="emit('browse')">
@@ -453,100 +474,103 @@ const few = computed(() => {
         :style="{ transform: `scaleX(${Math.max(0.02, clip.progress)})` }"
       />
     </button>
-    <div v-if="story && !compact" class="next__story">
-      <p>
-        <b>{{ story.home }}:{{ story.away }}</b
-        ><strong>{{ storyTitle(story, names) }}</strong>
-      </p>
-      <p v-if="story.player">{{ story.player.jersey }} {{ story.player.name }}</p>
-      <p>
-        {{ story.contacts }} 次觸球<template v-if="why"> · {{ why }}</template>
-      </p>
-    </div>
-    <div
-      v-if="!compact || expanded"
-      class="next__more"
-      :class="{ cues: next.kind !== 'live', air: already }"
-      @pointerdown="press"
-      @click="pressed"
-      @pointerover="hover"
-      @pointerleave="over = null"
-    >
-      <div v-if="featured.length" class="featured">
-        <span>球員特寫</span>
-        <UiButton
-          v-for="player in featured"
-          :key="player.id"
-          variant="secondary"
-          @click="choose({ kind: 'player', rosterEntryId: player.id })"
-          >{{ player.label }}</UiButton
-        >
+    <div class="next__below">
+      <div
+        v-if="!compact || expanded"
+        class="next__more"
+        :class="{ cues: next.kind !== 'live', air: already }"
+        @pointerdown="press"
+        @click="pressed"
+        @pointerover="hover"
+        @pointerleave="over = null"
+      >
+        <div v-if="featured.length" class="featured">
+          <span>球員特寫</span>
+          <UiButton
+            v-for="player in featured"
+            :key="player.id"
+            variant="secondary"
+            @click="choose({ kind: 'player', rosterEntryId: player.id })"
+            >{{ player.label }}</UiButton
+          >
+        </div>
+        <template v-else-if="next.kind === 'live' && !live">
+          <UiSelect
+            v-model="from"
+            :options="rallies"
+            placeholder="接著播"
+            aria-label="從哪一球開始"
+          />
+          <UiTabs
+            v-model="matchEnd"
+            as="filter"
+            fill
+            :options="[
+              { value: 'loop', label: '播完重來' },
+              { value: 'stop', label: '播完看比分' },
+            ]"
+            aria-label="整場播完後"
+          />
+        </template>
+        <UiTabs
+          v-else-if="next.kind === 'flow' && sets.length > 1"
+          v-model="set"
+          as="filter"
+          fill
+          :options="sets"
+          aria-label="第幾局"
+        />
+        <template v-else-if="zones">
+          <UiTabs v-model="zoneSide" as="filter" fill :options="sides" aria-label="哪一隊" />
+          <UiTabs v-model="zoneShow" as="filter" fill :options="SHOWS" aria-label="看什麼" />
+          <p v-if="few">{{ few }}</p>
+          <UiTabs
+            v-model="zoneCut"
+            as="filter"
+            fill
+            :options="[
+              { value: 'nine', label: '九格' },
+              { value: 'fine', label: '細格' },
+            ]"
+            aria-label="格子大小"
+          />
+        </template>
+        <template v-else-if="speeds">
+          <UiTabs
+            v-model="speedShow"
+            as="filter"
+            fill
+            :options="[
+              { value: 'both', label: '發球和殺球' },
+              { value: 'serve', label: '發球' },
+              { value: 'spike', label: '殺球' },
+            ]"
+            aria-label="看哪一種"
+          />
+        </template>
+        <template v-else-if="routes">
+          <UiTabs
+            v-model="routeSide"
+            as="filter"
+            fill
+            :options="[{ value: 'both', label: '兩隊' }, ...sides]"
+            aria-label="哪一隊"
+          />
+          <UiTabs v-model="routeShow" as="filter" fill :options="ROUTES" aria-label="看哪些球" />
+        </template>
+        <small v-if="overWord" class="next__word">{{ overWord }}</small>
       </div>
-      <template v-else-if="next.kind === 'live' && !live">
-        <UiSelect
-          v-model="from"
-          :options="rallies"
-          placeholder="接著播"
-          aria-label="從哪一球開始"
-        />
-        <UiTabs
-          v-model="matchEnd"
-          as="filter"
-          fill
-          :options="[
-            { value: 'loop', label: '播完重來' },
-            { value: 'stop', label: '播完看比分' },
-          ]"
-          aria-label="整場播完後"
-        />
-      </template>
-      <UiTabs
-        v-else-if="next.kind === 'flow' && sets.length > 1"
-        v-model="set"
-        as="filter"
-        fill
-        :options="sets"
-        aria-label="第幾局"
-      />
-      <template v-else-if="zones">
-        <UiTabs v-model="zoneSide" as="filter" fill :options="sides" aria-label="哪一隊" />
-        <UiTabs v-model="zoneShow" as="filter" fill :options="SHOWS" aria-label="看什麼" />
-        <p v-if="few">{{ few }}</p>
-        <UiTabs
-          v-model="zoneCut"
-          as="filter"
-          fill
-          :options="[
-            { value: 'nine', label: '九格' },
-            { value: 'fine', label: '細格' },
-          ]"
-          aria-label="格子大小"
-        />
-      </template>
-      <template v-else-if="speeds">
-        <UiTabs
-          v-model="speedShow"
-          as="filter"
-          fill
-          :options="[
-            { value: 'both', label: '發球和殺球' },
-            { value: 'serve', label: '發球' },
-            { value: 'spike', label: '殺球' },
-          ]"
-          aria-label="看哪一種"
-        />
-      </template>
-      <template v-else-if="routes">
-        <UiTabs
-          v-model="routeSide"
-          as="filter"
-          fill
-          :options="[{ value: 'both', label: '兩隊' }, ...sides]"
-          aria-label="哪一隊"
-        />
-        <UiTabs v-model="routeShow" as="filter" fill :options="ROUTES" aria-label="看哪些球" />
-      </template>
-      <small v-if="overWord" class="next__word">{{ overWord }}</small>
+      <slot name="look" :note="second?.note" :folded="ownSettings" />
+      <div v-if="story && !compact" class="next__story">
+        <p>
+          <b>{{ story.home }}:{{ story.away }}</b
+          ><strong>{{ storyTitle(story, names) }}</strong>
+        </p>
+        <p v-if="story.player">{{ story.player.jersey }} {{ story.player.name }}</p>
+        <p>
+          {{ story.contacts }} 次觸球<template v-if="why"> · {{ why }}</template>
+        </p>
+      </div>
     </div>
   </section>
 </template>
@@ -554,8 +578,30 @@ const few = computed(() => {
 <style scoped>
 .next {
   min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   /* In a low, wide window what is next must not become larger than what is on air. */
   max-width: calc(var(--air) * 0.66);
+}
+.next > * {
+  flex: none;
+}
+/* Whatever stands under the preview scrolls in its own place and never moves the monitors. */
+.next > .next__below {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  margin: 8px -4px 0;
+  padding: 2px 4px var(--s2);
+}
+.next__below > * {
+  flex: none;
 }
 .next header {
   height: 40px;
@@ -631,9 +677,6 @@ const few = computed(() => {
   background: #ffffffb3;
   transform-origin: 0 50%;
 }
-.next__story {
-  margin-top: 14px;
-}
 .next__story p {
   display: flex;
   align-items: baseline;
@@ -652,7 +695,7 @@ const few = computed(() => {
   color: var(--text);
   font-size: var(--text-base);
 }
-@media (max-height: 539px) {
+@media (max-height: 799px) {
   .next__story {
     display: none;
   }
@@ -660,7 +703,9 @@ const few = computed(() => {
 .next__more {
   display: grid;
   gap: var(--s2);
-  margin-top: 10px;
+}
+.next__more:empty {
+  display: none;
 }
 .next__more :deep(.ui-tabs__trigger) {
   min-height: 36px;
@@ -685,6 +730,9 @@ const few = computed(() => {
   margin: 0;
   color: var(--warn);
   font-size: var(--text-sm);
+}
+.next.compact .next__below {
+  display: contents;
 }
 .next.compact {
   display: grid;
@@ -734,9 +782,6 @@ const few = computed(() => {
   grid-row: 1;
   margin: 0;
 }
-.compact .next__more:empty {
-  display: none;
-}
 .compact .next__more :deep(.ui-tabs__trigger) {
   min-height: 44px;
 }
@@ -751,6 +796,18 @@ const few = computed(() => {
   width: 1920px;
   height: 1080px;
   transform-origin: top left;
+  opacity: 0;
+  transition: opacity var(--t-base) ease-out;
+}
+.preview-film.ready {
+  opacity: 1;
+}
+.preview-changes {
+  position: absolute;
+  z-index: 1;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
 }
 .preview-loading {
   position: absolute;

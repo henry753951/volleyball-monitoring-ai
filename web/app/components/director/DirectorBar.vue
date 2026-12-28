@@ -34,10 +34,12 @@ const KEYS = [
   ['1 – 9、0、-、=', '選其他畫面'],
   ['← →', '前一球、後一球'],
   ['L', '最新一球'],
+  ['Q W E T', '轉播、教練、技術、我的'],
+  ['S Z', '套用到播出、復原'],
   ['A', 'AI 圖層'],
   ['C B', '3D 小球場、球的軌跡'],
-  ['V F', '球速、場地追蹤線'],
-  ['P N', '全部球員框、名字'],
+  ['V F', '球速、場地線'],
+  ['P N', '球員框、姓名'],
 ] as const
 
 function reload() {
@@ -62,7 +64,6 @@ function raise() {
     <UiIconButton v-else label="返回" :to="back"><ChevronLeft :size="22" /></UiIconButton>
     <h1>{{ picking ? '選球與畫面' : title }}</h1>
     <p v-if="link.unanswered.value" class="bar__air warn" role="status">大螢幕沒有回應</p>
-    <AiExplain v-if="!compact" />
     <DirectorPair v-if="compact || link.remote.status.value === 'paired'" :remote="link.remote" />
     <UiPopover
       :open="help"
@@ -96,7 +97,6 @@ function raise() {
       ></template>
       <nav class="menu" aria-label="開啟比賽頁面">
         <UiRow v-if="compact" button title="效能與網路" @click="((menu = false), emit('status'))" />
-        <AiExplain v-if="compact" />
         <small>在新分頁開啟</small>
         <UiRow
           v-for="page in pages"

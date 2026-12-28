@@ -154,10 +154,10 @@ describe('stage pairing', () => {
     expect(link.prepared.value).toEqual(snapshot.prepared)
     expect(link.transport.value).toEqual(snapshot.transport)
     expect(motion.value.view).toBe('figure')
-    expect(ai.boxes.value).toBe(true)
+    expect(ai.layers.value.boxes).toBe(true)
     Channel.local.postMessage.mockClear()
     link.control({ action: 'next' })
-    ai.boxes.value = false
+    ai.apply({ ...ai.layers.value, boxes: false })
     motion.value.angle = 37
     await nextTick()
     motion.value.angle = 49

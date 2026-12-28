@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { DirectorOption } from '~/utils/directorPlayback'
 import { useIntervalFn } from '@vueuse/core'
 import { Pause, Play, RotateCcw, SkipBack, SkipForward, SlidersHorizontal } from 'lucide-vue-next'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
@@ -39,19 +38,7 @@ const props = defineProps<{
   live: boolean
 }>()
 const emit = defineEmits<{ open: []; preview: [value: 'air' | 'next']; browse: [] }>()
-const {
-  link,
-  next,
-  air,
-  done,
-  transport,
-  control,
-  choose,
-  take,
-  setPlayback,
-  setCorner,
-  setAutoReplay,
-} = props.desk
+const { link, next, air, done, transport, control, choose, take, setPlayback } = props.desk
 const { health } = props.status
 const colors = computed(() => kitsOf(props.match.id, link.cue.value.colors))
 
@@ -163,16 +150,7 @@ function play(scene: StageScene) {
   choose(scene)
   take(scene)
 }
-const CORNERS = [
-  { value: 'left', label: '左上' },
-  { value: 'right', label: '右上' },
-  { value: 'off', label: '不顯示' },
-]
-const corner = computed({
-  get: () => (link.cue.value.scorebug ? link.cue.value.corner : 'off') as string,
-  set: value => setCorner(value as 'left' | 'right' | 'off'),
-})
-const option = defineModel<DirectorOption>('option', { required: true })
+const settings = defineModel<boolean>('settings', { required: true })
 const paired = computed(() => link.remote.status.value === 'paired')
 const showMonitor = computed(() => !props.compact || props.monitor === 'air')
 const queued = computed(() => !!props.compact && props.monitor === 'next')
@@ -344,36 +322,17 @@ function cycleRate() {
         />
       </div>
       <button
+        v-if="compact"
         class="layers-toggle"
         type="button"
-        aria-label="畫面圖層"
+        aria-label="畫面設定"
         aria-controls="director-options"
-        :aria-expanded="option === 'layers' || option === 'motion'"
-        @click="option = !option || option === 'playback' ? 'layers' : null"
+        :aria-expanded="settings"
+        @click="settings = !settings"
       >
-        <SlidersHorizontal :size="17" aria-hidden="true" /> <span>圖層</span>
+        <SlidersHorizontal :size="17" aria-hidden="true" />
       </button>
     </div>
-    <Teleport defer to="#director-layers">
-      <DirectorOverlays v-if="option === 'layers'" v-model:corner="corner" :corners="CORNERS">
-        <template #playback>
-          <div v-if="compact && plays" class="play-options">
-            <UiButton variant="secondary" @click="control({ action: 'restart' })">從頭播</UiButton>
-            <template v-if="now?.kind === 'rally' || now?.kind === 'reel'">
-              <span>播完後</span>
-              <UiTabs v-model="after" as="filter" :options="choices" aria-label="播完後" />
-            </template>
-          </div>
-        </template>
-        <label v-if="live"
-          ><span>新的一球分析好就自動回放</span
-          ><UiSwitch
-            :model-value="link.cue.value.autoReplay"
-            aria-label="自動回放"
-            @update:model-value="setAutoReplay($event)"
-        /></label>
-      </DirectorOverlays>
-    </Teleport>
   </section>
 </template>
 
@@ -386,11 +345,6 @@ function cycleRate() {
   display: inline-flex;
   align-items: center;
   flex: none;
-  min-height: 40px;
-  padding: 0 9px;
-  gap: 6px;
-  font: inherit;
-  font-size: var(--text-sm);
   border-radius: 8px;
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -400,14 +354,6 @@ function cycleRate() {
 .layers-toggle[aria-expanded='true'] {
   background: var(--fill);
   color: var(--on-fill);
-}
-.air__bar {
-  container-type: inline-size;
-}
-@container (max-width: 650px) {
-  .layers-toggle span {
-    display: none;
-  }
 }
 .compact .layers-toggle {
   min-height: 44px;
@@ -666,15 +612,6 @@ function cycleRate() {
   border: 0;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
-}
-.play-options {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
 }
 @media (max-width: 360px) {
   .monitor-tabs button {

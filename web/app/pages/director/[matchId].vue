@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { directorOptions, type DirectorOption } from '~/utils/directorPlayback'
-import type DirectorNext from '~/components/director/DirectorNext.vue'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
+import { OWN, scenarioNames, toggleLook } from '~/utils/scenarios'
 import { liveCaptureId } from '~/utils/stagePresentation'
 import { distributionScene, connectionsScene, attackersScene } from '~/utils/stageDistribution'
 import { useEventListener, useMediaQuery } from '@vueuse/core'
@@ -121,18 +120,14 @@ const compact = useMediaQuery(
 )
 // A single preview stays in place as the director selects and takes a shot.
 const monitor = ref<'air' | 'next'>('air')
-const option = ref<DirectorOption>(null)
-const preview = useTemplateRef<InstanceType<typeof DirectorNext>>('preview')
-const dock = useTemplateRef<HTMLElement>('dock')
-watch(
-  option,
-  () => {
-    if (dock.value) dock.value.scrollTop = 0
-  },
-  { flush: 'post' },
-)
-watch(monitor, () => {
-  if (compact.value) option.value = null
+/** On a phone the settings of the look take the place under the picture. */
+const settings = ref(false)
+const advanced = ref(false)
+watch(compact, () => (settings.value = false))
+watch(settings, open => {
+  advanced.value = false
+  // A change is seen in the preview first.
+  if (open && selected.value) monitor.value = 'next'
 })
 const picking = ref(false)
 const selected = ref(false)
@@ -175,7 +170,6 @@ function take() {
     if (compact.value) monitor.value = 'air'
   }
 }
-const layers = useAiLayers()
 const panelOpen = ref(false)
 const helpOpen = ref(false)
 function stepRally(step: -1 | 1) {
@@ -204,7 +198,18 @@ useDirectorKeys({
     const board = boards.value[index]
     if (board && !board.empty) desk.choose(board.scene)
   },
-  layer: key => layers.toggle(key),
+  layer: key => {
+    const { look, edit } = desk.look
+    const { layers } = look.value
+    edit(
+      key === 'on'
+        ? { ...look.value, layers: { ...layers, on: !layers.on } }
+        : toggleLook(look.value, key, 'stage'),
+    )
+  },
+  scenario: index => desk.look.pick(scenarioNames[index] ?? OWN),
+  applyLook: desk.look.apply,
+  undoLook: desk.look.undo,
   set: step => {
     const list = sheets.value.map(item => item.setNumber)
     const target = list[list.indexOf(setNumber.value) + step]
@@ -216,8 +221,9 @@ useDirectorKeys({
   restart: () => desk.control({ action: 'restart' }),
   help: () => (helpOpen.value = !helpOpen.value),
   close: () => {
-    const open = panelOpen.value || helpOpen.value || picking.value || !!option.value
-    option.value = null
+    const open =
+      panelOpen.value || helpOpen.value || picking.value || settings.value || advanced.value
+    settings.value = advanced.value = false
     picking.value = false
     panelOpen.value = helpOpen.value = false
     return open
@@ -260,9 +266,8 @@ useDirectorKeys({
 
     <template v-if="match">
       <div class="director__work">
-        <!-- Keep the library mounted so its selection and scroll position survive a settings edit. -->
         <DirectorLibrary
-          v-show="compact ? libraryOpen : !option"
+          v-show="!compact || libraryOpen"
           :compact="compact"
           :desk="libraryDesk"
           :match="match"
@@ -286,11 +291,11 @@ useDirectorKeys({
         <div
           class="director__screens"
           :inert="libraryOpen"
-          :class="{ obscured: libraryOpen, configuring: !!option }"
+          :class="{ obscured: libraryOpen, configuring: compact && settings, advanced }"
         >
           <DirectorNext
-            ref="preview"
-            v-model:option="option"
+            v-model:settings="settings"
+            :trying="advanced"
             :compact="compact"
             :expanded="monitor === 'next'"
             :selected="selected"
@@ -305,9 +310,19 @@ useDirectorKeys({
             :sheets="sheets"
             :live="live"
             @take="take"
-          />
+          >
+            <template v-if="!compact" #look="{ note, folded }">
+              <DirectorLook
+                v-model:advanced="advanced"
+                :desk="desk"
+                :live="live"
+                :note="note"
+                :folded="folded"
+              />
+            </template>
+          </DirectorNext>
           <DirectorAir
-            v-model:option="option"
+            v-model:settings="settings"
             :monitor="monitor"
             :next-title="selected ? nextLabel : ''"
             @browse="picking = true"
@@ -323,29 +338,8 @@ useDirectorKeys({
             :live="live"
             @open="openStage"
           />
-          <section id="director-options" v-show="option" aria-label="導播設定" data-own-enter>
-            <div class="options-bar">
-              <strong v-if="!compact">導播設定</strong>
-              <button
-                v-for="item in directorOptions"
-                :key="item.value"
-                type="button"
-                :aria-pressed="item.value === option"
-                @click="option = item.value"
-              >
-                {{ item.label }}
-              </button>
-              <button class="close-options" type="button" @click="option = null">收起</button>
-            </div>
-            <div ref="dock" class="options-body">
-              <DirectorPlaybackModes v-if="option === 'playback'" :note="preview?.second?.note" />
-              <div id="director-layers"></div>
-              <MotionControls
-                v-if="option === 'motion'"
-                scope="stage"
-                @activate="layers.on.value = true"
-              />
-            </div>
+          <section v-if="compact" v-show="settings" id="director-options">
+            <DirectorLook v-model:advanced="advanced" compact :desk="desk" :live="live" />
           </section>
           <DirectorBoards
             v-if="!compact"
@@ -431,82 +425,32 @@ useDirectorKeys({
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--air);
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 0 var(--s5);
   overflow: hidden;
   padding: 0 var(--s4) var(--s2);
 }
-/* The work grid owns the sidebar. Keep the two monitor columns at their original size. */
-.director:not(.compact) #director-options {
-  position: absolute;
-  inset: 0 auto 0 0;
-  box-sizing: border-box;
-  width: var(--list);
-  border-right: 1px solid var(--line);
-  padding: var(--s2) var(--s3) 0;
+.director__screens > .next {
+  grid-row: 1 / 3;
 }
-#director-options {
-  min-height: 0;
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
+.director__screens > .air {
+  grid-area: 1 / 2;
 }
-.options-bar {
-  flex: none;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: center;
-  gap: 6px 4px;
-  padding-bottom: var(--s2);
-  border-bottom: 1px solid var(--line);
-  font-size: var(--text-sm);
+/* The details need the height; the other pictures make room, the two monitors do not. */
+.director__screens.advanced > .next {
+  grid-row: 1 / -1;
 }
-.options-bar strong {
-  grid-column: span 2;
-  font-size: var(--text-md);
-}
-.options-bar button {
-  border: 0;
-  border-radius: 7px;
-  color: var(--text-2);
-  padding: 0 2px;
-  font: inherit;
-  white-space: nowrap;
-  min-height: 36px;
-  background: none;
-  cursor: pointer;
-}
-.options-bar button[aria-pressed='true'] {
-  color: var(--text);
-  background: var(--surface-2);
-  font-weight: var(--weight-strong);
-}
-.options-bar .close-options {
-  justify-self: end;
-  color: var(--text);
-  border: 1px solid var(--line);
-  padding-inline: 10px;
-}
-.director:not(.compact) .close-options {
-  grid-area: 1 / 3;
-}
-.options-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding-block: var(--s2) var(--s4);
+.director__screens.advanced > .director__boards {
+  grid-area: 3 / 2;
 }
 .compact #director-options {
   flex: 1 0 168px;
   order: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
   border-top: 1px solid var(--line);
-  padding-top: 6px;
-}
-.compact .options-bar {
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
-  font-size: 13px;
+  padding: 0 2px 6px;
 }
 .compact .director__screens.configuring {
   gap: 8px;
@@ -517,16 +461,13 @@ useDirectorKeys({
   display: none;
 }
 
-.compact .options-bar button {
-  min-height: 44px;
-}
 @media (max-height: 700px) {
   .compact .configuring > .next {
     display: none;
   }
 }
 .director__boards {
-  grid-column: 1 / -1;
+  grid-area: 3 / 1 / auto / -1;
   align-self: end;
 }
 .director__wait {
@@ -635,11 +576,6 @@ useDirectorKeys({
     padding: 0;
     border: 0;
   }
-  .compact .options-bar button {
-    font-size: 13px;
-    padding: 0 5px;
-  }
-
   .compact .director__screens > .next {
     grid-column: 2;
     grid-row: 4;

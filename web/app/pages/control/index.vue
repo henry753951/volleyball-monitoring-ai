@@ -106,6 +106,7 @@ async function remove() {
             placeholder="找比賽"
             aria-label="找比賽"
         /></label>
+        <AiExplain class="control__explain" />
         <UiButton v-if="mayRun" class="control__new" to="/matches/new"
           ><Plus :size="18" />新增場次</UiButton
         >
@@ -188,7 +189,7 @@ async function remove() {
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
-.control__new {
+.control__explain {
   margin-left: auto;
 }
 .control__search {

@@ -2,12 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
 import type { CoachRallyReplay } from '~/lib/coachDomain'
-import {
-  motionDefaults,
-  motionPresets,
-  stableBallSample,
-  type MotionFrame,
-} from '~/utils/motionLayers'
+import { motionDefaults, stableBallSample, type MotionFrame } from '~/utils/motionLayers'
 import { drawBallCourt } from '~/utils/ballCourtDrawing'
 import StageMiniCourt from './StageMiniCourt.vue'
 
@@ -153,7 +148,11 @@ it('keeps public ball status under the court through replay and removes it with 
     phase: i === 5 ? 'dead' : 'serve',
   }))
   const view = mount(StageMiniCourt, {
-    props: { ...options(), settings: motionPresets.對外, sample: stableBallSample(sequence, 5) },
+    props: {
+      ...options(),
+      settings: { ...motionDefaults, lift: true, phase: true },
+      sample: stableBallSample(sequence, 5),
+    },
   })
   await vue.nextTick()
   expect(view.text()).toBe('發球')
@@ -161,7 +160,7 @@ it('keeps public ball status under the court through replay and removes it with 
   expect(view.text()).toBe('飛行中')
   await view.setProps({ over: true })
   expect(view.text()).toBe('死球')
-  await view.setProps({ settings: { ...motionPresets.對外, phase: false } })
+  await view.setProps({ settings: { ...motionDefaults, lift: true } })
   expect(view.text()).toBe('')
   view.unmount()
 })
