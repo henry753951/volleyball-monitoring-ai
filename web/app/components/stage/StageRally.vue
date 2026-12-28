@@ -8,7 +8,8 @@ import type {
   StageTransport,
   TeamColors,
 } from '~/lib/stageLink'
-import { replayWindow, type StageHit } from '~/utils/stageCloseUp'
+import type { RallyHighlight } from '~/utils/rallyHighlight'
+import { replayWindow } from '~/utils/stageCloseUp'
 import { useStageCloseUp } from '~/composables/useStageCloseUp'
 import { setRate } from '~/utils/stageClipReady'
 import { rallyClipUrl } from '~/utils/stagePresentation'
@@ -62,7 +63,7 @@ const allowHighlight = computed(() =>
     props.allowHighlight && !props.still && props.layers.on && motionSettings.value.autoHighlight,
   ),
 )
-const candidate = shallowRef<StageHit | null>(null)
+const candidate = shallowRef<RallyHighlight | null>(null)
 const {
   highlight,
   frozen,
@@ -71,14 +72,16 @@ const {
   orbitReady,
 } = useStageCloseUp(visible => emit('closeUp', visible))
 let consumed = false
-const rate = computed(() => (highlight.value ? motionSettings.value.rate : props.rate))
 /** Counts up when somebody goes elsewhere, so an old end cannot end it again. */
 let round = 0
 
 watch(clip.state, value => emit('state', value), { immediate: true })
-watch([rate, video, clip.state], () => setRate(video.value, rate.value), {
-  flush: 'post',
-})
+// A highlight keeps its own tempo.
+watch(
+  [() => props.rate, video, clip.state, highlight],
+  () => !highlight.value && setRate(video.value, props.rate),
+  { flush: 'post' },
+)
 watch(clip.progress, value => emit('progress', value))
 watch(
   [canRun, video],
@@ -113,6 +116,7 @@ function endOfFilm() {
   held.value?.hold(element)
   startReplay(element, hit, {
     allowOrbit: () => motionSettings.value.orbitHighlight !== false,
+    rates: () => ({ slow: motionSettings.value.rate, real: props.rate ?? 1 }),
     paused: () => paused.value || !canRun.value,
     done: finish,
   })

@@ -2,11 +2,15 @@
 import { useStagePlaying } from '~/composables/useStagePlaying'
 import type { StageClipState, StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
 import { setRate } from '~/utils/stageClipReady'
-import { replayWindow, type StageHit } from '~/utils/stageCloseUp'
+import type { RallyHighlight } from '~/utils/rallyHighlight'
+import { replayWindow } from '~/utils/stageCloseUp'
 import { useStageCloseUp } from '~/composables/useStageCloseUp'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 
-/** One stretch of a rally. A reel can append one close-up after its uncut first pass. */
+/**
+ * One stretch of a rally. In a reel a winning hit is told by its highlight alone. When the figures
+ * come too late for that, the passage plays through first and the highlight follows it.
+ */
 const props = withDefaults(
   defineProps<{
     src: string
@@ -14,7 +18,6 @@ const props = withDefaults(
     to: number
     rate?: number
     hit?: number
-    hitTrack?: number | null
     /** When the point is over, in seconds; without it the clip never says so. */
     decidedAt?: number
     /** Loaded but standing still until it is on screen. */
@@ -34,6 +37,7 @@ const props = withDefaults(
       level: number
       only?: StageFocus | null
       quiet?: boolean
+      titled?: boolean
     } | null
   }>(),
   { rate: 1, hit: undefined, decidedAt: undefined, active: true, overlay: null },
@@ -47,7 +51,7 @@ const emit = defineEmits<{
   done: []
 }>()
 const motionSettings = useMotionSettings('stage')
-const candidate = shallowRef<StageHit | null>(null)
+const candidate = shallowRef<RallyHighlight | null>(null)
 const {
   highlight,
   frozen,
@@ -67,21 +71,18 @@ const finished = ref(false)
 
 function replay(element: HTMLVideoElement) {
   if (!allowHighlight.value || consumed.value) return false
-  const hit = replayWindow(candidate.value, Math.min(props.to, element.duration || props.to))
-  if (!hit || hit.seconds < props.from || hit.seconds >= hit.end) return false
-  const start = Math.max(props.from, hit.start)
-  if (start >= hit.seconds) return false
+  // The script uses all the film there is, also after the end of the passage.
+  const hit = replayWindow(candidate.value, element.duration || props.to)
+  if (!hit || hit.seconds < props.from || hit.seconds > props.to) return false
   consumed.value = true
+  decided = props.decidedAt !== undefined
   held.value?.hold(element)
-  startCloseUp(
-    element,
-    { ...hit, start },
-    {
-      allowOrbit: () => motionSettings.value.orbitHighlight !== false,
-      paused: () => paused.value || !canRun.value,
-      done: finish,
-    },
-  )
+  startCloseUp(element, hit, {
+    allowOrbit: () => motionSettings.value.orbitHighlight !== false,
+    rates: () => ({ slow: motionSettings.value.rate, real: props.rate }),
+    paused: () => paused.value || !canRun.value,
+    done: finish,
+  })
   return true
 }
 
@@ -96,23 +97,24 @@ const clip = useStageVideo(
   },
 )
 let frame = 0
+/** Until then nobody has seen enough of the passage to notice that the highlight took over. */
+const OPENING_S = 0.3
 /** Stopped by the director. */
 const paused = ref(false)
 let decided = false
 const gate = useStageGate()
 let round = 0
 
-// The looping player card keeps its short, in-place slow motion. The reel never
-// changes speed during the original passage, even when the analysis arrives late.
+// The looping player card keeps its short, in-place slow motion. A highlight has its own tempo.
 function applySpeed() {
   const element = video.value
-  if (!element) return
+  if (!element || highlight.value) return
   const card =
     props.loop &&
     props.hit !== undefined &&
     element.currentTime > props.hit - 0.3 &&
     element.currentTime < props.hit + 0.45
-  const rate = highlight.value || card ? motionSettings.value.rate : props.rate
+  const rate = card ? motionSettings.value.rate : props.rate
   if (element.playbackRate !== rate || element.defaultPlaybackRate !== rate) setRate(element, rate)
 }
 watch(
@@ -125,6 +127,7 @@ watch(clip.progress, value => emit('progress', value))
 const canRun = useStagePlaying(() => props.active)
 function play() {
   if (paused.value || frozen.value || finished.value || !canRun.value) return
+  if (highlight.value && video.value?.ended) return
   void video.value?.play().catch(() => undefined)
 }
 const held = useTemplateRef<{ hold: (video: HTMLVideoElement | null) => void }>('held')
@@ -170,7 +173,9 @@ function tick() {
   if (element && !element.seeking && !paused.value && !finished.value && !highlight.value) {
     const at = element.currentTime
     if (props.loop) applySpeed()
+    const opening = props.hit !== undefined && !props.loop && at < props.from + OPENING_S
     if (at >= props.to) end()
+    else if (opening) replay(element)
   }
   frame = requestAnimationFrame(tick)
 }
@@ -256,10 +261,8 @@ onBeforeUnmount(() => {
       :wide="finished && consumed"
       :waiting="!active"
       :over="finished"
-      :reel-hit="hit"
       :clip-from="from"
       :clip-to="to"
-      :reel-track="hitTrack"
       :highlight="highlight"
       @orbit-ready="orbitReady"
       @candidate="candidate = $event"

@@ -1,3 +1,4 @@
+import { DISSOLVE_S, highlightTime } from '../../utils/highlightScript'
 import type { Edit } from './refine'
 
 export function spotlight(ctx: CanvasRenderingContext2D, w: number, h: number) {
@@ -8,68 +9,56 @@ export function spotlight(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.fillRect(0, 0, w, h)
 }
 
-/** Integrate a smoothstep velocity ramp at either end of a steady glide.
- * Both velocity and acceleration meet the held frames at zero. */
-function glide(t: number) {
-  if (t <= 0 || t >= 1) return t <= 0 ? 0 : 1
-  const ramp = 0.32
-  const d = Math.min(t, 1 - t)
-  const u = d / ramp
-  const travel = d < ramp ? d * u * u * (1 - u / 2) : d - ramp / 2
-  const part = travel / (1 - ramp)
-  return t < 0.5 ? part : 1 - part
+/** Minimum jerk: position, velocity and acceleration all rest at both ends. */
+export function glide(t: number) {
+  const k = Math.max(0, Math.min(1, t))
+  return k * k * k * (10 + k * (6 * k - 15))
 }
 
-/** The freeze seeks a quarter of a sample inside the contact. A two-frame
- * transfer would otherwise skip the first eighth of the movement on release.
- * Land back on the unmodified clock with unit slope at the next sample. */
-export function releaseFrame(at: number, edit?: Edit | null) {
-  if (!edit?.block || edit.impact != null || edit.progress < 0.5) return at
-  const t = at - edit.hitFrame
-  if (t < 0 || t >= 1) return at
-  const u = Math.max(0, (t - 0.25) / 0.75)
-  return edit.hitFrame + u * u * (2.25 - 1.25 * u)
-}
+const TURN_DELAY_S = 0.1
+const MARK_S = 0.3
+const REST_S = 0.4
 
-/** Fade between film and the twin only on the matched camera. Never let a
- * rounded video frame start the return while still approaching contact. */
-export function shot(edit: Edit, index: number) {
-  const { progress, hitFrame, flightEndFrame: end, impact } = edit
-  const release = impact == null && progress >= 0.5
-  const approach = impact == null ? glide(progress * 2) : 1
-  const held = impact ?? (release ? 1 : 0)
-  const tail = release ? (progress - 0.5) * 2 : 0
-  const travel =
-    end != null && end > hitFrame
-      ? ((edit.frameTime ?? index) - hitFrame) / (end - hitFrame)
-      : tail * 1.45
-  // A reel can cut off the flight. Get back to the uncropped film by its out point.
-  const flight = release
-    ? Math.min(1, Math.max(tail, edit.flightPortion ? tail / edit.flightPortion : travel))
-    : 0
-  // The first release is a hand-off across the net. Wait until the
-  // deflection to return to the film, without another pause or a second zoom.
-  const block = edit.block
-  const frame = edit.frameTime ?? index
-  const transfer =
-    block && release ? glide((frame - hitFrame) / Math.max(1, block.frame - hitFrame)) : 0
-  const after = block && release ? Math.max(0, frame - block.frame) : 0
-  const remaining = block && end != null ? end - block.frame : 36
-  // For a very short rebound, let the orbit finish during the landing hold.
-  // A cut-down reel still releases the entire picture by its own out point.
-  const out = Math.max(0, (tail - 0.68) / 0.32)
-  const rebound = block ? Math.min(1, Math.max(out, after / Math.max(1, remaining))) : flight
-  const camera = block ? Math.min(1, Math.max(out, after / Math.max(15, remaining))) : flight
-  const back = glide((camera - 0.74) / 0.26)
-  const blend = glide(held / 0.28) * (1 - back)
-  const orbit = glide((held - 0.28) / 0.72) * (1 - glide(camera / 0.74))
-  const edge = glide((held - 0.19) / 0.18) * (1 - glide((held - 0.74) / 0.25))
-  const follow = glide(camera / 0.74)
-  // Give the eye a beat at the destination. A truncated shot still needs
-  // room to settle, even if a second contact happens at the very end.
-  const settle = edit.flightPortion != null ? Math.min(0.82, edit.flightPortion + 0.055) : 0.52
-  const pullout = glide((tail - settle) / (1 - settle))
-  return { approach, blend, orbit, edge, follow, flight: rebound, transfer, back, pullout }
+/**
+ * Where the camera is in its one move: closing in, turning along the net with the twin, back on
+ * the film and out to the lines. It runs on the time of the show, see `highlightTime`.
+ */
+export function shot(edit: Edit) {
+  const { script } = edit
+  const held = edit.impact ?? (edit.struck ? 1 : 0)
+  // The clock of the film may cross the contact a moment before the hold begins.
+  const at =
+    held <= 0
+      ? Math.min(edit.at, script.decide)
+      : held < 1
+        ? script.decide
+        : Math.max(edit.at, script.decide)
+  const now = highlightTime(script, at, held)
+  const enter = highlightTime(script, script.twin, 0)
+  const arrive = highlightTime(script, script.last, 1)
+  const leave = highlightTime(script, script.back, 1)
+  const finish = highlightTime(script, script.end, 1)
+  const early = script.decide < script.last ? 1 : 0
+  const contact = highlightTime(script, script.hit, early)
+  const block = highlightTime(script, script.last, early)
+  const between = (from: number, to: number) =>
+    to > from ? glide((now - from) / (to - from)) : Number(now >= to)
+  const back = between(leave, leave + DISSOLVE_S)
+  return {
+    lead: between(0, enter),
+    approach: between(0, arrive),
+    blend: between(enter, enter + DISSOLVE_S) * (1 - back),
+    orbit: between(enter + TURN_DELAY_S, arrive) * (1 - between(arrive, leave)),
+    /** The outline of whoever has the ball. */
+    edge:
+      between(enter + DISSOLVE_S, enter + DISSOLVE_S + MARK_S) *
+      (1 - between(arrive, arrive + MARK_S)),
+    follow: between(arrive, leave),
+    /** From the hands of the attacker to those of the blocker. */
+    transfer: edit.block ? between(contact, block) : 0,
+    flight: Math.max(0, Math.min(1, (at - script.last) / Math.max(0.1, script.dead - script.last))),
+    pullout: between(leave, Math.max(leave + MARK_S, finish - REST_S)),
+  }
 }
 
 export function film(

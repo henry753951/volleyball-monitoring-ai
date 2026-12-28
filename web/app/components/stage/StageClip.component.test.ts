@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
+import { planHighlight } from '~/utils/highlightScript'
 import StageClip from './StageClip.vue'
 
 const Overlay = vue.defineComponent({
@@ -74,6 +75,9 @@ function setup({ auto = true, long = false, loop = false, rate = 1, on = true } 
       hitFrame: 120,
       flightEndFrame: 132,
       landed: true,
+      freezeAt: seconds,
+      twin: true,
+      script: planHighlight({ hit: seconds, dead: seconds + 1, film: 10 }),
     })
   return {
     view,
@@ -86,34 +90,39 @@ function setup({ auto = true, long = false, loop = false, rate = 1, on = true } 
   }
 }
 
-it.each([false, true])('plays the whole passage before one close-up (long=%s)', async long => {
-  const { view, video, overlay, at, select } = setup({ long, rate: 0.5 })
-  expect(overlay.props('allowHighlight')).toBe(true)
-  expect(await at(3.85)).toBeNull()
-  select()
-  expect(await at(4)).toBeNull()
-  expect(video.playbackRate).toBe(0.5)
-  expect(await at(6.98)).toBeNull()
-  expect(view.emitted('decided')).toBeUndefined()
-  expect(await at(7)).toMatchObject({ trackId: 0, hitFrame: 120 })
-  expect(view.emitted('decided')).toBeUndefined()
-  expect(video.currentTime).toBeCloseTo(2.65)
-  expect(video.playbackRate).toBe(0.4)
-  expect(view.emitted('done')).toBeUndefined()
-  overlay.vm.$emit('orbitReady', true)
-  await view.get('video').trigger('ended') // a late event from the first pass
-  expect(await at(4.05)).toMatchObject({ progress: 0.5, flightEndFrame: 132, landed: true })
-  expect(video.currentTime).toBe(4)
-  await vi.advanceTimersByTimeAsync(1600)
-  expect(await at(5.15)).toBeNull()
-  expect(video.playbackRate).toBe(0.5)
-  expect(overlay.props('wide')).toBe(true)
-  await view.get('video').trigger('ended')
-  expect(view.emitted('decided')).toHaveLength(1)
-  expect(view.emitted('done')).toHaveLength(1)
-  expect(view.emitted('closeUp')).toEqual([[true], [false]])
-  view.unmount()
-})
+it.each([false, true])(
+  'plays the whole passage before a highlight that came late (long=%s)',
+  async long => {
+    const { view, video, overlay, at, select } = setup({ long, rate: 0.5 })
+    expect(overlay.props('allowHighlight')).toBe(true)
+    expect(await at(3.85)).toBeNull()
+    select()
+    expect(await at(4)).toBeNull()
+    expect(video.playbackRate).toBe(0.5)
+    expect(await at(6.98)).toBeNull()
+    expect(view.emitted('decided')).toBeUndefined()
+    expect(await at(7)).toMatchObject({ trackId: 0, hitFrame: 120 })
+    expect(view.emitted('decided')).toBeUndefined()
+    expect(video.currentTime).toBeCloseTo(3)
+    expect(video.playbackRate).toBe(0.5)
+    expect(view.emitted('done')).toBeUndefined()
+    overlay.vm.$emit('orbitReady', true)
+    await view.get('video').trigger('ended') // a late event from the first pass
+    expect(await at(3.7)).toMatchObject({ at: 3.7 })
+    expect(video.playbackRate).toBe(0.4)
+    expect(await at(4.06)).toMatchObject({ impact: 0, flightEndFrame: 132, landed: true })
+    expect(video.currentTime).toBe(4)
+    await vi.advanceTimersByTimeAsync(700)
+    expect(await at(6.25)).toBeNull()
+    expect(video.playbackRate).toBe(0.5)
+    expect(overlay.props('wide')).toBe(true)
+    await view.get('video').trigger('ended')
+    expect(view.emitted('decided')).toHaveLength(1)
+    expect(view.emitted('done')).toHaveLength(1)
+    expect(view.emitted('closeUp')).toEqual([[true], [false]])
+    view.unmount()
+  },
+)
 
 it.each(['off', 'layers', 'missing', 'outside'] as const)(
   'plays once at normal speed when automatic replay is unavailable (%s)',
@@ -167,7 +176,7 @@ it('ends once when the director switches off the slow fallback', async () => {
   const { view, at, select, settings } = setup()
   select()
   await at(7)
-  expect(await at(4.1)).toMatchObject({ slow: true })
+  expect(await at(3.9)).toMatchObject({ slow: true })
   settings.value.autoHighlight = false
   await vi.advanceTimersByTimeAsync(100)
   expect(view.emitted('done')).toHaveLength(1)
@@ -197,12 +206,24 @@ it.each([true, false])(
     expect(await at(7)).toMatchObject({ slow: true, trackId: 0 })
     overlay.vm.$emit('orbitReady', true)
     expect(await at(3.6)).toMatchObject({ slow: true })
-    expect(await at(4.05)).toMatchObject({ slow: true, impact: undefined })
-    expect(video.currentTime).toBeCloseTo(4.05)
+    expect(await at(4.02)).toMatchObject({ slow: true, impact: expect.any(Number) })
+    expect(video.currentTime).toBeCloseTo(4.02)
     expect(video.playbackRate).toBe(0.4)
-    expect(await at(5.15)).toBeNull()
+    await vi.advanceTimersByTimeAsync(700)
+    expect(await at(6.25)).toBeNull()
     expect(view.emitted('done')).toHaveLength(1)
     expect(view.emitted('closeUp')).toEqual([[true], [false]])
     view.unmount()
   },
 )
+
+it('tells a winning hit by its highlight alone when the figures are there in time', async () => {
+  const { view, at, select, video } = setup()
+  select()
+  expect(await at(2.02)).toMatchObject({ hitFrame: 120 })
+  expect(video.currentTime).toBeCloseTo(3)
+  expect(await at(6.25)).toBeNull()
+  expect(view.emitted('decided')).toHaveLength(1)
+  expect(view.emitted('done')).toHaveLength(1)
+  view.unmount()
+})

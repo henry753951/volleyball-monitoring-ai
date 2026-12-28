@@ -68,14 +68,14 @@ const readout = computed(() => {
 // layout keeps the score and the other callouts still through a slow replay.
 const lift = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
 const scale = computed(() => {
-  const shot = props.highlight
   const base = 1 / 1.2
-  if (!shot || shot.slow || shot.impact != null || shot.progress <= 0.5) return base
-  const tail = (shot.progress - 0.5) * 2
-  const land = Math.min(0.78, Math.max(0.3, shot.flightPortion ?? 1 / 1.45))
-  const enter = lift((tail / land - 0.38) / 0.6)
-  const release = Math.min(0.8, land + 0.08)
-  return base + (1 - base) * enter * (1 - lift((tail - release) / (1 - release)))
+  const { highlight } = props
+  if (!highlight || highlight.slow) return base
+  // It grows while the film follows the ball, and is back in place for the result.
+  const { back, dead, end } = highlight.script
+  const at = Math.max(highlight.at, highlight.script.decide)
+  const enter = lift((at - back) / Math.max(0.2, dead - back))
+  return base + (1 - base) * enter * (1 - lift((at - dead) / Math.max(0.2, end - dead)))
 })
 
 const WIDTH = 560

@@ -10,6 +10,7 @@ import type {
 } from '~/lib/stageLink'
 import { STAGE_CORNER, STAGE_COVER } from '~/lib/stageLink'
 import { REEL_LABELS, stageMoments, stageReel, type StageMoment } from '~/utils/stageHighlights'
+import { isEarned } from '~/utils/pointPlay'
 import { rallyClipUrl } from '~/utils/stagePresentation'
 import type StageClipView from './StageClip.vue'
 import type StageCurtain from './StageCurtain.vue'
@@ -63,7 +64,12 @@ const unreadable = reactive(new Set<number>())
 const onScreen = ref(0)
 const closeUpClip = ref<number | null>(null)
 const inCloseUp = computed(() => closeUpClip.value === onScreen.value)
-watch(inCloseUp, visible => emit('closeUp', visible))
+/** From the highlight on, the plate and the result say whose moment it is. */
+const told = ref(false)
+watch(inCloseUp, visible => {
+  if (visible) told.value = true
+  emit('closeUp', visible)
+})
 /** The reel ends here. Going back means going on into one more round. */
 const limit = ref(moments.length)
 /** Asked for by the director; it comes as soon as it can play. */
@@ -99,13 +105,18 @@ let waiting: ReturnType<typeof setTimeout> | undefined
 let due = false
 
 const current = computed(() => momentAt(onScreen.value))
-watch(onScreen, () => emit('moment', current.value), { immediate: true })
+watch(
+  onScreen,
+  () => {
+    told.value = false
+    emit('moment', current.value)
+  },
+  { immediate: true },
+)
 const corner = inject(STAGE_CORNER, ref('left'))
-const actor = computed(() => {
-  const moment = current.value
-  if (!moment) return null
-  return moment.kind === 'serve_error' ? (moment.side === 'home' ? 'away' : 'home') : moment.side
-})
+/** An error is nobody's moment: the result alone says who got the point. */
+const isGlory = ({ kind }: StageMoment) => kind !== 'long' && isEarned(kind)
+const isError = (moment: StageMoment) => moment.kind !== 'long' && !isGlory(moment)
 const titlePlaces = computed(() => [corner.value === 'right' ? 'top-left' : 'top-right'] as const)
 const title = computed(() =>
   props.scene.setNumber === null
@@ -282,7 +293,6 @@ onBeforeUnmount(() => clearTimeout(waiting))
         :from="item.moment.from"
         :to="item.moment.to"
         :hit="item.moment.kind === 'long' ? undefined : item.moment.at"
-        :hit-track="item.moment.trackId"
         :decided-at="item.moment.at"
         :active="playing && item.at <= onScreen"
         :stored="early || item.at !== onScreen"
@@ -298,7 +308,8 @@ onBeforeUnmount(() => clearTimeout(waiting))
                 colors,
                 level,
                 only: item.moment.kind === 'long' || layers.reelHits === 'all' ? null : item.moment,
-                quiet: layers.reelHits === 'none',
+                quiet: layers.reelHits === 'none' || isError(item.moment),
+                titled: scene.rosterEntryId !== null,
               }
         "
         @state="onState(item.at, $event)"
@@ -320,12 +331,12 @@ onBeforeUnmount(() => clearTimeout(waiting))
         /></span>
         <Transition name="who" mode="out-in">
           <p
-            v-if="current && actor && !scene.rosterEntryId && current.kind !== 'long'"
+            v-if="current && !told && !scene.rosterEntryId && isGlory(current)"
             :key="onScreen"
-            :class="actor"
+            :class="current.side"
           >
             <b v-if="current.player">{{ current.player.jersey }}</b
-            >{{ current.player?.name ?? match.teams[actor === 'home' ? 0 : 1]?.name }}
+            >{{ current.player?.name ?? match.teams[current.side === 'home' ? 0 : 1]?.name }}
           </p>
         </Transition>
       </div>
@@ -402,6 +413,10 @@ onBeforeUnmount(() => clearTimeout(waiting))
 .who-enter-active,
 .who-leave-active {
   transition: opacity 0.2s linear;
+}
+.who-enter-active {
+  /* A highlight that starts at once brings its own name. */
+  transition-delay: 0.3s;
 }
 .who-enter-from,
 .who-leave-to {

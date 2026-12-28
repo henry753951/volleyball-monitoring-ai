@@ -146,6 +146,7 @@ const {
   pickerProps,
 } = useCoachPlayback({
   eligible: () => pointHit.value,
+  decided: () => !!listed.value?.scoring_team_id,
   video,
   duration: length,
   showFrame,
@@ -330,8 +331,10 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
         />
       </div>
       <CoachPointResult
-        v-if="reel.resultVisible.value && listed"
+        v-if="(highlight || reel.resultVisible.value) && listed"
         :match="match"
+        :analytics="analytics ?? null"
+        :over="reel.resultVisible.value"
         :rally="listed"
         :style="place"
       />

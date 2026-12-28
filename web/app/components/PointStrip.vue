@@ -1,73 +1,112 @@
 <script setup lang="ts">
-import { POINT_RESULT_MS } from '~/utils/pointPlay'
+import { POINT_RESULT_MS, type PointHero } from '~/utils/pointPlay'
 import type { Side } from '~/utils/stageHighlights'
 import type { StageScore } from '~/utils/stagePresentation'
 
-const props = defineProps<{ score: StageScore; winner: Side; left: Side }>()
+/** The end of a point: who got it and how, between the two scores. */
+const props = defineProps<{
+  score: StageScore
+  winner: Side
+  left: Side
+  hero?: PointHero | null
+}>()
 const order = computed<Side[]>(() => (props.left === 'home' ? ['home', 'away'] : ['away', 'home']))
+const who = computed(() => {
+  const player = props.hero?.player
+  return player ? [player.jersey, player.name].filter(Boolean).join(' ') : null
+})
+/** The old score is read first, then the new one takes its place. */
+const COUNT_MS = 320
+const counted = ref(false)
+const timer = setTimeout(() => (counted.value = true), COUNT_MS)
+onBeforeUnmount(() => clearTimeout(timer))
+const points = (side: Side) =>
+  props.score[side].points - (side === props.winner && !counted.value ? 1 : 0)
 </script>
 <template>
-  <div class="point-result" :style="{ animationDuration: POINT_RESULT_MS + 'ms' }">
-    <div v-for="side in order" :key="side" :class="[side, { won: side === winner }]">
-      <strong>{{ score[side].points }}</strong>
-      <StageFit :text="score[side].team.name" :width="245" :size="42" :weight="720" />
-      <b v-if="side === winner">得分</b>
-    </div>
+  <div class="point-result" :class="winner" :style="{ animationDuration: POINT_RESULT_MS + 'ms' }">
+    <template v-for="(side, index) in order" :key="side">
+      <div v-if="index" class="point-result__why">
+        <strong>{{ hero?.words ?? '得分' }}</strong>
+        <StageFit v-if="who" :text="who" :width="380" :size="32" :weight="640" />
+      </div>
+      <div class="point-result__side" :class="[side, { won: side === winner, last: index }]">
+        <StageFit :text="score[side].team.name" :width="190" :size="36" :weight="680" />
+        <b
+          ><Transition name="count"
+            ><span :key="points(side)">{{ points(side) }}</span></Transition
+          ></b
+        >
+      </div>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .point-result {
+  --kit: var(--home);
+  --kit-ink: var(--home-ink, #fff);
   display: flex;
-  gap: 3px;
-  box-sizing: border-box;
+  height: 112px;
   color: #fff;
+  background: #0b0d10;
   font-variant-numeric: tabular-nums;
   animation: point ease both;
 }
-.point-result > div {
-  --kit: var(--home);
-  --kit-ink: var(--home-ink, #fff);
-  box-sizing: border-box;
-  width: 512px;
-  padding-inline: 0;
-  height: 98px;
-  display: flex;
-  align-items: center;
-  gap: 22px;
-  background: #0b0d10ec;
-  color: #d2dae3;
-  border-inline-end: 12px solid var(--kit);
-}
-.point-result > .away {
+.point-result.away {
   --kit: var(--away);
   --kit-ink: var(--away-ink, #fff);
 }
-.point-result > :first-child {
+.point-result__why {
+  width: 440px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  background: var(--kit);
+  color: var(--kit-ink);
+}
+.point-result__why strong {
+  font-size: 48px;
+  font-weight: 840;
+  line-height: 1;
+}
+.point-result__side {
+  width: 330px;
+  display: flex;
+  align-items: center;
   justify-content: flex-end;
-  border-left: 12px solid var(--kit);
-  border-right: 0;
+  color: #c3ccd6;
 }
-.point-result > :first-child strong {
-  order: 1;
+.point-result__side.last {
+  flex-direction: row-reverse;
 }
-.point-result strong {
+.point-result__side.won {
+  color: #fff;
+}
+.point-result__side b {
+  position: relative;
+  width: 116px;
+  height: 100%;
+  overflow: hidden;
+  font-size: 66px;
+  font-weight: 800;
+}
+.point-result__side b span {
+  position: absolute;
+  inset: 0;
   display: grid;
   place-items: center;
-  min-width: 110px;
-  height: 100%;
-  font-size: 62px;
 }
-.point-result .won {
-  color: var(--chalk, #fff);
+.count-enter-active,
+.count-leave-active {
+  transition: transform 260ms cubic-bezier(0.2, 0, 0, 1);
 }
-.won strong {
-  color: var(--kit-ink);
-  background: var(--kit);
+.count-enter-from {
+  transform: translateY(100%);
 }
-.won b {
-  font-size: 30px;
-  white-space: nowrap;
+.count-leave-to {
+  transform: translateY(-100%);
 }
 @keyframes point {
   0%,
@@ -76,7 +115,7 @@ const order = computed<Side[]>(() => (props.left === 'home' ? ['home', 'away'] :
     transform: translateY(10px);
   }
   11%,
-  86% {
+  90% {
     opacity: 1;
     transform: translateY(0);
   }
@@ -84,6 +123,10 @@ const order = computed<Side[]>(() => (props.left === 'home' ? ['home', 'away'] :
 @media (prefers-reduced-motion: reduce) {
   .point-result {
     animation: none;
+  }
+  .count-enter-active,
+  .count-leave-active {
+    transition: none;
   }
 }
 </style>

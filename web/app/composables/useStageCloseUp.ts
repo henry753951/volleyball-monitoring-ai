@@ -17,7 +17,7 @@ export function useStageCloseUp(onChange: (visible: boolean) => void) {
   function start(
     element: HTMLVideoElement,
     hit: Parameters<typeof playCloseUp>[1],
-    options: Pick<Parameters<typeof playCloseUp>[2], 'inPlace' | 'paused' | 'done' | 'allowOrbit'>,
+    options: Pick<Parameters<typeof playCloseUp>[2], 'paused' | 'done' | 'rates' | 'allowOrbit'>,
   ) {
     clear()
     stop = playCloseUp(element, hit, {

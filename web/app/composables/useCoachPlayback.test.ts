@@ -154,7 +154,7 @@ describe('shared coach playback', () => {
     singleTouch.value = false
     expect(player.loadMotion.value).toBe(true)
     expect(player.motionVisible.value).toBe(false)
-    expect(player.pickerProps.value.repriseNote).toContain('尚未收到')
+    expect(player.pickerProps.value.repriseNote).toBe('動作資料還沒到')
     player.motionProps.value.onAvailability(false)
     expect(player.pickerProps.value.repriseNote).toContain('沒有動作資料')
     layers.value.on = false
@@ -211,12 +211,12 @@ describe('coach follow camera after a replay', () => {
     player.reel.onEnded()
     await flushPromises()
     expect(player.motionProps.value.cameraShot).toBeTruthy()
-    clock.seconds.value = media.currentTime = 3.11
+    clock.seconds.value = media.currentTime = 4.7
     await nextTick()
     expect(finish).toHaveBeenCalledOnce()
     expect(player.motionProps.value.wide).toBe(true)
     expect(player.wholeCourt.value).toBe(true)
-    expect(media.currentTime).toBe(3.11)
+    expect(media.currentTime).toBe(4.7)
     motion.value.view = 'figure'
     expect(player.motionProps.value.wide).toBe(false)
     expect(player.wholeCourt.value).toBe(false)

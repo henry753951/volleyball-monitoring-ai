@@ -9,6 +9,7 @@ import {
   type MotionFrame,
 } from '~/utils/motionLayers'
 import { drawBallCourt } from '~/utils/ballCourtDrawing'
+import { planHighlight } from '~/utils/highlightScript'
 import StageMiniCourt from './StageMiniCourt.vue'
 
 vi.mock('~/utils/ballCourtDrawing', () => ({ drawBallCourt: vi.fn() }))
@@ -113,22 +114,29 @@ it('keeps one court through the hold and the flight and eases back to the origin
   const scale = () =>
     Number((view.get('.picture').element as HTMLElement).style.getPropertyValue('--scale'))
   const base = scale()
-  const shot = { trackId: 1, hitFrame: 3, flightPortion: 0.6, progress: 0.5 }
+  const script = planHighlight({ hit: 2, dead: 3.2, film: 9 })
+  const shot = { trackId: 1, hitFrame: 120, script, at: script.decide }
   const drawCount = vi.mocked(drawBallCourt).mock.calls.length
   await view.setProps({ highlight: { ...shot, impact: 0.91 } })
   expect(view.text()).toContain('扣球')
   expect(scale()).toBe(base)
   const sizes: number[] = []
   for (let i = 0; i <= 50; i++) {
-    await view.setProps({ highlight: { ...shot, progress: 0.5 + i / 100 } })
+    await view.setProps({
+      highlight: {
+        ...shot,
+        struck: true,
+        at: script.decide + (i / 50) * (script.end - script.decide),
+      },
+    })
     sizes.push(scale())
     expect(view.get('canvas').element).toBe(court)
-    if (i > 0) expect(Math.abs(sizes[i]! - sizes[i - 1]!)).toBeLessThan(0.02)
+    if (i > 0) expect(Math.abs(sizes[i]! - sizes[i - 1]!)).toBeLessThan(0.025)
   }
-  expect(sizes[30]).toBeCloseTo(base * 1.2)
+  expect(Math.max(...sizes)).toBeCloseTo(base * 1.2, 2)
   expect(sizes.at(-1)).toEqual(base)
   expect(vi.mocked(drawBallCourt).mock.calls.length).toBe(drawCount)
-  await view.setProps({ highlight: { ...shot, progress: 0.8, slow: true } })
+  await view.setProps({ highlight: { ...shot, at: 3, struck: true, slow: true } })
   expect(scale()).toBe(base)
   await view.setProps({ highlight: null })
   expect(view.text()).toContain('球高')

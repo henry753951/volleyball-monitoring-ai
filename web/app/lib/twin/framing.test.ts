@@ -1,6 +1,7 @@
 import { ANALYSIS_BALL_FLAG, type AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { describe, it, expect } from 'vitest'
 import { followCrop, followEntry, frameFollow, rallyCrop, softFrame } from './framing'
+import { planHighlight } from '../../utils/highlightScript'
 import { motionPerson, type MotionMedia, type MotionPerson } from '../../utils/motionLayers'
 
 function scene(at: (i: number) => number | null): MotionMedia {
@@ -76,12 +77,17 @@ describe('source camera', () => {
   })
   it('holds the impact crop, releases to full frame and softens both edges', () => {
     const m = scene(() => 100)
-    const at = (progress: number) =>
-      rallyCrop(m, 60, { hitFrame: 60, trackId: 5, progress }, true, { x: 0.9, y: 0.8 })
-    expect(at(0)).toEqual({ x: 0.5, y: 0.5, zoom: 1 })
-    expect(at(1)).toEqual(at(0))
-    expect(at(0.5).zoom).toBeGreaterThan(1.5)
-    expect(at(0.501).zoom).toBeCloseTo(at(0.5).zoom, 5)
+    const script = planHighlight({ hit: 1, dead: 1.8, film: 9 })
+    const at = (seconds: number, struck = seconds > script.decide) =>
+      rallyCrop(m, seconds * 60, { hitFrame: 60, trackId: 5, script, at: seconds, struck }, true, {
+        x: 0.9,
+        y: 0.8,
+      })
+    const wide = { x: 0.5, y: 0.5, zoom: 1 }
+    expect(at(script.start)).toEqual(wide)
+    expect(at(script.end)).toEqual(wide)
+    expect(at(1, true).zoom).toBeGreaterThan(1.5)
+    expect(at(1.001).zoom).toBeCloseTo(at(1, true).zoom, 4)
     expect(softFrame(1, 0.25)).toBeLessThan(0.75)
     expect(softFrame(-0.2, 0.25)).toBeGreaterThan(0.25)
   })
@@ -89,7 +95,8 @@ describe('source camera', () => {
 
 describe('one approach and one release', () => {
   const media = scene(() => 300)
-  const edit = { hitFrame: 60, trackId: 5, flightEndFrame: 84, flightPortion: 0.6, landed: true }
+  const script = planHighlight({ hit: 1, dead: 84 / 60, film: 9 })
+  const edit = { hitFrame: 60, trackId: 5, flightEndFrame: 84, landed: true, script }
   function segment(start: number, length: number, missing: number[] = []) {
     return {
       startFrameIndex: BigInt(start),
@@ -105,25 +112,27 @@ describe('one approach and one release', () => {
   }
   const to = { x: 0.86, y: 0.46 }
   const sample = (at: number, data: AnalysisFrameChunk[]) =>
-    rallyCrop(media, at, { ...edit, frameTime: at, progress: (at - 20) / 80 }, true, to, data)
-  it('never resizes at the hold, keeps the destination through landing and settles at full width once', () => {
+    rallyCrop(media, at, { ...edit, frameTime: at, at: at / 60, struck: at > 60 }, true, to, data)
+  it('closes in through the hold, stays with the ball and settles at full width once', () => {
     const data = [segment(60, 25)]
-    const path = Array.from({ length: 401 }, (_, i) => sample(20 + i / 5, data))
-    const impact = path[200]!
-    expect(impact.zoom).toBeGreaterThan(2)
-    for (let i = 0; i <= 20; i++) {
-      expect(
-        rallyCrop(media, 60, { ...edit, impact: i / 20, progress: 0.5 }, true, to, data),
-      ).toEqual(impact)
-    }
+    const approach = Array.from({ length: 121 }, (_, i) => sample(i / 2, data))
+    const hold = Array.from({ length: 21 }, (_, i) =>
+      rallyCrop(media, 60, { ...edit, at: 1, impact: i / 20 }, true, to, data),
+    )
+    const release = Array.from({ length: 400 }, (_, i) => sample(60.25 + i / 4, data))
+    const path = [...approach, ...hold, ...release]
+    const peak = path.reduce((best, crop, i) => (crop.zoom > path[best]!.zoom ? i : best), 0)
+    expect(path[peak]!.zoom).toBeGreaterThan(2)
     for (let i = 1; i < path.length; i++) {
       const change = path[i]!.zoom - path[i - 1]!.zoom
-      if (i <= 200) expect(change).toBeGreaterThanOrEqual(-1e-8)
+      if (i <= peak) expect(change).toBeGreaterThanOrEqual(-1e-8)
       else expect(change).toBeLessThanOrEqual(1e-8)
+      expect(Math.abs(change)).toBeLessThan(0.12)
     }
-    expect(path[320]!.zoom).toBeGreaterThan(1.6)
-    expect(path[320]!.x).toBeGreaterThan(0.65)
-    expect(path.at(-1)).toEqual({ x: 0.5, y: 0.5, zoom: 1 })
+    const landing = sample(84, data)
+    expect(landing.x).toBeGreaterThan(0.6)
+    expect(landing.zoom).toBeGreaterThan(1.2)
+    expect(sample(script.end * 60, data)).toEqual({ x: 0.5, y: 0.5, zoom: 1 })
   })
   it('preserves framing across a data boundary and ignores isolated detections in a dropout', () => {
     const missing = [70, 71, 72, 73, 74, 75]
@@ -149,8 +158,7 @@ describe('first attack and block in one camera move', () => {
     hitFrame: 60,
     block: { frame: 62, trackId: 8, seconds: 1.03 },
     flightEndFrame: 82,
-    flightPortion: 0.5,
-    progress: 0.5,
+    script: planHighlight({ hit: 1, block: 62 / 60, dead: 82 / 60, film: 9 }),
   }
   function pair() {
     const m = scene(() => 370)
@@ -185,7 +193,7 @@ describe('first attack and block in one camera move', () => {
       rallyCrop(
         m,
         frameTime,
-        { ...edit, frameTime, progress: 0.5 + (frameTime - 60) / 88 },
+        { ...edit, frameTime, at: frameTime / 60, struck: true },
         true,
         { x: 0.13, y: 0.61 },
         data,
@@ -194,11 +202,11 @@ describe('first attack and block in one camera move', () => {
     expect(start.x).toBeGreaterThan(0.45)
     expect(at(61).x).toBeGreaterThan(start.x)
     expect(at(62).x).toBeGreaterThan(at(61).x)
-    expect(at(82).x).toBeLessThan(0.4)
-    expect(at(104)).toEqual({ x: 0.5, y: 0.5, zoom: 1 })
+    expect(at(76).x).toBeLessThan(0.42)
+    expect(at(edit.script.end * 60)).toEqual({ x: 0.5, y: 0.5, zoom: 1 })
     for (let i = 0; i <= 20; i++) {
       const crop = at(60 + i / 10)
-      expect(crop.zoom).toBeCloseTo(start.zoom, 8)
+      expect(Math.abs(crop.zoom / start.zoom - 1)).toBeLessThan(0.05)
       for (const [x, y] of [
         [0.345, 0.52],
         [0.66, 0.56],
@@ -208,9 +216,16 @@ describe('first attack and block in one camera move', () => {
       }
     }
   })
-  it('uses the original camera for a missing track, identity change, non-opponent or unavailable 3D', () => {
+  it('shows both sides of the net from the start, long before the spike', () => {
+    const m = pair()
+    for (let i = 36; i <= 60; i += 4) {
+      const crop = rallyCrop(m, i, { ...edit, frameTime: i, at: i / 60 }, true, { x: 0.2, y: 0.6 })
+      for (const x of [0.345, 0.66]) expect(Math.abs(crop.x - x) * crop.zoom).toBeLessThan(0.5)
+    }
+  })
+  it('keeps the blocker of an uncertain pair in the picture of the film', () => {
     const at = (m: MotionMedia, block: typeof edit.block | undefined) =>
-      rallyCrop(m, 62, { ...edit, block, progress: 0.525 }, true, { x: 0.2, y: 0.4 })
+      rallyCrop(m, 62, { ...edit, block, at: 62 / 60, struck: true }, true, { x: 0.2, y: 0.4 })
     for (const mutate of [
       (p: MotionPerson) => {
         p.id = null
@@ -228,7 +243,9 @@ describe('first attack and block in one camera move', () => {
     ]) {
       const m = pair()
       mutate(m.frames[62]!.people[1]!)
-      expect(at(m, edit.block)).toEqual(at(m, undefined))
+      const crop = at(m, edit.block)
+      expect(crop.zoom).toBeLessThanOrEqual(at(m, undefined).zoom)
+      expect(Math.abs(crop.x - 0.37) * crop.zoom).toBeLessThan(0.5)
     }
   })
 })
