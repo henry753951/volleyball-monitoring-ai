@@ -1,22 +1,24 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Link2, ArrowUpRight, Check, X, Download } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Link2, ArrowUpRight, Check, X } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import { hitVar } from '~/utils/hitColors'
 import {
-  actionText,
-  versions,
-  pairs,
-  titles,
-  score,
-  contactQuery,
-  locateContact,
   categories,
+  contactQuery,
   includesContact,
+  isRight,
+  kindNames,
   kinds,
-  type ContactRow,
+  locateContact,
+  pairsOf,
+  resultText,
+  score,
+  titles,
   type Category,
   type Comparison,
+  type ContactRow,
   type Kind,
+  type Version,
 } from '~/utils/contactComparison'
 
 definePageMeta({ layout: 'coach' })
@@ -29,55 +31,106 @@ const { data, error, refresh } = await useFetch<Comparison>('/experiments/files/
   retry: 0,
 })
 const rows = computed(() => data.value?.rows ?? [])
-const revised = computed(() => rows.value.length > 0 && rows.value.every(r => !!r.revised))
-const selected = ref<keyof typeof pairs>('revision')
-const pair = computed(() => (revised.value ? pairs[selected.value] : pairs.history))
-const available = computed(() => (revised.value ? versions : pairs.history))
+const present = computed(() => data.value?.versions.map(version => version.key) ?? [])
+const pairs = computed(() => pairsOf(present.value))
+const chosenPair = ref('0')
+const pair = computed(() => pairs.value[Number(chosenPair.value)] ?? pairs.value[0]!)
+const pairOptions = computed(() =>
+  pairs.value.map(([before, after], index) => ({
+    value: String(index),
+    label: `${titles[before]} → ${titles[after]}`,
+  })),
+)
+const updated = computed(() =>
+  data.value
+    ? new Intl.DateTimeFormat('zh-TW', {
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(new Date(data.value.updatedAt))
+    : '',
+)
+
 const kind = ref<Kind | 'all'>('all')
 const filter = ref<Category>('all')
-const game = ref(0)
-const games = computed(() => [...new Set(rows.value.map(r => r.set))])
-const inGame = computed(() => rows.value.filter(r => !game.value || r.set === game.value))
+const game = ref('0')
+const kindOptions = [
+  { value: 'all', label: '全部動作' },
+  ...kinds.map(value => ({ value, label: kindNames[value] })),
+]
+const gameOptions = computed(() => [
+  { value: '0', label: '全場' },
+  ...[...new Set(rows.value.map(row => row.set))].map(set => ({
+    value: String(set),
+    label: `第 ${set} 局`,
+  })),
+])
+const inGame = computed(() =>
+  rows.value.filter(row => game.value === '0' || String(row.set) === game.value),
+)
 const metrics = computed(() =>
   (['all', ...kinds] as const).map(key => {
-    const contacts = key === 'all' ? inGame.value : inGame.value.filter(r => r.kind === key)
-    return { key, total: contacts.length, scores: available.value.map(v => score(contacts, v)) }
+    const contacts = key === 'all' ? inGame.value : inGame.value.filter(row => row.kind === key)
+    return { key, scores: present.value.map(version => score(contacts, version)) }
+  }),
+)
+const notes = computed(() =>
+  (data.value?.versions ?? []).flatMap(({ key, waiting, extra }) => {
+    const parts = [
+      ...(waiting ? [`還有 ${waiting} 球分析中`] : []),
+      ...(extra ? [`另外多抓 ${extra} 下`] : []),
+    ]
+    return parts.length ? [`${titles[key]}：${parts.join('，')}`] : []
   }),
 )
 const subset = computed(() =>
-  rows.value.filter(
-    r => (!game.value || r.set === game.value) && (kind.value === 'all' || r.kind === kind.value),
-  ),
+  inGame.value.filter(row => kind.value === 'all' || row.kind === kind.value),
 )
 const filtered = computed(() =>
-  subset.value.filter(r => includesContact(r, filter.value, pair.value)),
+  subset.value.filter(row => includesContact(row, filter.value, pair.value)),
 )
-const counts = computed(() =>
-  Object.keys(categories)
-    .filter(key => key !== 'weight' || pair.value[1] === 'revised')
-    .map(key => ({
-      key,
-      label: categories[key as Category],
-      n: subset.value.filter(r => includesContact(r, key as Category, pair.value)).length,
-    })),
+const filterOptions = computed(() =>
+  Object.entries(categories).map(([value, label]) => ({
+    value,
+    label: `${label} · ${subset.value.filter(row => includesContact(row, value as Category, pair.value)).length}`,
+  })),
 )
+
 const linked = computed(() => locateContact(rows.value, route.query.rally, route.query.seq))
 const invalid = computed(() => rows.value.length && route.query.rally && !linked.value)
-const active = computed(() => filtered.value.find(r => r === linked.value) ?? filtered.value[0])
+const active = computed(() => filtered.value.find(row => row === linked.value) ?? filtered.value[0])
 const index = computed(() => (active.value ? filtered.value.indexOf(active.value) : -1))
+const answers = computed(() => {
+  const row = active.value
+  if (!row) return []
+  return (data.value?.versions ?? []).map(({ key, match }) => {
+    const result = row.results[key]
+    return {
+      key,
+      text: resultText(result),
+      right: isRight(row, key),
+      kmh: result?.kmh ?? null,
+      href: result?.rally ? `/matches/${match}/live?rally=${result.rally}` : null,
+    }
+  })
+})
+const wrong = (row: ContactRow, version: Version) => isRight(row, version) === false
+
 const review = useTemplateRef<HTMLElement>('review')
-function pick(row: ContactRow) {
-  choose(row)
-  if (window.matchMedia('(max-width:760px)').matches) review.value?.scrollTo({ top: 0 })
-}
 const rail = useTemplateRef<HTMLElement>('rail')
 function choose(row?: ContactRow) {
   if (row) void router.replace({ query: contactQuery(row) })
 }
+function pick(row: ContactRow) {
+  choose(row)
+  if (window.matchMedia('(max-width:760px)').matches) review.value?.scrollTo({ top: 0 })
+}
 function reset() {
   kind.value = 'all'
   filter.value = 'all'
-  game.value = 0
+  game.value = '0'
 }
 watch(
   filtered,
@@ -85,7 +138,7 @@ watch(
     if (list.length && !list.includes(linked.value!) && !invalid.value)
       choose(
         !route.query.rally
-          ? (list.find(r => includesContact(r, 'gained', pair.value)) ?? list[0])
+          ? (list.find(row => includesContact(row, 'gained', pair.value)) ?? list[0])
           : list[0],
       )
   },
@@ -123,10 +176,9 @@ async function copyLink() {
     <UiState
       v-if="error"
       title="無法開啟對照表"
-      :line="
-        error.statusCode === 403 ? '需要原版和新版兩個場次的檢視權限。' : '請確認場次與網路連線。'
-      "
+      :line="error.statusCode === 403 ? '需要這幾個場次的檢視權限。' : '請確認網路連線。'"
       kind="error"
+      :error="error"
       @retry="refresh()"
     />
     <UiState v-else-if="!data" title="載入擊球紀錄中…" />
@@ -135,74 +187,59 @@ async function copyLink() {
     >
     <template v-else>
       <header>
-        <div class="title">
-          <h1 tabindex="-1">擊球對照</h1>
-          <span>實驗</span><b>{{ data.title }}</b>
+        <h1 tabindex="-1">擊球對照</h1>
+        <b>{{ data.title }}</b>
+        <span>{{ updated }} 更新</span>
+        <div v-if="pairs.length > 1" class="pair">
+          <UiSelect v-model="chosenPair" aria-label="比較哪兩版" :options="pairOptions" />
         </div>
-        <nav>
-          <a v-if="data.pdf" href="/experiments/files/report.pdf" download><Download />報告</a
-          ><a v-if="data.excel" href="/experiments/files/report.xlsx" download><Download />Excel</a>
-        </nav>
       </header>
       <div class="desk">
         <section v-if="active" class="detail">
           <div class="current">
-            <button
-              aria-label="上一筆"
+            <UiIconButton
+              label="上一下"
               :disabled="index === 0"
               @click="choose(filtered[index - 1])"
-            >
-              <ChevronLeft />
-            </button>
+              ><ChevronLeft
+            /></UiIconButton>
             <strong>第 {{ active.set }} 局　第 {{ active.ordinal }} 球</strong>
-            <button
-              aria-label="下一筆"
+            <UiIconButton
+              label="下一下"
               :disabled="index + 1 === filtered.length"
               @click="choose(filtered[index + 1])"
-            >
-              <ChevronRight />
-            </button>
+              ><ChevronRight
+            /></UiIconButton>
             <span>{{ index + 1 }} / {{ filtered.length }}</span>
-            <button class="share" @click="copyLink"><Link2 />複製連結</button>
+            <UiButton class="share" variant="ghost" @click="copyLink"><Link2 />複製連結</UiButton>
           </div>
           <ContactFilm :row="active" :pair="pair" />
-          <div class="result" :class="{ revised }">
-            <div class="truth">
-              <span>人工標記</span
-              ><strong :style="{ color: hitVar(active.kind) }">{{
-                actionText(active.kind)
-              }}</strong>
+          <div class="result" :style="{ '--columns': answers.length + 1 }">
+            <div>
+              <span>正確答案</span>
+              <strong :style="{ color: hitVar(active.kind) }">{{ kindNames[active.kind] }}</strong>
               <span v-if="active.team"
-                >{{ active.team }} {{ active.jersey ? active.jersey + ' 號' : '' }}</span
+                >{{ active.team }}{{ active.jersey ? ` ${active.jersey} 號` : '' }}</span
               >
+              <span v-else-if="active.kind === 'other'">舉球、接球或攔網</span>
             </div>
-            <div v-for="k in available" :key="k">
-              <span v-if="k === 'revised'" :title="data.revision">修正後 · 重算</span>
+            <div v-for="answer in answers" :key="answer.key">
               <a
-                v-else
-                :href="
-                  '/matches/' +
-                  (k === 'original' ? data.originalId : data.updatedId) +
-                  '/live?rally=' +
-                  active[k].rally
-                "
+                v-if="answer.href"
+                :href="answer.href"
                 target="_blank"
                 rel="noopener"
-                :aria-label="titles[k] + '回放'"
-                >{{ titles[k] }}回放<ArrowUpRight
+                :aria-label="`${titles[answer.key]}，開啟這一球的回放`"
+                >{{ titles[answer.key] }}<ArrowUpRight
               /></a>
+              <span v-else>{{ titles[answer.key] }}</span>
               <strong
-                >{{ actionText(active[k]?.final)
-                }}<Check v-if="active[k]?.final === active.kind" aria-label="相符" /><X
-                  v-else
+                >{{ answer.text }}<Check v-if="answer.right" aria-label="對" /><X
+                  v-else-if="answer.right === false"
                   class="miss"
-                  aria-label="不符"
+                  aria-label="錯"
               /></strong>
-              <span v-if="k === 'revised' && filter === 'weight'"
-                >不加權 {{ actionText(active.unweighted?.final) }}</span
-              >
-              <span v-else-if="active[k]?.initial">投票 {{ actionText(active[k]?.initial) }}</span>
-              <span v-else>{{ active[k]?.track == null ? '未配到人' : '無動作票' }}</span>
+              <span v-if="answer.kmh">{{ answer.kmh }} km/h</span>
             </div>
           </div>
         </section>
@@ -210,62 +247,41 @@ async function copyLink() {
           ><UiButton @click="reset">清除篩選</UiButton></UiState
         >
         <aside>
-          <div class="summary">
-            <h2>
-              人工觸球時間 · 動作判對率 <span>{{ inGame.length }} 次</span>
-            </h2>
-            <div class="gridrow heading" :class="{ revised }">
-              <span>動作</span><span>次數</span
-              ><span v-for="v in available" :key="v">{{ titles[v] }}</span>
+          <div class="summary" :style="{ '--versions': present.length }">
+            <div class="total heading">
+              <span>判對</span><span v-for="v in present" :key="v">{{ titles[v] }}</span>
             </div>
             <button
               v-for="m in metrics"
               :key="m.key"
-              class="gridrow metric"
-              :class="{ revised }"
+              type="button"
+              class="total metric"
               :aria-pressed="kind === m.key"
               @click="kind = kind === m.key ? 'all' : m.key"
             >
               <b :style="{ borderColor: m.key === 'all' ? 'var(--text-2)' : hitVar(m.key) }">{{
-                m.key === 'all' ? '全部' : actionText(m.key)
+                m.key === 'all' ? '全部' : kindNames[m.key]
               }}</b>
-              <span>{{ m.total }}</span>
-              <span v-for="(s, i) in m.scores" :key="i" :title="s.hits + ' / ' + s.total">{{
-                s.rate
-              }}</span>
+              <span v-for="(s, i) in m.scores" :key="i"
+                >{{ s.rate }}<small>{{ s.hits }} / {{ s.total }}</small></span
+              >
             </button>
-            <select
-              v-if="revised"
-              v-model="selected"
-              aria-label="比較版本"
-              class="pair"
-              @change="filter = 'all'"
-            >
-              <option v-for="(p, key) in pairs" :value="key" :key="key">
-                {{ titles[p[0]] }} → {{ titles[p[1]] }}
-              </option>
-            </select>
+            <p v-for="note in notes" :key="note">{{ note }}</p>
           </div>
           <div class="filters">
-            <select v-model="game" aria-label="局數">
-              <option :value="0">全場</option>
-              <option v-for="g in games" :key="g" :value="g">第 {{ g }} 局</option>
-            </select>
-            <select v-model="filter" aria-label="判定結果">
-              <option v-for="c in counts" :key="c.key" :value="c.key">
-                {{ c.label }} · {{ c.n }}
-              </option>
-            </select>
-            <button @click="reset">清除</button>
+            <UiSelect v-model="game" aria-label="局數" :options="gameOptions" />
+            <UiSelect v-model="kind" aria-label="動作" :options="kindOptions" />
+            <UiSelect v-model="filter" aria-label="結果" :options="filterOptions" />
           </div>
           <div class="gridrow heading">
-            <span>局 · 球</span><span>人工</span
+            <span>局 · 球</span><span>正確答案</span
             ><span v-for="v in pair" :key="v">{{ titles[v] }}</span>
           </div>
           <div ref="rail" class="rail">
             <button
               v-for="r in filtered"
-              :key="r.updated.rally + '-' + r.seq"
+              :key="`${r.set}-${r.ordinal}-${r.seq}`"
+              type="button"
               class="gridrow entry"
               :aria-current="r === active"
               @click="pick(r)"
@@ -274,10 +290,13 @@ async function copyLink() {
                 >{{ r.set }} · {{ r.ordinal
                 }}<small>{{ (r.timeUs / 1e6).toFixed(2) }} 秒</small></span
               >
-              <b :style="{ color: hitVar(r.kind) }">{{ actionText(r.kind) }}</b>
-              <span v-for="k in pair" :key="k" :class="{ wrong: r[k]?.final !== r.kind }">{{
-                actionText(r[k]?.final)
-              }}</span>
+              <b :style="{ color: hitVar(r.kind) }">{{ kindNames[r.kind] }}</b>
+              <span
+                v-for="v in pair"
+                :key="v"
+                :class="{ wrong: wrong(r, v), waiting: isRight(r, v) === null }"
+                >{{ resultText(r.results[v]) }}</span
+              >
             </button>
           </div>
         </aside>
@@ -287,6 +306,7 @@ async function copyLink() {
 </template>
 <style scoped>
 .review {
+  --control: 36px;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
@@ -294,67 +314,35 @@ async function copyLink() {
   font-variant-numeric: tabular-nums;
   color-scheme: dark;
 }
-.review :deep(select) {
-  appearance: none;
-  -webkit-appearance: none;
-  color: var(--text);
-  padding-right: 24px;
-  background-image:
-    linear-gradient(45deg, transparent 49%, var(--text-2) 51%),
-    linear-gradient(135deg, var(--text-2) 49%, transparent 51%);
-  background-size: 5px 5px;
-  background-position:
-    right 12px center,
-    right 7px center;
-  background-repeat: no-repeat;
-}
-header,
-.title,
-nav,
-nav a,
-.current,
-.current button,
-.result a,
-.result strong,
-.filters {
+header {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-header {
+  flex-wrap: wrap;
+  gap: 4px var(--s3);
   min-height: 50px;
-  justify-content: space-between;
   padding: 6px 20px;
   border-block: 1px solid var(--line);
-  flex-wrap: wrap;
 }
 h1 {
   font-size: var(--text-base);
   font-weight: 700;
 }
-.title span {
-  font-size: 12px;
-  background: var(--surface-2);
-  color: var(--text-2);
-  padding: 2px 5px;
-  border-radius: 4px;
-}
-.title b {
-  margin-left: 10px;
+header b {
   font-weight: 500;
 }
-nav a,
-.current button,
-.filters button {
-  min-height: 34px;
-  border-radius: 5px;
-  padding: 0 9px;
+.pair {
+  width: 216px;
+  margin-left: auto;
 }
-nav a:hover,
-button:hover:not(:disabled),
-button[aria-pressed='true'],
-.entry[aria-current='true'] {
-  background: var(--surface-2);
+header span,
+.current span,
+.heading,
+.result span,
+.result a,
+small,
+.summary p,
+.waiting {
+  color: var(--text-2);
 }
 svg {
   width: 16px;
@@ -362,7 +350,7 @@ svg {
 }
 .desk {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(318px, 29vw, 440px);
+  grid-template-columns: minmax(0, 1fr) clamp(332px, 29vw, 440px);
   min-height: 0;
 }
 .detail {
@@ -372,123 +360,117 @@ svg {
   min-width: 0;
 }
 .current {
-  padding: 5px 14px;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 4px 14px;
   border-bottom: 1px solid var(--line);
 }
 .current strong {
   font-size: var(--text-md);
-}
-.current span,
-button:disabled,
-.heading,
-.result span,
-small,
-h2 span {
-  color: var(--text-2);
 }
 .current .share {
   margin-left: auto;
 }
 .result {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
   border-top: 1px solid var(--line);
-  padding: 12px 0;
+  padding: 10px 0;
 }
 .result > div {
-  padding: 0 clamp(12px, 2vw, 32px);
   display: grid;
+  align-content: start;
   justify-items: start;
-  gap: 3px;
+  gap: 2px;
+  min-height: 66px;
+  padding: 0 clamp(8px, 1.4vw, 28px);
 }
 .result > div + div {
   border-left: 1px solid var(--line);
 }
-.result.revised {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.result.revised > div {
-  padding-inline: clamp(6px, 1.1vw, 20px);
-}
-.gridrow.revised {
-  grid-template-columns: 1fr 0.65fr repeat(3, 1fr);
-  padding-inline: 10px;
-  font-size: 13px;
-}
-.pair {
-  width: calc(100% - 24px);
-  margin: 8px 12px 0;
-  padding: 6px 10px;
-  border-radius: 5px;
-  background-color: var(--surface-2);
+.result a,
+.result strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 .result strong {
   font-size: var(--text-lg);
 }
+.result a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
 .miss {
   color: var(--bad);
-}
-.result a:hover,
-nav a:hover {
-  text-decoration: underline;
 }
 aside {
   display: grid;
   grid-template-rows: auto auto auto minmax(0, 1fr);
+  min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--line);
 }
 .summary {
-  padding: 12px 0 8px;
+  padding: 4px 0 6px;
   background: var(--surface);
 }
-h2 {
-  font-weight: 600;
-  padding: 0 16px 6px;
+.summary p {
+  padding: 4px 16px 0;
+  font-size: var(--text-xs);
 }
-h2 span {
-  float: right;
-  font-weight: 400;
-}
+.total,
 .gridrow {
   display: grid;
-  grid-template-columns: 1fr 0.9fr 1fr 1fr;
   align-items: center;
-  text-align: right;
+  gap: 4px;
   width: 100%;
   padding: 0 16px;
-  gap: 3px;
+  text-align: right;
 }
+.total {
+  grid-template-columns: 62px repeat(var(--versions), minmax(0, 1fr));
+}
+.gridrow {
+  grid-template-columns: 1fr 0.9fr 1fr 1fr;
+}
+.total > :first-child,
 .gridrow > :first-child {
   text-align: left;
 }
 .heading {
-  font-size: 12px;
   min-height: 28px;
+  font-size: var(--text-xs);
 }
 .metric {
-  min-height: 34px;
+  min-height: 39px;
 }
 .metric b {
-  border-left: 3px solid;
   padding-left: 8px;
+  border-left: 3px solid;
+}
+.metric span {
+  font-weight: 600;
+}
+small {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+.metric:hover,
+.entry:hover,
+.entry[aria-current='true'] {
+  background: var(--surface-2);
 }
 .metric[aria-pressed='true'] {
   background: var(--chosen);
 }
 .filters {
-  padding: 10px 12px 6px;
-}
-.filters select {
-  min-height: 34px;
-  border-radius: 5px;
-  padding-left: 8px;
-  background-color: var(--surface-2);
-  color: var(--text);
-  min-width: 0;
-}
-.filters select:nth-child(2) {
-  flex: 1;
+  display: grid;
+  grid-template-columns: 0.8fr 0.95fr 1.25fr;
+  gap: 6px;
+  padding: 8px 12px 4px;
 }
 .rail {
   overflow: auto;
@@ -496,83 +478,53 @@ h2 span {
   scrollbar-width: thin;
 }
 .entry {
-  min-height: 57px;
+  min-height: 50px;
   border-top: 1px solid var(--line);
 }
 .entry[aria-current='true'] {
   box-shadow: inset 3px 0 var(--text);
-}
-.entry small {
-  display: block;
-  font-size: 12px;
 }
 .wrong {
   text-decoration: underline;
   text-decoration-color: var(--bad);
   text-underline-offset: 5px;
 }
-@media (min-width: 761px) and (max-height: 670px) {
-  header {
-    min-height: 38px;
-    padding-block: 1px;
-  }
-  .result {
-    padding: 5px 0;
-  }
-  .result > div {
-    gap: 0;
-  }
-  .summary {
-    padding: 3px 0;
-  }
-  .metric {
-    min-height: 28px;
-  }
-  .current {
-    padding: 0 8px;
-  }
-}
 @media (max-width: 760px) {
   .review {
+    --control: var(--tap);
     display: block;
     overflow: auto;
   }
   header {
-    padding: 4px 10px;
+    padding: 6px 12px;
   }
-  .title b {
-    margin: 0;
-    font-size: 12px;
-  }
-  nav {
-    gap: 0;
-  }
-  nav a {
-    padding: 0 5px;
-    gap: 4px;
+  .pair {
+    width: 100%;
   }
   .desk {
     display: block;
   }
   .current {
-    padding: 3px 6px;
-    gap: 3px;
+    padding: 2px 6px;
+    gap: 4px;
   }
-  .current button {
-    padding: 0 5px;
+  .current .share {
+    padding-inline: 8px;
   }
   .result {
-    padding: 8px 0;
-    font-size: 12px;
-  }
-  .result strong {
-    font-size: 16px;
+    font-size: var(--text-xs);
   }
   .result > div {
-    padding: 0 10px;
+    padding-inline: 8px;
+  }
+  .result a svg {
+    display: none;
+  }
+  .result strong {
+    font-size: var(--text-base);
   }
   aside {
-    height: 75dvh;
+    height: 88dvh;
     border: 0;
   }
 }
