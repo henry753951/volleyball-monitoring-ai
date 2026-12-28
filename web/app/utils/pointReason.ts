@@ -87,9 +87,9 @@ export function pointReasons(
         case 'next_serve':
           return [rally.id, reason(next.text, next.text)]
         case 'set_point':
-          return [rally.id, reason(`${winner} 局點，打完換邊`, `${winner} 局點，打完換邊`)]
+          return [rally.id, reason(`整局比分對得上，${winner} 得分`, '整局比分對得上')]
         case 'team_activity':
-          return [rally.id, reason(`${winner} 在慶祝`, `${winner} 在慶祝`)]
+          return [rally.id, reason(`線索不夠，從整局比分推算 ${winner} 得分`, '從整局比分推算')]
         default:
           // Came with the imported match: no rule of the system decided it.
           return [rally.id, reason('', how ?? '')]

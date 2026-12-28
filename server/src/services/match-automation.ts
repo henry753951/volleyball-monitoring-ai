@@ -15,6 +15,7 @@ import {
   playedRallies,
   layoutFromChanges,
   setWinnerSide,
+  type Outcome,
   type OutcomeRally,
   type Side,
   type TeamLook,
@@ -26,6 +27,7 @@ import {
   NOT_PLAYED,
   NOT_PLAYED_BY_HAND,
   POINT_BY_HAND,
+  withMissed,
   type CanonicalMatchProjection,
 } from './canonical-match-projection.js'
 import { nameByNumbers, newJerseyNameMemory } from './jersey-names.js'
@@ -349,6 +351,9 @@ function namedSetWinner(
       : null
 }
 
+const withOwnReason = (result: Outcome | undefined) =>
+  result ? { side: result.side, basis: withMissed(result.basis, result.missed) } : null
+
 /** What analyses already read have shown; they never change. */
 export type RallySignsMemory = Map<string, RallySigns | null>
 
@@ -510,7 +515,7 @@ export async function automateMatch(
     if (isDecidedByHand(submission.autoScoringBasis)) continue
     const result = notPlayed.has(rally.id)
       ? { side: null, basis: NOT_PLAYED }
-      : (results.get(rally.id) ?? null)
+      : withOwnReason(results.get(rally.id))
     // What could not be read this time, or waits for a new analysis, must not erase what was known.
     if (!result && (unread.has(rally.id) || !analyses.get(rally.id))) continue
     if (

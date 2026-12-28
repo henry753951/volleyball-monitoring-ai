@@ -58,6 +58,8 @@ export interface CanonicalSegmentProjection {
   endsSet: boolean
   winnerSetId: string | null
   winningTeamId: string | null
+  /** Who won the rally right after this one that the recording does not show. */
+  missedPointTeamId: string | null
 }
 
 export interface CanonicalSetProjection {
@@ -119,6 +121,17 @@ export const NOT_PLAYED_BY_HAND = 'not_play_manual'
 export const isDecidedByHand = (basis: string | null | undefined) =>
   basis === POINT_BY_HAND || basis === NOT_PLAYED_BY_HAND
 
+/**
+ * A rally that the recording does not show has no row of its own. That its point was won, and on
+ * which side, stands behind the reason of the rally before it.
+ */
+const MISSED = /\+missed_(left|right)$/
+export const withMissed = (basis: string, side: 'LEFT' | 'RIGHT' | undefined) =>
+  side ? `${basis}+missed_${side.toLowerCase()}` : basis
+const missedAfter = (basis: string | null | undefined) =>
+  (MISSED.exec(basis ?? '')?.[1] as 'left' | 'right' | undefined) ?? null
+const reasonOnly = (basis: string | null | undefined) => basis?.replace(MISSED, '') ?? null
+
 function effectiveSides(segment: CanonicalMatchSegmentInput) {
   const leftTeamId = segment.baseLeftTeamId ?? null
   const rightTeamId = segment.baseRightTeamId ?? null
@@ -143,7 +156,7 @@ function scoringProjection(
       scoringTeamId: automaticTeamId,
       // A point given by hand is not marked as a guess.
       scoringBasis:
-        segment.autoScoringBasis === POINT_BY_HAND ? null : (segment.autoScoringBasis ?? null),
+        segment.autoScoringBasis === POINT_BY_HAND ? null : reasonOnly(segment.autoScoringBasis),
     }
   }
 
@@ -316,15 +329,28 @@ export function projectCanonicalMatch(input: {
       endsSet: Boolean(winner),
       winnerSetId: winner?.id ?? null,
       winningTeamId: winner?.winningTeamId ?? null,
+      missedPointTeamId: null,
     }
     segmentById.set(segment.id, projected)
+    // A person who gives this point has seen the film; what was worked out around it is void then.
+    const missedSide =
+      normalized(segment.scoreResolutionState) === 'RESOLVED' || notPlayed
+        ? null
+        : missedAfter(segment.autoScoringBasis)
+    const missedTeamId =
+      missedSide === 'left' ? sides.leftTeamId : missedSide ? sides.rightTeamId : null
+    if (missedTeamId) {
+      projected.missedPointTeamId = missedTeamId
+      for (const scores of [previewTeamScores, ...(segment.submitted ? [officialTeamScores] : [])])
+        scores.set(missedTeamId, (scores.get(missedTeamId) ?? 0) + 1)
+    }
     currentSet.rallyIds.push(segment.id)
     currentSet.leftTeamId = sides.leftTeamId
     currentSet.rightTeamId = sides.rightTeamId
-    currentSet.leftScore = projected.officialLeftScoreAfter
-    currentSet.rightScore = projected.officialRightScoreAfter
-    currentSet.previewLeftScore = projected.leftScoreAfter
-    currentSet.previewRightScore = projected.rightScoreAfter
+    currentSet.leftScore = scoreFor(officialTeamScores, sides.leftTeamId)
+    currentSet.rightScore = scoreFor(officialTeamScores, sides.rightTeamId)
+    currentSet.previewLeftScore = scoreFor(previewTeamScores, sides.leftTeamId)
+    currentSet.previewRightScore = scoreFor(previewTeamScores, sides.rightTeamId)
 
     if (winner) {
       currentSet.winnerSetId = winner.id

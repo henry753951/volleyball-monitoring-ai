@@ -37,7 +37,7 @@ describe('what a person should look at', () => {
   it('names the reason, but not for the newest rally or for what a person decided', () => {
     expect([...reviewReasons(rallies)]).toEqual([
       ['r2', '不知道誰得分'],
-      ['r3', '靠慶祝判斷'],
+      ['r3', '不太確定誰得分'],
       ['r5', '沒抓到擊球'],
     ])
   })
@@ -72,7 +72,7 @@ describe('what a person should look at', () => {
     expect(rallies.map(pointSource)).toEqual([
       '看下一球由誰發球',
       '',
-      '看哪隊在慶祝',
+      '線索不夠，從整局比分推算',
       '人確認過',
       '看下一球由誰發球',
       '',

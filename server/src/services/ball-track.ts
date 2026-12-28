@@ -12,7 +12,11 @@ const MAXIMUM_BYTES = 128 * 1024 * 1024
 /** The measured way of the ball, thinned out for drawing. */
 export function parseBallTrack(domain: unknown, fps: number): BallTrackPoint[] | null {
   const track = (
-    domain as { extensions?: { ball_trajectory_3d?: { axes?: unknown; frames?: unknown } } } | null
+    domain as {
+      extensions?: {
+        ball_trajectory_3d?: { axes?: unknown; frames?: unknown; calculated?: unknown }
+      }
+    } | null
   )?.extensions?.ball_trajectory_3d
   if (
     !Array.isArray(track?.frames) ||
@@ -20,11 +24,14 @@ export function parseBallTrack(domain: unknown, fps: number): BallTrackPoint[] |
     !(fps > 0)
   )
     return null
+  // Stretches that nobody saw were worked out for the replay. They tell nothing about a landing.
+  const unseen = (Array.isArray(track.calculated) ? track.calculated : []) as [number, number][]
   const points: BallTrackPoint[] = []
   let last = -1
   for (const row of track.frames as unknown[]) {
     if (!Array.isArray(row) || row.length !== 4 || !row.every(Number.isFinite)) continue
     const [frame, along, across, height] = row as BallTrackPoint
+    if (unseen.some(([from, to]) => frame >= from && frame <= to)) continue
     const at = frame / fps
     if (at - last < STEP_S - 0.001) continue
     last = at

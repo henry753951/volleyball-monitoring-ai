@@ -90,25 +90,28 @@ describe('who won', () => {
       basis: 'next_serve',
     })
   })
-  it('leaves a point open when the signs of the next serve speak against each other', () => {
+  it('only guesses when the signs of the next serve are weak or speak against each other', () => {
     const next = rally(1, { signs: signs({ flight: 'LEFT' }) })
-    expect(inferOutcomes([rally(0), next], false).has('r0')).toBe(false)
+    expect(inferOutcomes([rally(0), next], false).get('r0')).toEqual({
+      side: 'LEFT',
+      basis: 'team_activity',
+    })
     const named = signs({ serving: { left: 0, right: 1.5 } })
     expect(
-      inferOutcomes([rally(0), rally(1, { firstContact: null, signs: named })], false).size,
-    ).toBe(0)
+      inferOutcomes([rally(0), rally(1, { firstContact: null, signs: named })], false).get('r0'),
+    ).toEqual({ side: 'RIGHT', basis: 'team_activity' })
   })
-  it('does not trust the next serve against the whole end of the rally after a long pause', () => {
+  it('trusts a clear next serve also after a long pause, whatever the end looked like', () => {
     const against = signs({ celebrating: 'LEFT', landing: 'LEFT' })
     const next = (after: bigint) =>
       rally(1, { startUs: (10n + after) * SECOND, signs: signs({ flight: 'RIGHT' }) })
     const winner = (after: bigint, end: RallySigns) =>
       inferOutcomes([rally(0, { signs: end }), next(after)], false).get('r0')?.side
     expect(winner(20n, against)).toBe('RIGHT')
-    expect(winner(50n, against)).toBeUndefined()
+    expect(winner(50n, against)).toBe('RIGHT')
     expect(winner(50n, signs())).toBe('RIGHT')
   })
-  it('gives the end of a set to a clear leader even when a rally is open', () => {
+  it('gives the end of a set to a clear leader and fills what was open', () => {
     const set = Array.from({ length: 30 }, (_, index) =>
       rally(
         index,
@@ -119,10 +122,10 @@ describe('who won', () => {
             },
       ),
     )
-    // Rally 5 stays open: nothing is known about the one after it.
+    // Nothing is known about the rally after number 5.
     set[6] = rally(6, { human: 'LEFT', firstContact: null })
     const results = inferOutcomes([...set, rally(30), rally(31, { sidesChanged: true })], true)
-    expect(results.has('r5')).toBe(false)
+    expect(results.has('r5')).toBe(true)
     expect(results.get('r30')).toEqual({ side: 'LEFT', basis: 'set_point' })
     // In the middle of a set the recording may just stop.
     expect(inferOutcomes([...set.slice(0, 15), rally(15)], true).has('r15')).toBe(false)

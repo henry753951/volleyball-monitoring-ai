@@ -88,6 +88,8 @@ export interface CoachRally {
   winner_side: 'left' | 'right' | null
   /** How the system knew the winner; null when a person decided it. */
   scoring_basis?: string | null
+  /** Who won the rally right after this one that was not filmed; its point counts too. */
+  missed_point_team_id?: string | null
   /** A person chose the team, or that nobody got it. */
   point_by_hand?: boolean
   /** The AI takes it for a pause or for warming up: it does not count. */

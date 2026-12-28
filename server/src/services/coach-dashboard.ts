@@ -626,6 +626,7 @@ export async function getCoachMatchState(
                   scoring_court_side: projection?.scoringCourtSide ?? null,
                   scoring_team_id: projection?.scoringTeamId ?? null,
                   scoring_basis: projection?.scoringBasis ?? null,
+                  missed_point_team_id: projection?.missedPointTeamId ?? null,
                   not_played: projection?.notPlayed ?? false,
                   point_by_hand: isDecidedByHand(rally.activeSubmission.autoScoringBasis),
                   set_id: rally.set.id,

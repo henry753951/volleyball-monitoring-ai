@@ -10,6 +10,8 @@ export interface RallyStory {
   ordinal: number
   /** Who got the point; null while that is not known. */
   side: Side | null
+  /** Who won the rally right after this one that was not filmed. */
+  missed?: Side
   home: number
   away: number
   kind: PointKind
@@ -95,6 +97,14 @@ export function rallyStories(
         side,
         home: after(teams.home.id),
         away: after(teams.away.id),
+        ...(rally.missed_point_team_id
+          ? {
+              missed:
+                rally.missed_point_team_id === teams.home.id
+                  ? ('home' as const)
+                  : ('away' as const),
+            }
+          : {}),
         kind,
         player: (winning?.roster_entry_id && players.get(winning.roster_entry_id)) || null,
         contacts,

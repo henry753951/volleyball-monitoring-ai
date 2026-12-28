@@ -19,7 +19,7 @@ export function doubtOf(rally: CoachRally, isNewest = false, check?: PointCheck)
   if (rally.not_played) return { text: '練習或空檔', yes: 'pause' }
   if (!analysis.contact_count) return { text: '沒抓到擊球', yes: side ?? 'pause' }
   if (check?.state === 'conflict') return { text: check.text, yes: side, ask: check.ask }
-  if (rally.scoring_basis === 'team_activity') return { text: '靠慶祝判斷', yes: side }
+  if (rally.scoring_basis === 'team_activity') return { text: '不太確定誰得分', yes: side }
   // It waits for the next serve, and that rally is not analysed yet: nothing to ask so far.
   if (rally.work) return null
   if (!side && !isNewest) return { text: check?.text ?? '不知道誰得分', yes: 'none' }
@@ -90,8 +90,8 @@ export function doubtAnswers(rally: CoachRally, doubt: Doubt, nameOf: (teamId: s
 /** What decided the point, in words. */
 export const POINT_BASIS: Record<string, string> = {
   next_serve: '看下一球由誰發球',
-  set_point: '打完就換邊，只有這隊差一分',
-  team_activity: '看哪隊在慶祝',
+  set_point: '整局比分對得上',
+  team_activity: '線索不夠，從整局比分推算',
 }
 
 export function pointSource(rally: CoachRally) {

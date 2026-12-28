@@ -147,6 +147,9 @@ onMounted(follow)
         :name-of="nameOf"
         @answered="emit('answered')"
       />
+      <p v-if="story.missed" class="rallies__missed">
+        這裡少拍到一球，{{ names[story.missed] }} 得分
+      </p>
     </li>
   </ol>
 </template>
@@ -163,6 +166,13 @@ onMounted(follow)
   grid-template-columns: minmax(0, 1fr) auto;
   content-visibility: auto;
   contain-intrinsic-size: auto 54px;
+}
+.rallies__missed {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: var(--s2) var(--s4) var(--s2) calc(64px + var(--s3) + var(--s4));
+  color: var(--text-2);
+  font-size: 13px;
 }
 .rallies button {
   position: relative;

@@ -3,6 +3,7 @@
  * can be measured against labelled matches.
  */
 import type { RallySigns } from './rally-signs.js'
+import { pointsOfSet, type SetEnd } from './set-points.js'
 
 export type Side = 'LEFT' | 'RIGHT'
 export type OutcomeBasis = 'next_serve' | 'set_point' | 'team_activity'
@@ -153,12 +154,8 @@ const SURE = 2.2
 const NAMED_S = 0.3
 const NAMED = 0.9
 const MOSTLY_NAMED = 0.75
-/**
- * A pause this long has room for a rally that was missed, whose winner then serves. The next serve
- * still decides, but not against everything the end of the rally showed.
- */
-const LONG_PAUSE_US = 30_000_000n
-const AFTER_LONG_PAUSE = 3.5
+/** In a set that goes on a doubtful point waits for more; a finished set has all there will be. */
+const LEAST_IN_PLAY = 0.8
 
 const signed = (side: Side | null, weight: number) =>
   side === 'LEFT' ? weight : side === 'RIGHT' ? -weight : 0
@@ -190,73 +187,93 @@ export function serveEvidence({
 }
 
 /** Log odds that the left side won, from the end of the rally itself. */
-const endEvidence = (signs: RallySigns | null) =>
+export const endEvidence = (signs: RallySigns | null) =>
   signed(signs?.celebrating ?? null, WEIGHT.celebration) +
   signed(signs?.landing ?? null, WEIGHT.landing)
 
-/**
- * Who won the last point of a set won the set, so mostly the team that was ahead. One rally too
- * many or too few hardly changes a clear lead, but it makes a narrow one worthless.
- */
-function setEndEvidence(setNumber: number, left: number, right: number, open: number) {
-  const lead = Math.abs(left - right)
-  const ahead: Side = left > right ? 'LEFT' : 'RIGHT'
-  if (lead === 0 || Math.max(left, right) + open < target(setNumber) - 2) return 0
-  const exact = open === 0 && closingSide(setNumber, left, right) === ahead
-  return signed(ahead, exact ? 3.5 : lead > open + 2 ? 3 : lead > open ? 1.5 : 0)
+export interface Outcome {
+  side: Side
+  /** What a person should look at: `team_activity` is only a guess. */
+  basis: OutcomeBasis
+  /** Winner of a rally right after this one that the recording does not show. */
+  missed?: Side
+}
+
+const opposite = (side: Side): Side => (side === 'LEFT' ? 'RIGHT' : 'LEFT')
+
+/** Where one set ends and the next begins. Inside the fifth the teams only change sides. */
+function setsOf(rallies: readonly OutcomeRally[]) {
+  const sets: OutcomeRally[][] = []
+  rallies.forEach((rally, index) => {
+    const before = rallies[index - 1]
+    const starts =
+      !before ||
+      before.setNumber !== rally.setNumber ||
+      (rally.sidesChanged && rally.setNumber < DECIDING_SET)
+    if (starts) sets.push([rally])
+    else sets.at(-1)!.push(rally)
+  })
+  return sets
 }
 
 /**
- * The team that wins a rally serves the next one. That, the end of the rally and, at the end of a
- * set, the score are weighed together; what they leave unclear stays open. `ended` is false while
- * the match still runs: its last rally then waits for the next serve.
+ * The team that wins a rally serves the next one. All rallies of a set are read together with that,
+ * with how each of them ended and with the rule that ends a set, see `set-points.ts`. `ended` is
+ * false while the match still runs: its last rally then waits for the next serve.
  */
 export function inferOutcomes(rallies: readonly OutcomeRally[], ended: boolean) {
-  const results = new Map<string, { side: Side; basis: OutcomeBasis }>()
-  let left = 0
-  let right = 0
-  let open = 0
-  rallies.forEach((rally, index) => {
-    const previous = rallies[index - 1]
-    if (previous && previous.setNumber !== rally.setNumber) {
-      left = 0
-      right = 0
-      open = 0
-    } else if (rally.sidesChanged) [left, right] = [right, left]
-    const next = rallies[index + 1]
-    const setEnds = next
-      ? next.setNumber !== rally.setNumber || (next.sidesChanged && rally.setNumber < DECIDING_SET)
-      : ended
-    let result: { side: Side; basis: OutcomeBasis } | null = null
-    if (rally.human === null && !rally.noPoint) {
-      if (rally.setWinner) result = { side: rally.setWinner, basis: 'set_point' }
-      else if (next ? !next.waiting : ended) {
-        const end = endEvidence(rally.signs)
-        let main = 0
-        let basis: OutcomeBasis = 'next_serve'
-        if (setEnds) {
-          basis = 'set_point'
-          main = setEndEvidence(rally.setNumber, left, right, open)
-        } else if (next && next.programId === rally.programId) {
-          const pause = next.startUs - rally.endUs
-          const most = pause > LONG_PAUSE_US ? AFTER_LONG_PAUSE : Infinity
-          if (pause <= MAX_GAP_US) main = Math.max(-most, Math.min(most, serveEvidence(next)))
-          if (next.sidesChanged) main = -main
+  const results = new Map<string, Outcome>()
+  const sets = setsOf(rallies)
+  sets.forEach((set, position) => {
+    const finished: SetEnd =
+      position < sets.length - 1
+        ? 'by the change of sides'
+        : ended
+          ? 'by the end of the match'
+          : null
+    // In the fifth set the sides change once: count for the team that began on the left.
+    let turned = false
+    const turns = set.map(
+      (rally, index) => (turned = index > 0 && rally.sidesChanged ? !turned : turned),
+    )
+    const own = (side: Side | null, index: number) => (side && turns[index] ? opposite(side) : side)
+    const { points, complete } = pointsOfSet(
+      set.map((rally, index) => {
+        const next = set[index + 1]
+        const pause = next ? next.startUs - rally.endUs : 0n
+        const sign = turns[index] ? -1 : 1
+        const named = rally.human ?? rally.setWinner ?? null
+        return {
+          served: sign * serveEvidence(rally),
+          ended: sign * endEvidence(rally.signs),
+          human: rally.noPoint ? null : own(named, index),
+          noPoint: Boolean(rally.noPoint),
+          pauseS:
+            next && next.programId === rally.programId && pause <= MAX_GAP_US
+              ? Number(pause) / 1_000_000
+              : null,
         }
-        const sum = main + end
-        if (Math.abs(sum) >= SURE)
-          result = {
-            side: sum > 0 ? 'LEFT' : 'RIGHT',
-            // The basis says what a person should look at; the end alone is only a guess.
-            basis: main * sum > 0 && Math.abs(main) >= SURE ? basis : 'team_activity',
-          }
-      }
-      if (result) results.set(rally.id, result)
-    }
-    const winner = rally.human ?? result?.side ?? null
-    if (winner === 'LEFT') left += 1
-    else if (winner === 'RIGHT') right += 1
-    else if (!rally.noPoint) open += 1
+      }),
+      target(set[0]!.setNumber),
+      finished,
+    )
+    set.forEach((rally, index) => {
+      const point = points[index]
+      const last = index === set.length - 1
+      if (!point || rally.human !== null || rally.noPoint) return
+      if (last ? !finished : set[index + 1]!.waiting) return
+      if (!complete && !rally.setWinner && point.sure < LEAST_IN_PLAY) return
+      // Without the next serve or a complete count only the end of the rally itself speaks.
+      const alone = last && !complete && !rally.setWinner
+      if (alone && point.sure < SURE) return
+      const guessed = alone || (point.sure < SURE && !rally.setWinner)
+      const missed = own(point.missed, index)
+      results.set(rally.id, {
+        side: own(point.side, index)!,
+        basis: guessed ? 'team_activity' : last || rally.setWinner ? 'set_point' : 'next_serve',
+        ...(missed ? { missed } : {}),
+      })
+    })
   })
   return results
 }
