@@ -241,6 +241,9 @@ const reels = computed(() =>
 .library__list :deep(.players) {
   padding: 0 var(--s4);
 }
+.library__list :deep(.rallies button) {
+  min-height: 48px;
+}
 .library__latest {
   flex: none;
   border-radius: 0;

@@ -5,9 +5,9 @@ import type { StageAfter } from '~/lib/stageLink'
 import { pointPlays } from '~/utils/pointPlay'
 import { pointReasons } from '~/utils/pointReason'
 import { rallyProgramme } from '~/utils/rallyProgramme'
-import { storyHead, type RallyStory } from '~/utils/rallyStory'
+import type { RallyStory } from '~/utils/rallyStory'
 
-/** What the rally in the preview is about, and what the audience will see of it. */
+/** What the audience will see of the rally in the preview, one step after the other. */
 const props = defineProps<{
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
@@ -34,180 +34,89 @@ const steps = computed(() => {
     after: props.after,
   })
 })
-const how = computed(
-  () => pointReasons(props.match, props.analytics).get(props.story.rallyId)?.how ?? null,
+/** Only what happened after the hit; who hit it stands above. */
+const how = computed(() =>
+  pointReasons(props.match, props.analytics).get(props.story.rallyId)?.how?.split('，').at(-1),
 )
-const team = computed(() => {
-  const { side } = props.story
-  return side ? (props.match.teams[side === 'home' ? 0 : 1]?.name ?? '') : ''
-})
 </script>
 
 <template>
-  <section class="run" aria-label="等一下會播">
-    <Transition name="swap" mode="out-in">
-      <div :key="story.rallyId">
-        <header :class="story.side">
-          <p class="run__score">
-            <b>{{ story.home }}</b
-            ><b>{{ story.away }}</b>
-          </p>
-          <div>
-            <strong>{{ team }} {{ storyHead(story) }}</strong>
-            <span v-if="story.player"
-              ><b>{{ story.player.jersey }}</b
-              >{{ story.player.name }}</span
-            >
-          </div>
-        </header>
-        <ol>
-          <li
-            v-for="(step, index) in steps"
-            :key="step.kind"
-            :class="step.kind"
-            :style="{ '--i': index }"
-          >
-            <i><component :is="ICONS[step.kind]" :size="15" aria-hidden="true" /></i>
-            <div>
-              <strong>{{ step.title }}</strong>
-              <template v-for="(person, at) in step.people" :key="at">
-                <span v-if="at" class="run__then" aria-hidden="true">→</span>
-                <span class="run__who" :class="person.action === '攔網' ? 'block' : 'hit'"
-                  >{{ person.action }}<b v-if="person.jersey">{{ person.jersey }}</b></span
-                >
-              </template>
-              <span v-if="step.kind === 'point' && how" class="run__how">{{ how }}</span>
-            </div>
-            <time v-if="step.seconds">{{ Math.round(step.seconds) }} 秒</time>
-          </li>
-        </ol>
-      </div>
-    </Transition>
-  </section>
+  <ol :key="story.rallyId" class="run" aria-label="等一下會播">
+    <li
+      v-for="(step, index) in steps"
+      :key="step.kind"
+      :class="step.kind"
+      :style="{ '--i': index }"
+    >
+      <component :is="ICONS[step.kind]" :size="14" aria-hidden="true" />
+      <span>{{ step.title }}</span>
+      <template v-for="(person, at) in step.people" :key="at">
+        <span v-if="at" class="run__then" aria-hidden="true">→</span>
+        <span class="run__who" :class="person.action === '攔網' ? 'block' : 'hit'"
+          >{{ person.action }}<b v-if="person.jersey">{{ person.jersey }}</b></span
+        >
+      </template>
+      <small v-if="step.kind === 'point' && how">{{ how }}</small>
+      <small v-else-if="step.kind === 'film' && step.seconds"
+        >{{ Math.round(step.seconds) }} 秒</small
+      >
+    </li>
+  </ol>
 </template>
 
 <style scoped>
 .run {
-  margin-top: 14px;
-}
-.run header {
   display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.run__score {
-  display: grid;
-  grid-template-columns: repeat(2, 40px);
-  gap: 3px;
+  flex-wrap: wrap;
+  gap: 6px 20px;
   margin: 0;
-  font-family: var(--figures);
-  font-size: var(--text-xl);
-  font-variant-numeric: tabular-nums;
-}
-.run__score b {
-  height: 40px;
-  display: grid;
-  place-items: center;
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--text-2);
-}
-.run .home .run__score b:first-child {
-  background: var(--home);
-  color: var(--home-ink, #fff);
-}
-.run .away .run__score b:last-child {
-  background: var(--away);
-  color: var(--away-ink, #fff);
-}
-.run header > div {
-  min-width: 0;
-  display: grid;
-  line-height: 1.35;
-}
-.run header strong {
-  font-size: var(--text-base);
-}
-.run header span {
-  overflow: hidden;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.run header span b {
-  margin-right: 6px;
-  background: none;
-  color: var(--text);
-}
-.run ol {
-  margin: 12px 0 0;
   padding: 0;
   list-style: none;
+  font-size: var(--text-sm);
 }
 .run li {
   position: relative;
-  min-height: 34px;
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) auto;
+  min-height: 28px;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  white-space: nowrap;
   animation: step var(--t-slow) var(--ease-out) backwards;
   animation-delay: calc(var(--i) * 45ms);
 }
-/* One line runs through the marks: this comes after that. */
 .run li:not(:last-child)::after {
   position: absolute;
-  top: calc(50% + 13px);
-  left: 12px;
-  width: 2px;
-  height: calc(100% - 26px);
-  background: var(--line-2);
-  content: '';
+  left: 100%;
+  width: 20px;
+  color: var(--text-2);
+  content: '›';
+  text-align: center;
 }
-.run li > i {
-  width: 26px;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
+.run svg {
+  flex: none;
+  color: var(--text-2);
+}
+.run .close {
   background: var(--surface-2);
+}
+.run .after,
+.run small,
+.run__then {
   color: var(--text-2);
 }
-.run li > div {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow: hidden;
-  font-size: var(--text-sm);
-  white-space: nowrap;
-}
-.run li strong {
-  margin-right: 4px;
-  font-weight: var(--weight-strong);
-}
-.run li.close > i {
-  background: var(--fill);
-  color: var(--on-fill);
-}
-.run li.after,
-.run__how,
-.run__then,
-.run time {
-  color: var(--text-2);
-}
-.run__how {
-  overflow: hidden;
-  text-overflow: ellipsis;
+.run small {
+  font-size: var(--text-xs);
 }
 .run__who {
   display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--hit) 22%, transparent);
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--hit) 24%, transparent);
 }
 .run__who.hit {
   --hit: var(--hit-attack);
@@ -218,32 +127,10 @@ const team = computed(() => {
 .run__who b {
   font-family: var(--figures);
 }
-.run time {
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-.swap-enter-active,
-.swap-leave-active {
-  transition: opacity var(--t-fast) var(--ease-out);
-}
-.swap-enter-from,
-.swap-leave-to {
-  opacity: 0;
-}
 @keyframes step {
   from {
     opacity: 0;
-    transform: translateY(6px);
-  }
-}
-@media (max-height: 700px) {
-  .run ol {
-    display: none;
-  }
-}
-@media (max-height: 539px) {
-  .run {
-    display: none;
+    transform: translateX(-8px);
   }
 }
 </style>

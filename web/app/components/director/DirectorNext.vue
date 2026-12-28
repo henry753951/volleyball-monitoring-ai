@@ -454,20 +454,47 @@ const few = computed(() => {
     <button v-if="compact" type="button" class="browse" data-own-enter @click="emit('browse')">
       <ListVideo :size="22" />選球
     </button>
-    <button
-      v-if="!compact || selected"
-      type="button"
-      class="next__take"
-      :class="{ again }"
-      :disabled="button.off"
-      @click="emit('take')"
-    >
-      {{ button.title }}<small v-if="button.note">{{ button.note }}</small>
-      <i
-        v-if="clip.state === 'loading' || waiting"
-        :style="{ transform: `scaleX(${Math.max(0.02, clip.progress)})` }"
-      />
-    </button>
+    <!-- What it is and the button for it share one row; on a phone the button stands beside the list. -->
+    <div class="next__go">
+      <template v-if="story && !compact">
+        <p class="next__score" :class="story.side">
+          <b>{{ story.home }}</b
+          ><b>{{ story.away }}</b>
+        </p>
+        <div class="next__what">
+          <strong>{{ storyTitle(story, names) }}</strong>
+          <span v-if="story.player"
+            ><b>{{ story.player.jersey }}</b
+            >{{ story.player.name }}</span
+          >
+          <span v-else>{{ story.contacts }} 次觸球</span>
+        </div>
+      </template>
+      <button
+        v-if="!compact || selected"
+        type="button"
+        class="next__take"
+        :class="{ again }"
+        :disabled="button.off"
+        @click="emit('take')"
+      >
+        {{ button.title }}<small v-if="button.note">{{ button.note }}</small>
+        <i
+          v-if="clip.state === 'loading' || waiting"
+          :style="{ transform: `scaleX(${Math.max(0.02, clip.progress)})` }"
+        />
+      </button>
+    </div>
+    <DirectorRunOrder
+      class="next__run"
+      v-if="story && !compact"
+      :match="match"
+      :analytics="analytics"
+      :story="story"
+      :first="firstPass(look)"
+      :second="second && !second.note && lookReplay(look, 'stage') !== 'off' ? second.label : null"
+      :after="link.cue.value.playback.after"
+    />
     <div class="next__below">
       <div
         v-if="!compact || expanded"
@@ -555,17 +582,6 @@ const few = computed(() => {
         <small v-if="overWord" class="next__word">{{ overWord }}</small>
       </div>
       <slot name="look" :note="second?.note" :folded="ownSettings" />
-      <DirectorRunOrder
-        v-if="story && !compact"
-        :match="match"
-        :analytics="analytics"
-        :story="story"
-        :first="firstPass(look)"
-        :second="
-          second && !second.note && lookReplay(look, 'stage') !== 'off' ? second.label : null
-        "
-        :after="link.cue.value.playback.after"
-      />
     </div>
   </section>
 </template>
@@ -627,25 +643,88 @@ const few = computed(() => {
   background: #000;
   contain: strict;
 }
+.next__go {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.compact .next__go {
+  display: contents;
+}
+.next__run {
+  margin-top: 10px;
+}
+.next__score {
+  display: grid;
+  grid-template-columns: repeat(2, 34px);
+  flex: none;
+  gap: 2px;
+  margin: 0;
+  font-family: var(--figures);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+.next__score b {
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.next__score.home b:first-child {
+  background: var(--home);
+  color: var(--home-ink, #fff);
+}
+.next__score.away b:last-child {
+  background: var(--away);
+  color: var(--away-ink, #fff);
+}
+.next__what {
+  min-width: 0;
+  display: grid;
+  flex: 1;
+  line-height: 1.35;
+}
+.next__what > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.next__what span {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.next__what span b {
+  margin-right: 6px;
+  color: var(--text);
+  font-family: var(--figures);
+}
 .next__take {
   position: relative;
-  width: 100%;
-  height: 56px;
+  flex: 1;
+  min-width: 104px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: var(--s3);
   overflow: hidden;
-  margin-top: 10px;
+  padding: 0 var(--s4);
   border: 0;
   border-radius: var(--r1);
   background: var(--onair);
   color: #fff;
   font: inherit;
-  font-size: var(--text-xl);
+  font-size: var(--text-lg);
   font-weight: var(--weight-figure);
+  white-space: nowrap;
   cursor: pointer;
   transition: transform var(--t-press) ease-out;
+}
+.next__what + .next__take {
+  flex: none;
 }
 .next__take:active:not(:disabled) {
   transform: translateY(1px);

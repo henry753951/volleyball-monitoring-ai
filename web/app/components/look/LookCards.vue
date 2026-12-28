@@ -159,6 +159,17 @@ i.on {
     display: none;
   }
 }
+/* On a low desk the pictures leave their place to what is played next. */
+@media (max-height: 880px) and (min-width: 901px) {
+  .look-cards:not(.dense) button {
+    height: 34px;
+    align-items: center;
+    padding: 0 4px;
+  }
+  .look-cards:not(.dense) .look-cards__picture {
+    display: none;
+  }
+}
 @media (pointer: coarse) {
   .dense button {
     height: 44px;
