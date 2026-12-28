@@ -474,7 +474,8 @@ useDirectorKeys({
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--air);
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  /* The other pictures get all the height that the two monitors and their settings leave. */
+  grid-template-rows: auto minmax(0, max-content) minmax(104px, 1fr);
   gap: 0 var(--s5);
   overflow: hidden;
   padding: 6px var(--s4) var(--s2);
@@ -547,8 +548,9 @@ useDirectorKeys({
 }
 .director__boards {
   grid-area: 3 / 1 / auto / -1;
+  max-height: 300px;
+  padding-top: 8px;
   animation: boards-in var(--t-slow) var(--ease-out);
-  align-self: end;
 }
 .director__wait {
   flex: 1;
