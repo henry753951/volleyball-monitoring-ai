@@ -34,6 +34,39 @@ describe('Provider Work v2 scheduling', () => {
     ).toEqual(['ANALYSIS'])
   })
 
+  it('keeps feature extraction schedulable when every preview slot is busy', () => {
+    const worker = {
+      schema_version: '3.0.0' as const,
+      provider_name: 'helpers',
+      provider_build_id: 'helpers/test',
+      work_capabilities: [
+        { ...capability, work_kind: 'IDENTITY_PREVIEW_GENERATION' as const, max_concurrency: 2 },
+        { ...capability, work_kind: 'REID_FEATURE_EXTRACTION' as const },
+      ],
+    }
+    expect(
+      providerDatabaseWorkKinds(worker, new Map([['IDENTITY_PREVIEW_GENERATION', 2]])),
+    ).toEqual(['REID_FEATURE_EXTRACTION'])
+    expect(
+      providerDatabaseWorkKinds(
+        worker,
+        new Map([
+          ['IDENTITY_PREVIEW_GENERATION', 1],
+          ['REID_FEATURE_EXTRACTION', 1],
+        ]),
+      ),
+    ).toEqual(['IDENTITY_PREVIEW_GENERATION'])
+    expect(
+      providerDatabaseWorkKinds(
+        worker,
+        new Map([
+          ['IDENTITY_PREVIEW_GENERATION', 2],
+          ['REID_FEATURE_EXTRACTION', 1],
+        ]),
+      ),
+    ).toEqual([])
+  })
+
   it('scopes an opt-in provider connection to one match', () => {
     const matchId = '1322399f-91fa-42c8-92b2-683067101f3b'
     expect(providerMatchScope(`/api/v2/ai/providers/ws?match_id=${matchId}`)).toBe(matchId)

@@ -81,8 +81,17 @@ function databaseWorkKind(value: ContractProviderWorkKind) {
   return ProviderWorkKind[value]
 }
 
-export function providerDatabaseWorkKinds(capabilities: ProviderWorkCapabilities) {
-  return [...new Set(capabilities.work_capabilities.map(item => databaseWorkKind(item.work_kind)))]
+export function providerDatabaseWorkKinds(
+  capabilities: ProviderWorkCapabilities,
+  counts: ReadonlyMap<ProviderWorkKind, number> = new Map(),
+) {
+  // Apply slot limits before the 50-row database window. A full queue of thumbnails
+  // otherwise hides pending feature jobs even while the GPU slot is free.
+  return [
+    ...new Set(capabilities.work_capabilities.map(item => databaseWorkKind(item.work_kind))),
+  ].filter(
+    kind => (counts.get(kind) ?? 0) < (capabilityFor(capabilities, kind)?.max_concurrency ?? 0),
+  )
 }
 
 /**
@@ -365,7 +374,8 @@ export const providerWorkWebSocketRoutes =
             _count: { _all: true },
           })
           const counts = new Map(activeCounts.map(item => [item.workKind, item._count._all]))
-          const supportedWorkKinds = providerDatabaseWorkKinds(capabilities)
+          const supportedWorkKinds = providerDatabaseWorkKinds(capabilities, counts)
+          if (!supportedWorkKinds.length) return
           const queuedCandidates = (workKind: Prisma.EnumProviderWorkKindFilter) =>
             ({
               where: {
@@ -393,6 +403,17 @@ export const providerWorkWebSocketRoutes =
                   !artifact.required ||
                   artifact.mediaAsset.state === ArtifactState.READY,
               )
+            )
+          }
+          const normalKinds = supportedWorkKinds.filter(
+            kind =>
+              kind !== ProviderWorkKind.RALLY_SCAN &&
+              kind !== ProviderWorkKind.IDENTITY_PREVIEW_GENERATION,
+          )
+          const nextReady = async (kinds: ProviderWorkKind[]) => {
+            if (!kinds.length) return undefined
+            return (await database.providerJob.findMany(queuedCandidates({ in: kinds }))).find(
+              isOfferable,
             )
           }
           // Following incoming media is short and everything else waits for it. A whole-match scan
@@ -439,13 +460,10 @@ export const providerWorkWebSocketRoutes =
             (supportedWorkKinds.includes(ProviderWorkKind.ANALYSIS)
               ? await newestLiveAnalysis()
               : undefined) ??
-            (
-              await database.providerJob.findMany(
-                queuedCandidates({
-                  in: supportedWorkKinds.filter(kind => kind !== ProviderWorkKind.RALLY_SCAN),
-                }),
-              )
-            ).find(isOfferable) ??
+            (await nextReady(normalKinds)) ??
+            (supportedWorkKinds.includes(ProviderWorkKind.IDENTITY_PREVIEW_GENERATION)
+              ? await nextReady([ProviderWorkKind.IDENTITY_PREVIEW_GENERATION])
+              : undefined) ??
             (supportedWorkKinds.includes(ProviderWorkKind.RALLY_SCAN)
               ? (
                   await database.providerJob.findMany(
