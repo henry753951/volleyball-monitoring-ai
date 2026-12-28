@@ -44,6 +44,13 @@ export function storyTitle(story: RallyStory, names: Record<Side, string>) {
   if (kind === 'spike_error') return `${names[OTHER[side]]} 殺球失誤`
   return `${names[side]} ${POINT_WORDS[kind]}`
 }
+/** How the rally ended, without the teams: their colour says who got the point. */
+export function storyHead(story: Pick<RallyStory, 'side' | 'working' | 'kind'>) {
+  if (!story.side) return story.working ? '分析中' : POINT_WORDS.unknown
+  if (story.kind === 'serve_error') return '發球失誤'
+  if (story.kind === 'spike_error') return '殺球失誤'
+  return POINT_WORDS[story.kind]
+}
 /** The scorers made it themselves; otherwise the other side gave it away or nobody can tell. */
 export const isEarned = (kind: PointKind) => kind === 'spike' || kind === 'ace'
 

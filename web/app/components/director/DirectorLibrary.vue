@@ -241,34 +241,6 @@ const reels = computed(() =>
 .library__list :deep(.players) {
   padding: 0 var(--s4);
 }
-/*
- * The score starts where the tabs start. A long name takes a second line instead of being cut; the
- * height stays the same, so nothing jumps when the word under the mouse needs room.
- */
-.library__list :deep(.rallies button) {
-  height: 48px;
-  grid-template-columns: 60px minmax(0, 1fr) auto;
-  gap: var(--s2);
-}
-.library__list :deep(.rallies__score b) {
-  text-align: left;
-}
-.library__list :deep(.rallies__copy strong) {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-  text-wrap: balance;
-  word-break: keep-all;
-}
-@media (max-width: 1180px) {
-  .library__list :deep(.rallies button) {
-    grid-template-columns: 50px minmax(0, 1fr) auto;
-  }
-  .library__list :deep(.rallies__word) {
-    padding: 1px 3px;
-  }
-}
 .library__latest {
   flex: none;
   border-radius: 0;
@@ -339,16 +311,7 @@ const reels = computed(() =>
   padding: 10px var(--side);
 }
 .compact .library__list :deep(.rallies button) {
-  height: 68px;
-  column-gap: 12px;
-}
-.compact .library__list :deep(.rallies__copy strong) {
-  font-size: var(--text-base);
-  -webkit-line-clamp: 1;
-}
-.compact .library__list :deep(.rallies__copy small) {
-  display: block;
-  margin-top: 3px;
+  min-height: 64px;
 }
 .compact .library__pick :deep(.ui-tabs__trigger) {
   min-height: 44px;
@@ -360,9 +323,6 @@ const reels = computed(() =>
 }
 .compact .library__list :deep(.players__row button) {
   min-height: 44px;
-}
-.compact .library__list :deep(.rallies__word) {
-  display: none;
 }
 .compact .library__list {
   scrollbar-width: thin;

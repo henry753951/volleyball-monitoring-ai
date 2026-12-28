@@ -19,7 +19,6 @@ import { directorHighlight, directorView } from '~/utils/directorPlayback'
 import { motionEnabled } from '~/utils/motionLayers'
 import { cueWord } from '~/utils/cueWord'
 import { ENOUGH_BALLS, isIn, sceneSpots, type ZonesScene } from '~/utils/courtZones'
-import { pointReasons } from '~/utils/pointReason'
 import { rallyStories, storyTitle } from '~/utils/rallyStory'
 import { showShare } from '~/utils/directorStatus'
 import type { StageSheet } from '~/utils/stageHighlights'
@@ -193,11 +192,6 @@ const story = computed(() => {
         null)
     : null
 })
-const why = computed(() =>
-  story.value
-    ? pointReasons(props.match, props.analytics).get(story.value.rallyId)?.short
-    : undefined,
-)
 const names = computed(() => ({
   home: props.match.teams[0]?.name ?? '',
   away: props.match.teams[1]?.name ?? '',
@@ -453,16 +447,15 @@ const few = computed(() => {
         :style="{ transform: `scaleX(${Math.max(0.02, clip.progress)})` }"
       />
     </button>
-    <div v-if="story && !compact" class="next__story">
-      <p>
-        <b>{{ story.home }}:{{ story.away }}</b
-        ><strong>{{ storyTitle(story, names) }}</strong>
-      </p>
-      <p v-if="story.player">{{ story.player.jersey }} {{ story.player.name }}</p>
-      <p>
-        {{ story.contacts }} 次觸球<template v-if="why"> · {{ why }}</template>
-      </p>
-    </div>
+    <DirectorRunOrder
+      v-if="story && !compact"
+      :match="match"
+      :analytics="analytics"
+      :story="story"
+      :first="first.label"
+      :second="second && second.label.startsWith('放大') ? second.label : null"
+      :after="link.cue.value.playback.after"
+    />
     <div
       v-if="!compact || expanded"
       class="next__more"
@@ -630,32 +623,6 @@ const few = computed(() => {
   height: 4px;
   background: #ffffffb3;
   transform-origin: 0 50%;
-}
-.next__story {
-  margin-top: 14px;
-}
-.next__story p {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s3);
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--text-md);
-  line-height: 1.7;
-}
-.next__story b {
-  color: var(--text);
-  font-family: var(--figures);
-  font-size: var(--text-xl);
-}
-.next__story strong {
-  color: var(--text);
-  font-size: var(--text-base);
-}
-@media (max-height: 539px) {
-  .next__story {
-    display: none;
-  }
 }
 .next__more {
   display: grid;
