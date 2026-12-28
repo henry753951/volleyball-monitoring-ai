@@ -13,6 +13,8 @@ defineProps<{
   place: { x: number; y: number; width: number; height: number } | null
   /** An attack or a block hits harder than a serve. */
   hard: boolean
+  /** A decisive attack or the two sides of a spike against a block. */
+  featured?: boolean
   /** How fast an attack was; a serve has its own large figure. */
   kmh?: number | null
 }>()
@@ -24,6 +26,7 @@ defineProps<{
     :class="[
       side,
       {
+        featured,
         attack: what === '殺球',
         wall: what === '攔網',
         lift: what.startsWith('舉球'),
@@ -31,7 +34,24 @@ defineProps<{
       },
     ]"
   >
-    <i class="call__ring" :class="{ hard }" :style="{ left: `${at.x}px`, top: `${at.y}px` }" />
+    <div class="impact" :style="{ left: `${at.x}px`, top: `${at.y}px` }" aria-hidden="true">
+      <svg v-if="featured && what === '殺球'" viewBox="-84 -84 168 168" class="burst">
+        <!-- Keep the ball visible through the centre of the impact. -->
+        <path
+          fill="var(--kit)"
+          d="M-19 -9 -79 -43 -32 -10 -63 -15 -24 0ZM-3 -21 14 -71 6 -19ZM19 -10 76 -32 31 -6 49 -7 22 0ZM15 14 55 60 9 21ZM-18 10 -70 43 -24 20 -39 23Z"
+        />
+        <path
+          fill="white"
+          d="M-22 -6 -72 -29 -24 -1ZM-12 -17 -33 -62 -8 -20ZM9 -18 47 -56 14 -14ZM20 -6 80 -24 26 0ZM18 8 52 25 22 7ZM-3 22 -21 69 -9 19ZM-17 14 -58 36 -19 9Z"
+        />
+      </svg>
+      <svg v-else-if="featured" class="guard" viewBox="-48 -48 96 96">
+        <path fill="var(--kit)" d="M-42 37 -41 -35 -35 -44 -35 30ZM35 31 35 -42 41 -36 42 39Z" />
+        <path fill="white" d="M-31 22 -30 -30 -27 -22 -27 17ZM27 17 27 -22 30 -30 31 22Z" />
+      </svg>
+      <i v-else class="call__ring" :class="{ hard }" />
+    </div>
     <div
       v-if="place"
       class="call__block"
@@ -43,6 +63,32 @@ defineProps<{
         height: `${place.height}px`,
       }"
     >
+      <svg
+        v-if="hard"
+        class="ink"
+        viewBox="0 0 154 48"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <template v-if="what === '殺球'">
+          <path
+            fill="var(--kit)"
+            d="M0 15 133 0 109 6 154 2 140 37 149 35 107 44 118 40 0 48 21 38Z"
+          />
+          <path
+            fill="#0b0d16"
+            d="M1 28 26 14 4 15 122 5 114 9 151 6 143 18 154 14 139 35 16 45 4 44 15 33Z"
+          />
+          <path fill="var(--kit)" d="M0 19 85 9 61 32 94 29 0 43 13 35 0 36 35 26Z" />
+          <path fill="white" d="M7 11 87 3 48 9ZM54 43 144 35 107 41Z" />
+        </template>
+        <template v-else>
+          <path fill="var(--kit)" d="M2 0H151V46H2ZM0 48V5L4 48Z" />
+          <path fill="#0b0d16" d="M5 3H148V40L5 44Z" />
+          <path fill="var(--kit)" d="M7 42V14L16 6V42ZM21 42V10L26 6V42ZM31 42V12L34 7V42Z" />
+          <path fill="white" d="M8 0H121L14 4ZM146 48H95L146 45Z" />
+        </template>
+      </svg>
       <strong data-copy>{{ what }}</strong
       ><span v-if="who" data-copy>{{ who }}</span
       ><b v-if="kmh"><BitsCountUp :to="kmh" :duration="BOARD.count" /><small>km/h</small></b>
@@ -62,6 +108,29 @@ defineProps<{
 }
 .call.away {
   --kit: var(--away);
+}
+.impact {
+  position: absolute;
+}
+.burst,
+.guard {
+  position: absolute;
+  width: 168px;
+  height: 168px;
+  margin: -84px;
+  filter: drop-shadow(1px 2px 0 #060811ad);
+  animation: burst var(--focus) both;
+}
+.burst {
+  width: 200px;
+  height: 200px;
+  margin: -100px;
+}
+.guard {
+  width: 96px;
+  height: 96px;
+  margin: -48px;
+  animation-name: guard;
 }
 .call__ring {
   position: absolute;
@@ -128,12 +197,14 @@ defineProps<{
   animation: push var(--board-in) both;
 }
 .call__block > span {
+  position: relative;
   min-width: 0;
   text-overflow: ellipsis;
   overflow: hidden;
   animation: rise var(--board-in) var(--board-step) both;
 }
 .call__block b {
+  position: relative;
   flex: none;
   font-size: 27px;
   display: flex;
@@ -144,17 +215,63 @@ defineProps<{
 .call__block small {
   font-size: 18px;
 }
+.attack .call__block,
+.wall .call__block {
+  background: none;
+  box-shadow: none;
+  gap: 5px;
+  padding: 0 10px;
+  font-size: 22px;
+  font-weight: 800;
+  overflow: clip;
+  text-shadow: 1px 2px 1px #000;
+}
+.ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation: cut var(--board-in) both;
+}
+.wall .ink {
+  animation-name: brace;
+}
+.call__block:has(.ink)::before,
+.call__block:has(.ink)::after {
+  content: none;
+}
+.attack .call__block strong,
+.wall .call__block strong {
+  position: relative;
+  font-weight: 950;
+  letter-spacing: -1px;
+  font-size: 32px;
+  -webkit-text-stroke: 0.6px currentColor;
+  text-shadow:
+    2px 3px #080b14,
+    3px 4px var(--kit);
+}
+.featured .call__block strong {
+  font-size: 36px;
+}
 .attack .call__block strong {
-  animation-name: strike;
+  animation: strike var(--focus) both;
+  transform: skewX(-12deg) rotate(-5deg);
+}
+.featured .call__block:after {
+  content: '';
+  inset: 0;
+  width: 100%;
+  height: auto;
+  background: linear-gradient(114deg, transparent 43%, #ffffff91 50%, transparent 50.5%) 100% 0 /
+    300% 100%;
+  animation: glint var(--focus) var(--board-delay) both;
 }
 .lift .call__block strong {
   animation-name: rise;
 }
 .wall .call__block strong {
   animation-name: stop;
-}
-.wall .call__block:before {
-  background: linear-gradient(to right, var(--kit) 36%, transparent 36% 60%, var(--kit) 60%);
 }
 .serve .call__block strong {
   animation-name: push;
@@ -213,15 +330,74 @@ defineProps<{
     transform: none;
   }
 }
-@keyframes strike {
+@keyframes burst {
   from {
-    transform: translate(var(--from), -12px) skewX(-14deg);
+    transform: scale(0.44) rotate(-10deg);
   }
-  55% {
-    transform: translateY(2px) skewX(-5deg);
+  20%,
+  34% {
+    transform: scale(0.91);
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.1) rotate(4deg);
+  }
+}
+@keyframes guard {
+  from {
+    transform: scaleY(0.2) translateY(40px);
+  }
+  20%,
+  36% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  to {
+    transform: scaleX(1.17) translateY(-15px);
+    opacity: 0;
+  }
+}
+@keyframes cut {
+  from {
+    transform: scale(0.58, 0.14);
+  }
+  44% {
+    transform: scaleY(1.1);
   }
   to {
     transform: none;
+  }
+}
+@keyframes brace {
+  from {
+    transform: translateY(95%);
+  }
+  45% {
+    transform: translateY(-6%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes glint {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@keyframes strike {
+  from {
+    transform: translate(calc(var(--from) * 0.65), -10px) skewX(-24deg) scale(0.58);
+  }
+  23%,
+  39% {
+    transform: translateY(1px) skewX(-14deg) rotate(-6deg) scale(1.08);
+  }
+  to {
+    transform: skewX(-12deg) rotate(-5deg);
   }
 }
 @keyframes rise {
@@ -258,12 +434,14 @@ defineProps<{
 }
 @media (prefers-reduced-motion: reduce) {
   .call .call__block,
+  .call .ink,
   .call .call__block:after,
   .call .call__block strong,
   .call .call__block span {
     animation: none;
   }
-  .call__ring {
+  .impact,
+  .featured .call__block:after {
     display: none;
   }
 }

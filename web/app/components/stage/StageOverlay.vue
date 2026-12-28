@@ -283,8 +283,17 @@ let called = 0
 const timers = new Set<ReturnType<typeof setTimeout>>()
 let speedTimer: ReturnType<typeof setTimeout> | undefined
 const stage = useStageLayout()
-const callAreas = () => calls.value.flatMap(call => (call.place ? [call.place] : []))
+// A caption still occupies its space until Vue has finished its exit wipe.
+const leaving = new Map<number, NonNullable<Call['place']>>()
+const callAreas = () => [
+  ...leaving.values(),
+  ...calls.value.flatMap(call => (call.place ? [call.place] : [])),
+]
+function releaseCall(el: Element) {
+  leaving.delete(Number(el.getAttribute('data-call')))
+}
 function resetCalls() {
+  leaving.clear()
   for (const timer of timers) clearTimeout(timer)
   timers.clear()
   clearTimeout(speedTimer)
@@ -372,10 +381,22 @@ function announce(
           blocked: [...stage.taken(), ...callAreas()],
         })
   // Each caption owns its own lifetime. An incoming block must not cancel the attack.
-  const entry: Call = { id, what, side, at, hard: accent && !serve, ...layout }
+  const decisive =
+    hit.label === '殺球' &&
+    motionHits.value.some(touch => touch.id === hit.id && focusHit.value?.(touch))
+  const entry: Call = {
+    id,
+    what,
+    side,
+    at,
+    hard: accent && !serve,
+    featured: paired || decisive,
+    ...layout,
+  }
   calls.value = [...calls.value, entry]
   const timer = setTimeout(
     () => {
+      if (entry.place) leaving.set(entry.id, entry.place)
       calls.value = calls.value.filter(item => item !== entry)
       timers.delete(timer)
     },
@@ -693,8 +714,13 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         <div class="virtual-hit">{{ virtualHit.label }}</div>
       </StagePlace>
     </Transition>
-    <TransitionGroup name="call">
-      <StageCall v-for="call in showCalls ? calls : []" v-bind="call" :key="call.id" />
+    <TransitionGroup name="call" @after-leave="releaseCall">
+      <StageCall
+        v-for="call in showCalls ? calls : []"
+        v-bind="call"
+        :key="call.id"
+        :data-call="call.id"
+      />
     </TransitionGroup>
     <Transition name="call"
       ><StagePlace

@@ -65,7 +65,7 @@ async function overlay() {
     props: {
       video,
       rallyId: 'one',
-      match: { teams: [] },
+      match: { teams: [], rallies: [] },
       analytics: null,
       colors: {},
       layers: { on: true },
@@ -206,6 +206,9 @@ it('shows both contacts without an explicit waiting prop, then expires them inde
       '殺球',
       '攔網',
     ])
+    expect(view.findAll('stage-call-stub').every(el => el.attributes('featured') === 'true')).toBe(
+      true,
+    )
     await vi.advanceTimersByTimeAsync(1270)
     expect(view.findAll('stage-call-stub').map(el => el.attributes('what'))).toEqual(['攔網'])
     await vi.advanceTimersByTimeAsync(100)
@@ -214,6 +217,53 @@ it('shows both contacts without an explicit waiting prop, then expires them inde
   } finally {
     vi.useRealTimers()
   }
+})
+
+it.each(['h', 'a'])('accents a solo spike only when it won the point (winner %s)', async winner => {
+  const hit = {
+    key_point_id: 's',
+    anchor_time_us: '1000000',
+    anchor_frame_index: '30',
+    sequence_index: 0,
+    actors: [{ track_id: 7 }],
+    ball_event: { kind: 'spike' },
+    ball: { frame_pos: { x: 0.5, y: 0.42 } },
+  }
+  vi.stubGlobal('useStageReplay', () =>
+    ref({
+      rally: { left_team: { id: 'h' }, right_team: { id: 'a' } },
+      analysis: { id: 'a', tracks: [], paths: [], contact_events: [hit] },
+    }),
+  )
+  const { view, present } = await overlay()
+  await view.setProps({
+    match: {
+      teams: [],
+      rallies: [
+        {
+          id: 'one',
+          scoring_team_id: winner,
+          submission: { left_team_id: 'h', right_team_id: 'a' },
+        },
+      ],
+    },
+    analytics: {
+      players: [],
+      action_events: [
+        {
+          ...hit,
+          rally_id: 'one',
+          action_key: 'spike',
+          track_id: 7,
+          team_id: 'h',
+          wins_rally: true,
+        },
+      ],
+    },
+  } as never)
+  await present(1)
+  expect(view.get('stage-call-stub').attributes('featured')).toBe(String(winner === 'h'))
+  view.unmount()
 })
 
 it.each([true, false])(
@@ -261,6 +311,9 @@ it.each([true, false])(
     await present(1.39)
     await present(1.4)
     expect(shown()).toEqual(['殺球', '舉球'])
+    expect(view.findAll('stage-call-stub').some(el => el.attributes('featured') === 'true')).toBe(
+      false,
+    )
     view.unmount()
   },
 )
