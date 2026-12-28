@@ -740,7 +740,7 @@ e0a72d0ea4ecf22ff7c00118224bbf26c2885c161a71a3c52741d2bc4fa24ffc  ./web/app/comp
 f4d2cd86f8e091dc7c91802eec0dd7d8b1e38d43ffdaca9e73179104de3afe4d  ./web/app/components/stage/StagePlace.vue
 b9a730a5a656e0f3d85d5c8d73cea106e2f4136ae43cd0e610fb69073afab2f4  ./web/app/components/stage/StagePlayer.vue
 7c0ebf9fad4492c8ea1c772650043c2fea6fccbd3eac2e8caaa6bae1fabebbe3  ./web/app/components/stage/StagePointMoment.vue
-51d986768f7083860e71d117776e965ba742261a1457bd3b43de76bf57f9375d  ./web/app/components/stage/StagePointResult.component.test.ts
+60c602fafcdd605c78335ed0456612fcd8b599c138c7438761328100a4ad18c6  ./web/app/components/stage/StagePointResult.component.test.ts
 3d5f0d94fa57a8bd24be43560bcf9d72547edfc86f7a6cea859c5aaf82e99d32  ./web/app/components/stage/StagePointResult.vue
 a567b5546a2fd4500ee7404885cc74696ebf41d6428866c62c779d80e86e2757  ./web/app/components/stage/StageProgram.vue
 cdfeae84719245f0e0df36668875352225d6c5a31aae28a37792f37cf2cea85e  ./web/app/components/stage/StageRally.component.test.ts
@@ -855,7 +855,7 @@ c0f89ba72bedfa7e344dacfb50a6c354d10ac548db60ebcef628bca720ba1cec  ./web/app/comp
 f42300c08b4874b8062c3199261a57253ca815e54523bbba2166a1a35b23712a  ./web/app/composables/usePointChecks.ts
 043c3ca5fe1aca92087b1a734f750fac71875e22b920dd8c2987336fe40731d3  ./web/app/composables/usePresentAnswer.ts
 c3cce8f0679f8db9f1794a241044325aa5d6c9d67a70ef06bfe8e91b352c0f60  ./web/app/composables/usePublicEndpoints.ts
-2fa56e83bf1aafd4ed21e556dac5a723951c62a97254bcc6913ed36251156a15  ./web/app/composables/useRallyHighlight.test.ts
+7ddf151ab986b4a1b9c1464fb59ecfd540da09edacbe8032176207629b982a77  ./web/app/composables/useRallyHighlight.test.ts
 50dd69a7c46e26d27fa86235331adc89dd3570dee92f328a73b998032ed790b4  ./web/app/composables/useRallyHighlight.ts
 3b9ecbade4c25a66f63725a9e78fb0c4f781586377f6efbadc4484b7b73f48e3  ./web/app/composables/useRallyReplay.ts
 63733a0d52d8aeb441784ddea6a76920a930d31f22d65981f6b72999d8ae653f  ./web/app/composables/useRallyScan.ts
