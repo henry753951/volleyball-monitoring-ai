@@ -404,11 +404,6 @@ function cycleRate() {
 .air__bar {
   container-type: inline-size;
 }
-@container (max-width: 650px) {
-  .layers-toggle span {
-    display: none;
-  }
-}
 .compact .layers-toggle {
   min-height: 44px;
   justify-content: center;
@@ -512,10 +507,7 @@ function cycleRate() {
   font-size: var(--text-sm);
 }
 /* The words go first when the monitor is small. */
-@media (max-width: 1180px) {
-  .air__bar {
-    gap: var(--s1);
-  }
+@container (max-width: 860px) {
   .air__after > span,
   .air__again span {
     display: none;
@@ -524,8 +516,18 @@ function cycleRate() {
     width: var(--tap);
     padding: 0;
   }
+  .layers-toggle span {
+    display: none;
+  }
+}
+@container (max-width: 620px) {
   .air__small :deep(.ui-tabs__trigger) {
     padding: 0 6px;
+  }
+}
+@media (max-width: 1180px) {
+  .air__bar {
+    gap: var(--s1);
   }
 }
 .compact.air {
