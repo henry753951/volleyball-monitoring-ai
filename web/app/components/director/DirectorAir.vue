@@ -7,7 +7,6 @@ import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import {
   DEFAULT_CUE,
   STAGE_PREVIEW_HIDDEN,
-  type StageAfter,
   type StageCue,
   type StagePlayback,
   type StageScene,
@@ -16,7 +15,7 @@ import {
 import { createStageFollower } from '~/utils/stageFollower'
 import { createReplayClock } from '~/utils/replayClock'
 import { replayTouches } from '~/utils/replayTouches'
-import { afterChoices, afterFor, doneText, rallyAfter } from '~/utils/stageAfter'
+import { doneText, rallyAfter } from '~/utils/stageAfter'
 import type StageProgram from '~/components/stage/StageProgram.vue'
 
 /**
@@ -134,16 +133,8 @@ const rate = computed({
   get: () => String(link.cue.value.playback.rate),
   set: value => setPlayback({ rate: Number(value) as StagePlayback['rate'] }),
 })
-const kind = computed(() => (now.value?.kind === 'reel' ? 'reel' : 'rally'))
-const choices = computed(() => afterChoices(kind.value, props.live))
-const after = computed({
-  get: () => afterFor(link.cue.value.playback.after, kind.value, props.live) as string,
-  set: value => setPlayback({ after: value as StageAfter }),
-})
-
 /* It has ended and the big screen went on by itself: what the director may want now. */
 const following = computed(() => done.value && rallyAfter(props.match, done.value))
-const afterTitle = computed(() => choices.value.find(item => item.value === after.value)?.title)
 const isOn = (kind: StageScene['kind']) => air.value?.kind === kind
 /** Also chosen, so that the list on the left goes along. */
 function play(scene: StageScene) {
@@ -194,41 +185,73 @@ function cycleRate() {
         title="大螢幕視窗被蓋住或縮小了，觀眾看到的可能會卡。這裡由導播台自己播，不受影響。"
         >大螢幕視窗被蓋住了</em
       >
-      <UiButton v-if="asked && !link.connected.value && canOpen" size="sm" @click="emit('open')"
-        >開啟大螢幕</UiButton
-      >
     </header>
     <div id="director-next-slot" v-show="queued"></div>
-    <div class="air__picture" :class="{ collapsed: !showMonitor }" :inert="!showMonitor">
-      <StageProgram
-        v-if="followingStage"
-        ref="follower"
-        :follower="paired"
-        :match="match"
-        :analytics="analytics"
-        :cue="followCue"
-        :prepare="prepare"
-        :layers="link.layers.value"
-      />
-      <StageProgram
-        v-else-if="link.connected.value && showMonitor"
-        :match="match"
-        :analytics="analytics"
-        :cue="mirrorCue"
-        :picture="link.picture.value"
-        :delay-s="health?.liveDelayS"
-        mirror
-      />
-      <StageProgram
-        v-else-if="asked && !link.connected.value"
-        ref="rehearsal"
-        :match="match"
-        :analytics="analytics"
-        :cue="ownCue"
-        :prepare="prepare"
-        :layers="link.layers.value"
-        @scene="rehearse"
-      />
+    <div class="air__screen" :class="{ held: stopped }">
+      <div class="air__picture" :class="{ collapsed: !showMonitor }" :inert="!showMonitor">
+        <StageProgram
+          v-if="followingStage"
+          ref="follower"
+          :follower="paired"
+          :match="match"
+          :analytics="analytics"
+          :cue="followCue"
+          :prepare="prepare"
+          :layers="link.layers.value"
+        />
+        <StageProgram
+          v-else-if="link.connected.value && showMonitor"
+          :match="match"
+          :analytics="analytics"
+          :cue="mirrorCue"
+          :picture="link.picture.value"
+          :delay-s="health?.liveDelayS"
+          mirror
+        />
+        <StageProgram
+          v-else-if="asked && !link.connected.value"
+          ref="rehearsal"
+          :match="match"
+          :analytics="analytics"
+          :cue="ownCue"
+          :prepare="prepare"
+          :layers="link.layers.value"
+          @scene="rehearse"
+        />
+      </div>
+      <!-- On the picture, as in every player: they show under the mouse, by key and while it is held. -->
+      <div v-if="!compact && plays && now" class="air__over">
+        <UiIconButton
+          class="over__play"
+          :label="stopped ? '播放' : '暫停'"
+          aria-keyshortcuts="Space"
+          @click="control({ action: 'toggle' })"
+          ><Play v-if="stopped" :size="22" fill="currentColor" /><Pause
+            v-else
+            :size="22"
+            fill="currentColor"
+        /></UiIconButton>
+        <UiIconButton label="從頭播" aria-keyshortcuts="r" @click="control({ action: 'restart' })"
+          ><RotateCcw :size="18"
+        /></UiIconButton>
+        <template v-if="now.parts > 1">
+          <UiIconButton label="前一段" @click="control({ action: 'previous' })"
+            ><SkipBack :size="18"
+          /></UiIconButton>
+          <span class="air__part">{{ now.part + 1 }} / {{ now.parts }}</span>
+          <UiIconButton label="後一段" @click="control({ action: 'next' })"
+            ><SkipForward :size="18"
+          /></UiIconButton>
+        </template>
+        <UiTabs
+          v-if="now.kind === 'rally' || now.kind === 'match'"
+          v-model="rate"
+          class="over__rate"
+          as="filter"
+          :options="RATES"
+          aria-label="速度"
+        />
+      </div>
     </div>
     <div v-if="!queued && (old || done || (plays && now))" class="air__line">
       <p v-if="old">
@@ -256,24 +279,20 @@ function cycleRate() {
         @pick="seek(Math.max(0, $event.seconds - 1))"
       />
     </div>
-    <div v-show="!queued" class="air__bar" :data-own-enter="compact || undefined">
+    <div v-if="compact" v-show="!queued" class="air__bar" data-own-enter>
       <UiButton
+        v-if="plays && (!now || now.parts < 2)"
         variant="secondary"
-        v-if="plays && (!compact || !now || now.parts < 2)"
         class="air__again"
-        :disabled="!plays"
         aria-label="從頭播"
         title="從頭播"
-        aria-keyshortcuts="r"
         @click="control({ action: 'restart' })"
-        ><RotateCcw :size="17" /><span>從頭播</span></UiButton
-      >
+        ><RotateCcw :size="17"
+      /></UiButton>
       <UiIconButton
         v-if="plays"
         class="air__play"
         :label="stopped ? '播放' : '暫停'"
-        :disabled="!plays"
-        aria-keyshortcuts="Space"
         @click="control({ action: 'toggle' })"
         ><Play v-if="stopped" :size="19" fill="currentColor" /><Pause
           v-else
@@ -284,22 +303,12 @@ function cycleRate() {
         <UiIconButton class="air__previous" label="前一段" @click="control({ action: 'previous' })"
           ><SkipBack :size="18"
         /></UiIconButton>
-        <span v-if="!compact" class="air__part">{{ now.part + 1 }} / {{ now.parts }}</span>
         <UiIconButton class="air__next" label="後一段" @click="control({ action: 'next' })"
           ><SkipForward :size="18"
         /></UiIconButton>
       </template>
-      <UiTabs
-        v-if="!compact && (now?.kind === 'rally' || now?.kind === 'match')"
-        v-model="rate"
-        class="air__small"
-        as="filter"
-        :options="RATES"
-        aria-label="速度"
-      />
-      <span class="air__space" />
       <button
-        v-if="compact && (now?.kind === 'rally' || now?.kind === 'match')"
+        v-if="now?.kind === 'rally' || now?.kind === 'match'"
         class="rate"
         type="button"
         :aria-label="'播放速度 ' + rate + ' 倍'"
@@ -307,20 +316,6 @@ function cycleRate() {
       >
         {{ rate }}×
       </button>
-      <div
-        v-if="!compact && (now?.kind === 'rally' || now?.kind === 'reel')"
-        class="air__after"
-        :title="afterTitle"
-      >
-        <span>播完</span
-        ><UiTabs
-          v-model="after"
-          class="air__small"
-          as="filter"
-          :options="choices"
-          aria-label="播完後"
-        />
-      </div>
       <button
         v-if="compact"
         class="layers-toggle"
@@ -355,10 +350,6 @@ function cycleRate() {
   background: var(--fill);
   color: var(--on-fill);
 }
-.air,
-.air__bar {
-  container-type: inline-size;
-}
 .compact .layers-toggle {
   min-height: 44px;
   justify-content: center;
@@ -368,7 +359,7 @@ function cycleRate() {
   --tally: var(--onair);
 }
 .air header {
-  height: 40px;
+  height: 34px;
   display: flex;
   align-items: center;
   gap: var(--s3);
@@ -395,10 +386,6 @@ function cycleRate() {
   font-size: var(--text-sm);
   font-style: normal;
 }
-.air header :deep(.ui-button) {
-  min-height: 32px;
-  font-size: 13px;
-}
 .air__picture {
   position: relative;
   aspect-ratio: 16 / 9;
@@ -408,7 +395,7 @@ function cycleRate() {
   contain: strict;
 }
 .air__line {
-  height: 64px;
+  height: 60px;
   display: grid;
   align-items: center;
 }
@@ -445,49 +432,64 @@ function cycleRate() {
   font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
 }
-.air__bar > .air__space {
-  flex: 1;
+.air__screen {
+  position: relative;
 }
-.air__small :deep(.ui-tabs__trigger) {
-  min-height: 36px;
-  padding: 0 11px;
-  font-size: var(--text-sm);
+.compact .air__screen {
+  display: contents;
 }
-.air__after {
-  white-space: nowrap;
+.air__over {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: flex;
   align-items: center;
-  gap: var(--s2);
-  color: var(--text-2);
+  gap: 2px;
+  padding: 44px 10px 8px;
+  background: linear-gradient(transparent, #000000d1);
+  color: #fff;
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity var(--t-base) var(--ease-out),
+    transform var(--t-base) var(--ease-out);
+}
+/* The gradient lets the mouse through to the picture; only the buttons take it. */
+.air__over,
+.air__over > span {
+  pointer-events: none;
+}
+:is(.air__screen:hover, .air__screen:focus-within, .held) > .air__over {
+  opacity: 1;
+  transform: none;
+}
+:is(.air__screen:hover, .air__screen:focus-within, .held) > .air__over > :not(span) {
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .air__over {
+    opacity: 1;
+    transform: none;
+  }
+  .air__over > :not(span) {
+    pointer-events: auto;
+  }
+}
+.air__over :deep(.ui-button) {
+  color: #fff;
+}
+.air__over :deep(.ui-button:hover) {
+  background: #ffffff2b;
+}
+.air__over .over__rate {
+  margin-left: auto;
+}
+.over__rate :deep(.ui-tabs__trigger) {
+  min-height: 32px;
+  padding: 0 11px;
   font-size: var(--text-sm);
-}
-/* The words go first when the monitor is small. */
-@container (max-width: 860px) {
-  .air__after > span,
-  .air__again span {
-    display: none;
-  }
-  .air__again {
-    width: var(--tap);
-    padding: 0;
-  }
-}
-@container (max-width: 660px) {
-  .air__small :deep(.ui-tabs__trigger) {
-    min-width: 0;
-    padding: 0 5px;
-    font-size: 13px;
-  }
-}
-@container (max-width: 540px) {
-  .air:not(.compact) > .air__bar {
-    flex-wrap: wrap;
-  }
-}
-@media (max-width: 1180px) {
-  .air__bar {
-    gap: var(--s1);
-  }
 }
 .compact.air {
   padding: 0;
@@ -585,9 +587,6 @@ function cycleRate() {
 }
 .compact .air__bar > * {
   grid-row: 1;
-}
-.compact .air__space {
-  display: none;
 }
 .compact .air__bar :deep(.ui-button),
 .rate {

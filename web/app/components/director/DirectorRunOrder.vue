@@ -1,74 +1,86 @@
 <script setup lang="ts">
-import { Box, Film, SkipForward, Trophy } from 'lucide-vue-next'
+import { Box, Film, SkipForward } from 'lucide-vue-next'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageAfter } from '~/lib/stageLink'
+import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import { pointPlays } from '~/utils/pointPlay'
-import { pointReasons } from '~/utils/pointReason'
-import { rallyProgramme } from '~/utils/rallyProgramme'
+import { programmePeople } from '~/utils/rallyProgramme'
 import type { RallyStory } from '~/utils/rallyStory'
+import { firstPass, lookReplay, replayChoices, withReplay, type Replay } from '~/utils/scenarios'
+import { afterChoices, afterFor } from '~/utils/stageAfter'
 
-/** What the audience will see of the rally in the preview, one step after the other. */
+/**
+ * What the audience will see of the next scene, one step after the other, always in one line. The
+ * two steps that can be chosen are chosen right here.
+ */
 const props = defineProps<{
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
-  story: RallyStory
-  first: string
-  second: string | null
-  after: StageAfter
+  desk: DirectorDesk
+  /** Null for a reel. */
+  story: RallyStory | null
+  live: boolean
+  /** Why the replay will not come. */
+  note?: string
 }>()
-const ICONS = { film: Film, close: Box, point: Trophy, after: SkipForward }
-const rally = computed(() => props.match.rallies.find(item => item.id === props.story.rallyId))
-const steps = computed(() => {
-  if (!rally.value) return []
-  const { hits, winning } = pointPlays(props.analytics).resolve(rally.value)
-  return rallyProgramme({
-    story: props.story,
-    hits,
-    winning,
-    person: id => {
-      const player = props.analytics?.players.find(item => item.roster_entry_id === id)
-      return player && { jersey: player.jersey_number, name: player.name }
-    },
-    first: props.first,
-    second: props.second,
-    after: props.after,
+const { link, look: state, setPlayback } = props.desk
+const { look } = state
+
+const kind = computed(() => (props.story ? 'rally' : 'reel'))
+const replay = computed({
+  get: () => (look.value.layers.on ? lookReplay(look.value, 'stage') : 'off') as string,
+  set: value => state.edit(withReplay(look.value, value as Replay, 'stage')),
+})
+const after = computed({
+  get: () => afterFor(link.cue.value.playback.after, kind.value, props.live) as string,
+  set: value => setPlayback({ after: value as StageAfter }),
+})
+const lit = computed(() => state.changed.value.some(change => change.key === 'replay'))
+/** Who stands in the middle of the replay: the hitter, and the block that answers at once. */
+const people = computed(() => {
+  const { story } = props
+  const rally = story && props.match.rallies.find(item => item.id === story.rallyId)
+  if (!rally || replay.value === 'off' || props.note) return []
+  const { hits, winning } = pointPlays(props.analytics).resolve(rally)
+  return programmePeople(hits, winning, id => {
+    const player = props.analytics?.players.find(item => item.roster_entry_id === id)
+    return player && { jersey: player.jersey_number, name: player.name }
   })
 })
-/** Only what happened after the hit; who hit it stands above. */
-const how = computed(() =>
-  pointReasons(props.match, props.analytics).get(props.story.rallyId)?.how?.split('，').at(-1),
-)
 </script>
 
 <template>
-  <ol :key="story.rallyId" class="run" aria-label="等一下會播">
-    <li
-      v-for="(step, index) in steps"
-      :key="step.kind"
-      :class="step.kind"
-      :style="{ '--i': index }"
-    >
-      <component :is="ICONS[step.kind]" :size="14" aria-hidden="true" />
-      <span>{{ step.title }}</span>
-      <template v-for="(person, at) in step.people" :key="at">
-        <span v-if="at" class="run__then" aria-hidden="true">→</span>
-        <span class="run__who" :class="person.action === '攔網' ? 'block' : 'hit'"
-          >{{ person.action }}<b v-if="person.jersey">{{ person.jersey }}</b></span
-        >
-      </template>
-      <small v-if="step.kind === 'point' && how">{{ how }}</small>
-      <small v-else-if="step.kind === 'film' && step.seconds"
-        >{{ Math.round(step.seconds) }} 秒</small
-      >
+  <ol class="run" aria-label="等一下會播" data-own-enter>
+    <li>
+      <Film :size="14" aria-hidden="true" /><span>{{ story ? firstPass(look) : '精華' }}</span>
+    </li>
+    <li class="run__replay" :class="{ lit, idle: replay === 'off' }" :inert="!look.layers.on">
+      <Box :size="14" aria-hidden="true" />
+      <UiSelect v-model="replay" :options="replayChoices" aria-label="得分重播" />
+      <small v-if="note && replay !== 'off'">{{ note }}</small>
+      <Transition v-else name="run">
+        <span v-if="people.length" :key="story?.rallyId" class="run__people">
+          <template v-for="(person, at) in people" :key="at">
+            <i v-if="at" aria-hidden="true">→</i>
+            <span :class="person.action === '攔網' ? 'block' : 'hit'"
+              >{{ person.action }}<b v-if="person.jersey">{{ person.jersey }}</b></span
+            >
+          </template>
+        </span>
+      </Transition>
+    </li>
+    <li>
+      <SkipForward :size="14" aria-hidden="true" />
+      <UiSelect v-model="after" :options="afterChoices(kind, live)" aria-label="播完後" />
     </li>
   </ol>
 </template>
 
 <style scoped>
 .run {
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 20px;
+  gap: 18px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -76,22 +88,22 @@ const how = computed(() =>
 }
 .run li {
   position: relative;
-  min-height: 28px;
-  display: inline-flex;
+  height: 32px;
+  display: flex;
+  flex: none;
   align-items: center;
   gap: 6px;
   padding: 0 9px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
   white-space: nowrap;
-  animation: step var(--t-slow) var(--ease-out) backwards;
-  animation-delay: calc(var(--i) * 45ms);
+  transition: background-color var(--t-fast) var(--ease-out);
 }
 .run li:not(:last-child)::after {
   position: absolute;
   left: 100%;
-  width: 20px;
+  width: 18px;
   color: var(--text-2);
   content: '›';
   text-align: center;
@@ -100,37 +112,78 @@ const how = computed(() =>
   flex: none;
   color: var(--text-2);
 }
-.run .close {
+.run li:has(button:hover) {
   background: var(--surface-2);
 }
-.run .after,
-.run small,
-.run__then {
-  color: var(--text-2);
+/* The step in the middle takes what is left; the line never breaks. */
+.run .run__replay {
+  min-width: 0;
+  flex: 0 1 auto;
 }
-.run small {
-  font-size: var(--text-xs);
+.run__replay.lit {
+  animation: run-lit 2.2s var(--ease-out);
 }
-.run__who {
+.run__people {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+}
+.run__people > span {
   display: inline-flex;
+  flex: none;
   gap: 4px;
   padding: 0 6px;
   border-radius: 5px;
   background: color-mix(in srgb, var(--hit) 24%, transparent);
 }
-.run__who.hit {
+.run__people .hit {
   --hit: var(--hit-attack);
 }
-.run__who.block {
+.run__people .block {
   --hit: var(--hit-block);
 }
-.run__who b {
+.run__people i {
+  color: var(--text-2);
+  font-style: normal;
+}
+.run__people b {
   font-family: var(--figures);
 }
-@keyframes step {
-  from {
-    opacity: 0;
-    transform: translateX(-8px);
+.run small {
+  color: var(--warn);
+  font-size: var(--text-xs);
+}
+.run :deep(.ui-select__trigger) {
+  width: auto;
+  height: 32px;
+  min-width: 0;
+  min-height: 32px;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+}
+.run .idle :deep(.ui-select__trigger) {
+  color: var(--text-2);
+}
+.run-enter-active {
+  transition:
+    opacity var(--t-base) var(--ease-out),
+    transform var(--t-base) var(--ease-out);
+}
+.run-enter-from {
+  opacity: 0;
+  transform: translateX(-8px);
+}
+@keyframes run-lit {
+  0%,
+  40% {
+    background: color-mix(in srgb, var(--next) 34%, transparent);
   }
 }
 </style>

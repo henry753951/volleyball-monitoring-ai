@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { LookState } from '~/composables/useLook'
 import type { StageLayers } from '~/lib/stageLink'
 import { showsOriginalView, type MotionOptions } from '~/utils/motionLayers'
@@ -21,6 +21,8 @@ const props = defineProps<{
   state: LookState
   /** Switches that already stand next to it. */
   without?: readonly LookKey[]
+  /** One kind of settings at a time, where there is no room to scroll. */
+  tabbed?: boolean
 }>()
 const look = computed(() => props.state.look.value)
 const motion = computed(() => look.value.motion)
@@ -59,12 +61,16 @@ const place = (key: string, value: string) =>
     layers: { ...look.value.layers, [key]: value } as typeof look.value.layers,
   })
 const placeOf = (key: keyof StageLayers) => String(look.value.layers[key])
+const PAGES = ['播放', '圖層', '球員', '位置'].map(value => ({ value, label: value }))
+const page = ref('播放')
+const shows = (name: string) => !props.tabbed || page.value === name
 const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×` }))
 </script>
 
 <template>
   <div class="look-details">
-    <section v-if="scope !== 'annotation'" aria-label="播放">
+    <UiTabs v-if="tabbed" v-model="page" as="filter" fill :options="PAGES" aria-label="設定" />
+    <section v-if="scope !== 'annotation'" v-show="shows('播放')" aria-label="播放">
       <LookToggle
         label="AI 圖層"
         :on="look.layers.on"
@@ -125,7 +131,12 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
         >
       </div>
     </section>
-    <section v-for="group in groups" :key="group.name" :aria-label="group.name">
+    <section
+      v-for="group in groups"
+      v-show="shows(group.name === '球員' ? '球員' : '圖層')"
+      :key="group.name"
+      :aria-label="group.name"
+    >
       <h3>{{ group.name }}</h3>
       <div class="parts">
         <LookToggle
@@ -139,8 +150,8 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
         />
       </div>
     </section>
-    <section v-if="stage" aria-label="位置">
-      <h3>位置</h3>
+    <section v-if="stage" v-show="shows('位置')" aria-label="位置">
+      <h3 v-if="!tabbed">位置</h3>
       <div v-for="item in lookPlaces" :key="item.key" class="row" :inert="off">
         <span>{{ item.label }}</span
         ><UiTabs
@@ -152,7 +163,7 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
         />
       </div>
     </section>
-    <slot />
+    <div v-if="$slots.default" v-show="shows('播放')"><slot /></div>
   </div>
 </template>
 

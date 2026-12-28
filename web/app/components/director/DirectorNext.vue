@@ -16,7 +16,7 @@ import {
 } from '~/lib/stageLink'
 import { PREVIEW_MOTION } from '~/composables/useMotionSettings'
 import { directorHighlight } from '~/utils/directorPlayback'
-import { firstPass, lookReplay } from '~/utils/scenarios'
+import { lookReplay } from '~/utils/scenarios'
 import { motionEnabled } from '~/utils/motionLayers'
 import { cueWord } from '~/utils/cueWord'
 import { ENOUGH_BALLS, isIn, sceneSpots, type ZonesScene } from '~/utils/courtZones'
@@ -486,14 +486,14 @@ const few = computed(() => {
       </button>
     </div>
     <DirectorRunOrder
+      v-if="!compact && (story || next.kind === 'reel')"
       class="next__run"
-      v-if="story && !compact"
       :match="match"
       :analytics="analytics"
+      :desk="desk"
       :story="story"
-      :first="firstPass(look)"
-      :second="second && !second.note && lookReplay(look, 'stage') !== 'off' ? second.label : null"
-      :after="link.cue.value.playback.after"
+      :live="live"
+      :note="second?.note"
     />
     <div class="next__below">
       <div
@@ -581,7 +581,7 @@ const few = computed(() => {
         </template>
         <small v-if="overWord" class="next__word">{{ overWord }}</small>
       </div>
-      <slot name="look" :note="second?.note" :folded="ownSettings" />
+      <slot name="look" :folded="ownSettings" />
     </div>
   </section>
 </template>
@@ -609,13 +609,13 @@ const few = computed(() => {
   overscroll-behavior: contain;
   scrollbar-width: thin;
   margin-top: 8px;
-  padding: 2px 0 var(--s2);
+  padding: 0 0 var(--s2);
 }
 .next__below > * {
   flex: none;
 }
 .next header {
-  height: 40px;
+  height: 34px;
   display: flex;
   align-items: center;
   gap: var(--s3);

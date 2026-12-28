@@ -247,6 +247,7 @@ useDirectorKeys({
       :back="back"
       :desk="desk"
       :can-open="canOpen && !compact"
+      :asked="asked"
       :compact="compact"
       @open="openStage"
       @raise="raiseStage"
@@ -311,12 +312,11 @@ useDirectorKeys({
             :live="live"
             @take="take"
           >
-            <template v-if="!compact" #look="{ note, folded }">
+            <template v-if="!compact" #look="{ folded }">
               <DirectorLook
                 v-model:advanced="advanced"
                 :desk="desk"
                 :live="live"
-                :note="note"
                 :folded="folded"
               />
             </template>
@@ -385,7 +385,7 @@ useDirectorKeys({
   --side: max(var(--s4), env(safe-area-inset-left), env(safe-area-inset-right));
   --list: clamp(280px, 25vw, 360px);
   /* What stands above and below the picture on air, the row of other pictures included. */
-  --around: 396px;
+  --around: 340px;
   --air: min(
     calc((100vw - var(--list) - var(--s4) * 4) * 0.66),
     calc((100dvh - var(--around)) * 16 / 9)
@@ -530,7 +530,7 @@ useDirectorKeys({
 }
 @media (max-height: 759px) {
   .director {
-    --around: 312px;
+    --around: 292px;
   }
 }
 .compact {

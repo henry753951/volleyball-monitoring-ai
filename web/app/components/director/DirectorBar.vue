@@ -8,6 +8,8 @@ const props = defineProps<{
   back: string
   desk: DirectorDesk
   canOpen: boolean
+  /** The desk has looked for a big screen. */
+  asked?: boolean
   compact?: boolean
   picking?: boolean
 }>()
@@ -64,6 +66,13 @@ function raise() {
     <UiIconButton v-else label="返回" :to="back"><ChevronLeft :size="22" /></UiIconButton>
     <h1>{{ picking ? '選球與畫面' : title }}</h1>
     <p v-if="link.unanswered.value" class="bar__air warn" role="status">大螢幕沒有回應</p>
+    <UiButton
+      v-if="asked && canOpen && !link.connected.value"
+      size="sm"
+      class="bar__open"
+      @click="emit('open')"
+      ><MonitorUp :size="17" aria-hidden="true" />開啟大螢幕</UiButton
+    >
     <DirectorPair v-if="compact || link.remote.status.value === 'paired'" :remote="link.remote" />
     <UiPopover
       :open="help"
@@ -145,6 +154,10 @@ function raise() {
   font-weight: var(--weight-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.bar__open {
+  min-height: 36px;
+  margin-right: var(--s2);
 }
 .bar__air {
   min-width: 0;

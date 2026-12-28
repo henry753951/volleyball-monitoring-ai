@@ -24,8 +24,6 @@ const props = defineProps<{
   compact?: boolean
   /** The picture that is next has settings of its own, and no rally to draw on. */
   folded?: boolean
-  /** Why the replay will not come. */
-  note?: string
 }>()
 const advanced = defineModel<boolean>('advanced', { required: true })
 const { look: state, link, transport, control, setAutoReplay, setCorner, setPlayback } = props.desk
@@ -118,11 +116,9 @@ const after = computed({
             @click="state.edit(toggleLook(look, item.key, 'stage'))"
           />
         </div>
-        <div class="replay" :class="{ lit: lit('replay') }" :inert="off">
-          <span
-            >得分重播<small v-if="note">{{ note }}</small></span
-          >
-          <UiTabs v-model="replay" as="filter" :options="replayChoices" aria-label="得分重播" />
+        <div v-if="compact" class="replay" :inert="off">
+          <span>得分重播</span
+          ><UiTabs v-model="replay" as="filter" :options="replayChoices" aria-label="得分重播" />
         </div>
       </div>
 
@@ -130,6 +126,7 @@ const after = computed({
         v-else-if="advanced"
         key="details"
         class="body"
+        tabbed
         :state="state"
         :without="compact ? [] : quickKeys"
       >
@@ -212,8 +209,7 @@ button.title,
   cursor: pointer;
 }
 button.title {
-  margin-left: -6px;
-  padding: 0 10px 0 2px;
+  padding: 0 10px 0 4px;
   font-size: var(--text-md);
   font-weight: var(--weight-strong);
 }
@@ -259,40 +255,14 @@ button.title:not(.warn):hover {
   }
 }
 .replay {
-  min-height: 36px;
+  min-height: 48px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s2);
-  padding-left: 7px;
-  border-radius: var(--r3);
   font-size: var(--text-sm);
-}
-.replay > span {
-  min-width: 0;
-  white-space: nowrap;
-}
-.replay small {
-  display: block;
-  overflow: hidden;
-  color: var(--warn);
-  font-size: var(--text-xs);
-  line-height: 1.2;
-  text-overflow: ellipsis;
-}
-.replay.lit {
-  animation: look-lit 2.2s var(--ease-out);
 }
 .replay :deep(.ui-tabs__trigger) {
-  min-width: 34px;
-  min-height: 28px;
-  padding: 0 10px;
-  font-size: var(--text-sm);
-}
-@media (max-width: 1100px) {
-  .replay :deep(.ui-tabs__trigger) {
-    padding: 0 8px;
-  }
+  min-height: 40px;
 }
 [inert] {
   opacity: 0.4;
@@ -364,17 +334,5 @@ button.title:not(.warn):hover {
 .compact .undo {
   width: 44px;
   height: 44px;
-}
-.compact .replay {
-  min-height: 48px;
-}
-.compact .replay :deep(.ui-tabs__trigger) {
-  min-height: 40px;
-}
-@keyframes look-lit {
-  0%,
-  40% {
-    background: color-mix(in srgb, var(--next) 34%, transparent);
-  }
 }
 </style>
