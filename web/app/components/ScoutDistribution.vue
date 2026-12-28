@@ -11,6 +11,7 @@ const props = defineProps<{
   rows: ScoutRow[]
   filters?: ScoutFilter
   player: (id: string | null) => string
+  nameOf?: (id: string) => string
 }>()
 const emit = defineEmits<{
   choose: [role: 'receiverId' | 'setterId' | 'attackerId', value: string]
@@ -31,9 +32,9 @@ const targets = computed(() =>
 )
 const current = ref('path')
 const tabs = [
-  { label: '進攻路徑', value: 'path' },
-  { label: '舉球分配', value: 'matrix' },
-  { label: '接發與攻擊', value: 'detail' },
+  { label: '誰接、誰舉、誰打', value: 'path' },
+  { label: '舉給誰', value: 'matrix' },
+  { label: '接發和攻擊', value: 'detail' },
 ]
 const shown = computed(() => props.rows.filter(r => r.hasSet === true))
 const known = computed(() => shown.value.filter(r => r.targetId).length)
@@ -45,10 +46,10 @@ const wide = ref(false)
     <template v-if="current === 'matrix'">
       <div class="summary">
         <span
-          >形成舉球 <b>{{ shown.length }}</b></span
+          >有舉球 <b>{{ shown.length }}</b></span
         >
         <span
-          >對象已知 <b>{{ known }}</b></span
+          >知道舉給誰 <b>{{ known }}</b></span
         >
         <button
           type="button"
@@ -56,12 +57,12 @@ const wide = ref(false)
           @click="
             emit(
               'inspect',
-              '傳球對象未知',
+              '看不出舉給誰',
               shown.filter(r => !r.targetId),
             )
           "
         >
-          對象未知 <b>{{ shown.length - known }}</b>
+          看不出舉給誰 <b>{{ shown.length - known }}</b>
         </button>
       </div>
       <div v-if="table.length" class="stack">
@@ -71,7 +72,7 @@ const wide = ref(false)
             type="button"
             @click="emit('inspect', player(g.setterId) + ' 舉球', g.rows)"
           >
-            <b>{{ player(g.setterId) }} 舉球</b> <span>已知 {{ g.known }} / {{ g.total }}</span>
+            <b>{{ player(g.setterId) }} 舉球</b> <span>知道 {{ g.known }} / {{ g.total }}</span>
           </button>
           <small v-if="g.organization || g.quality">{{
             [g.organization && organizationName(g.organization), g.quality]
@@ -85,7 +86,7 @@ const wide = ref(false)
               class="cell"
               type="button"
               :style="{ '--share': t.ratio }"
-              @click="emit('inspect', player(g.setterId) + ' 傳給 ' + player(t.targetId), t.rows)"
+              @click="emit('inspect', player(g.setterId) + ' 舉給 ' + player(t.targetId), t.rows)"
             >
               <span>{{ player(t.targetId) }}</span
               ><b>{{ fraction(t.ratio) }}</b
@@ -97,12 +98,12 @@ const wide = ref(false)
               @click="
                 emit(
                   'inspect',
-                  '傳球對象未知',
+                  '看不出舉給誰',
                   g.rows.filter(r => !r.targetId),
                 )
               "
             >
-              未知 {{ g.unknown }} 次
+              看不出 {{ g.unknown }} 次
             </button>
           </div>
         </div>
@@ -111,11 +112,11 @@ const wide = ref(false)
         <table>
           <thead>
             <tr>
-              <th>實際舉球者</th>
-              <th>組織 · 接發品質</th>
-              <th>已知 / 總數</th>
+              <th>舉球的人</th>
+              <th>接發品質</th>
+              <th>知道 / 全部</th>
               <th v-for="id in targets" :key="id">{{ player(id) }}</th>
-              <th>對象未知</th>
+              <th>看不出</th>
             </tr>
           </thead>
           <tbody>
@@ -146,7 +147,7 @@ const wide = ref(false)
                     type="button"
                     class="cell"
                     :style="{ '--share': t.ratio }"
-                    @click="emit('inspect', player(g.setterId) + ' 傳給 ' + player(id), t.rows)"
+                    @click="emit('inspect', player(g.setterId) + ' 舉給 ' + player(id), t.rows)"
                   >
                     <b>{{ fraction(t.ratio) }}</b
                     ><small>{{ t.count }} 次</small>
@@ -163,7 +164,7 @@ const wide = ref(false)
                   @click="
                     emit(
                       'inspect',
-                      '傳球對象未知',
+                      '看不出舉給誰',
                       g.rows.filter(r => !r.targetId),
                     )
                   "
@@ -175,17 +176,18 @@ const wide = ref(false)
           </tbody>
         </table>
       </div>
-      <p v-else>還沒有可統計的舉球。從下方逐球查看，補上實際舉球者與傳球對象。</p>
+      <p v-else>還沒有舉球紀錄。在下面打開一球，補上誰舉給誰。</p>
     </template>
     <template v-else-if="current === 'path'">
       <ScoutFlow
         :rows="rows"
         :filters="filters"
         :player="player"
+        :name-of="nameOf"
         @choose="(field, value) => emit('choose', field, value)"
         @inspect="(title, items) => emit('inspect', title, items)"
       />
-      <h3 v-if="paths.length">接發 → 舉球 → 攻擊</h3>
+      <h3 v-if="paths.length">最常出現的組合</h3>
       <div class="paths">
         <button
           v-for="path in paths.slice(0, wide ? undefined : 6)"
@@ -206,7 +208,7 @@ const wide = ref(false)
           ><b>{{ path.count }} 次</b>
         </button>
       </div>
-      <p v-if="!paths.length">還沒有能確認三次觸球者的回合。</p>
+      <p v-if="!paths.length">還沒有三個人都看得出來的球。</p>
       <button v-if="paths.length > 6" type="button" @click="wide = !wide">
         {{ wide ? '收起' : '全部 ' + paths.length + ' 組' }}
       </button>
@@ -283,7 +285,7 @@ tbody tr:last-child > * {
 button {
   cursor: pointer;
   color: inherit;
-  min-height: 40px;
+  min-height: var(--tap);
   font: inherit;
   border: none;
   border-radius: 6px;

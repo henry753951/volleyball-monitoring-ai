@@ -52,7 +52,13 @@ it('intersects role filters, separates a missing set from an unidentified setter
     props: { match, analytics },
     global: {
       components: { UiTabs, ScoutFlow, ScoutDistribution },
-      stubs: { ScoutBreakdown: true, ScoutRecord: true, UiSkeleton: true, UiState: true },
+      stubs: {
+        ScoutBreakdown: true,
+        ScoutRecord: true,
+        UiSkeleton: true,
+        UiIconButton: true,
+        UiState: true,
+      },
     },
   })
   const log = () => view.findAll('button.record')
@@ -62,11 +68,13 @@ it('intersects role filters, separates a missing set from an unidentified setter
   await view.get('[aria-label="攻擊 4 號 2 次"]').trigger('click')
   expect(log()).toHaveLength(2)
   await view.findAll('.chips button').at(-1)!.trigger('click')
-  await view.get('select[aria-label="實際舉球者"]').setValue('null')
+  await view.get('.advanced').trigger('click')
+  await view.get('select[aria-label="舉球的人"]').setValue('null')
   expect(log()).toHaveLength(1)
   expect(log()[0]!.text()).toContain('第 4 球')
-  await view.get('.advanced').trigger('click')
-  expect(view.find('select[aria-label="傳球對象"]').exists()).toBe(true)
+  expect(view.find('select[aria-label="攻擊的人"]').exists()).toBe(true)
+  // Nobody wrote down a target, so there is nothing to choose.
+  expect(view.find('select[aria-label="舉給誰"]').exists()).toBe(false)
   await view.findAll('.teams button')[1]!.trigger('click')
   expect(view.find('.chips').exists()).toBe(false)
   expect(log()).toHaveLength(1)

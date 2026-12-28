@@ -4,28 +4,28 @@ import type { ScoutFields, ScoutRow } from './scouting'
 export const actorFields = ['receiverId', 'setterId', 'targetId', 'attackerId'] as const
 export const scoutLabels = {
   teamId: '接發隊',
-  receiverId: '接發者',
-  setterId: '實際舉球者',
-  targetId: '傳球對象',
-  attackerId: '實際攻擊者',
+  receiverId: '接發的人',
+  setterId: '舉球的人',
+  targetId: '舉給誰',
+  attackerId: '攻擊的人',
   quality: '接發品質',
   receiveType: '接發球種',
   rotation: '輪次',
   occurrence: '第幾次出現',
-  lineup: '場上陣容',
-  organization: '組織方式',
+  lineup: '場上六人',
+  organization: '進攻組織',
   hasReception: '接發',
   hasSet: '舉球',
   hasAttack: '攻擊',
   attackPosition: '起攻位置',
   attackType: '攻擊球種',
-  landing: '實際落點',
-  result: '單次攻擊結果',
+  landing: '落點',
+  result: '攻擊結果',
   ruleVersion: '規則版本',
   notes: '備註',
 } satisfies Record<keyof ScoutFields, string>
 export const organizationName = (value: string | null) =>
-  value === 'normal' ? '正常' : value === 'repair' ? '修正' : '組織未知'
+  value === 'normal' ? '一般' : value === 'repair' ? '修正' : '沒有記錄'
 export const fraction = (ratio: number) =>
   (ratio * 100).toLocaleString('zh-TW', { maximumFractionDigits: 1 }) + '%'
 export const clockText = (seconds: number | null) =>
@@ -42,7 +42,7 @@ export function scoutRoster(analytics: CoachMatchAnalytics | null) {
           .join(' ') || '未具名'
       : id
         ? '名單已變更'
-        : '未知'
+        : '看不出是誰'
   }
   return { players, player }
 }

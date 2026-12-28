@@ -4,14 +4,15 @@ import { ArrowRight, Check, ChevronDown, ChevronUp } from 'lucide-vue-next'
 import { scoutingBreakdown, type ScoutFilter, type ScoutRow } from '~/utils/scouting'
 
 const stages = [
-  { role: 'receiverId', key: 'hasReception', label: '接發' },
-  { role: 'setterId', key: 'hasSet', label: '舉球' },
-  { role: 'attackerId', key: 'hasAttack', label: '攻擊' },
+  { role: 'receiverId', key: 'hasReception', label: '接發', title: '誰接發' },
+  { role: 'setterId', key: 'hasSet', label: '舉球', title: '誰舉球' },
+  { role: 'attackerId', key: 'hasAttack', label: '攻擊', title: '誰攻擊' },
 ] as const
 type Role = (typeof stages)[number]['role']
 const props = defineProps<{
   rows: ScoutRow[]
   player: (id: string | null) => string
+  nameOf?: (id: string) => string
   filters?: ScoutFilter
 }>()
 const emit = defineEmits<{
@@ -20,10 +21,10 @@ const emit = defineEmits<{
 }>()
 const expanded = ref(false)
 const columns = computed(() =>
-  stages.map(({ role, key, label }) => {
+  stages.map(({ role, key, label, title }) => {
     const rows = props.rows.filter(r => r[key] === true)
     const { values, unknown } = scoutingBreakdown(rows, role)
-    return { role, label, rows, values, unknown }
+    return { role, label, title, rows, values, unknown }
   }),
 )
 const more = computed(() => columns.value.some(c => c.values.length > 3))
@@ -38,8 +39,8 @@ const more = computed(() => columns.value.some(c => c.values.length > 3))
             :disabled="!col.rows.length"
             @click="emit('inspect', col.label, col.rows)"
           >
-            <strong>{{ col.label }}</strong>
-            <span>{{ col.rows.length ? col.rows.length + ' 次' : '—' }}</span>
+            <strong>{{ col.title }}</strong>
+            <span>{{ col.rows.length ? col.rows.length + ' 球' : '' }}</span>
           </button>
           <ArrowRight v-if="i !== 2" :size="16" aria-hidden="true" />
         </header>
@@ -53,7 +54,10 @@ const more = computed(() => columns.value.some(c => c.values.length > 3))
           @click="emit('choose', col.role, entry.value)"
         >
           <i aria-hidden="true" :style="{ width: (100 * entry.count) / col.rows.length + '%' }" />
-          <span>{{ player(entry.value) }}</span>
+          <span
+            ><strong>{{ player(entry.value) }}</strong
+            ><small v-if="nameOf">{{ nameOf(entry.value) }}</small></span
+          >
           <Check v-if="filters?.[col.role] === entry.value" :size="14" aria-hidden="true" />
           <b>{{ entry.count }}</b>
         </button>
@@ -64,12 +68,12 @@ const more = computed(() => columns.value.some(c => c.values.length > 3))
           @click="
             emit(
               'inspect',
-              col.label + '者未知',
+              col.label + '，看不出是誰',
               col.rows.filter(r => !r[col.role]),
             )
           "
         >
-          未知 {{ col.unknown }}
+          看不出是誰 {{ col.unknown }}
         </button>
         <span v-if="!col.rows.length" class="empty">尚無紀錄</span>
       </section>
@@ -139,12 +143,21 @@ header span,
   font-size: var(--text-sm);
 }
 .actor {
+  min-height: 52px;
   position: relative;
   background: var(--surface);
   overflow: hidden;
   margin-bottom: 5px;
 }
+.actor small {
+  display: block;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+}
 .actor span {
+  min-width: 0;
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;

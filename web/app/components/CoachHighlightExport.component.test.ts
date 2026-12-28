@@ -1,9 +1,20 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { computed, defineComponent, nextTick, ref, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  defineComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Players from '~/pages/matches/[matchId]/players.vue'
-import type { CoachPlayerActionEvent } from '~/utils/coachPlayerActions'
+import type { FilmBall } from '~/utils/scoutReport'
 import CoachHighlightExport from './CoachHighlightExport.vue'
+import FilmLayer from './coach-stats/FilmLayer.vue'
 import UiButton from './ui/Button.vue'
 
 const hash = vi.hoisted(() => vi.fn(async () => 'a'.repeat(64)))
@@ -30,11 +41,10 @@ const movie = defineComponent({
   props: ['rallyId', 'at', 'until', 'analytics', 'focus'],
   template: '<div />',
 })
-const list = defineComponent({ props: ['events'], template: '<div />' })
 function showPlayer() {
+  const film = ref<string | null>('points')
   const choices = {
     player: ref('a'),
-    action: ref<string | null>(null),
     'players-set': ref<string | null>(null),
   }
   const rallies = ['r1', 'r2', 'r3', 'r4', 'r5'].map((id, index) => ({
@@ -90,8 +100,18 @@ function showPlayer() {
   for (const [key, value] of Object.entries({
     computed,
     ref,
+    shallowRef,
     watch,
+    nextTick,
+    onMounted,
+    onBeforeUnmount,
     useTemplateRef,
+    useScoutFilm: () => ({
+      film,
+      open: (key: string) => (film.value = key),
+      close: () => (film.value = null),
+    }),
+    useScouting: () => ({ rows: ref([]), error: ref(null) }),
     requestAnimationFrame: vi.fn(),
     useRoute: () => ({ query: {}, params: { matchId: 'm' } }),
     useRouter: () => ({}),
@@ -110,29 +130,26 @@ function showPlayer() {
         CoachHighlightExport,
         UiButton,
         WatchRallyPlayer: movie,
-        PlayersHitList: list,
+        CoachStatsFilmLayer: FilmLayer,
       },
       stubs: {
         UiTabs: true,
-        PlayersPlayerRows: true,
+        CoachStatsPlayerPicker: true,
+        CoachStatsPlayerReport: true,
+        CoachStatsNamePeople: true,
+        CoachStatsShirt: true,
         UiState: true,
-        ScoutPlayer: true,
-        CoachBallRouteMap: true,
         UiIconButton: true,
         CoachEventReplayDialog: true,
         UiSkeleton: true,
-        CoachTrackIdentityEditor: true,
-        UiRow: true,
       },
     },
   })
-  const ids = () =>
-    (view.getComponent(list).props('events') as CoachPlayerActionEvent[]).map(e => e.id)
-  const choose = async (label: string) =>
-    view
-      .findAll('.figures button')
-      .find(b => b.text().startsWith(label))!
-      .trigger('click')
+  const ids = () => (view.getComponent(FilmLayer).props('balls') as FilmBall[]).map(ball => ball.id)
+  const choose = async (key: string) => {
+    film.value = key
+    await nextTick()
+  }
   return { view, ids, choose, choices, match }
 }
 function posted() {
@@ -167,7 +184,7 @@ it('plays and exports only the selected scorer’s winning contact in set order'
 })
 it('preserves mistakes and other touches in the separate manual export and resets the preview', async () => {
   const { view, ids, choose } = showPlayer()
-  await choose('全部觸球')
+  await choose('all')
   expect(ids()).toEqual(['earlier', 'kill', 'assisted', 'mistake', 'wrong-team', 'ace'])
   expect(view.getComponent(movie).props()).toMatchObject({ at: 1, until: 4.5, analytics: null })
   expect(view.get('.highlight-export button').text()).toBe('匯出選取片段')
@@ -175,20 +192,20 @@ it('preserves mistakes and other touches in the separate manual export and reset
   await flushPromises()
   expect(posted()).toEqual({ filter: '全部觸球', ids: ids() })
   expect(view.get('.highlight-export a').text()).toBe('下載選取片段')
-  await choose('得分精華')
+  await choose('points')
   expect(view.getComponent(movie).props('at')).toBe(3)
   view.unmount()
 })
 it('does not substitute another player or manual clips when no points are confirmed', async () => {
   const { view, choices, choose, ids, match } = showPlayer()
-  await choose('得分精華')
+  await choose('points')
   choices.player.value = 'b'
   await nextTick()
   expect(ids()).toEqual(['teammate'])
   choices.player.value = 'c'
   await nextTick()
   expect(view.findComponent(movie).exists()).toBe(false)
-  expect(view.get('.highlight-export button').attributes('disabled')).toBeDefined()
+  expect(view.find('.highlight-export button').exists()).toBe(false)
   choices.player.value = 'a'
   match.value.match.id = 'another'
   await nextTick()
@@ -206,7 +223,7 @@ it('does not send stale clips if the selection changes during hashing', async ()
   )
   const { view, choose } = showPlayer()
   await view.get('.highlight-export button').trigger('click')
-  await choose('全部觸球')
+  await choose('all')
   finish('old')
   await flushPromises()
   expect(send).not.toHaveBeenCalled()

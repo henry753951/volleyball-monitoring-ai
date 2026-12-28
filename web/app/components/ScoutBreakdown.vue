@@ -8,9 +8,9 @@ const emit = defineEmits<{ inspect: [title: string, rows: ScoutRow[]] }>()
 const fields = ['quality', 'setterId', 'attackPosition', 'attackType', 'landing', 'result'] as const
 const choices = fields.map(value => ({
   value,
-  label: value === 'setterId' ? '接發後誰舉球' : scoutLabels[value],
+  label: value === 'setterId' ? '誰舉球' : scoutLabels[value],
 }))
-const selected = ref<string>('quality')
+const selected = ref<string>(props.rows.some(row => row.quality) ? 'quality' : 'setterId')
 const field = computed(() => fields.find(k => k === selected.value) ?? 'quality')
 const setting = computed(() => field.value === 'setterId')
 const receive = computed(() => setting.value || field.value === 'quality')
@@ -37,7 +37,7 @@ const table = computed(() => {
     .map(([key, rows]) => {
       const first = rows[0]!
       const actor = props.player(first[groupBy])
-      const quality = first.quality ?? '品質未知'
+      const quality = first.quality ?? '品質沒記'
       const name = setting.value ? actor + ' · ' + quality : actor
       const none = setting.value ? rows.filter(r => r.hasSet === false) : []
       const candidates = setting.value ? rows.filter(r => r.hasSet === true) : rows
@@ -48,9 +48,9 @@ const table = computed(() => {
       )
       const counts = [
         { title: '全部', rows },
-        { title: label.value + '可判定', rows: known },
-        ...(setting.value ? [{ title: '未形成舉球', rows: none }] : []),
-        { title: label.value + '未知', rows: unknown },
+        { title: '知道' + label.value, rows: known },
+        ...(setting.value ? [{ title: '沒有舉球', rows: none }] : []),
+        { title: '不知道' + label.value, rows: unknown },
       ]
       return { key, actor, name, quality, rows, counts, values: result.values }
     })
@@ -66,29 +66,29 @@ const table = computed(() => {
       <button
         v-if="table.missing.length"
         type="button"
-        @click="emit('inspect', '未形成' + step, table.missing)"
+        @click="emit('inspect', '沒有' + step, table.missing)"
       >
-        未形成{{ step }} · {{ table.missing.length }}
+        沒有{{ step }} {{ table.missing.length }}
       </button>
       <button
         v-if="table.unconfirmed.length"
         type="button"
-        @click="emit('inspect', step + '未確認', table.unconfirmed)"
+        @click="emit('inspect', step + '還不確定', table.unconfirmed)"
       >
-        {{ step }}未確認 · {{ table.unconfirmed.length }}
+        {{ step }}還不確定 {{ table.unconfirmed.length }}
       </button>
     </div>
     <div v-if="table.lines.length" class="scroll">
       <table>
         <thead>
           <tr>
-            <th scope="col">{{ step }}者</th>
+            <th scope="col">{{ step }}的人</th>
             <th v-if="setting" scope="col">接發品質</th>
             <th scope="col">總數</th>
-            <th scope="col">可判定</th>
-            <th v-if="setting" scope="col">未形成舉球</th>
-            <th scope="col">未知</th>
-            <th scope="col">{{ label }} · 次數與比例</th>
+            <th scope="col">知道</th>
+            <th v-if="setting" scope="col">沒有舉球</th>
+            <th scope="col">不知道</th>
+            <th scope="col">{{ label }}</th>
           </tr>
         </thead>
         <tbody>
@@ -120,13 +120,13 @@ const table = computed(() => {
                 <strong>{{ part.count }} 次</strong>
                 <span>{{ fraction(part.ratio) }}</span>
               </button>
-              <span v-if="!line.values.length" class="unrated">尚無可判定資料</span>
+              <span v-if="!line.values.length" class="unrated">還沒有紀錄</span>
             </td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p v-else class="empty">這些回合還沒有確認的{{ step }}紀錄。</p>
+    <p v-else class="empty">還沒有{{ step }}紀錄。</p>
   </section>
 </template>
 

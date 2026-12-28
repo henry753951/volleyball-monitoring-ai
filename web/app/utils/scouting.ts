@@ -34,6 +34,8 @@ export interface ScoutRow extends ScoutFields {
   setterSeconds: number | null
   attackSeconds: number | null
   attackPoint: { x: number; y: number } | null
+  /** The hit that `attackSeconds` is about. */
+  attackId: string | null
   winnerTeamId: string | null
   source: ScoutSource
   sources: Record<keyof ScoutFields, ScoutSource>
@@ -178,6 +180,7 @@ function firstPass(
     setterSeconds: seconds(setter, rally),
     attackSeconds: seconds(attacker, rally),
     attackPoint: attacker?.route_start ?? null,
+    attackId: attacker?.id ?? null,
   }
 }
 
@@ -210,6 +213,7 @@ function combine(
   if (changedTeam) {
     clock.seconds = clock.setterSeconds = clock.attackSeconds = null
     clock.attackPoint = null
+    clock.attackId = null
   }
   for (const field of ['receiverId', 'setterId', 'targetId', 'attackerId'] as const) {
     const id = values[field]
@@ -264,7 +268,7 @@ function combine(
   }
   if (note.hasAttack === null && sources.attackerId === 'machine') {
     clear('attackerId')
-    clock.attackSeconds = clock.attackPoint = null
+    clock.attackSeconds = clock.attackPoint = clock.attackId = null
   }
   if (values.hasSet === false) {
     clear('setterId', 'targetId', 'organization')
@@ -278,12 +282,12 @@ function combine(
       values.hasReception !== false
     ) {
       clear('hasAttack', 'attackerId', 'attackPosition', 'attackType', 'landing', 'result')
-      clock.attackSeconds = clock.attackPoint = null
+      clock.attackSeconds = clock.attackPoint = clock.attackId = null
     }
   }
   if (values.hasAttack === false) {
     clear('attackerId', 'attackPosition', 'attackType', 'landing', 'result')
-    clock.attackSeconds = clock.attackPoint = null
+    clock.attackSeconds = clock.attackPoint = clock.attackId = null
   }
   if (
     sources.targetId === 'machine' &&

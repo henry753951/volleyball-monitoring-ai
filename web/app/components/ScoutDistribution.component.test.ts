@@ -36,7 +36,7 @@ it('uses only known targets in the denominator and drills into the same rallies 
   ])
   await view
     .findAll('.ui-tabs button')
-    .find(b => b.text() === '舉球分配')!
+    .find(b => b.text() === '舉給誰')!
     .trigger('mousedown', { button: 0 })
   for (const selector of ['.matrix', '.stack']) {
     const cell = view.find(selector + ' .cell')
@@ -53,7 +53,7 @@ it('keeps the actual attacker separate from the player targeted by the setter', 
   const { rows, view } = viewFor([note, { ...note, hasAttack: false, attackerId: null }])
   await view
     .findAll('.ui-tabs button')
-    .find(b => b.text() === '進攻路徑')!
+    .find(b => b.text() === '誰接、誰舉、誰打')!
     .trigger('mousedown', { button: 0 })
   expect(view.find('.paths').text()).toContain('9')
   await view.find('.paths button').trigger('click')
@@ -74,6 +74,6 @@ it('shows a tap-to-filter first attack overview with separate incomplete sequenc
   await view.setProps({ filters: { attackerId: '2' } })
   expect(hitter.attributes('aria-pressed')).toBe('true')
   await view.get('.unknown').trigger('click')
-  expect(view.emitted('inspect')?.at(-1)).toEqual(['舉球者未知', [rows[1]]])
+  expect(view.emitted('inspect')?.at(-1)).toEqual(['舉球，看不出是誰', [rows[1]]])
   view.unmount()
 })

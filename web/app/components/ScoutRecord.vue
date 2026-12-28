@@ -94,7 +94,7 @@ function save(next = false) {
       delete note[k]
   }
   if (note.targetId && note.targetId === row.value.setterId) {
-    warning.value = '實際舉球者和傳球對象相同，請確認球員或選未知。'
+    warning.value = '舉球的人和要打的人是同一個，請改其中一個。'
     return
   }
   const ids = note.lineup?.filter(Boolean) ?? []
@@ -150,7 +150,7 @@ const value = (e: Event) => (e.target as HTMLInputElement).value
     open
     width="wide"
     height="tall"
-    :title="'第 ' + row.setNumber + ' 局 · 第 ' + row.ordinal + ' 球'"
+    :title="'第 ' + row.setNumber + ' 局 第 ' + row.ordinal + ' 球'"
     description="第一波接發與進攻"
     @close="close"
   >
@@ -194,9 +194,9 @@ const value = (e: Event) => (e.target as HTMLInputElement).value
                   :value="row[step] == null ? '' : row[step] ? 'yes' : 'no'"
                   @change="setStage(step, value($event))"
                 >
-                  <option value="">未知</option>
+                  <option value="">看不出來</option>
                   <option value="yes">有{{ scoutLabels[step] }}</option>
-                  <option value="no">未形成</option>
+                  <option value="no">沒有</option>
                 </select>
               </label>
               <label v-if="step === 'hasSet' && row.hasSet !== false"
@@ -207,7 +207,7 @@ const value = (e: Event) => (e.target as HTMLInputElement).value
                     changes.organization = (value($event) || null) as ScoutRow['organization']
                   "
                 >
-                  <option value="">未知</option>
+                  <option value="">看不出來</option>
                   <option value="normal">正常</option>
                   <option value="repair">修正</option>
                 </select>
@@ -216,14 +216,14 @@ const value = (e: Event) => (e.target as HTMLInputElement).value
                 <label v-for="k in actors" :key="k"
                   ><span
                     >{{ scoutLabels[k] }}
-                    <small v-if="row.sources[k] === 'machine'">推測</small></span
+                    <small v-if="row.sources[k] === 'machine'">自動判讀</small></span
                   >
                   <select
                     :aria-label="scoutLabels[k]"
                     :value="row[k] ?? ''"
                     @change="setActor(k, value($event))"
                   >
-                    <option value="">未知</option>
+                    <option value="">看不出來</option>
                     <option
                       v-for="p in roster"
                       :disabled="k === 'targetId' && row.setterId === p.roster_entry_id"
@@ -241,7 +241,7 @@ const value = (e: Event) => (e.target as HTMLInputElement).value
                   <input
                     maxlength="100"
                     :value="row[k] ?? ''"
-                    :placeholder="k === 'result' ? '只記這次攻擊' : '未判定'"
+                    :placeholder="k === 'result' ? '只記這次攻擊' : '沒有記錄'"
                     @input="changes[k] = value($event) || null"
                   /> </label
               ></template>
@@ -252,7 +252,7 @@ const value = (e: Event) => (e.target as HTMLInputElement).value
                 <input
                   maxlength="100"
                   :value="row[k] ?? ''"
-                  placeholder="未記錄"
+                  placeholder="沒有記錄"
                   @input="changes[k] = value($event) || null"
                 />
               </label>
@@ -265,7 +265,7 @@ const value = (e: Event) => (e.target as HTMLInputElement).value
                       :value="row.lineup[n - 1] ?? ''"
                       @change="setPosition(n - 1, value($event))"
                     >
-                      <option value="">未知</option>
+                      <option value="">看不出來</option>
                       <option
                         v-for="p in roster"
                         :key="p.roster_entry_id"
@@ -301,7 +301,7 @@ const value = (e: Event) => (e.target as HTMLInputElement).value
     </div>
     <template #footer>
       <div v-if="confirming" class="actions">
-        <span>{{ confirming === 'reset' ? '清除這球的人工情蒐？' : '放棄尚未儲存的修改？' }}</span>
+        <span>{{ confirming === 'reset' ? '清除這球的紀錄？' : '放棄尚未儲存的修改？' }}</span>
         <UiButton variant="secondary" @click="confirming = null">取消</UiButton>
         <UiButton
           variant="danger"
@@ -317,7 +317,7 @@ const value = (e: Event) => (e.target as HTMLInputElement).value
           v-else-if="editable && Object.keys(saved).length"
           variant="ghost"
           @click="confirming = 'reset'"
-          >清除人工紀錄</UiButton
+          >清除紀錄</UiButton
         >
         <UiButton v-if="!editable" @click="close">關閉</UiButton>
         <template v-else>

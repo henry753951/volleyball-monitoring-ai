@@ -42,7 +42,7 @@ it('uses a per-receiver denominator and opens exactly the known and unknown qual
   expect(view.get('.share').text()).toContain('50%')
   await view.get('.share').trigger('click')
   expect(inspected()?.[1]).toEqual([rows[0]])
-  await view.get('[aria-label="11 號 接發品質未知 1 球"]').trigger('click')
+  await view.get('[aria-label="11 號 不知道接發品質 1 球"]').trigger('click')
   expect(inspected()?.[1]).toEqual([rows[2]])
   await view.get('.guide button').trigger('click')
   expect(inspected()?.[1]).toEqual([rows[4]])
@@ -57,12 +57,12 @@ it('separates an absent set from an unknown handler for the same pass quality', 
     { hasSet: null },
     { quality: '半到位', setterId: '9' },
   ])
-  await select('接發後誰舉球')
+  await select('誰舉球')
   expect(view.findAll('tbody tr')).toHaveLength(2)
   expect(view.get('.share').text()).toContain('100%')
-  await view.get('[aria-label="11 號 · 到位 未形成舉球 1 球"]').trigger('click')
+  await view.get('[aria-label="11 號 · 到位 沒有舉球 1 球"]').trigger('click')
   expect(inspected()?.[1]).toEqual([rows[1]])
-  await view.get('[aria-label="11 號 · 到位 實際舉球者未知 2 球"]').trigger('click')
+  await view.get('[aria-label="11 號 · 到位 不知道舉球的人 2 球"]').trigger('click')
   expect(inspected()?.[1]).toEqual([rows[2], rows[3]])
   view.unmount()
 })
@@ -82,15 +82,15 @@ it('keeps attack origin, observed landing, type and result separate and never aw
   for (const [field, value] of [
     ['起攻位置', '右側'],
     ['攻擊球種', '吊球'],
-    ['實際落點', '左後'],
-    ['單次攻擊結果', '直接得分'],
+    ['落點', '左後'],
+    ['攻擊結果', '直接得分'],
   ] as const) {
     await select(field)
     expect(view.get('.share').text()).toContain(value)
     expect(view.get('.share').text()).toContain('100%')
     await view.get('.share').trigger('click')
     expect(inspected()?.[1]).toEqual([rows[0]])
-    await view.get('[aria-label="8 號 ' + field + '未知 1 球"]').trigger('click')
+    await view.get('[aria-label="8 號 不知道' + field + ' 1 球"]').trigger('click')
     expect(inspected()?.[1]).toEqual([rows[1]])
   }
   await view.setProps({ rows: [] })
