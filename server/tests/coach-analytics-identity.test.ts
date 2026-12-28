@@ -175,6 +175,7 @@ describe('coach identity projections', () => {
                 kind: 'SERVE',
                 result: 'SUCCESS',
                 actorRosterEntryId: null,
+                submissionKeyPointId: 'contact-1',
                 submissionKeyPoint: { id: 'contact-1', captureTimeUs: 1_000n },
               },
             ],
@@ -330,7 +331,41 @@ describe('coach identity projections', () => {
       'left',
       0,
     ])
+    const submission = fixture.rallies[0].activeSubmission
+    const runForReplay = submission.analysisRuns[0]
+    runForReplay.tracks.push({
+      ...runForReplay.tracks[0],
+      trackId: 12,
+      courtSide: 'RIGHT',
+      identityAssignments: [{ rosterEntryId: 'roster-9', source: 'MANUAL', identityRevision: 1n }],
+    })
+    await hitterWith([])
+    const readSummary = () =>
+      getCoachMatchAnalytics(database, {
+        matchId: 'match-1',
+        userId: 'coach-1',
+        role: UserRole.COACH,
+        profile: 'summary',
+      })
+    expect((await readSummary())?.action_events[0]).toMatchObject({
+      track_id: 12,
+      roster_entry_id: 'roster-9',
+      action_confidence: null,
+    })
+    await hitterWith([{ keyPointId: 'contact-1', trackId: 7 }])
+    expect((await readSummary())?.action_events[0]).toMatchObject({
+      track_id: 7,
+      roster_entry_id: 'roster-7',
+    })
+    submission.clipJobs = [
+      {
+        keyPointMappings: [
+          { submissionKeyPointId: 'contact-1', clipTimeUs: 430n, clipFrameIndex: 0n },
+        ],
+      },
+    ]
     fixture.rallies[0].activeSubmission.analysisRuns = []
     expect(await hitterWith([])).toEqual(['roster-9', 'team-right', 'right', 0])
+    expect((await readSummary())?.action_events[0]?.anchor_time_us).toBe('430')
   })
 })

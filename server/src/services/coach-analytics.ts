@@ -541,7 +541,7 @@ export async function getCoachMatchAnalytics(
                 take: 1,
                 select: {
                   keyPointMappings: {
-                    select: { submissionKeyPointId: true, clipFrameIndex: true },
+                    select: { submissionKeyPointId: true, clipFrameIndex: true, clipTimeUs: true },
                   },
                 },
               },
@@ -835,6 +835,7 @@ export async function getCoachMatchAnalytics(
     event.actors.map(actor => ({ ...actor, runId: event.runId, rallyId: event.rallyId })),
   )
   const trackAssignments = new Map<string, string>()
+  const rosterTracks = new Map<string, number>()
   const unassignedTracks: Array<{
     analysis_run_id: string
     track_id: number
@@ -858,8 +859,12 @@ export async function getCoachMatchAnalytics(
         tracklet?.activeProjection?.assignmentRevision.rosterEntryId ??
         track.identityAssignments[0]?.rosterEntryId ??
         null
-      if (rosterEntryId) trackAssignments.set(`${entry.run.id}:${track.trackId}`, rosterEntryId)
-      else
+      if (rosterEntryId) {
+        trackAssignments.set(`${entry.run.id}:${track.trackId}`, rosterEntryId)
+        // coach-replay selects the last track in ascending ID order for an explicit owner.
+        const key = `${entry.run.id}:${rosterEntryId}`
+        rosterTracks.set(key, Math.max(track.trackId, rosterTracks.get(key) ?? track.trackId))
+      } else
         unassignedTracks.push({
           analysis_run_id: entry.run.id,
           track_id: track.trackId,
@@ -895,7 +900,13 @@ export async function getCoachMatchAnalytics(
     const analysis = analyzedByRally.get(event.rallyId)
     const sourceEvent = eventAt(event.rallyId, event.ordinal)
     const rosterEntryId = hitterOf(event, sourceEvent, analysis?.run.id)
-    const trackId = sourceEvent?.actors[0]?.trackId ?? null
+    // The replay and the reel must use the same run-local track for a named contact.
+    const detected = sourceEvent?.actors[0]
+    const ownerTrack =
+      analysis && !sourceEvent?.actorCorrected && event.actorRosterEntryId
+        ? rosterTracks.get(`${analysis.run.id}:${event.actorRosterEntryId}`)
+        : undefined
+    const trackId = ownerTrack ?? detected?.trackId ?? null
     const providerSemantic = providerContactSemantic(sourceEvent?.detectionEvidence)
     const submissionKeyPointId = event.submissionKeyPointId ?? null
     const path = analysis?.run.segments.find(segment =>
@@ -945,6 +956,13 @@ export async function getCoachMatchAnalytics(
     const teamId = (courtSide && sides?.[courtSide]) ?? null
     const sourceAnchorTimeUs =
       sourceEvent && 'anchorTimeUs' in sourceEvent ? sourceEvent.anchorTimeUs : null
+    // A cut may already be playable while its analysis is still queued.
+    const anchor =
+      sourceAnchorTimeUs ??
+      rally?.submission.clipJobs?.[0]?.keyPointMappings.find(
+        mapping => mapping.submissionKeyPointId === submissionKeyPointId,
+      )?.clipTimeUs ??
+      event.submissionKeyPoint.captureTimeUs
     return {
       id: `ball:${event.rallyId}:${event.ordinal}`,
       inferredContact:
@@ -959,11 +977,11 @@ export async function getCoachMatchAnalytics(
       track_id: trackId,
       roster_entry_id: rosterEntryId,
       team_id: teamId,
-      anchor_time_us:
-        sourceAnchorTimeUs?.toString() ?? event.submissionKeyPoint.captureTimeUs.toString(),
+      anchor_time_us: anchor.toString(),
       action_key: actionKey,
       action_label: actionKey === 'hit' ? 'HIT' : actionKey.toUpperCase(),
-      action_confidence: sourceEvent?.actors[0]?.associationConfidence ?? null,
+      action_confidence:
+        detected?.trackId === trackId ? (detected.associationConfidence ?? null) : null,
       result_key: event.result?.toLowerCase() ?? null,
       ball_3d: contactBall3d(sourceEvent?.detectionEvidence),
       route_start: startPosition ? { x: startPosition.courtX, y: startPosition.courtY } : null,
