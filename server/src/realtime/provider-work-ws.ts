@@ -235,6 +235,40 @@ export async function heldWorkNews(
   return news
 }
 
+/** An engine stores its result a moment before its hands are free again. */
+const HANDS_FREE_MS = 2_000
+
+/**
+ * What becomes of a job that the engine gives back. "I am still busy" says nothing about the job: it
+ * is offered again a little later and has not lost an attempt.
+ */
+export function givenBack(
+  message: { type: string; code: string; message: string; retryable: boolean },
+  job: { attemptCount: number; maxAttempts: number },
+  now: Date,
+) {
+  const freed = { providerInstanceId: null, deliveryId: null, leasedUntil: null }
+  if (message.type === 'job_rejected' && message.code === 'WORKER_AT_CAPACITY')
+    return {
+      ...freed,
+      status: JobStatus.QUEUED,
+      attemptCount: Math.max(0, job.attemptCount - 1),
+      availableAt: new Date(now.getTime() + HANDS_FREE_MS),
+      completedAt: null,
+      stage: message.type,
+    }
+  const retry = message.retryable && job.attemptCount < job.maxAttempts
+  return {
+    ...freed,
+    status: retry ? JobStatus.QUEUED : JobStatus.FAILED,
+    availableAt: now,
+    completedAt: retry ? null : now,
+    stage: message.type,
+    errorCode: message.code.slice(0, 128),
+    errorMessage: message.message.slice(0, 1_000),
+  }
+}
+
 export async function recoverExpiredProviderJobs(database: PrismaClient, now: Date) {
   const expired = await database.providerJob.findMany({
     where: {
@@ -739,18 +773,7 @@ export const providerWorkWebSocketRoutes =
               break
             case 'job_rejected':
             case 'job_failed': {
-              const retry = message.retryable && job.attemptCount < job.maxAttempts
-              await updateDelivery(database, where, {
-                status: retry ? JobStatus.QUEUED : JobStatus.FAILED,
-                providerInstanceId: null,
-                deliveryId: null,
-                leasedUntil: null,
-                availableAt: now,
-                completedAt: retry ? null : now,
-                stage: message.type,
-                errorCode: message.code.slice(0, 128),
-                errorMessage: message.message.slice(0, 1_000),
-              })
+              await updateDelivery(database, where, givenBack(message, job, now))
               break
             }
             case 'abort_ack':

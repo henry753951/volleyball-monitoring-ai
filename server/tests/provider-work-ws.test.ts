@@ -3,6 +3,7 @@ import type { PrismaClient } from '@volleyball-monitoring/db'
 import { JobStatus } from '@volleyball-monitoring/db/client'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  givenBack,
   providerCapabilityMatchesJob,
   providerDatabaseWorkKinds,
   providerMatchScope,
@@ -198,6 +199,26 @@ describe('Provider Work v2 scheduling', () => {
     expect(updateMany.mock.calls[1]?.[0].data).toMatchObject({
       status: JobStatus.FAILED,
       errorCode: 'PROVIDER_EXECUTION_LEASE_EXHAUSTED',
+      completedAt: now,
+    })
+  })
+
+  it('does not count it against a job that the engine was still busy', () => {
+    const now = new Date('2026-12-28T20:00:00.000Z')
+    const busy = {
+      type: 'job_rejected',
+      code: 'WORKER_AT_CAPACITY',
+      message: 'full',
+      retryable: true,
+    }
+    expect(givenBack(busy, { attemptCount: 5, maxAttempts: 5 }, now)).toMatchObject({
+      status: JobStatus.QUEUED,
+      attemptCount: 4,
+      availableAt: new Date('2026-12-28T20:00:02.000Z'),
+    })
+    const broken = { ...busy, type: 'job_failed', code: 'PROVIDER_WORK_FAILED' }
+    expect(givenBack(broken, { attemptCount: 5, maxAttempts: 5 }, now)).toMatchObject({
+      status: JobStatus.FAILED,
       completedAt: now,
     })
   })
