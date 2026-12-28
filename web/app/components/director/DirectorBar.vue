@@ -70,7 +70,10 @@ function raise() {
     </template>
     <template v-if="part !== 'title'">
       <p v-if="link.unanswered.value" class="bar__air warn" role="status">大螢幕沒有回應</p>
-      <DirectorPair v-if="compact || link.remote.status.value === 'paired'" :remote="link.remote" />
+      <DirectorPair
+        v-if="compact || ['paired', 'away'].includes(link.remote.status.value)"
+        :remote="link.remote"
+      />
       <UiPopover
         :open="help"
         :side="part ? 'top' : 'bottom'"

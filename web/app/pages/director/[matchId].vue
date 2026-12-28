@@ -98,9 +98,16 @@ onMounted(() => {
 
 const notice = ref<string | null>(null)
 watch(link.remote.status, (status, before) => {
-  if (status === 'error' && before === 'paired')
-    notice.value = '遙控已中斷。現在只會在本機預演，請重新連接螢幕。'
+  if (status === 'error' && before === 'away')
+    notice.value = '遙控已結束。現在只會在這裡預演，要控制大螢幕請再連一次。'
   if (status === 'paired') notice.value = null
+})
+/** The camera of a phone opened the address on the big screen: nothing has to be typed. */
+onMounted(() => {
+  const { pair, ...query } = useRoute().query
+  if (typeof pair !== 'string') return
+  link.remote.join(pair)
+  void useRouter().replace({ query })
 })
 /** Without a login the desk keeps working with what it has, but no new rally arrives. */
 const sessionEnded = computed(() => readState.value === 'ended')

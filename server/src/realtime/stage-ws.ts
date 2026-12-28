@@ -1,5 +1,6 @@
-import { randomInt } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import type { WebSocket } from '@fastify/websocket'
+import { isStageSetting, STAGE_RELAY_BYTES } from '@volleyball-monitoring/contracts'
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import { UserRole } from '@volleyball-monitoring/db/client'
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
@@ -11,7 +12,9 @@ interface StageDependencies {
 }
 
 const PAIR_MS = 120_000
-const MAX_BYTES = 32 * 1024
+const MAX_BYTES = STAGE_RELAY_BYTES
+/** A phone that was locked or left the hall for a moment finds its big screen again. */
+const AWAY_MS = 15 * 60_000
 const MAX_TRIES = 5
 const matchQuery = z.object({ matchId: z.string().uuid() }).strict()
 const fields = z.record(z.string(), z.unknown())
@@ -38,22 +41,15 @@ const fromStage = z.discriminatedUnion('type', [
 ])
 const start = z.discriminatedUnion('type', [
   z.object({ type: z.literal('host') }).strict(),
-  z.object({ type: z.literal('join'), code: z.string().regex(/^\d{8}$/u) }).strict(),
+  z.object({ type: z.literal('join'), code: z.string().regex(/^\d{6}$/u) }).strict(),
+  z
+    .object({
+      type: z.literal('resume'),
+      key: z.string().regex(/^[\w-]{32}$/u),
+      as: z.enum(['stage', 'director']),
+    })
+    .strict(),
 ])
-
-// Only small trees of display settings and status. Never accept picture bytes or media URLs.
-function isSetting(value: unknown, depth = 0): boolean {
-  if (depth > 8 || Array.isArray(value)) return false
-  if (typeof value === 'string')
-    return value.length <= 512 && !/^(?:data:|blob:|https?:)/iu.test(value)
-  if (!value || typeof value !== 'object') return true
-  return Object.entries(value).every(
-    ([key, child]) =>
-      /^[a-z][a-zA-Z0-9]{0,47}$/u.test(key) &&
-      !['picture', 'jpeg', 'video', 'frames', 'media', 'constructor', 'prototype'].includes(key) &&
-      isSetting(child, depth + 1),
-  )
-}
 
 function sameOrigin(request: FastifyRequest) {
   const { host, origin } = request.headers
@@ -87,11 +83,19 @@ async function authorizedUser(deps: StageDependencies, request: FastifyRequest, 
   return match ? user.userId : null
 }
 
+type Side = 'stage' | 'director'
 interface Client {
   socket: WebSocket
   scope: string
   stage: boolean
-  peer?: Client
+  link?: Link | undefined
+}
+/** One screen and one phone. It outlives a socket for a while, but not the login behind it. */
+interface Link {
+  key: string
+  scope: string
+  sides: Partial<Record<Side, Client>>
+  timeout?: ReturnType<typeof setTimeout>
 }
 interface Ticket {
   host: Client
@@ -99,12 +103,39 @@ interface Ticket {
   timeout: ReturnType<typeof setTimeout>
 }
 
-/** Single server replica. A code, pairing and all controls die with the sockets. */
+/** Single server replica: codes and pairs are kept in memory, so a restart asks to pair again. */
 export const stageWebSocketRoutes =
   (deps: StageDependencies): FastifyPluginAsync =>
   async app => {
     const tickets = new Map<string, Ticket>()
     const attempts = new Map<string, number>()
+    const links = new Map<string, Link>()
+    const sideOf = (client: Client): Side => (client.stage ? 'stage' : 'director')
+    const otherOf = (client: Client) =>
+      client.link?.sides[client.stage ? 'director' : 'stage'] ?? null
+    function end(link: Link) {
+      clearTimeout(link.timeout)
+      links.delete(link.key)
+      for (const client of Object.values(link.sides)) {
+        client.link = undefined
+        client.socket.close(1000, 'ended')
+      }
+    }
+    /** Both are there: the screen answers with everything that it shows. */
+    function greet(link: Link) {
+      clearTimeout(link.timeout)
+      for (const client of Object.values(link.sides))
+        client.socket.send(JSON.stringify({ type: 'paired', key: link.key }))
+    }
+    function leave(client: Client) {
+      const { link } = client
+      if (!link || link.sides[sideOf(client)] !== client) return
+      delete link.sides[sideOf(client)]
+      otherOf(client)?.socket.send(JSON.stringify({ type: 'away' }))
+      clearTimeout(link.timeout)
+      link.timeout = setTimeout(() => end(link), AWAY_MS)
+      link.timeout.unref()
+    }
     const admitted = new WeakMap<FastifyRequest, { userId: string; matchId: string }>()
     const connections = new Map<string, number>()
 
@@ -165,13 +196,23 @@ export const stageWebSocketRoutes =
           const left = (connections.get(userId) ?? 1) - 1
           if (left) connections.set(userId, left)
           else connections.delete(userId)
-          client.peer?.socket.close(1000, 'peer disconnected')
+          leave(client)
         })
 
+        /** A message that no page of ours sends: then nothing of this pair is trusted any more. */
+        function refuse(status: number) {
+          const { link } = client
+          if (link) {
+            delete link.sides[sideOf(client)]
+            client.link = undefined
+            end(link)
+          }
+          socket.close(status)
+        }
         socket.on('message', (raw, binary) => {
           if (socket.readyState !== 1) return
-          if (binary || !Buffer.isBuffer(raw)) return socket.close(1003)
-          if (raw.length > MAX_BYTES) return socket.close(1009)
+          if (binary || !Buffer.isBuffer(raw)) return refuse(1003)
+          if (raw.length > MAX_BYTES) return refuse(1009)
           if (Date.now() >= resetAt) {
             remaining = 60
             resetAt = Date.now() + 1000
@@ -181,15 +222,18 @@ export const stageWebSocketRoutes =
           try {
             value = JSON.parse(raw.toString())
           } catch {
-            return socket.close(1007)
+            return refuse(1007)
           }
 
-          if (client.peer) {
-            const peer = client.peer.socket
+          if (client.link) {
+            // Said by a person. Everything else is only a line that broke.
+            if (value && typeof value === 'object' && 'type' in value && value.type === 'end')
+              return end(client.link)
             const parsed = (client.stage ? fromStage : fromDirector).safeParse(value)
-            if (!parsed.success || !isSetting(parsed.data)) return socket.close(1008)
-            if (peer.readyState !== 1 || peer.bufferedAmount > MAX_BYTES * 4)
-              return socket.close(1008)
+            if (!parsed.success || !isStageSetting(parsed.data)) return refuse(1008)
+            const peer = otherOf(client)?.socket
+            if (!peer) return
+            if (peer.readyState !== 1 || peer.bufferedAmount > MAX_BYTES * 4) return refuse(1008)
             peer.send(JSON.stringify(parsed.data))
             return
           }
@@ -197,10 +241,26 @@ export const stageWebSocketRoutes =
           const hello = start.safeParse(value)
           if (!hello.success) return reject('INVALID_CODE')
           clearTimeout(timeout)
+          if (hello.data.type === 'resume') {
+            const link = links.get(hello.data.key)
+            if (!link || link.scope !== client.scope) return reject('EXPIRED')
+            client.stage = hello.data.as === 'stage'
+            // The old line may not have noticed yet that it is dead.
+            const before = link.sides[hello.data.as]
+            link.sides[hello.data.as] = client
+            client.link = link
+            if (before) {
+              before.link = undefined
+              before.socket.terminate()
+            }
+            if (otherOf(client)) greet(link)
+            else socket.send(JSON.stringify({ type: 'away' }))
+            return
+          }
           if (hello.data.type === 'host') {
             client.stage = true
             do {
-              code = String(randomInt(10_000_000, 100_000_000))
+              code = String(randomInt(100_000, 1_000_000))
             } while (tickets.has(code))
             const expiresAt = Date.now() + PAIR_MS
             timeout = setTimeout(() => {
@@ -228,10 +288,14 @@ export const stageWebSocketRoutes =
           }
           clearTimeout(ticket.timeout)
           tickets.delete(hello.data.code)
-          client.peer = ticket.host
-          ticket.host.peer = client
-          ticket.host.socket.send(JSON.stringify({ type: 'paired' }))
-          socket.send(JSON.stringify({ type: 'paired' }))
+          const link: Link = {
+            key: randomBytes(24).toString('base64url'),
+            scope: client.scope,
+            sides: { stage: ticket.host, director: client },
+          }
+          links.set(link.key, link)
+          client.link = ticket.host.link = link
+          greet(link)
         })
       },
     )

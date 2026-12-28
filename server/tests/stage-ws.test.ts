@@ -71,7 +71,7 @@ describe('paired stage control', () => {
     const stage = await open()
     const issued = await send(stage, { type: 'host' })
     expect(issued.type).toBe('code')
-    expect(issued.code).toMatch(/^\d{8}$/)
+    expect(issued.code).toMatch(/^\d{6}$/)
     expect(issued.expiresAt - Date.now()).toBeGreaterThan(119_000)
     return { stage, code: issued.code as string }
   }
@@ -79,9 +79,10 @@ describe('paired stage control', () => {
     const { stage, code } = await ticket()
     const director = await open()
     const confirmed = message(stage)
-    expect(await send(director, { type: 'join', code })).toEqual({ type: 'paired' })
-    expect(await confirmed).toEqual({ type: 'paired' })
-    return { stage, director, code }
+    const { type, key } = await send(director, { type: 'join', code })
+    expect(type).toBe('paired')
+    expect(await confirmed).toEqual({ type, key })
+    return { stage, director, code, key: key as string }
   }
 
   it('rejects cross-origin handshakes, invalid matches, logged out sessions and spectators before upgrade', async () => {
@@ -118,15 +119,55 @@ describe('paired stage control', () => {
     }
     const director = await open()
     const ok = message(stage)
-    expect(await send(director, { type: 'join', code })).toEqual({ type: 'paired' })
-    expect(await ok).toEqual({ type: 'paired' })
+    expect(await send(director, { type: 'join', code })).toMatchObject({ type: 'paired' })
+    expect(await ok).toMatchObject({ type: 'paired' })
     expect(await send(await open(), { type: 'join', code })).toEqual({
       type: 'error',
       code: 'INVALID_CODE',
     })
     const closed = once(stage, 'close')
-    director.close()
+    director.send(JSON.stringify({ type: 'end' }))
     await closed
+  })
+
+  it('finds the other device again after a broken line, but only the same account', async () => {
+    const { stage, director, key } = await pair()
+    const away = message(stage)
+    director.terminate()
+    expect(await away).toEqual({ type: 'away' })
+    const stranger = await open(matchId, 'elsewhere')
+    expect(await send(stranger, { type: 'resume', key, as: 'director' })).toEqual({
+      type: 'error',
+      code: 'EXPIRED',
+    })
+    const back = message(stage)
+    const again = await open()
+    expect(await send(again, { type: 'resume', key, as: 'director' })).toEqual({
+      type: 'paired',
+      key,
+    })
+    expect(await back).toEqual({ type: 'paired', key })
+    const ask = message(stage)
+    again.send(JSON.stringify({ type: 'ask' }))
+    expect(await ask).toEqual({ type: 'ask' })
+  })
+
+  it('gives a line that is only half dead to the one who comes back', async () => {
+    const { stage, director, key } = await pair()
+    const gone = once(director, 'close')
+    const again = await open()
+    const paired = message(stage)
+    expect(await send(again, { type: 'resume', key, as: 'director' })).toMatchObject({
+      type: 'paired',
+    })
+    await gone
+    expect(await paired).toMatchObject({ type: 'paired' })
+    // The screen may go as well; the phone is told and waits.
+    const away = message(again)
+    stage.terminate()
+    expect(await away).toEqual({ type: 'away' })
+    again.send(JSON.stringify({ type: 'ask' }))
+    expect(again.readyState).toBe(1)
   })
 
   it('relays controls and state in their intended direction', async () => {
@@ -137,7 +178,7 @@ describe('paired stage control', () => {
       { type: 'control', control: { action: 'seek', at: 1.25 } },
       { type: 'motion', motion },
       { type: 'prepare', scene: null },
-      { type: 'cue', cue: { scene: { kind: 'live' } } },
+      { type: 'cue', cue: { scene: { kind: 'live' }, reel: { kinds: ['spike', 'block'] } } },
     ]) {
       const event = message(stage)
       director.send(JSON.stringify(payload))
@@ -205,7 +246,7 @@ describe('paired stage control', () => {
   })
 
   it('counts guesses across reconnects without locking out a different user', async () => {
-    const join = { type: 'join', code: '00000000' }
+    const join = { type: 'join', code: '000000' }
     for (let i = 0; i < 5; i++) expect((await send(await open(), join)).code).toBe('INVALID_CODE')
     expect((await send(await open(other), join)).code).toBe('RATE_LIMITED')
     expect((await send(await open(matchId, 'another'), join)).code).toBe('INVALID_CODE')

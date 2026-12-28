@@ -1,4 +1,5 @@
 import { mount } from '@vue/test-utils'
+import { isStageSetting } from '@volleyball-monitoring/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, nextTick } from 'vue'
 import { DEFAULT_CUE, NO_TRANSPORT, stageChannelName } from '~/lib/stageLink'
@@ -42,6 +43,7 @@ class Channel extends EventTarget {
   }
 }
 
+const KEY = 'k'.repeat(32)
 const match = '34248a8d-c405-4979-a5da-62b1d1e115fc'
 const saved = {
   ...DEFAULT_CUE,
@@ -91,6 +93,7 @@ describe('stage pairing', () => {
     vi.stubGlobal('WebSocket', Socket)
     vi.stubGlobal('BroadcastChannel', Channel)
     localStorage.clear()
+    sessionStorage.clear()
     Socket.all = []
   })
   afterEach(() => {
@@ -101,10 +104,10 @@ describe('stage pairing', () => {
 
   it('previews and takes the same distribution remotely without forwarding unexpected fields', () => {
     const { link, remote } = open('director')
-    remote.join('12345678')
+    remote.join('123456')
     const ws = Socket.all[0]!
     ws.onopen?.()
-    ws.receive({ type: 'paired' })
+    ws.receive({ type: 'paired', key: KEY })
     ws.receive({ type: 'snapshot', snapshot })
     const scene = {
       kind: 'distribution',
@@ -135,18 +138,18 @@ describe('stage pairing', () => {
     localStorage.setItem(stageChannelName(match), JSON.stringify(saved))
     const { link, remote, ai, motion } = open('director')
     expect(Socket.all).toHaveLength(0)
-    remote.join('1234 5678')
+    remote.join('123 456')
     const ws = Socket.all[0]!
     expect(new URL(ws.url).search).toBe('?matchId=' + match)
     ws.onopen?.()
-    ws.receive({ type: 'paired' })
+    ws.receive({ type: 'paired', key: KEY })
     expect(remote.status.value).toBe('waiting')
     link.send({ ...DEFAULT_CUE, sceneId: 'pre-pair' })
     link.control({ action: 'toggle' })
     Channel.local.receive({ type: 'hello' })
     ws.receive({ type: 'snapshot', snapshot })
     await vi.advanceTimersByTimeAsync(1100)
-    expect(ws.sent).toEqual([{ type: 'join', code: '12345678' }])
+    expect(ws.sent).toEqual([{ type: 'join', code: '123456' }])
     expect(remote.status.value).toBe('paired')
     expect(link.connected.value).toBe(true)
     expect(link.air.value).toEqual(snapshot.air)
@@ -182,11 +185,11 @@ describe('stage pairing', () => {
     remote.host()
     const ws = Socket.all[0]!
     ws.onopen?.()
-    ws.receive({ type: 'code', code: '12345678' })
-    expect(remote.code.value).toBe('12345678')
+    ws.receive({ type: 'code', code: '123456' })
+    expect(remote.code.value).toBe('123456')
     expect(remote.status.value).toBe('waiting')
     ws.receive({ type: 'control', control: { action: 'toggle' } })
-    ws.receive({ type: 'paired' })
+    ws.receive({ type: 'paired', key: KEY })
     expect(remote.code.value).toBe('')
     expect(ws.sent).toEqual([
       { type: 'host' },
@@ -218,10 +221,10 @@ describe('stage pairing', () => {
 
   it('coalesces scrubbing and drops pending changes on disconnect', async () => {
     const { remote, link, motion } = open('director')
-    remote.join('12345678')
+    remote.join('123456')
     const socket = Socket.all[0]!
     socket.onopen?.()
-    socket.receive({ type: 'paired' })
+    socket.receive({ type: 'paired', key: KEY })
     socket.receive({ type: 'snapshot', snapshot })
     for (let at = 0; at < 100; at++) link.control({ action: 'seek', at })
     await vi.advanceTimersByTimeAsync(70)
@@ -232,60 +235,119 @@ describe('stage pairing', () => {
     await nextTick()
     remote.disconnect()
     await vi.advanceTimersByTimeAsync(150)
-    expect(socket.sent).toHaveLength(2)
+    expect(socket.sent.slice(2)).toEqual([{ type: 'end' }])
   })
 
-  it('disconnects a silent screen before local rehearsal can send further cues to it', async () => {
+  it('holds back every cue while a screen is silent and joins it again by itself', async () => {
     const { link, remote } = open('director')
-    remote.join('12345678')
+    remote.join('123456')
     const ws = Socket.all[0]!
     ws.onopen?.()
-    ws.receive({ type: 'paired' })
+    ws.receive({ type: 'paired', key: KEY })
     ws.receive({ type: 'snapshot', snapshot })
     expect(link.connected.value).toBe(true)
     await vi.advanceTimersByTimeAsync(5000)
-    expect(link.connected.value).toBe(false)
-    expect(remote.status.value).toBe('error')
+    expect(remote.status.value).toBe('away')
     expect(ws.readyState).toBe(3)
     link.send({ ...DEFAULT_CUE, sceneId: 'rehearsal' })
-    expect(ws.sent).toEqual([{ type: 'join', code: '12345678' }])
+    expect(ws.sent).toEqual([{ type: 'join', code: '123456' }])
+    await vi.advanceTimersByTimeAsync(1200)
+    const again = Socket.all[1]!
+    again.onopen?.()
+    expect(again.sent).toEqual([{ type: 'resume', key: KEY, as: 'director' }])
+    again.receive({ type: 'paired', key: KEY })
+    expect(remote.status.value).toBe('away')
+    again.receive({ type: 'snapshot', snapshot })
+    expect(remote.status.value).toBe('paired')
+    link.control({ action: 'next' })
+    expect(again.sent.at(-1)).toEqual({ type: 'control', control: { action: 'next' } })
   })
 
-  it('expires the host code, ignores the old socket and never reconnects by itself', async () => {
+  it('waits for a screen that is loaded again, and survives a reload of its own page', async () => {
+    const first = open('director')
+    first.remote.join('123456')
+    const ws = Socket.all[0]!
+    ws.onopen?.()
+    ws.receive({ type: 'paired', key: KEY })
+    ws.receive({ type: 'snapshot', snapshot })
+    ws.receive({ type: 'bye' })
+    expect(first.remote.status.value).toBe('away')
+    ws.receive({ type: 'paired', key: KEY })
+    ws.receive({ type: 'snapshot', snapshot })
+    expect(first.remote.status.value).toBe('paired')
+    unmount()
+    const { remote } = open('director')
+    expect(remote.status.value).toBe('away')
+    Socket.all[1]!.onopen?.()
+    expect(Socket.all[1]!.sent).toEqual([{ type: 'resume', key: KEY, as: 'director' }])
+    // The other one ended it, or the server has forgotten the pair.
+    Socket.all[1]!.receive({ type: 'error', code: 'EXPIRED' })
+    expect(remote.status.value).toBe('error')
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(Socket.all).toHaveLength(2)
+  })
+
+  it('tells the other one when a person ends it', () => {
+    const { remote } = open('director')
+    remote.join('123456')
+    const ws = Socket.all[0]!
+    ws.onopen?.()
+    ws.receive({ type: 'paired', key: KEY })
+    ws.receive({ type: 'snapshot', snapshot })
+    remote.disconnect()
+    expect(ws.sent.at(-1)).toEqual({ type: 'end' })
+    expect(remote.status.value).toBe('idle')
+    expect(sessionStorage).toHaveLength(0)
+  })
+
+  it('shows a new code when nobody used the old one', async () => {
     const { remote } = open('stage')
     remote.host()
     const ws = Socket.all[0]!
     ws.onopen?.()
-    ws.receive({ type: 'code', code: '12345678' })
-    await vi.advanceTimersByTimeAsync(121000)
-    expect(remote.status.value).toBe('error')
-    expect(remote.code.value).toBe('')
+    ws.receive({ type: 'code', code: '123456' })
+    await vi.advanceTimersByTimeAsync(116_000)
     expect(ws.readyState).toBe(3)
-    expect(Socket.all).toHaveLength(1)
-    remote.host()
-    ws.receive({ type: 'paired' })
+    const next = Socket.all[1]!
+    next.onopen?.()
+    expect(next.sent).toEqual([{ type: 'host' }])
+    ws.receive({ type: 'paired', key: KEY })
     expect(remote.status.value).toBe('connecting')
-    window.dispatchEvent(new Event('pagehide'))
-    expect(Socket.all[1]!.readyState).toBe(3)
+    next.receive({ type: 'code', code: '654321' })
+    expect(remote.code.value).toBe('654321')
+  })
+
+  it('has nothing in what a screen tells that the server would refuse', () => {
+    const { remote } = open('stage')
+    remote.host()
+    const ws = Socket.all[0]!
+    ws.onopen?.()
+    ws.receive({ type: 'code', code: '123456' })
+    ws.receive({ type: 'paired', key: KEY })
+    const told = ws.sent.at(-1) as { type: string; snapshot: unknown }
+    expect(told.type).toBe('snapshot')
+    expect(isStageSetting(told.snapshot)).toBe(true)
+    expect(isStageSetting({ cue: { image: 'data:image/png;base64,abc' } })).toBe(false)
+    expect(isStageSetting({ frames: [1] })).toBe(false)
   })
 
   it('handles invalid codes and a missing snapshot without leaking a command', async () => {
     const { link, remote } = open('director')
     remote.join('bad')
-    expect(remote.error.value).toContain('8')
+    expect(remote.error.value).toContain('6')
     expect(Socket.all).toHaveLength(0)
-    remote.join('11111111')
+    remote.join('111111')
     Socket.all[0]!.receive({ type: 'error', code: 'INVALID_CODE' })
-    expect(remote.error.value).toContain('配對碼')
-    remote.join('22222222')
+    expect(remote.error.value).toContain('號碼')
+    remote.join('222222')
     const socket = Socket.all[1]!
     socket.onopen?.()
-    socket.receive({ type: 'paired' })
+    socket.receive({ type: 'paired', key: KEY })
     socket.receive({ type: 'snapshot', snapshot: {} })
     socket.receive({ type: 'hello' })
     link.control({ action: 'toggle' })
     await vi.advanceTimersByTimeAsync(10100)
-    expect(remote.status.value).toBe('error')
+    expect(remote.status.value).toBe('away')
     expect(socket.sent).toHaveLength(1)
   })
 })

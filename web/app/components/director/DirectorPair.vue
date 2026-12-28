@@ -1,79 +1,126 @@
 <script setup lang="ts">
 import { MonitorSmartphone, Smartphone } from 'lucide-vue-next'
+import { renderSVG } from 'uqr'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 
+/**
+ * Joins a phone and the big screen. The screen shows a picture for the camera of the phone, and a
+ * number for whoever has the desk open already.
+ */
 const props = defineProps<{ remote: DirectorDesk['link']['remote']; host?: boolean }>()
 const { status, code, error } = props.remote
+const route = useRoute()
 const open = ref(false)
 const input = ref('')
 const paired = computed(() => status.value === 'paired')
+const away = computed(() => status.value === 'away')
+const joined = computed(() => paired.value || away.value)
 const busy = computed(() => status.value === 'connecting' || status.value === 'waiting')
-const label = computed(() =>
-  paired.value ? (props.host ? '手機已連線' : '已連線') : props.host ? '手機遙控' : '連接螢幕',
+const label = computed(() => {
+  if (away.value) return props.host ? '等手機回來' : '重新連線中'
+  if (paired.value) return props.host ? '手機已連線' : '已連線'
+  return props.host ? '手機遙控' : busy.value ? '連線中' : '連接螢幕'
+})
+const address = computed(() =>
+  code.value
+    ? `${window.location.origin}/director/${String(route.params.matchId)}?pair=${code.value}`
+    : '',
+)
+/** Dark on white with its margin, so every camera reads it, also from some metres away. */
+const picture = computed(() =>
+  address.value ? renderSVG(address.value, { ecc: 'M', border: 2 }) : '',
 )
 function disconnect() {
   props.remote.disconnect()
   open.value = false
   input.value = ''
 }
+function type(event: Event) {
+  const field = event.target as HTMLInputElement
+  input.value = field.value = field.value.replace(/\D/g, '').slice(0, 6)
+  if (input.value.length === 6) props.remote.join(input.value)
+}
 watch(open, value => {
   if (!value && busy.value) props.remote.disconnect()
   if (!value) input.value = ''
-  if (value && props.host && !paired.value) props.remote.host()
+  if (value && props.host && !joined.value) props.remote.host()
 })
 watch(paired, value => {
-  if (value) {
-    open.value = false
-    input.value = ''
-  }
+  if (!value) return
+  open.value = false
+  input.value = ''
 })
+/** A wrong number is typed anew, not corrected digit by digit. */
+watch(error, value => value && (input.value = ''))
 </script>
+
 <template>
   <UiPopover
     v-model:open="open"
     align="end"
     :side="host ? 'top' : 'bottom'"
-    aria-label="大螢幕配對"
+    aria-label="手機和大螢幕"
   >
     <template #trigger>
-      <button class="pair" :class="{ host, paired }" type="button" data-own-enter>
+      <button class="pair" :class="{ host, paired, away }" type="button" data-own-enter>
         <Smartphone v-if="host" :size="19" /><MonitorSmartphone v-else :size="18" />{{ label }}
       </button>
     </template>
-    <section class="pair-body" data-own-enter @keydown.stop>
-      <strong>{{ paired ? '遙控已連線' : host ? '用手機遙控這場比賽' : '連接大螢幕' }}</strong>
-      <template v-if="paired">
-        <p>斷開遙控後，大螢幕會繼續播放。</p>
-        <UiButton variant="secondary" @click="disconnect">斷開遙控</UiButton>
+    <section class="pair-body" :class="{ host }" data-own-enter @keydown.stop>
+      <template v-if="joined">
+        <strong>{{
+          paired
+            ? host
+              ? '手機正在遙控'
+              : '正在遙控大螢幕'
+            : host
+              ? '手機暫時離線'
+              : '正在重新連線'
+        }}</strong>
+        <p>{{ paired ? '結束遙控，大螢幕會繼續播。' : '連上後會自動接回，不用再掃一次。' }}</p>
+        <UiButton variant="secondary" @click="disconnect">結束遙控</UiButton>
       </template>
       <template v-else-if="host">
-        <p>用同一帳號在手機開啟本場導播台，點「連接螢幕」輸入配對碼。</p>
-        <output v-if="code" aria-label="配對碼">{{ code.slice(0, 4) }} {{ code.slice(4) }}</output>
-        <p v-if="code">兩分鐘內有效，限用一次。</p>
-        <p v-else-if="busy">正在取得配對碼…</p>
-        <UiButton v-if="error" @click="remote.host()">重新取得配對碼</UiButton>
-        <UiButton variant="ghost" @click="disconnect">取消</UiButton>
+        <strong>用手機相機掃</strong>
+        <!-- eslint-disable-next-line vue/no-v-html -- drawn from the own address and digits only -->
+        <div
+          v-if="picture"
+          class="pair-code"
+          role="img"
+          aria-label="手機遙控的 QR code"
+          v-html="picture"
+        />
+        <div v-else class="pair-code" aria-hidden="true" />
+        <p>或在手機的導播台按「連接螢幕」，輸入</p>
+        <output aria-label="號碼">{{
+          code ? `${code.slice(0, 3)} ${code.slice(3)}` : '··· ···'
+        }}</output>
+        <UiButton v-if="error" @click="remote.host()">再試一次</UiButton>
       </template>
-      <form v-else @submit.prevent="remote.join(input)">
-        <p>用同一帳號在電腦開啟本場大螢幕，點右下角「手機遙控」。</p>
+      <template v-else>
+        <strong>大螢幕上的號碼</strong>
         <input
-          v-model="input"
+          :value="input"
           type="text"
           inputmode="numeric"
           autocomplete="one-time-code"
-          aria-label="配對碼"
-          placeholder="8 位數配對碼"
-          maxlength="9"
+          aria-label="大螢幕上的 6 位數號碼"
+          placeholder="000000"
+          maxlength="7"
           :disabled="busy"
+          @input="type"
         />
-        <UiButton type="submit" :disabled="busy || !/^\d{8}$/.test(input.replace(/[\s-]/g, ''))">{{
-          busy ? '連線中…' : '連線'
-        }}</UiButton>
-      </form>
+        <p>
+          {{
+            busy ? '連線中' : '在大螢幕右下角按「手機遙控」就會看到。用手機相機掃 QR code 更快。'
+          }}
+        </p>
+      </template>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
     </section>
   </UiPopover>
 </template>
+
 <style scoped>
 .pair {
   display: inline-flex;
@@ -93,6 +140,9 @@ watch(paired, value => {
 .pair.paired {
   color: var(--next);
 }
+.pair.away {
+  color: var(--warn);
+}
 .pair.host {
   min-height: 48px;
   font-size: 16px;
@@ -102,47 +152,64 @@ watch(paired, value => {
   border-radius: 6px;
   padding: 0 15px;
 }
-.pair-body,
-.pair-body form {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
 .pair-body {
   box-sizing: border-box;
   width: min(304px, 78vw);
-  max-height: 68dvh;
+  max-height: 80dvh;
+  display: grid;
+  gap: 12px;
   overflow-y: auto;
   padding: 10px;
   font-size: 16px;
 }
+.pair-body.host {
+  justify-items: center;
+  text-align: center;
+}
+.pair-body strong {
+  font-size: 18px;
+}
 .pair-body p {
-  font-size: 14px;
-  line-height: 1.6;
   margin: 0;
   color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.pair-code {
+  width: 220px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #fff;
+}
+.pair-code :deep(svg) {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 .pair-body output,
 .pair-body input {
-  border-radius: 10px;
-  padding: 12px;
-  background: var(--surface);
   color: var(--text);
-  text-align: center;
+  font-family: var(--figures);
   font-variant-numeric: tabular-nums;
-}
-.pair-body input {
-  border: 1px solid var(--line);
-  font-size: 18px;
-  min-width: 0;
-  width: 100%;
-  box-sizing: border-box;
-  letter-spacing: 2px;
+  text-align: center;
 }
 .pair-body output {
-  font-size: 32px;
+  font-size: 40px;
   font-weight: 600;
   letter-spacing: 3px;
+  line-height: 1.1;
+}
+.pair-body input {
+  width: 100%;
+  min-width: 0;
+  min-height: 60px;
+  box-sizing: border-box;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 32px;
+  letter-spacing: 8px;
 }
 .pair-body .error {
   color: var(--warn);
