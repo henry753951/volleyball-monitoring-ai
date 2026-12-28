@@ -16,7 +16,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function finish(scoreboard: boolean) {
+function finish() {
   return mount(StagePointResult, {
     props: {
       score: {
@@ -27,30 +27,19 @@ function finish(scoreboard: boolean) {
       hero: null,
       winner: 'away',
       left: 'home',
-      scoreboard,
     },
-    global: {
-      stubs: { StagePlace: { template: '<div><slot /></div>' }, PointStrip: true },
-    },
+    global: { stubs: { StagePointMoment: true } },
   })
 }
 
-it('frames the winning end without another score or another hold', async () => {
-  const view = finish(true)
+it('tells the point in the middle, from the end of the court of the winner, and then leaves', async () => {
+  const view = finish()
   expect(view.get('.finish.away .rush.reverse').attributes('aria-hidden')).toBe('true')
-  expect(view.find('point-strip-stub').exists()).toBe(false)
-  expect(busy()).toBe(false)
+  const moment = view.getComponent({ name: 'StagePointMoment' })
+  expect(moment.props()).toMatchObject({ winner: 'away', fromLeft: false })
+  expect(busy()).toBe(true)
   await view.setProps({ left: 'away' })
   expect(view.get('.rush').classes()).not.toContain('reverse')
-  await vi.advanceTimersByTimeAsync(POINT_RESULT_MS)
-  expect(view.find('.finish').exists()).toBe(false)
-  view.unmount()
-})
-
-it('keeps a single result strip on the same clock when the corner score is disabled', async () => {
-  const view = finish(false)
-  expect(view.findAll('point-strip-stub')).toHaveLength(1)
-  expect(busy()).toBe(true)
   await vi.advanceTimersByTimeAsync(POINT_RESULT_MS)
   expect(busy()).toBe(false)
   expect(view.find('.finish').exists()).toBe(false)

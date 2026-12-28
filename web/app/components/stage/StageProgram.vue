@@ -934,8 +934,7 @@ defineExpose({
         :score="score"
         :winner="pointWinner"
         :left="sides.left.side"
-        :scoreboard="showsScore"
-        :hero="showsScore ? null : pointHero(analytics, shownRally)"
+        :hero="pointHero(analytics, shownRally)"
       />
       <Transition name="who"
         ><StageWho

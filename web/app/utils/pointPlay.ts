@@ -154,4 +154,4 @@ export function pointHero(
   }
 }
 
-export const POINT_RESULT_MS = 1700
+export const POINT_RESULT_MS = 2200

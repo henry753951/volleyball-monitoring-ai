@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRafFn } from '@vueuse/core'
 import { useStagePlaying } from '~/composables/useStagePlaying'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type {
@@ -54,6 +55,11 @@ const clip = useStageVideo(
   { part: () => ({ from: 0, to: null }), stored: props.stored, wait: () => props.wait },
 )
 const finished = ref(false)
+/** The ball is dead and the point is told, while the film still runs out in slow motion. */
+const landing = ref(false)
+const TAIL_S = 0.5
+const TAIL_RATE = 0.34
+const REPLAY_TAIL_S = 0.7
 /** Stopped by the director. */
 const paused = ref(false)
 const gate = useStageGate()
@@ -101,6 +107,24 @@ function failed() {
   if (clip.state.value === 'loading') clip.onError()
   else finish()
 }
+/** The announcement begins in moving pictures: a picture that stops looks like a fault. */
+useRafFn(() => {
+  const element = video.value
+  if (!element || landing.value || finished.value || !canRun.value || paused.value) return
+  if (props.still || !element.duration || element.paused) return
+  const left = element.duration - element.currentTime
+  if (highlight.value) {
+    if (!frozen.value && consumed && element.currentTime >= replayEnd - REPLAY_TAIL_S) land()
+  } else if (left <= TAIL_S && !available()) {
+    setRate(element, (props.rate ?? 1) * TAIL_RATE)
+    land()
+  }
+})
+let replayEnd = Number.POSITIVE_INFINITY
+function land() {
+  landing.value = true
+  emit('decided')
+}
 function available() {
   return allowHighlight.value && !consumed && video.value
     ? replayWindow(candidate.value, video.value.duration)
@@ -112,6 +136,7 @@ function endOfFilm() {
   const element = video.value
   if (!hit || !element) return finish()
   consumed = true
+  replayEnd = candidate.value?.script.end ?? Number.POSITIVE_INFINITY
   paused.value = false
   held.value?.hold(element)
   startReplay(element, hit, {
@@ -131,7 +156,7 @@ async function finish(skip = false) {
     video.value?.pause()
     cancelReplay()
   }
-  if (!skip) emit('decided')
+  if (!skip && !landing.value) emit('decided')
   const mine = round
   if (!skip && !(await gate.settled(() => mine === round))) return
   if (props.again) return restart()
@@ -142,6 +167,9 @@ async function finish(skip = false) {
 let stands = false
 function calm() {
   round += 1
+  if (landing.value) setRate(video.value, props.rate)
+  landing.value = false
+  replayEnd = Number.POSITIVE_INFINITY
   cancelReplay()
 }
 const held = useTemplateRef<{ hold: (video: HTMLVideoElement | null) => void }>('held')
@@ -205,7 +233,7 @@ useStalledVideo(() => video.value, {
 </script>
 
 <template>
-  <div class="rally">
+  <div class="rally" :class="{ drifts: landing || finished }">
     <video
       v-if="clip.src.value"
       ref="video"
@@ -228,7 +256,7 @@ useStalledVideo(() => video.value, {
       :level="level"
       :wanted="clip.state.value !== 'failed' && (!wait || !!clip.src.value)"
       :waiting="!playing"
-      :over="finished"
+      :over="finished || landing"
       :wide="finished && consumed"
       :allow-highlight="allowHighlight"
       :highlight="highlight"
@@ -248,5 +276,15 @@ useStalledVideo(() => video.value, {
 }
 .rally video {
   object-fit: cover;
+}
+/* After the last frame the picture keeps moving towards the middle. */
+.rally.drifts {
+  transform: scale(1.07);
+  transition: transform 4.5s cubic-bezier(0.2, 0.4, 0.4, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rally.drifts {
+    transform: none;
+  }
 }
 </style>

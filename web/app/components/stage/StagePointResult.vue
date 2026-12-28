@@ -10,7 +10,6 @@ const props = defineProps<{
   winner: Side
   left: Side
   hero: PointHero | null
-  scoreboard: boolean
 }>()
 const shown = ref(true)
 // The model can move between corners. Mask the rush in stage coordinates,
@@ -25,8 +24,7 @@ const safeArea = computed(() => {
   }
   return gaps.join(',') || undefined
 })
-// When the corner score is visible, its clock already owns the hold.
-useStageGate().busy(() => shown.value && !props.scoreboard)
+useStageGate().busy(() => shown.value)
 const timer = setTimeout(() => (shown.value = false), POINT_RESULT_MS)
 onBeforeUnmount(() => clearTimeout(timer))
 </script>
@@ -36,9 +34,7 @@ onBeforeUnmount(() => clearTimeout(timer))
     <div class="finish__wash" :style="{ maskImage: safeArea }">
       <div aria-hidden="true" class="rush" :class="{ reverse: left !== winner }" />
     </div>
-    <StagePlace v-if="!scoreboard" :places="['bottom']" :order="0" :smallest="0.72">
-      <PointStrip :score="score" :winner="winner" :left="left" :hero="hero" />
-    </StagePlace>
+    <StagePointMoment :score="score" :winner="winner" :from-left="left === winner" :hero="hero" />
   </div>
 </template>
 
