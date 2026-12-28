@@ -1229,7 +1229,7 @@ ba726d175f69cc4a95968b49daca3d534f4abe1205afbe012556669bb029768d  ./worker/src/r
 4e4a3dd6f2f6ef956c9432a28aa31362c7d69c7a0a24ce329b3b30156de9ebf7  ./worker/src/roles/media-indexer.ts
 156a0252f44c02372cb6df55d33e1b1c62319eb70c4a36f2762b76777b64b1d9  ./worker/src/roles/outbox-publisher.ts
 c3a3cfe8c76f3bb5412e96e67e1f55c024376826c68f0433d03035cdd0c4374b  ./worker/src/roles/playback-packager.ts
-5a1948f7b49e39ba881b731e6502ad03e613a0c937653c59555cc6f1b5b0ec10  ./worker/src/roles/provider-analysis-materializer.ts
+e24e985f9d28d222f7e1a569d8d369133ceae198f33df28d2347fb842dfbfff8  ./worker/src/roles/provider-analysis-materializer.ts
 12575f8c131278a560b72ef9aa5d2c2f607c370d1a01175f5304a98a47969fe6  ./worker/src/roles/rally-scan-worker.ts
 38d01f23c27e0bf74f05b8803d084835da7a6e82b6be2d58a6ffc19c3f1c01e6  ./worker/src/roles/reid-association-worker.ts
 c2a5f56120d9bfa105f8ae14b5367542088725400fc3aea6c007ea76dff9be12  ./worker/src/roles/reid-feature-worker.ts
