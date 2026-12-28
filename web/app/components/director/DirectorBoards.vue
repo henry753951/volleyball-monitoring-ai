@@ -43,38 +43,44 @@ const cueOf = (item: DirectorBoard): StageCue => {
 </script>
 
 <template>
-  <nav class="boards" :class="{ compact }" aria-label="其他畫面">
-    <button
-      v-for="(item, index) in boards"
-      :key="item.label"
-      type="button"
-      :class="[stateOf(item), { distribution: item.scene.kind === 'distribution' }]"
-      :disabled="item.empty"
-      :title="item.detail"
-      :aria-keyshortcuts="BOARD_SHORTCUTS[index]"
-      @click="pick(stateOf(item).next ? next : item.scene)"
-    >
-      <span v-if="tall && !item.empty" class="boards__look" aria-hidden="true">
-        <!-- The match has no picture of its own here; any of its rallies tells what it is. -->
-        <StageFootage
-          v-if="item.scene.kind === 'live'"
-          :match="match"
-          :analytics="analytics"
-          still
-        />
-        <StageProgram v-else :match="match" :analytics="analytics" :cue="cueOf(item)" still />
-      </span>
-      <span v-else-if="tall" class="boards__look none">{{ item.detail }}</span>
-      <em>{{ boardWord(item) }}</em>
-      <strong
-        ><small>{{ BOARD_SHORTCUTS[index] }}</small
-        >{{ item.label }}</strong
+  <div class="boards-place">
+    <nav class="boards" :class="{ compact }" aria-label="其他畫面">
+      <button
+        v-for="(item, index) in boards"
+        :key="item.label"
+        type="button"
+        :class="[stateOf(item), { distribution: item.scene.kind === 'distribution' }]"
+        :disabled="item.empty"
+        :title="item.detail"
+        :aria-keyshortcuts="BOARD_SHORTCUTS[index]"
+        @click="pick(stateOf(item).next ? next : item.scene)"
       >
-    </button>
-  </nav>
+        <span v-if="tall && !item.empty" class="boards__look" aria-hidden="true">
+          <!-- The match has no picture of its own here; any of its rallies tells what it is. -->
+          <StageFootage
+            v-if="item.scene.kind === 'live'"
+            :match="match"
+            :analytics="analytics"
+            still
+          />
+          <StageProgram v-else :match="match" :analytics="analytics" :cue="cueOf(item)" still />
+        </span>
+        <span v-else-if="tall" class="boards__look none">{{ item.detail }}</span>
+        <em>{{ boardWord(item) }}</em>
+        <strong
+          ><small>{{ BOARD_SHORTCUTS[index] }}</small
+          >{{ item.label }}</strong
+        >
+      </button>
+    </nav>
+  </div>
 </template>
 
 <style scoped>
+.boards-place {
+  min-width: 0;
+  container-type: inline-size;
+}
 .boards {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
@@ -145,6 +151,11 @@ const cueOf = (item: DirectorBoard): StageCue => {
   opacity: 0;
   pointer-events: none;
 }
+/* The word may be wider than its picture, but not than the row. */
+.boards button:last-child em {
+  right: 0;
+  left: auto;
+}
 .boards button:hover:not(:disabled) {
   --mark: var(--text);
 }
@@ -178,6 +189,9 @@ const cueOf = (item: DirectorBoard): StageCue => {
 }
 /* On a low window the names stand alone, so the word stands above them. */
 @media (max-height: 759px) {
+  .boards:not(.compact) {
+    padding-top: 20px;
+  }
   .boards em {
     top: -20px;
   }
@@ -246,13 +260,21 @@ const cueOf = (item: DirectorBoard): StageCue => {
     display: none;
   }
 }
-@media (max-width: 1279px) {
+/* A narrow place, also while the details of the look are open: two rows of names. */
+@container (max-width: 927px) {
+  .boards:not(.compact) {
+    padding-top: 0;
+  }
+  .boards:not(.compact) small {
+    display: none;
+  }
   .boards:not(.compact) {
     grid-auto-flow: row;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 4px;
   }
   .boards:not(.compact) strong {
+    justify-content: center;
     border: 1px solid var(--mark);
     background: var(--surface);
     border-radius: var(--r2);
@@ -263,6 +285,9 @@ const cueOf = (item: DirectorBoard): StageCue => {
   }
   .boards:not(.compact) :is(.next, .air) strong {
     color: var(--mark);
+  }
+  .boards:not(.compact) .boards__look {
+    display: none;
   }
 }
 </style>

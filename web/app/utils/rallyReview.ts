@@ -6,6 +6,8 @@ export interface Doubt {
   text: string
   /** What holds now: to say yes gives this point by hand, so nothing works it out again. */
   yes: RallyPoint | null
+  /** The whole question and its two answers, where the reason is worth telling. */
+  ask?: PointCheck['ask']
 }
 
 export function doubtOf(rally: CoachRally, isNewest = false, check?: PointCheck): Doubt | null {
@@ -16,7 +18,7 @@ export function doubtOf(rally: CoachRally, isNewest = false, check?: PointCheck)
   if (analysis?.status !== 'completed' || rally.point_by_hand) return null
   if (rally.not_played) return { text: '練習或空檔', yes: 'pause' }
   if (!analysis.contact_count) return { text: '沒抓到擊球', yes: side ?? 'pause' }
-  if (check?.state === 'conflict') return { text: check.text, yes: side }
+  if (check?.state === 'conflict') return { text: check.text, yes: side, ask: check.ask }
   if (rally.scoring_basis === 'team_activity') return { text: '靠慶祝判斷', yes: side }
   // The newest rally waits for the next serve; that is not a fault.
   if (!side && !isNewest) return { text: check?.text ?? '不知道誰得分', yes: 'none' }
@@ -74,6 +76,10 @@ export function doubtAnswers(rally: CoachRally, doubt: Doubt, nameOf: (teamId: s
     right: `${nameOf(rally.submission.right_team_id)} 得分`,
     none: '沒人得分',
     pause: '不是比賽',
+  }
+  if (doubt.ask && (doubt.yes === 'left' || doubt.yes === 'right')) {
+    words[doubt.yes] = doubt.ask.yes
+    words[doubt.yes === 'left' ? 'right' : 'left'] = doubt.ask.no
   }
   return (['left', 'right', 'none', 'pause'] as const)
     .map(point => ({ point, label: words[point], yes: point === doubt.yes }))

@@ -2,7 +2,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, nextTick } from 'vue'
-import { stageChannelName } from '~/lib/stageLink'
+import { DEFAULT_LAYERS, stageChannelName } from '~/lib/stageLink'
 import { useAiLayers } from './useAiLayers'
 import { useStageLink } from './useStageLink'
 
@@ -126,7 +126,7 @@ describe('useStageLink', () => {
     const stage = open('stage')
     await nextTick()
     director.link.send({ ...director.link.cue.value, scene: rally, sceneId: 'a' })
-    useAiLayers().boxes.value = true
+    useAiLayers().apply({ ...DEFAULT_LAYERS, boxes: true })
     await nextTick()
     await nextTick()
     expect(stage.link.layers.value).toMatchObject({ on: true, boxes: true })

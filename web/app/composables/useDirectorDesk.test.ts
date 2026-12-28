@@ -70,6 +70,48 @@ describe('useDirectorDesk', () => {
   })
 })
 
+describe('the look of the rallies', () => {
+  const onAir = () => ({
+    layers: JSON.parse(localStorage.getItem('vollyai-stage-layers') ?? '{}'),
+    motion: JSON.parse(localStorage.getItem('volley-motion-v1-stage') ?? '{}'),
+  })
+  const sent = () => Channel.sent.filter(message => message.type !== 'ask')
+
+  it('changes the preview and leaves the big screen alone until it is applied', async () => {
+    const desk = openDesk()
+    await nextTick()
+    const before = onAir()
+    Channel.sent = []
+    desk.look.pick('技術')
+    await nextTick()
+    expect(desk.look.look.value.motion).toMatchObject({ skeleton: true, everyone: true })
+    expect(desk.look.pending.value).toBe(true)
+    expect(onAir()).toEqual(before)
+    expect(desk.link.layers.value.speed).toBe(true)
+    expect(sent()).toEqual([])
+
+    desk.look.apply()
+    await nextTick()
+    await nextTick()
+    expect(desk.look.pending.value).toBe(false)
+    expect(onAir().motion).toMatchObject({ skeleton: true, everyone: true, rate: 0.25 })
+    expect(sent()).toMatchObject([{ type: 'layers', layers: { speed: false, lines: true } }])
+  })
+  it('goes on air with the preview, not with another scene', async () => {
+    const desk = openDesk()
+    desk.choose(rally)
+    desk.look.pick('教練')
+    desk.take({ kind: 'live' })
+    await nextTick()
+    expect(desk.look.pending.value).toBe(true)
+    expect(onAir().motion.skeleton).toBe(false)
+    desk.take()
+    await nextTick()
+    expect(desk.look.pending.value).toBe(false)
+    expect(onAir().motion.skeleton).toBe(true)
+  })
+})
+
 describe('what follows a replay', () => {
   it('is remembered for the next match', () => {
     const desk = openDesk()
@@ -87,6 +129,9 @@ describe('useDirectorKeys', () => {
       live: vi.fn(),
       board: vi.fn(),
       layer: vi.fn(),
+      scenario: vi.fn(),
+      applyLook: vi.fn(),
+      undoLook: vi.fn(),
       set: vi.fn(),
       rally: vi.fn(() => true),
       latest: vi.fn(),
@@ -124,6 +169,14 @@ describe('useDirectorKeys', () => {
     press('0')
     expect(keys.board.mock.calls).toEqual([[0], [8], [9]])
     expect(keys.take).not.toHaveBeenCalled()
+  })
+  it('chooses, applies and takes back a scenario', () => {
+    const { keys, press } = openKeys('<p></p>')
+    for (const key of ['q', 'w', 'e', 't', 's', 'z']) press(key)
+    expect(keys.scenario.mock.calls).toEqual([[0], [1], [2], [3]])
+    expect(keys.applyLook).toHaveBeenCalledOnce()
+    expect(keys.undoLook).toHaveBeenCalledOnce()
+    expect(keys.layer).not.toHaveBeenCalled()
   })
   it('takes with Enter while a tab has the focus, and does not press the tab too', () => {
     const { keys, press } = openKeys('<button role="tab">回合</button>')

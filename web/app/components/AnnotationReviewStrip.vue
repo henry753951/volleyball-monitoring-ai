@@ -100,7 +100,9 @@ function act(what: () => unknown) {
   <div class="review" aria-label="檢查這一球">
     <template v-if="rally">
       <div class="review__group" :class="{ doubt }" role="group" aria-label="誰得分">
-        <p v-if="doubt" class="review__doubt" role="status">{{ doubt.text }}</p>
+        <p v-if="doubt" class="review__doubt" role="status">
+          {{ doubt.ask?.question ?? doubt.text }}
+        </p>
         <div class="choices">
           <button
             v-for="item in answers"

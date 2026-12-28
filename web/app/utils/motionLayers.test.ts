@@ -1,11 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import {
   contactDetail,
-  applyMotionPreset,
-  selectedMotionPreset,
   motionDefaults,
   motionEnabled,
-  motionPresets,
   motionPerson,
   motionFocus,
   motionPanels,
@@ -18,6 +15,14 @@ import {
   type MotionFrame,
   type MotionPerson,
 } from './motionLayers'
+
+const everything = {
+  ...motionDefaults,
+  skeleton: true,
+  projection: true,
+  info: true,
+  everyone: true,
+}
 
 function person(id: number | null, sourceId: number, x = 0): MotionPerson {
   return {
@@ -43,7 +48,7 @@ function frame(...people: MotionPerson[]): MotionFrame {
 describe('optional motion layers', () => {
   it('leaves the original video visible outside the highlight by default', () => {
     expect(motionEnabled(motionDefaults)).toBe(false)
-    expect(motionEnabled(motionPresets.關閉)).toBe(false)
+    expect(motionEnabled(motionDefaults)).toBe(false)
     expect(motionEnabled({ ...motionDefaults, masks: true })).toBe(true)
   })
   it('can request each independent layer without enabling any others', () => {
@@ -104,7 +109,7 @@ describe('optional motion layers', () => {
         fr,
         p,
         {
-          ...motionPresets.技術,
+          ...everything,
           joints3d: true,
           trackIds: true,
           ballXYZ: true,
@@ -118,7 +123,7 @@ describe('optional motion layers', () => {
       { kind: 'ball', rows: [['球高', '2.7 m']] },
       { kind: 'player', rows: [['離地', '52 cm']] },
     ])
-    expect(motionPanels(frame(), null, motionPresets.技術, true)).toEqual([])
+    expect(motionPanels(frame(), null, everything, true)).toEqual([])
     expect(motionPanels(fr, p, { ...motionDefaults, action: true }, false, '8')).toEqual([
       { kind: 'player', rows: [['#8', '扣球']] },
     ])
@@ -198,7 +203,7 @@ it('keeps live height without a false winner or dead ball in every playback view
   const raw = motionPanels(
     { ...frame(), group: 'left winpoint', phase: 'dead', ball: [4, 6, 4] },
     null,
-    motionPresets.技術,
+    everything,
     true,
   )
   for (const scope of ['annotation', 'coach', 'stage'] as const) {
@@ -218,45 +223,4 @@ it('keeps one detail at the hit and never borrows another player’s jump', () =
   expect(contactDetail(frames, 0, 4, opts, '殺球', true)).toBeUndefined()
   expect(contactDetail(frames, 0, 9, opts, '舉球', false)).toBe('舉球 · 離地 34 cm')
   expect(contactDetail([], 0, 9, opts, '舉球', false)).toBe('舉球')
-})
-
-it('only replaces overlays, preserving playback, angle and zoom in every camera mode', () => {
-  for (const view of ['video', 'follow', 'figure', 'window', 'split'] as const) {
-    const playback = {
-      view,
-      autoHighlight: false,
-      autoOrbit: false,
-      orbitHighlight: false,
-      closeView: true,
-      reprise: 'slow' as const,
-      smooth: false,
-      angle: 134,
-      zoom: true,
-      rate: 0.25,
-    }
-    const original = {
-      ...motionDefaults,
-      ...playback,
-      maskNet: true,
-      groundXY: true,
-      maskBall: true,
-      parts: true,
-      masks: true,
-      info: true,
-    }
-    for (const name of ['關閉', '對外', '教練', '技術'] as const) {
-      const result = applyMotionPreset(original, name)
-      expect(result).toMatchObject({
-        ...playback,
-        maskNet: false,
-        maskBall: false,
-        masks: false,
-        parts: false,
-        groundXY: false,
-      })
-      expect(selectedMotionPreset(result)).toBe(name)
-      expect(original.masks).toBe(true)
-      if (name === '關閉') expect(motionEnabled({ ...result, view: 'video' })).toBe(false)
-    }
-  }
 })

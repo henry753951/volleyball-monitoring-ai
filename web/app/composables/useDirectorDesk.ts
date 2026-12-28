@@ -7,7 +7,6 @@ import { rallyAfter } from '~/utils/stageAfter'
 import {
   DEFAULT_COLORS,
   DEFAULT_CUE,
-  type StageSwitch,
   parsePlayback,
   parseStageScene,
   sameScene,
@@ -17,7 +16,10 @@ import {
   type StageTransport,
   type TeamColors,
 } from '~/lib/stageLink'
+import { useAiLayers } from './useAiLayers'
+import { useLook } from './useLook'
 import { kitsBy, kitsOf, saveKits } from './useMatchKits'
+import { useMotionSettings } from './useMotionSettings'
 import { useStageLink } from './useStageLink'
 
 /** Stepping through rallies with the arrow keys loads only the one where it stops. */
@@ -28,6 +30,19 @@ const PLAYBACK_KEY = 'vollyai-desk-playback'
 /** The state of the director's desk: what is next, what is on air, and how one becomes the other. */
 export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['match'] | null) {
   const link = useStageLink(matchId, 'director')
+  const ai = useAiLayers()
+  const motion = useMotionSettings('stage')
+  /** How rallies look: tried out in the preview first, on air with the next take or `apply`. */
+  const look = useLook({
+    scope: 'stage',
+    draft: true,
+    read: () => ({ layers: ai.layers.value, motion: motion.value }),
+    write: value => {
+      ai.apply(value.layers)
+      motion.value = value.motion
+    },
+  })
+  watch(link.remote.status, status => status === 'paired' && look.discard())
   const storageKey = `vollyai-desk:${matchId}`
   const next = shallowRef<StageScene>({ kind: 'card' })
   const autoQueued = ref(false)
@@ -82,6 +97,8 @@ export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['
     prepare()
   }
   function take(scene: StageScene = next.value) {
+    // The preview goes on air as it is seen; a scene from elsewhere leaves it waiting.
+    if (sameScene(scene, next.value)) look.apply()
     // On air already: the same thing once more, from its start.
     if (air.value && sameScene(scene, air.value) && transport.value?.kind !== 'still') {
       control({ action: 'again' })
@@ -219,6 +236,7 @@ export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['
 
   return {
     link,
+    look,
     next,
     autoQueued,
     pickedAt,
@@ -250,7 +268,11 @@ export interface DirectorKeys {
   take: () => void
   live: () => void
   board: (index: number) => void
-  layer: (key: StageSwitch) => void
+  layer: (key: LayerKey) => void
+  scenario: (index: number) => void
+  /** Puts the tried out look on air, without another scene. */
+  applyLook: () => void
+  undoLook: () => void
   /** The set before or after. */
   set: (step: -1 | 1) => void
   /** The rally before or after; false when there are no rallies on screen. */
@@ -264,7 +286,9 @@ export interface DirectorKeys {
   close: () => boolean
 }
 
-const LAYER_KEYS = {
+/** The scenarios, and 我的. */
+export const SCENARIO_KEYS = 'qwet'
+export const LAYER_KEYS = {
   a: 'on',
   b: 'ball',
   p: 'boxes',
@@ -273,6 +297,7 @@ const LAYER_KEYS = {
   v: 'speed',
   f: 'lines',
 } as const
+export type LayerKey = (typeof LAYER_KEYS)[keyof typeof LAYER_KEYS]
 
 /** Keys work wherever the focus is, except where the key means something of its own. */
 export function useDirectorKeys(keys: DirectorKeys) {
@@ -331,6 +356,15 @@ export function useDirectorKeys(keys: DirectorKeys) {
     } else if (key in LAYER_KEYS) {
       done()
       keys.layer(LAYER_KEYS[key as keyof typeof LAYER_KEYS])
+    } else if (key.length === 1 && SCENARIO_KEYS.includes(key)) {
+      done()
+      keys.scenario(SCENARIO_KEYS.indexOf(key))
+    } else if (key === 's') {
+      done()
+      keys.applyLook()
+    } else if (key === 'z') {
+      done()
+      keys.undoLook()
     } else if (key === '[' || key === ']') {
       done()
       keys.set(key === '[' ? -1 : 1)

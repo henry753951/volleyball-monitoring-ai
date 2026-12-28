@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import ReplayLayerPicker from '~/components/ReplayLayerPicker.vue'
+import UiTabs from '~/components/ui/Tabs.vue'
 import { describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref, shallowRef } from 'vue'
 import { coachDefaults, type MotionFrame } from '~/utils/motionLayers'
@@ -230,17 +231,15 @@ describe('coach follow camera after a replay', () => {
   })
 })
 describe('opt-in technical details', () => {
-  it('only shows the measurements in the expanded data tab and closes them on tab change', async () => {
+  it('only shows the measurements when they are opened and closes them with the panel', async () => {
     const { scope, player, motion, focus } = setup()
     focus.value = 0
     const picker = mount(ReplayLayerPicker, {
       props: { ...player.pickerProps.value, motion: motion.value },
-      global: { stubs: { UiSwitch: true } },
+      global: { components: { UiTabs } },
     })
-    await picker.get('.picker-trigger').trigger('click')
-    expect(picker.find('.technical').exists()).toBe(false)
-    const tabs = picker.findAll('.tabs button')
-    await tabs.find(button => button.text() === '數據')!.trigger('click')
+    const trigger = picker.get('.picker-trigger')
+    await trigger.trigger('click')
     expect(picker.find('table').exists()).toBe(false)
     await picker.get('.technical button').trigger('click')
     expect(player.motionProps.value.inspect).toBe(true)
@@ -248,8 +247,7 @@ describe('opt-in technical details', () => {
     await picker.setProps(player.pickerProps.value)
     expect(picker.findAll('table')).toHaveLength(3)
     expect(picker.get('.measurements').text()).toContain('發球 84%')
-    await tabs.find(button => button.text() === '比賽')!.trigger('click')
-    expect(picker.find('table').exists()).toBe(false)
+    await trigger.trigger('click')
     expect(player.motionProps.value.inspect).toBe(false)
     expect(picker.emitted('apply')).toBeUndefined()
     expect(picker.emitted('update:motion')).toBeUndefined()

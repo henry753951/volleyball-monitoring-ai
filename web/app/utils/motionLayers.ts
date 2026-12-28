@@ -109,56 +109,6 @@ export function showsOriginalView(view: MotionOptions['view'], ready: boolean, r
   return !replaying && (!ready || view === 'video' || view === 'window')
 }
 
-export const motionPresets = {
-  關閉: motionDefaults,
-  對外: { ...motionDefaults, lift: true, phase: true },
-  教練: { ...motionDefaults, skeleton: true, projection: true },
-  技術: {
-    ...motionDefaults,
-    skeleton: true,
-    projection: true,
-    info: true,
-    everyone: true,
-  },
-} satisfies Record<string, MotionOptions>
-
-export type MotionPreset = keyof typeof motionPresets
-// Only graphics belong to a preset. Camera, zoom, smoothing and both passes
-// stay under their own controls even when the operator clears every marking.
-const presetFields = [
-  'skeleton',
-  'projection',
-  'info',
-  'everyone',
-  'masks',
-  'parts',
-  'maskNet',
-  'maskCourt',
-  'maskBall',
-  'motionBoxes',
-  'trackIds',
-  'action',
-  'confidence',
-  'body',
-  'lift',
-  'groundXY',
-  'group',
-  'phase',
-  'ballHeight',
-  'ballXYZ',
-  'joints3d',
-] as const
-export function applyMotionPreset(current: MotionOptions, name: MotionPreset): MotionOptions {
-  const next = { ...current }
-  for (const key of presetFields) next[key] = !!motionPresets[name][key]
-  return next
-}
-
-export function selectedMotionPreset(current: MotionOptions) {
-  return (Object.keys(motionPresets) as MotionPreset[]).find(name =>
-    presetFields.every(key => !!motionPresets[name][key] === !!current[key]),
-  )
-}
 export function motionSegments(o: MotionOptions, scope: MotionScope) {
   // Preserve existing whole-scene presets until the first per-mask edit.
   const whole = scope !== 'coach' && !o.individualMasks && o.masks

@@ -93,10 +93,6 @@ const emit = defineEmits<{
 .ui-popover__arrow {
   fill: var(--float);
 }
-.ui-popover:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
 @keyframes ui-popover-in {
   from {
     opacity: 0;
