@@ -109,7 +109,7 @@ defineProps<{
       </div>
       <b v-if="kmh"
         ><span class="digits" :style="{ minWidth: String(kmh).length + 'ch' }"
-          ><BitsCountUp :to="kmh" trigger="load" :duration="BOARD.in" /></span
+          ><BitsCountUp :to="kmh" :duration="BOARD.in" /></span
         ><small>km/h</small></b
       >
       <span v-if="who" class="credit" data-copy>{{ who }}</span>
