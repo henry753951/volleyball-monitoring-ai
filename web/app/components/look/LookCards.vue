@@ -189,15 +189,6 @@ i.on {
   gap: 0;
   padding-block: 3px;
 }
-@media (max-height: 740px) and (min-width: 901px) {
-  .look-cards:not(.dense) .look-cards__picture {
-    max-height: 0;
-    opacity: 0;
-  }
-  .look-cards:not(.dense) button {
-    gap: 0;
-  }
-}
 @media (pointer: coarse) {
   .dense button {
     height: 44px;

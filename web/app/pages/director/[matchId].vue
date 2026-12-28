@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import { OWN, scenarioNames, toggleLook } from '~/utils/scenarios'
+import { scenarioNamesOnly, SHELF_MIN, shelfLimit, shelfUsual } from '~/utils/deskLayout'
 import { liveCaptureId } from '~/utils/stagePresentation'
 import { distributionScene, connectionsScene, attackersScene } from '~/utils/stageDistribution'
 import { useEventListener, useLocalStorage, useMediaQuery, useWindowSize } from '@vueuse/core'
@@ -124,20 +125,23 @@ const monitor = ref<'air' | 'next'>('air')
 const settings = ref(false)
 const advanced = ref(false)
 /* The height of the pictures below; the monitors take the rest. It is kept on this computer. */
-const SHELF_MIN = 92
-const windowHeight = useWindowSize({ initialHeight: 900 }).height
-const shelfUsual = computed(() =>
-  Math.round(Math.max(130, Math.min(260, windowHeight.value * 0.23))),
-)
-const shelfMax = computed(() => Math.round(windowHeight.value * 0.42))
+const { width: windowWidth, height: windowHeight } = useWindowSize({
+  initialWidth: 1440,
+  initialHeight: 900,
+})
+const usualShelf = computed(() => shelfUsual(windowWidth.value, windowHeight.value))
+const shelfMax = computed(() => shelfLimit(windowWidth.value, windowHeight.value))
 const shelfOwn = useLocalStorage<number | null>('volley-desk-shelf', null, {
   initOnMounted: true,
   serializer: { read: value => Number(value) || null, write: value => String(value ?? '') },
 })
 const shelf = computed({
-  get: () => Math.max(SHELF_MIN, Math.min(shelfMax.value, shelfOwn.value ?? shelfUsual.value)),
-  set: value => (shelfOwn.value = value === shelfUsual.value ? null : value),
+  get: () => Math.max(SHELF_MIN, Math.min(shelfMax.value, shelfOwn.value ?? usualShelf.value)),
+  set: value => (shelfOwn.value = value === usualShelf.value ? null : value),
 })
+const namesOnly = computed(() =>
+  scenarioNamesOnly(windowWidth.value, windowHeight.value, shelf.value),
+)
 watch(compact, () => (settings.value = false))
 watch(settings, open => {
   advanced.value = false
@@ -342,6 +346,7 @@ useDirectorKeys({
             <template v-if="!compact" #look="{ folded }">
               <DirectorLook
                 v-model:advanced="advanced"
+                :names-only="namesOnly"
                 :desk="desk"
                 :live="live"
                 :folded="folded"
@@ -376,7 +381,7 @@ useDirectorKeys({
             class="director__handle"
             :min="SHELF_MIN"
             :max="shelfMax"
-            :usual="shelfUsual"
+            :usual="usualShelf"
           />
           <Transition name="shelf">
             <DirectorResults

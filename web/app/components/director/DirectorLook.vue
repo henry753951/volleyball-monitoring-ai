@@ -24,6 +24,8 @@ const props = defineProps<{
   compact?: boolean
   /** The picture that is next has settings of its own, and no rally to draw on. */
   folded?: boolean
+  /** There is no height for the small pictures of the scenarios. */
+  namesOnly?: boolean
 }>()
 const advanced = defineModel<boolean>('advanced', { required: true })
 const { look: state, link, transport, control, setAutoReplay, setCorner, setPlayback } = props.desk
@@ -88,7 +90,7 @@ const after = computed({
 
     <LookCards
       v-if="!folded"
-      :folded="advanced && !compact"
+      :folded="(advanced || namesOnly) && !compact"
       :state="state"
       :shortcuts="SCENARIO_KEYS"
     />
