@@ -379,13 +379,14 @@ function labelOf(next: StageScene, rally: CoachRally | null) {
   return next.kind === 'player' ? '球員介紹' : BOARD_NAMES[next.kind as keyof typeof BOARD_NAMES]
 }
 /** The match that is played back asks for the same doors between its rallies. */
-provide(STAGE_COVER, (rally: CoachRally, swap: () => void, label?: string): Promise<void> => {
+provide(STAGE_COVER, (rally, swap, label, begins): Promise<void> => {
   const { kind } = onAir.value
   if ((kind !== 'live' && kind !== 'reel') || !stinger.value) {
     swap()
     return Promise.resolve()
   }
   const face = faceOf({ kind: 'live' }, rally)
+  if (begins) face.title = titleOf(onAir.value)
   return stinger.value.cover(label ? { ...face, label } : face, swap, canPlay)
 })
 /** The doors open on a picture, not on a player that still loads. */

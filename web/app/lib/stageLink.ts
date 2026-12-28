@@ -70,9 +70,9 @@ export interface TeamColors {
 }
 export const DEFAULT_COLORS: TeamColors = { home: '#3d8bff', away: '#ff6242' }
 
-/** Between two rallies of a match that is played back: closes the doors, swaps, opens them. */
+/** Between two rallies: closes the doors, swaps, opens them. A reel that begins shows its title. */
 export const STAGE_COVER: InjectionKey<
-  (rally: CoachRally, swap: () => void, label?: string) => Promise<void>
+  (rally: CoachRally, swap: () => void, label?: string, begins?: boolean) => Promise<void>
 > = Symbol('stage-cover')
 
 /** Which corner the score has; graphics keep out of its way. */

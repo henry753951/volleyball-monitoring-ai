@@ -19,7 +19,7 @@ const root = useTemplateRef<HTMLDivElement>('root')
 const IN_MS = 420
 const READ_MS = 520
 const TITLE_MS = 1_500
-const OUT_MS = 460
+const OUT_MS = 860
 const LONGEST_WAIT_MS = 8_000
 const CHECK_MS = 80
 const face = shallowRef<StingerFace | null>(null)
@@ -233,14 +233,18 @@ defineExpose({ cover })
   animation: rise 0.4s 0.16s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .out .left {
-  animation: open-left 0.46s cubic-bezier(0.7, 0, 0.4, 1) both;
+  animation: open-left 0.72s 0.14s cubic-bezier(0.72, 0, 0.2, 1) both;
 }
 .out .right {
-  animation: open-right 0.46s cubic-bezier(0.7, 0, 0.4, 1) both;
+  animation: open-right 0.72s 0.14s cubic-bezier(0.72, 0, 0.2, 1) both;
 }
 .out p,
 .out .stinger__title {
-  animation: gone 0.16s both;
+  animation: gone 0.26s cubic-bezier(0.5, 0, 0.9, 0.5) both;
+}
+/* What is written on a door is gone before the picture shows between them. */
+.out .stinger__team {
+  animation: fade-away 0.26s linear both;
 }
 /* While the doors are shut one text gives way to the next. */
 .turn-leave-active {
@@ -273,6 +277,11 @@ defineExpose({ cover })
   from {
     opacity: 0;
     transform: translate(-50%, -50%) scale(0.6);
+  }
+}
+@keyframes fade-away {
+  to {
+    opacity: 0;
   }
 }
 @keyframes gone {

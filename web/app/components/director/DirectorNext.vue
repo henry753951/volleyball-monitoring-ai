@@ -792,7 +792,7 @@ const few = computed(() => {
   display: none;
 }
 .next__more :deep(.ui-tabs__trigger) {
-  min-height: 36px;
+  min-height: 28px;
   font-size: var(--text-sm);
 }
 .next__more :deep(.ui-tabs__trigger span) {

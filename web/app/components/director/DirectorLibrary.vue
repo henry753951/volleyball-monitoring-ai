@@ -212,24 +212,20 @@ const reels = computed(() =>
   padding: var(--s3) var(--s4);
 }
 .library__pick :deep(.ui-tabs__list) {
-  height: 40px;
+  height: 32px;
   box-sizing: border-box;
 }
 .library__pick :deep(.ui-select__trigger),
 .library__pick > :deep(button) {
   width: 100%;
-  height: 40px;
-  min-height: 40px;
+  height: 32px;
+  min-height: 32px;
   box-sizing: border-box;
   border-radius: var(--r2);
   font-size: var(--text-sm);
 }
 .library__pick.one {
   grid-template-columns: 1fr;
-}
-.library__pick :deep(.ui-tabs__trigger) {
-  min-height: 34px;
-  font-size: var(--text-sm);
 }
 .library__list {
   position: relative;

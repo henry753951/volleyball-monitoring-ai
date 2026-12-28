@@ -178,10 +178,8 @@ h3,
   padding-left: 7px;
 }
 .look-details :deep(.ui-tabs__trigger) {
-  min-width: 34px;
-  min-height: 28px;
+  min-height: 25px;
   padding: 0 9px;
-  font-size: var(--text-sm);
 }
 [inert] {
   opacity: 0.4;

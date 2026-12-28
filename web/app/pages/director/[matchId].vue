@@ -248,6 +248,14 @@ useDirectorKeys({
     return open
   },
 })
+/** The colours are read from the shirts, and somebody here may know better. */
+const teamKits = computed(() => {
+  const colors = kitsOf(matchId, desk.link.cue.value.colors)
+  return (['home', 'away'] as const).flatMap((side, index) => {
+    const team = match.value?.teams[index]
+    return team ? [{ side, name: team.shortName || team.name, color: colors[side] }] : []
+  })
+})
 </script>
 
 <template>
@@ -350,6 +358,7 @@ useDirectorKeys({
                 :desk="desk"
                 :live="live"
                 :folded="folded"
+                :kits="teamKits"
               />
             </template>
           </DirectorNext>
@@ -372,7 +381,13 @@ useDirectorKeys({
           />
           <Transition name="sheet">
             <section v-if="compact" v-show="settings" id="director-options">
-              <DirectorLook v-model:advanced="advanced" compact :desk="desk" :live="live" />
+              <DirectorLook
+                v-model:advanced="advanced"
+                compact
+                :desk="desk"
+                :live="live"
+                :kits="teamKits"
+              />
             </section>
           </Transition>
           <DirectorShelfHandle

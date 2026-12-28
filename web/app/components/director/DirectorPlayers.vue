@@ -18,7 +18,7 @@ const props = defineProps<{
   analytics: CoachMatchAnalytics
   moments: readonly StageMoment[]
 }>()
-const { link, cueState, pick, setColor } = props.desk
+const { link, cueState, pick } = props.desk
 const colors = computed(() => kitsOf(props.match.id, link.cue.value.colors))
 const SIDES = ['home', 'away'] as const
 const side = useState<string>('desk-players-side', () => 'home')
@@ -99,24 +99,12 @@ function mark(item: Item) {
   if (states.some(state => state.next)) return { word: '下一個', kind: 'next' }
   return null
 }
-function recolor(input: HTMLInputElement) {
-  setColor(side.value as 'home' | 'away', input.value)
-  // The keys belong to the desk again.
-  input.blur()
-}
 </script>
 
 <template>
   <div class="players" :style="{ '--kit': colors[side === 'away' ? 'away' : 'home'] }">
     <div class="players__team">
       <UiTabs v-model="side" as="filter" fill :options="tabs" aria-label="哪一隊" />
-      <label title="改隊色"
-        ><input
-          type="color"
-          :value="colors[side === 'away' ? 'away' : 'home']"
-          aria-label="改隊色"
-          @change="recolor($event.target as HTMLInputElement)"
-      /></label>
     </div>
     <ul :key="side">
       <li
@@ -196,34 +184,8 @@ function recolor(input: HTMLInputElement) {
   position: sticky;
   z-index: 2;
   top: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px;
-  gap: var(--s2);
   padding: var(--s3) 0;
   background: var(--bg);
-}
-.players__team label {
-  display: grid;
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
-  cursor: pointer;
-  place-items: center;
-}
-input {
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  cursor: pointer;
-}
-input::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-input::-webkit-color-swatch {
-  border: 0;
 }
 ul {
   margin: 0;

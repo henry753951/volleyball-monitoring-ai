@@ -22,13 +22,24 @@ const props = defineProps<{
   /** A live source is on, not the match played back. */
   live: boolean
   compact?: boolean
+  /** The two teams with the colours they have now. */
+  kits?: readonly { side: 'home' | 'away'; name: string; color: string }[]
   /** The picture that is next has settings of its own, and no rally to draw on. */
   folded?: boolean
   /** There is no height for the small pictures of the scenarios. */
   namesOnly?: boolean
 }>()
 const advanced = defineModel<boolean>('advanced', { required: true })
-const { look: state, link, transport, control, setAutoReplay, setCorner, setPlayback } = props.desk
+const {
+  look: state,
+  link,
+  transport,
+  control,
+  setAutoReplay,
+  setColor,
+  setCorner,
+  setPlayback,
+} = props.desk
 const { look, pending, changed, apply } = state
 
 const QUICK = { court: 'c', names: 'n', speed: 'v' } as const
@@ -61,6 +72,11 @@ const after = computed({
   get: () => afterFor(link.cue.value.playback.after, kind.value, props.live) as string,
   set: value => setPlayback({ after: value as StageAfter }),
 })
+function recolor(side: 'home' | 'away', input: HTMLInputElement) {
+  setColor(side, input.value)
+  // The keys belong to the desk again.
+  input.blur()
+}
 </script>
 
 <template>
@@ -130,6 +146,19 @@ const after = computed({
           <div class="row">
             <span>角落比分</span
             ><UiTabs v-model="corner" as="filter" :options="CORNERS" aria-label="角落比分" />
+          </div>
+          <div v-if="kits?.length" class="row">
+            <span>隊色</span>
+            <div class="kits" title="從球衣自動抓的，改了大螢幕馬上換">
+              <label v-for="kit in kits" :key="kit.side"
+                ><input
+                  type="color"
+                  :value="kit.color"
+                  :aria-label="`${kit.name} 隊色`"
+                  @change="recolor(kit.side, $event.target as HTMLInputElement)"
+                />{{ kit.name }}</label
+              >
+            </div>
           </div>
           <template v-if="compact && (transport?.kind === 'rally' || transport?.kind === 'reel')">
             <div class="row">
@@ -249,6 +278,40 @@ button.title:not(.warn):hover {
 }
 [inert] {
   opacity: 0.4;
+}
+.kits {
+  display: flex;
+  gap: 6px;
+}
+.kits label {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px 0 8px;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.kits label:hover {
+  background: #ffffff0d;
+}
+.kits input {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.kits input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.kits input::-webkit-color-swatch {
+  border: 0;
 }
 .save {
   justify-self: start;

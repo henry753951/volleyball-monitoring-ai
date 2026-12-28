@@ -30,8 +30,18 @@ const props = withDefaults(
 const model = defineModel<string>({ required: true })
 
 const root = ref<HTMLElement | null>(null)
+/** One mark glides from option to option, instead of a box that is switched on and off. */
+const glide = ref<{ x: number; width: number } | null>(null)
+const settled = ref(false)
+function place() {
+  const on = root.value?.querySelector<HTMLElement>('.ui-tabs__trigger[data-state="active"]')
+  glide.value = on?.offsetWidth ? { x: on.offsetLeft, width: on.offsetWidth } : null
+  // Where it stands first it has always been; only from then on it moves.
+  if (glide.value && !settled.value) requestAnimationFrame(() => (settled.value = true))
+}
 /** In a row that is wider than its place, the chosen one is brought into view. */
 function reveal() {
+  place()
   const box = root.value
   const on = box?.querySelector<HTMLElement>('.ui-tabs__trigger[data-state="active"]')
   if (!on || !box || box.scrollWidth <= box.clientWidth) return
@@ -61,6 +71,13 @@ useResizeObserver(root, reveal)
           <span>{{ option.label }}</span>
           <small v-if="option.count !== undefined">{{ option.count }}</small>
         </TabsTrigger>
+        <span
+          v-if="glide"
+          class="ui-tabs__glide"
+          :class="{ settled }"
+          :style="{ width: `${glide.width}px`, transform: `translateX(${glide.x}px)` }"
+          aria-hidden="true"
+        />
       </TabsList>
     </TabsRoot>
     <div v-else class="ui-tabs__list" role="group" :aria-label="ariaLabel">
@@ -78,6 +95,13 @@ useResizeObserver(root, reveal)
         <span>{{ option.label }}</span>
         <small v-if="option.count !== undefined">{{ option.count }}</small>
       </button>
+      <span
+        v-if="glide"
+        class="ui-tabs__glide"
+        :class="{ settled }"
+        :style="{ width: `${glide.width}px`, transform: `translateX(${glide.x}px)` }"
+        aria-hidden="true"
+      />
     </div>
   </div>
 </template>
@@ -94,21 +118,52 @@ useResizeObserver(root, reveal)
   display: none;
 }
 .ui-tabs__list {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--r3);
-  background: var(--surface-2);
+  padding: 2px;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1px var(--line);
   vertical-align: middle;
 }
 .ui-tabs__trigger {
+  position: relative;
+  z-index: 1;
   flex: none;
-  min-width: var(--tap);
+  min-width: 34px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: var(--text-sm);
 }
-.ui-tabs--segment .ui-tabs__trigger[data-state='active'] {
-  background: var(--chosen);
-  box-shadow: inset 0 0 0 1px var(--line);
+/* The bold word takes the room from the start, so nothing shifts when it is chosen. */
+.ui-tabs__trigger > span {
+  display: grid;
+}
+.ui-tabs__glide {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+  pointer-events: none;
+}
+.ui-tabs__glide.settled {
+  transition:
+    transform 280ms cubic-bezier(0.3, 1.25, 0.5, 1),
+    width 280ms cubic-bezier(0.3, 1.25, 0.5, 1);
+}
+/* A finger needs more than a mouse. */
+@media (pointer: coarse) {
+  .ui-tabs__trigger {
+    min-height: 40px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-tabs__glide.settled {
+    transition: none;
+  }
 }
 .ui-tabs__trigger i {
   width: 7px;
@@ -127,7 +182,15 @@ useResizeObserver(root, reveal)
 .ui-tabs--line .ui-tabs__list {
   gap: var(--s1);
   padding: 0;
-  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+.ui-tabs--line .ui-tabs__glide {
+  top: auto;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(currentColor, currentColor) center / calc(100% - 18px) no-repeat;
 }
 .ui-tabs--line .ui-tabs__trigger {
   font-size: var(--text-sm);
@@ -144,11 +207,11 @@ useResizeObserver(root, reveal)
 }
 /* Long rows of labelled counts still fit a phone without shrinking the touch target. */
 @media (max-width: 620px) {
-  .ui-tabs--line .ui-tabs__list:has(:nth-child(4)):has(small) {
+  .ui-tabs--line .ui-tabs__list:has(.ui-tabs__trigger:nth-child(4)):has(small) {
     display: flex;
     min-width: max-content;
   }
-  .ui-tabs--line .ui-tabs__list:has(:nth-child(4)):has(small) .ui-tabs__trigger {
+  .ui-tabs--line .ui-tabs__list:has(.ui-tabs__trigger:nth-child(4)):has(small) .ui-tabs__trigger {
     flex: 1 0 auto;
     flex-direction: column;
     gap: 1px;

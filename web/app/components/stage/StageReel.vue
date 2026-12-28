@@ -185,7 +185,8 @@ async function bring(at: number) {
     void nextTick(() => curtains.get(at)?.set(1))
   }
   if (props.follower || !cover || !rally) return swap()
-  await cover(rally, swap, `${title.value} ${(at % moments.length) + 1} / ${moments.length}`)
+  const place = at % moments.length
+  await cover(rally, swap, `${title.value} ${place + 1} / ${moments.length}`, place === 0)
 }
 async function answer() {
   const at = asked.value
