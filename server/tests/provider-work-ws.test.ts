@@ -8,6 +8,7 @@ import {
   providerMatchScope,
   providerMatchScopeWhere,
   providerStorageEndpoint,
+  heldWorkNews,
   recoverExpiredProviderJobs,
   updateDelivery,
 } from '../src/realtime/provider-work-ws.js'
@@ -129,6 +130,47 @@ describe('Provider Work v2 scheduling', () => {
         artifacts: [{ direction: 'INPUT', artifactKind: 'REID_BANK_SNAPSHOT', required: true }],
       }),
     ).toBe(false)
+  })
+
+  it('asks only for the work an engine holds and forgets what is over', async () => {
+    const row = (id: string, status: string, cancelRequestedAt: Date | null = null) => ({
+      id,
+      status,
+      cancelRequestedAt,
+      workKind: 'ANALYSIS',
+      deliveryId: `delivery-${id}`,
+      completedAt: new Date('2026-08-15T12:00:00.000Z'),
+      updatedAt: new Date('2026-08-15T12:00:00.000Z'),
+    })
+    const open = [
+      row('running', JobStatus.RUNNING),
+      row('stopping', JobStatus.RUNNING, new Date('2026-08-15T12:00:00.000Z')),
+    ]
+    const findMany = vi
+      .fn()
+      .mockResolvedValue([
+        ...open,
+        row('done', JobStatus.COMPLETED),
+        row('failed', JobStatus.FAILED),
+        row('cancelled', JobStatus.CANCELLED),
+      ])
+    const database = { providerJob: { findMany } } as unknown as PrismaClient
+    const held = new Set(['running', 'stopping', 'done', 'failed', 'cancelled', 'taken back'])
+    const abortSent = new Set<string>()
+
+    expect(await heldWorkNews(database, 'engine', held, abortSent)).toMatchObject([
+      { type: 'abort_job', provider_job_id: 'stopping' },
+      { type: 'job_committed', provider_job_id: 'done' },
+      { type: 'abort_job', provider_job_id: 'cancelled' },
+    ])
+    expect(findMany.mock.calls[0]?.[0].where.id.in).toHaveLength(6)
+    expect([...held]).toEqual(['running', 'stopping'])
+
+    findMany.mockResolvedValue(open)
+    expect(await heldWorkNews(database, 'engine', held, abortSent)).toEqual([])
+    held.clear()
+    await heldWorkNews(database, 'engine', held, abortSent)
+    expect(findMany).toHaveBeenCalledTimes(2)
   })
 
   it('requeues an expired lease but terminalizes an exhausted execution', async () => {
