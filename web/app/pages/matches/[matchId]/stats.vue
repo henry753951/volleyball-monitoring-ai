@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { knownHitsLine } from '~/utils/playerBoard'
 import { averageKmh, fastest, fromOwnSide, type Flight } from '~/utils/flights'
-import { isEarned, rallyStories, type PointKind, type StoryFilter } from '~/utils/rallyStory'
+import { isEarned } from '~/utils/pointPlay'
+import { rallyStories, type PointKind, type StoryFilter } from '~/utils/rallyStory'
 import { stageLeaders } from '~/utils/stageHighlights'
 import {
   leadingSide,
@@ -50,7 +51,8 @@ const SIDES = ['home', 'away'] as const
 /** Where the points of each team came from. */
 const SOURCES: { kinds: PointKind[]; label: string; show?: StoryFilter; tone: string }[] = [
   { kinds: ['spike'], label: '殺球得分', show: 'spike', tone: '100%' },
-  { kinds: ['ace'], label: '發球得分', show: 'ace', tone: '74%' },
+  { kinds: ['block'], label: '攔網得分', show: 'block', tone: '86%' },
+  { kinds: ['ace'], label: '發球得分', show: 'ace', tone: '72%' },
   { kinds: ['serve_error', 'spike_error'], label: '對方失誤', show: 'error', tone: '48%' },
   { kinds: ['point'], label: '其他', tone: '26%' },
 ]
@@ -270,7 +272,7 @@ useKeptScroll(`${matchId.value}:stats`, page)
                   <UiRow
                     :number="player.jersey"
                     :title="player.name"
-                    :sub="`殺球 ${player.spikes} · 發球 ${player.aces}`"
+                    :sub="`殺球 ${player.spikes} · 攔網 ${player.blocks} · 發球 ${player.aces}`"
                     :figure="player.points"
                     :edge="`var(--${side})`"
                     :to="{ path: `/matches/${matchId}/players`, query: { player: player.id } }"

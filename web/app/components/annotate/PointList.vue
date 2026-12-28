@@ -6,6 +6,7 @@ import type { TeamColors } from '~/lib/stageLink'
 import { useAnnotationWorkstationService } from '~/services/annotation-workstation/annotation-workstation.service'
 import type { PointCheck } from '~/utils/pointCheck'
 import type { PointReason } from '~/utils/pointReason'
+import { POINT_WORDS } from '~/utils/pointPlay'
 import type { PointKind, RallyStory } from '~/utils/rallyStory'
 import { inkOn } from '~/lib/shirtColors'
 import { segmentStartCaptureTimeUs } from '~/utils/rallyDisplayOrder'
@@ -186,10 +187,8 @@ function state(row: Row) {
     : (running[rally.processing_status] ?? '處理中')
 }
 const HOW: Record<PointKind, string> = {
+  ...POINT_WORDS,
   spike: '殺球',
-  ace: '發球得分',
-  serve_error: '對方發球失誤',
-  spike_error: '對方殺球失誤',
   point: '',
   unknown: '',
 }

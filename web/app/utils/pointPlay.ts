@@ -1,8 +1,23 @@
 import type { ReplayTouch } from './replayTouches'
 import type { CoachMatchAnalytics, CoachRally } from '~/lib/coachDomain'
+import { BLOCK_WINDOW_S } from './rallyHighlight'
 
 type Hit = NonNullable<CoachMatchAnalytics['action_events']>[number]
-export type PlayKind = 'spike' | 'ace' | 'serve_error' | 'spike_error' | 'point' | 'unknown'
+export type PlayKind =
+  | 'spike'
+  | 'ace'
+  | 'block'
+  | 'serve_error'
+  | 'spike_error'
+  | 'point'
+  | 'unknown'
+/** The hits a team can be proud of. Everything else was given away, or nobody can tell. */
+const EARNED = new Set<PlayKind>(['spike', 'ace', 'block'])
+export const isEarned = (kind: PlayKind) => EARNED.has(kind)
+const seconds = (hit: Hit) => Number(hit.anchor_time_us) / 1_000_000
+/** What the attackers may still have tried under the block. */
+const SAVES = new Set(['receive', 'hit'])
+const MOST_SAVES = 2
 const failed = (hit: Hit) => hit.outcome === 'lost' || hit.result_key === 'failure'
 
 /** A successful serve may just start a rally. An unlabelled landing can follow a fault. */
@@ -21,13 +36,30 @@ export function pointPlays(analytics: CoachMatchAnalytics | null) {
     if (roster && hit.team_id && roster !== hit.team_id) return null
     return hit.team_id ?? roster
   }
+  /**
+   * An attack that a block sent back for good: nobody of the winners had to touch it again, and
+   * the attackers did not get another attack out of it. A touch of an unknown team proves nothing.
+   */
+  function blockPoint(hits: Hit[], winner: string, opponent: (hit: Hit) => unknown) {
+    if (hits.some(hit => hit.wins_rally)) return null
+    const at = hits.findLastIndex(hit => hit.action_key === 'block' && side(hit) === winner)
+    const block = hits[at]
+    const attack = hits[at - 1]
+    if (!block || !attack || attack.action_key !== 'spike' || !opponent(attack)) return null
+    if (failed(block) || seconds(block) - seconds(attack) > BLOCK_WINDOW_S) return null
+    const after = hits.slice(at + 1)
+    return after.length <= MOST_SAVES &&
+      after.every(hit => opponent(hit) && SAVES.has(hit.action_key))
+      ? block
+      : null
+  }
   function resolve(rally: CoachRally) {
     const hits = rallies.get(rally.id) ?? []
     const result = (kind: PlayKind, decisive: Hit | null = null) => ({
       hits,
       kind,
       decisive,
-      winning: kind === 'ace' || kind === 'spike' ? decisive : null,
+      winning: isEarned(kind) ? decisive : null,
     })
     const winner = rally.scoring_team_id
     if (!winner) return result('unknown')
@@ -51,7 +83,8 @@ export function pointPlays(analytics: CoachMatchAnalytics | null) {
     const winning = hits.filter(h => h.wins_rally)
     const hit = winning[0]
     if (winning.length === 1 && hit && !failed(hit) && side(hit) === winner) {
-      if (hit.action_key === 'spike') return result('spike', hit)
+      if (hit.action_key === 'spike' || hit.action_key === 'block')
+        return result(hit.action_key, hit)
       if (
         hit === first &&
         hit.action_key === 'serve' &&
@@ -60,6 +93,8 @@ export function pointPlays(analytics: CoachMatchAnalytics | null) {
       )
         return result('ace', hit)
     }
+    const block = blockPoint(hits, winner, opponent)
+    if (block) return result('block', block)
     const last = hits.findLast(h => side(h))
     if (last?.action_key === 'spike' && failed(last) && opponent(last))
       return result('spike_error', last)
@@ -79,9 +114,44 @@ export function pointFocus(
   if (!winning || (playerId && winning.roster_entry_id !== playerId)) return null
   return (touch: ReplayTouch) =>
     touch.result !== '失敗' &&
-    touch.group === (winning.action_key === 'serve' ? 'serve' : 'attack') &&
+    touch.group === (winning.action_key === 'spike' ? 'attack' : winning.action_key) &&
     (winning.track_id == null || touch.trackId === winning.track_id) &&
-    Math.abs(touch.seconds - Number(winning.anchor_time_us) / 1_000_000) < 0.08
+    Math.abs(touch.seconds - seconds(winning)) < 0.08
 }
 
-export const POINT_RESULT_MS = 2200
+export const POINT_WORDS: Record<PlayKind, string> = {
+  spike: '殺球得分',
+  ace: '發球得分',
+  block: '攔網得分',
+  serve_error: '對手發球失誤',
+  spike_error: '對手殺球失誤',
+  point: '得分',
+  unknown: '不知道誰得分',
+}
+export interface PointHero {
+  kind: PlayKind
+  /** What the scorer did, for the plate on the picture. */
+  action: string | null
+  /** Why the point was given, for the result. */
+  words: string
+  player: { id: string; jersey: string; name: string } | null
+}
+const ACTIONS: Partial<Record<PlayKind, string>> = { spike: '殺球', ace: '發球', block: '攔網' }
+
+/** Who made the point and how, in the few words that a picture has room for. */
+export function pointHero(
+  analytics: CoachMatchAnalytics | null,
+  rally?: CoachRally | null,
+): PointHero | null {
+  if (!rally?.scoring_team_id) return null
+  const { kind, winning } = pointPlays(analytics).resolve(rally)
+  const own = analytics?.players.find(p => p.roster_entry_id === winning?.roster_entry_id)
+  return {
+    kind,
+    action: ACTIONS[kind] ?? null,
+    words: POINT_WORDS[kind],
+    player: own ? { id: own.roster_entry_id, jersey: own.jersey_number, name: own.name } : null,
+  }
+}
+
+export const POINT_RESULT_MS = 1700

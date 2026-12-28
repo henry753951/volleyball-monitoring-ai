@@ -1,4 +1,4 @@
-import { pointPlays } from './pointPlay'
+import { POINT_WORDS, pointPlays } from './pointPlay'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { stageTeams } from './stagePresentation'
 
@@ -59,14 +59,15 @@ export function pointReasons(
   function ending(rally: (typeof rallies)[number], winner: string | null) {
     const { hits: own, kind, winning } = resolve(rally)
     if (winning) {
+      if (kind === 'block') return `${winner ?? ''} 攔網後，對手沒救起來`.trim()
       const what = kind === 'ace' ? '發球' : '殺球'
       const touched = own
         .slice(own.indexOf(winning) + 1)
         .some(hit => hit.team_id && hit.team_id !== rally.scoring_team_id)
       return `${winner ?? ''} ${what}後，${touched ? '對方沒接起來' : '對方沒碰到球'}`.trim()
     }
-    if (kind === 'serve_error') return '對方發球失誤'
-    if (kind === 'spike_error') return '對方殺球失誤'
+    if (kind === 'serve_error') return POINT_WORDS.serve_error
+    if (kind === 'spike_error') return POINT_WORDS.spike_error
     return null
   }
 

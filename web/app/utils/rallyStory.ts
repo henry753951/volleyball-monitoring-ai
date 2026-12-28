@@ -1,4 +1,4 @@
-import { pointPlays, type PlayKind } from './pointPlay'
+import { POINT_WORDS, pointPlays, type PlayKind } from './pointPlay'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { stageTeams } from './stagePresentation'
 import type { Side } from './stageHighlights'
@@ -27,14 +27,6 @@ export interface RallyStory {
 }
 
 export const LONG_RALLY = 10
-export const POINT_WORDS: Record<PointKind, string> = {
-  spike: '殺球得分',
-  ace: '發球得分',
-  serve_error: '對方發球失誤',
-  spike_error: '對方殺球失誤',
-  point: '得分',
-  unknown: '不知道誰得分',
-}
 const OTHER = { home: 'away', away: 'home' } as const
 /** 「Iran 殺球得分」, or 「Algeria 發球失誤」 when the other side gave it away. */
 export function storyTitle(story: RallyStory, names: Record<Side, string>) {
@@ -44,8 +36,6 @@ export function storyTitle(story: RallyStory, names: Record<Side, string>) {
   if (kind === 'spike_error') return `${names[OTHER[side]]} 殺球失誤`
   return `${names[side]} ${POINT_WORDS[kind]}`
 }
-/** The scorers made it themselves; otherwise the other side gave it away or nobody can tell. */
-export const isEarned = (kind: PointKind) => kind === 'spike' || kind === 'ace'
 
 /** Every rally in playing order with what a coach wants to read about it. */
 export function rallyStories(
@@ -102,10 +92,11 @@ export function rallyStories(
     })
 }
 
-export type StoryFilter = 'all' | 'spike' | 'ace' | 'error' | 'long'
+export type StoryFilter = 'all' | 'spike' | 'block' | 'ace' | 'error' | 'long'
 export const STORY_FILTERS: { value: StoryFilter; label: string }[] = [
   { value: 'all', label: '全部' },
   { value: 'spike', label: '殺球' },
+  { value: 'block', label: '攔網' },
   { value: 'ace', label: '發球' },
   { value: 'error', label: '失誤' },
   { value: 'long', label: '長回合' },

@@ -1,4 +1,4 @@
-import { pointPlays } from './pointPlay'
+import { isEarned, pointPlays, type PlayKind } from './pointPlay'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import type { StageReelKind } from '~/lib/stageLink'
 import { playableRallies, stageTeams } from './stagePresentation'
@@ -9,7 +9,7 @@ export type Side = 'home' | 'away'
 
 export interface StageMoment {
   rallyId: string
-  kind: 'spike' | 'ace' | 'serve_error' | 'long'
+  kind: Exclude<PlayKind, 'point' | 'unknown'> | 'long'
   setNumber: number
   ordinal: number
   /** The hit that decides the moment, in seconds from the start of the clip. */
@@ -43,6 +43,7 @@ export interface StageLeader {
   jersey: string
   name: string
   spikes: number
+  blocks: number
   aces: number
   points: number
 }
@@ -50,14 +51,17 @@ export interface StageLeader {
 export const REEL_LABELS: Record<StageReelKind, string> = {
   best: '精彩回顧',
   spikes: '殺球得分',
+  blocks: '攔網得分',
   aces: '發球得分',
-  faults: '發球失誤',
+  faults: '失誤',
   long: '長回合',
 }
 export const MOMENT_LABELS: Record<StageMoment['kind'], string> = {
   spike: '殺球得分',
   ace: '發球得分',
+  block: '攔網得分',
   serve_error: '發球失誤',
+  spike_error: '殺球失誤',
   long: '長回合',
 }
 
@@ -65,6 +69,7 @@ const LONG_RALLY_CONTACTS = 10
 const REEL_LENGTH: Record<StageReelKind, number> = {
   best: 8,
   spikes: 10,
+  blocks: 10,
   aces: 10,
   faults: 10,
   long: 5,
@@ -72,6 +77,9 @@ const REEL_LENGTH: Record<StageReelKind, number> = {
 const LATE_IN_SET = 20
 const LEAD_S = 2.4
 const TAIL_S = 2.2
+/** Nobody is proud of an error: the hit, where the ball went, and who got the point. */
+const ERROR_LEAD_S = 1
+const ERROR_TAIL_S = 1.3
 const LONG_LEAD_S = 11
 
 function pointsAfter(rally: CoachRally, teamId: string) {
@@ -145,8 +153,9 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
     const tail = seconds(last) + TAIL_S
     const to = duration > seconds(last) ? Math.min(duration, tail) : tail
     const hitter = winning?.roster_entry_id ? players.get(winning.roster_entry_id) : undefined
-    if (decisive && (kind === 'ace' || kind === 'spike' || kind === 'serve_error')) {
+    if (decisive && kind !== 'point' && kind !== 'unknown') {
       const at = seconds(decisive)
+      const earned = isEarned(kind)
       const touched = events.some(
         event =>
           seconds(event) > at && event.team_id !== null && event.team_id !== decisive.team_id,
@@ -155,8 +164,8 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
         ...base,
         kind,
         at,
-        from: Math.max(0, at - LEAD_S),
-        to,
+        from: Math.max(0, at - (earned ? LEAD_S : ERROR_LEAD_S)),
+        to: earned ? to : Math.min(to, at + ERROR_TAIL_S),
         player: hitter
           ? { id: hitter.roster_entry_id, jersey: hitter.jersey_number, name: hitter.name }
           : null,
@@ -183,7 +192,8 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
 
 function excitement(moment: StageMoment) {
   const late = Math.max(moment.points.home, moment.points.away) >= LATE_IN_SET
-  return moment.contacts + (moment.kind === 'ace' ? 6 : 0) + (late ? 4 : 0)
+  const rare = { ace: 6, block: 5 }[moment.kind as string] ?? 0
+  return moment.contacts + rare + (late ? 4 : 0)
 }
 
 export interface ReelChoice {
@@ -192,16 +202,17 @@ export interface ReelChoice {
   rosterEntryId: string | null
 }
 
-/** Picks the strongest moments of a reel and plays them in the order they happened. */
+/** Picks the strongest moments of a reel, in the order they happened, and ends on the best one. */
 export function stageReel(moments: readonly StageMoment[], choice: ReelChoice): StageMoment[] {
   const kinds: Record<StageReelKind, StageMoment['kind'][]> = {
-    best: ['spike', 'ace'],
+    best: ['spike', 'ace', 'block'],
     spikes: ['spike'],
+    blocks: ['block'],
     aces: ['ace'],
-    faults: ['serve_error'],
+    faults: ['serve_error', 'spike_error'],
     long: ['long'],
   }
-  return moments
+  const picked = moments
     .filter(
       moment =>
         kinds[choice.reel].includes(moment.kind) &&
@@ -210,21 +221,25 @@ export function stageReel(moments: readonly StageMoment[], choice: ReelChoice): 
     )
     .toSorted((left, right) => excitement(right) - excitement(left))
     .slice(0, REEL_LENGTH[choice.reel])
-    .toSorted((left, right) => left.setNumber - right.setNumber || left.ordinal - right.ordinal)
+  const inOrder = (own: StageMoment[]) =>
+    own.toSorted((left, right) => left.setNumber - right.setNumber || left.ordinal - right.ordinal)
+  if (choice.reel === 'faults') return inOrder(picked)
+  const [best, ...others] = picked
+  return best ? [...inOrder(others), best] : []
 }
 
 export function reelSeconds(reel: readonly StageMoment[]) {
   return Math.round(reel.reduce((sum, moment) => sum + moment.to - moment.from, 0))
 }
 
-/** Points scored by a player's own spike or serve. */
 /** Of how many winning hits the player is known. A ranking from half of them would be wrong. */
 export function namedPoints(moments: readonly StageMoment[]) {
-  const won = moments.filter(moment => moment.kind === 'spike' || moment.kind === 'ace')
+  const won = moments.filter(moment => moment.kind !== 'long' && isEarned(moment.kind))
   const named = won.filter(moment => moment.player).length
   return { named, total: won.length, enough: won.length > 0 && named / won.length >= 0.8 }
 }
 
+/** Points scored by a player's own spike, block or serve. */
 export function stageLeaders(
   match: Match,
   analytics: CoachMatchAnalytics,
@@ -235,6 +250,7 @@ export function stageLeaders(
   const leaders = analytics.players.map(player => {
     const own = moments.filter(moment => moment.player?.id === player.roster_entry_id)
     const spikes = own.filter(moment => moment.kind === 'spike').length
+    const blocks = own.filter(moment => moment.kind === 'block').length
     const aces = own.filter(moment => moment.kind === 'ace').length
     return {
       teamId: player.team_id,
@@ -242,8 +258,9 @@ export function stageLeaders(
       jersey: player.jersey_number,
       name: player.name,
       spikes,
+      blocks,
       aces,
-      points: spikes + aces,
+      points: spikes + blocks + aces,
     }
   })
   const of = (teamId: string) =>

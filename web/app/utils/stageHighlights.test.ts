@@ -6,6 +6,7 @@ import {
   stageLeaders,
   stageMoments,
   stageReel,
+  type StageMoment,
   stageSheets,
 } from './stageHighlights'
 
@@ -125,12 +126,12 @@ describe('stage highlights', () => {
     }
   })
 
-  it('builds reels in playing order, also without named hitters', () => {
+  it('builds reels in playing order up to the best one, also without named hitters', () => {
     const all = { setNumber: null, rosterEntryId: null }
     const ids = (reel: 'best' | 'spikes' | 'aces' | 'long', scope = {}) =>
       stageReel(moments, { reel, ...all, ...scope }).map(moment => moment.rallyId)
-    expect(ids('best')).toEqual(['r1-1', 'r1-3', 'r2-1'])
-    expect(ids('spikes')).toEqual(['r1-3', 'r2-1'])
+    expect(ids('best')).toEqual(['r1-1', 'r2-1', 'r1-3'])
+    expect(ids('spikes')).toEqual(['r2-1', 'r1-3'])
     expect(ids('aces')).toEqual(['r1-1'])
     expect(ids('long')).toEqual(['r1-3'])
     expect(ids('best', { setNumber: 2 })).toEqual(['r2-1'])
@@ -140,7 +141,7 @@ describe('stage highlights', () => {
 
   it('counts points by the players who scored them', () => {
     expect(stageLeaders(match, analytics)).toEqual({
-      home: [{ id: 'h1', jersey: '1', name: 'One', spikes: 1, aces: 1, points: 2 }],
+      home: [{ id: 'h1', jersey: '1', name: 'One', spikes: 1, blocks: 0, aces: 1, points: 2 }],
       away: [],
     })
   })
@@ -190,4 +191,49 @@ it('leaves time for a late attempted save but stops at the media boundary', () =
   }
   const input = { ...analytics, action_events: [last, first] } as unknown as CoachMatchAnalytics
   expect(stageMoments(sample, input)[0]).toMatchObject({ kind: 'ace', at: 1, to: 4.2 })
+})
+
+const moment = (ordinal: number, part: Partial<StageMoment> = {}): StageMoment => ({
+  rallyId: 'r' + ordinal,
+  kind: 'spike',
+  setNumber: 1,
+  ordinal,
+  at: 5,
+  from: 2.6,
+  to: 7,
+  contacts: 4,
+  side: 'home',
+  points: { home: 5, away: 5 },
+  player: { id: 'h1', jersey: '1', name: 'One' },
+  trackId: 1,
+  touched: false,
+  ...part,
+})
+it('ends a reel on its most exciting moment and keeps the others in playing order', () => {
+  const moments = [
+    moment(1),
+    moment(2, { contacts: 9 }),
+    moment(3, { kind: 'block', contacts: 6 }),
+    moment(4),
+  ]
+  const choice = { reel: 'best' as const, setNumber: null, rosterEntryId: 'h1' }
+  expect(stageReel(moments, choice).map(item => item.ordinal)).toEqual([1, 2, 4, 3])
+  expect(stageReel(moments, { ...choice, reel: 'blocks' })).toHaveLength(1)
+})
+
+it('never puts an error into the highlights of a player, and keeps it short', () => {
+  const events = [
+    hit('r1-1', 'set', 'a2', 'away'),
+    { ...hit('r1-1', 'spike', 'a2', 'away'), outcome: 'lost', result_key: 'failure' },
+  ]
+  const input = { ...analytics, action_events: events } as unknown as CoachMatchAnalytics
+  const moments = stageMoments(match, input)
+  expect(moments).toMatchObject([{ side: 'home', kind: 'spike_error', player: null }])
+  expect(moments[0]!.to - moments[0]!.from).toBeLessThan(2.5)
+  for (const rosterEntryId of ['a2', 'h1'])
+    for (const reel of ['best', 'spikes', 'faults'] as const)
+      expect(stageReel(moments, { reel, setNumber: null, rosterEntryId })).toEqual([])
+  expect(stageReel(moments, { reel: 'faults', setNumber: null, rosterEntryId: null })).toEqual(
+    moments,
+  )
 })

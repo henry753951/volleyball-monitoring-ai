@@ -317,6 +317,7 @@ export function audienceRows(match: Match, analytics: CoachMatchAnalytics): Stag
   return [
     { label: '總得分', ...total },
     { label: '殺球得分', ...byHit('spike') },
+    { label: '攔網得分', ...byHit('block') },
     { label: '發球得分', ...byHit('serve') },
     { label: '最多連續得分', ...run },
     { label: '最大領先', ...lead },
@@ -351,6 +352,7 @@ export function stageTeamRows(match: Match, analytics: CoachMatchAnalytics): Sta
       stageSets(match).reduce((sum, set) => sum + set[id === teams.home.id ? 'home' : 'away'], 0),
     ),
     row('殺球得分', id => wonBy(id, 'spike')),
+    row('攔網得分', id => wonBy(id, 'block')),
     row('發球得分', id => wonBy(id, 'serve')),
     row('殺球成功率', id => percent(rate(of(id, 'spike'))), '%'),
     row('接球成功率', id => percent(rate(of(id, 'receive'))), '%'),
