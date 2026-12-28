@@ -29,7 +29,7 @@ import {
 } from '~/utils/stageOverlay'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
 import type { Anchor } from '~/utils/stageLayout'
-import { pendingCalls, stageCallLayout } from '~/utils/stageCallLayout'
+import { callLifetime, pendingCalls, stageCallLayout } from '~/utils/stageCallLayout'
 import { useStagePlaying } from '~/composables/useStagePlaying'
 import { rallyHits } from '~/utils/stageRally'
 import { stageTeams } from '~/utils/stagePresentation'
@@ -299,6 +299,11 @@ function resetCalls() {
   if (calls.value.length) calls.value = []
   speed.value = null
 }
+function dismiss(entry: Call) {
+  if (!calls.value.includes(entry)) return
+  if (entry.place) leaving.set(entry.id, entry.place)
+  calls.value = calls.value.filter(item => item !== entry)
+}
 function announce(
   hit: (typeof hits.value)[number],
   id: number,
@@ -370,37 +375,51 @@ function announce(
   const hard = accent && !serve
   const layout =
     kmh && serve
-      ? { place: null, who: null, kmh: null }
+      ? { place: null, who: null }
       : stageCallLayout({
           at,
           who,
-          kmh,
           number: props.layers.names ? hit.jersey : null,
           wing,
           path,
           compact: crowded || !accent,
-          emphasis: featured ? 'featured' : hard ? 'strong' : 'normal',
+          emphasis: featured ? 'featured' : accent ? 'strong' : 'normal',
           divider,
           letters: what.length,
           players: nearbyPlayers,
           blocked: [...stage.taken(), ...callAreas()],
         })
-  // Each caption owns its own lifetime. An incoming block must not cancel the attack.
+  // Rate changes or two events decoded together can beat the planned exit.
+  // Keep the latest pair and let the oldest finish its short exit wipe.
+  const oldest = calls.value[0]
+  if (oldest && calls.value.length >= 2) dismiss(oldest)
   const entry: Call = { id, what, side, at, hard, featured, ...layout }
   calls.value = [...calls.value, entry]
   const timer = setTimeout(
     () => {
-      if (entry.place) leaving.set(entry.id, entry.place)
-      calls.value = calls.value.filter(item => item !== entry)
+      dismiss(entry)
       timers.delete(timer)
     },
-    layout.kmh ? CALL_WITH_SPEED_MS : accent ? CALL_MS : TOUCH_MS,
+    callLifetime(
+      kmh && !serve ? CALL_WITH_SPEED_MS : accent ? CALL_MS : TOUCH_MS,
+      clock.at,
+      hits.value[id + 1]?.at,
+      props.video?.playbackRate ?? 1,
+    ),
   )
   timers.add(timer)
-  if (!kmh || !serve) return
+  if (!kmh) return
   clearTimeout(speedTimer)
-  speed.value = { what: hit.label, id, kmh, who, side, right: at.x > STAGE_WIDTH / 2 }
-  speedTimer = setTimeout(() => (speed.value = null), SPEED_MS)
+  speed.value = {
+    what: hit.label,
+    id,
+    kmh,
+    who: layout.place ? null : who,
+    side,
+    right: at.x > STAGE_WIDTH / 2,
+    figureOnly: !!layout.place,
+  }
+  speedTimer = setTimeout(() => (speed.value = null), serve ? SPEED_MS : CALL_WITH_SPEED_MS)
 }
 onBeforeUnmount(resetCalls)
 watch(
@@ -670,6 +689,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     ref="motion"
     scope="stage"
     :paint-follow="paintFollow"
+    :prepare-impact="candidate?.trackId != null && !hidden && !waiting"
     :ball-on-court="showMini && miniReady"
     :announcing="!!((calls.length || virtualHit) && showCalls)"
     :run-id="runId"
@@ -719,7 +739,17 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         :places="['bottom']"
         :order="4"
       >
-        <div class="virtual-hit">{{ virtualHit.label }}</div>
+        <StageCall
+          inline
+          :what="virtualHit.label"
+          :side="hitSide(virtualHit)"
+          :who="null"
+          :at="{ x: 0, y: 0 }"
+          :place="null"
+          :hard="BIG.has(virtualHit.label) && virtualHit.label !== '發球'"
+          :size="BIG.has(virtualHit.label) ? 58 : 36"
+          :kmh="layers.speed ? virtualHit.kmh : null"
+        />
       </StagePlace>
     </Transition>
     <TransitionGroup name="call" @after-leave="releaseCall">
@@ -732,7 +762,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     </TransitionGroup>
     <Transition name="call"
       ><StagePlace
-        v-if="speed && layers.on && showCalls"
+        v-if="speed && layers.speed && showCalls"
         :key="speed.id"
         :places="speedPlaces"
         :order="4"
@@ -760,13 +790,6 @@ const animated = computed(() => !import.meta.client || !prefersStill())
 </template>
 
 <style scoped>
-.virtual-hit {
-  padding: 9px 22px;
-  background: rgb(9 13 18 / 88%);
-  color: white;
-  font-weight: 750;
-  font-size: 38px;
-}
 .overlay {
   position: absolute;
   inset: 0;

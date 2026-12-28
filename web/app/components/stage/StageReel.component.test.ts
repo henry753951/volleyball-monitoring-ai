@@ -5,15 +5,22 @@ import type { StagePlayer } from '~/lib/stageLink'
 import StageReel from './StageReel.vue'
 
 vi.mock('~/utils/stageHighlights', () => ({
-  REEL_LABELS: { spikes: '扣球' },
+  REEL_LABELS: { spikes: '扣球', sideout: '接發一攻' },
   stageMoments: () =>
-    ['one', 'two'].map(rallyId => ({ rallyId, side: 'home', from: 0, to: 3, at: 2 })),
+    ['one', 'two'].map(rallyId => ({
+      rallyId,
+      kind: 'spike',
+      side: 'home',
+      from: 0,
+      to: 3,
+      at: 2,
+    })),
   stageReel: (moments: unknown[]) => moments,
 }))
 
 afterEach(() => vi.unstubAllGlobals())
 
-function mountReel(follower = false) {
+function mountReel(follower = false, reel = 'spikes') {
   for (const key of [
     'computed',
     'inject',
@@ -53,7 +60,7 @@ function mountReel(follower = false) {
         rallies: ['one', 'two'].map(id => ({ id, submission: { clip: { id } } })),
       },
       analytics: {},
-      scene: { kind: 'reel', reel: 'spikes', setNumber: null },
+      scene: { kind: 'reel', reel, setNumber: null, rosterEntryId: null },
       playing: true,
       follower,
       layers: {},
@@ -150,5 +157,15 @@ it('lets a director scrub back while waiting for the next item without an unexpe
   current!.vm.$emit('done')
   await vue.nextTick()
   expect(player.transport().part).toBe(1)
+  view.unmount()
+})
+
+it('plays the full first pass before the optional scoring close-up', () => {
+  const { view, clips } = mountReel(false, 'sideout')
+  const first = clips()[0]!.vm.$attrs
+  expect(view.get('.reel__title').text()).toBe('接發一攻')
+  expect(first.hit).toBeUndefined()
+  expect(first['decided-at']).toBe(2)
+  expect(first.overlay).toMatchObject({ only: null, quiet: false })
   view.unmount()
 })

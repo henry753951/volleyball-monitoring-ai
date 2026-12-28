@@ -47,3 +47,9 @@ describe('stage link', () => {
     expect(openingScene({ ...cue, scene: { kind: 'sets' } }, null, 9e9)).toEqual({ kind: 'sets' })
   })
 })
+
+it('keeps a side-out reel when the director sends it to the stage', () => {
+  const scene = { kind: 'reel', reel: 'sideout', setNumber: 2, rosterEntryId: null }
+  expect(parseStageCue({ ...cue, scene })?.scene).toEqual(scene)
+  expect(parseStageCue({ ...cue, scene: { ...scene, reel: 'other' } })).toBeNull()
+})

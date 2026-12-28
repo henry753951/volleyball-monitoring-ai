@@ -4,6 +4,7 @@ import type { Side } from '~/utils/stageHighlights'
 
 /** How fast a serve or an attack was: it runs up to the figure and stays until everybody has read it. */
 defineProps<{
+  figureOnly?: boolean
   what: string
   kmh: number
   who: string | null
@@ -13,8 +14,8 @@ defineProps<{
 </script>
 
 <template>
-  <div class="speed" :class="[side, { right }]">
-    <p>
+  <div class="speed" :class="[side, { right, attack: what === '殺球' }]">
+    <p v-if="!figureOnly">
       <b data-copy>{{ what }}</b
       ><span v-if="who" data-copy>{{ who }}</span>
     </p>
@@ -24,7 +25,6 @@ defineProps<{
       </strong>
       <small data-copy>km/h</small>
     </div>
-    <em data-copy>3D 球路預測</em>
   </div>
 </template>
 
@@ -92,7 +92,9 @@ defineProps<{
     6px 3px 0 var(--edge),
     8px 4px 0 var(--edge),
     9px 5px 0 var(--edge),
-    16px 14px 22px #000b;
+    11px 7px #070e20;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 5px #070e20;
 }
 .right .speed__figure {
   transform: rotateY(-18deg) rotateX(4deg);
@@ -107,19 +109,15 @@ defineProps<{
   letter-spacing: -0.02em;
   line-height: 0.95;
 }
+.attack .speed__figure strong {
+  font-size: 118px;
+}
+.attack .speed__figure small {
+  font-size: 38px;
+}
 .speed__figure small {
   font-size: 48px;
   font-weight: 800;
-}
-.speed em {
-  display: inline-block;
-  margin-top: 14px;
-  padding: 0 12px;
-  background: #0b0d10b3;
-  color: #d5dbe2;
-  font-size: 20px;
-  font-style: normal;
-  line-height: 30px;
 }
 @keyframes open {
   from {

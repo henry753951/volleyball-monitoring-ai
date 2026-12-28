@@ -608,9 +608,11 @@ const scoreAbout = computed(() =>
   scene.value.kind === 'live' && isLive.value ? 'live' : (shownRally.value?.id ?? null),
 )
 const showsScore = computed(() => isPictureScene(look.value) && props.cue.scorebug)
-const replay = computed(() => scene.value.kind === 'reel' || scene.value.kind === 'rally')
 const pointWinner = computed(() => {
-  if (showsScore.value || !replay.value || !isDecided.value || props.still) return null
+  if (props.still) return null
+  const kind = scene.value.kind
+  const recorded = kind === 'live' && !isLive.value && showsScore.value && isMatchDecided.value
+  if (!recorded && !((kind === 'reel' || kind === 'rally') && isDecided.value)) return null
   const team = shownRally.value?.scoring_team_id
   if (!team || !score.value) return null
   return team === score.value.home.team.id
@@ -924,6 +926,16 @@ defineExpose({
           @ended="ended(overlay.id)"
         />
       </StageCurtain>
+      <StagePointResult
+        v-if="pointWinner && score && sides"
+        :key="scoreAbout ?? undefined"
+        class="above"
+        :score="score"
+        :winner="pointWinner"
+        :left="sides.left.side"
+        :scoreboard="showsScore"
+        :hero="showsScore ? null : pointHero(analytics, shownRally)"
+      />
       <Transition name="who"
         ><StageWho
           v-if="who"
@@ -948,15 +960,6 @@ defineExpose({
         :about="scoreAbout"
         :corner="cue.corner"
         :note="caption"
-      />
-      <StagePointResult
-        v-if="pointWinner && score && sides"
-        :key="scoreAbout ?? undefined"
-        class="above"
-        :score="score"
-        :winner="pointWinner"
-        :left="sides.left.side"
-        :hero="pointHero(analytics, shownRally)"
       />
       <StageStinger ref="stinger" @covered="covered = $event" :still="still" />
     </div>

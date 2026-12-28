@@ -115,6 +115,9 @@ watch(
 )
 const corner = inject(STAGE_CORNER, ref('left'))
 /** An error is nobody's moment: the result alone says who got the point. */
+// A side-out needs its full first pass. A scoring close-up can follow it, never replace it.
+const sideOut = computed(() => props.scene.reel === 'sideout')
+const wholePlay = (moment: StageMoment) => sideOut.value || moment.kind === 'long'
 const isGlory = ({ kind }: StageMoment) => kind !== 'long' && isEarned(kind)
 const isError = (moment: StageMoment) => moment.kind !== 'long' && !isGlory(moment)
 const titlePlaces = computed(() => [corner.value === 'right' ? 'top-left' : 'top-right'] as const)
@@ -292,7 +295,7 @@ onBeforeUnmount(() => clearTimeout(waiting))
         :rate="rate"
         :from="item.moment.from"
         :to="item.moment.to"
-        :hit="item.moment.kind === 'long' ? undefined : item.moment.at"
+        :hit="wholePlay(item.moment) ? undefined : item.moment.at"
         :decided-at="item.moment.at"
         :active="playing && item.at <= onScreen"
         :stored="early || item.at !== onScreen"
@@ -307,7 +310,7 @@ onBeforeUnmount(() => clearTimeout(waiting))
                 layers,
                 colors,
                 level,
-                only: item.moment.kind === 'long' || layers.reelHits === 'all' ? null : item.moment,
+                only: wholePlay(item.moment) || layers.reelHits === 'all' ? null : item.moment,
                 quiet: layers.reelHits === 'none' || isError(item.moment),
                 titled: scene.rosterEntryId !== null,
               }
@@ -331,7 +334,7 @@ onBeforeUnmount(() => clearTimeout(waiting))
         /></span>
         <Transition name="who" mode="out-in">
           <p
-            v-if="current && !told && !scene.rosterEntryId && isGlory(current)"
+            v-if="current && !told && !sideOut && !scene.rosterEntryId && isGlory(current)"
             :key="onScreen"
             :class="current.side"
           >

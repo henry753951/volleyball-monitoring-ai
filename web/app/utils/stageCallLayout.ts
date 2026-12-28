@@ -1,4 +1,4 @@
-import { STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stageMotion'
+import { LAYER_S, STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stageMotion'
 import { quietPlace, type Rect } from './quietPlace'
 import type { RallyHit } from './stageRally'
 
@@ -23,12 +23,23 @@ export function pendingCalls(
   return due
 }
 
+/** Budget the exit before a third contact, using playback time rather than source time. */
+export function callLifetime(
+  normalMs: number,
+  now: number,
+  thirdAt: number | undefined,
+  rate: number,
+) {
+  if (thirdAt == null || !(rate > 0)) return normalMs
+  const roomMs = ((thirdAt - now) / rate - LAYER_S) * 1000
+  return Math.min(normalMs, Math.max(320, Math.floor(roomMs)))
+}
+
 /** Leave space for a block before the first caption appears. Never move a caption already being read. */
 export function stageCallLayout(input: {
   at: Spot
   who: string | null
   number: string | null
-  kmh: number | null
   players: Rect[]
   path: Spot[]
   blocked: Rect[]
@@ -38,7 +49,7 @@ export function stageCallLayout(input: {
   divider?: number
   letters?: number
 }) {
-  const { at, who, number, kmh, players, path, blocked, wing } = input
+  const { at, who, number, players, path, blocked, wing } = input
   // A crop or a side camera can put the net well away from the centre.
   const divider = input.divider ?? STAGE_WIDTH / 2
   const side =
@@ -46,28 +57,29 @@ export function stageCallLayout(input: {
       ? { ...ROOM, width: divider - ROOM.x - 14 }
       : { ...ROOM, x: divider + 14, width: ROOM.x + ROOM.width - divider - 14 }
   const compact = number ? '#' + number : null
-  const size = input.emphasis === 'featured' ? 46 : input.emphasis === 'strong' ? 40 : 30
-  const short = wing || input.compact || size > 30
+  const size = input.emphasis === 'featured' ? 58 : input.emphasis === 'strong' ? 48 : 32
+  const short = wing || input.compact || size > 32
   const choices = [
-    { who: short ? compact : who, kmh: wing ? null : kmh, size },
-    { who: compact, kmh: null, size },
-    { who: null, kmh: null, size },
+    { who: short ? compact : who, size },
+    { who: compact, size },
+    { who: null, size },
   ]
   // Lose the extra detail before shrinking the verb in a crowded play.
-  if (size > 30) choices.push({ who: null, kmh: null, size: 34 })
+  if (size > 32) choices.push({ who: null, size: 34 })
   for (const room of wing ? [side, ROOM] : [ROOM]) {
     for (const option of choices) {
-      const height = option.size > 30 ? option.size + 16 : short ? 44 : 48
-      const word = (option.size + 2) * Math.max(2, input.letters ?? 2) + 26
-      const width = word + (option.who ? textRoom(option.who) : 0) + (option.kmh ? 134 : 0)
+      const height = option.size > 32 ? option.size + 26 : 48
+      const word =
+        (option.size + 2) * Math.max(2, input.letters ?? 2) + (option.size > 32 ? 40 : 26)
+      const width = word + (option.who ? textRoom(option.who) : 0)
       if (width > Math.min(room.width, 360)) continue
       const place = quietPlace({ width, height }, at, players, path, room, blocked)
       if (!place) continue
       const dx = place.x + place.width / 2 - at.x,
         dy = place.y + place.height / 2 - at.y
-      if (Math.hypot(dx, dy) > 240 && (option.who || option.kmh || room !== ROOM)) continue
+      if (Math.hypot(dx, dy) > 240 && (option.who || room !== ROOM)) continue
       return { ...option, place }
     }
   }
-  return { who: null, kmh: null, place: null }
+  return { who: null, place: null }
 }

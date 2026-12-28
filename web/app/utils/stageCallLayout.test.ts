@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pendingCalls, stageCallLayout } from './stageCallLayout'
+import { callLifetime, pendingCalls, stageCallLayout } from './stageCallLayout'
 import type { RallyHit } from './stageRally'
 
 describe('adjacent attack and block captions', () => {
@@ -12,7 +12,6 @@ describe('adjacent attack and block captions', () => {
       wing: null,
       who: '55 Radan Salehi',
       number: '55',
-      kmh: null,
     }
     const attack = stageCallLayout({ ...input, emphasis: 'featured', wing: 'left' })
     const block = stageCallLayout({
@@ -21,10 +20,10 @@ describe('adjacent attack and block captions', () => {
       wing: 'right',
       blocked: [attack.place!],
     })
-    expect(attack).toMatchObject({ size: 46, who: '#55' })
+    expect(attack).toMatchObject({ size: 58, who: '#55' })
     expect(attack.place!.x + attack.place!.width).toBeLessThan(block.place!.x)
-    expect(stageCallLayout({ ...input, emphasis: 'strong' })).toMatchObject({ size: 40 })
-    expect(stageCallLayout(input)).toMatchObject({ size: 30 })
+    expect(stageCallLayout({ ...input, emphasis: 'strong' })).toMatchObject({ size: 48 })
+    expect(stageCallLayout(input)).toMatchObject({ size: 32 })
   })
   it('keeps the attack even when both contacts cross one presentation callback', () => {
     const hits = [
@@ -42,7 +41,6 @@ describe('adjacent attack and block captions', () => {
       players: [{ x: 815, y: 480, width: 320, height: 400 }],
       path: [{ x: 912, y: 363 }],
       at: { x: 935, y: 430 },
-      kmh: null,
       number: '8',
       who: '8 Wei Huang',
     }
@@ -72,7 +70,6 @@ it('pairs short labels around the actual contact when the net is off centre', ()
   const common = {
     who: '55 Radan Salehi',
     number: '55',
-    kmh: 91,
     divider: 765,
     players: [],
     path: [],
@@ -89,6 +86,12 @@ it('pairs short labels around the actual contact when the net is off centre', ()
   expect(attack.place!.x + attack.place!.width).toBeLessThan(765)
   expect(block.place!.x).toBeGreaterThan(765)
   expect(block.place!.x).toBeLessThan(900)
-  expect(attack.place!.width).toBeLessThan(160)
-  expect(attack.place!.height).toBeLessThan(50)
+  expect(attack.place!.width).toBeLessThan(180)
+  expect(attack.place!.height).toBe(block.place!.height)
+})
+
+it('clears the set for a quick spike and block without cutting a slow-motion set short', () => {
+  expect(callLifetime(950, 9.98, 10.5, 1)).toBeCloseTo(400, -1)
+  expect(callLifetime(950, 9.98, 10.5, 0.25)).toBe(950)
+  expect(callLifetime(1350, 10.5, undefined, 1)).toBe(1350)
 })

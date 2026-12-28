@@ -1,3 +1,4 @@
+import { replayContacts } from './replayFlight'
 import type { CoachRallyReplay } from '~/lib/coachDomain'
 import { replayBallEventKindLabel } from './replayBallEventPresentation'
 import { hitSpeeds } from './hitSpeed'
@@ -25,8 +26,8 @@ export function rallyHits(
 ): RallyHit[] {
   const analysis = replay?.analysis
   if (!analysis) return []
-  const events = analysis.contact_events
-  const speeds = hitSpeeds(replay)
+  const events = replayContacts(analysis)
+  const speeds = hitSpeeds(replay, events)
   return events
     .map(event => {
       const track = analysis.tracks.find(item => item.track_id === event.actors[0]?.track_id)

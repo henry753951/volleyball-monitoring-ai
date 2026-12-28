@@ -247,3 +247,51 @@ it('knows what a point was worth in the set', () => {
   expect(stakeOf({ home: 3, away: 3 }, 'away', 2)).toBeNull()
   expect(stakeOf({ home: 20, away: 12 }, 'home', 2)).toBeNull()
 })
+
+describe('接發一攻', () => {
+  const opening = () => [
+    hit('r1-1', 'serve', 'a2', 'away'),
+    { ...hit('r1-1', 'receive', 'passer', 'home'), result_key: 'success' },
+    hit('r1-1', 'set', null, 'home'),
+    hit('r1-1', 'spike', 'h1', 'home', true),
+  ]
+  const choice = { reel: 'sideout', setNumber: null, rosterEntryId: null } as const
+  const momentsFor = (events: unknown[]) =>
+    stageMoments(match, {
+      ...analytics,
+      action_events: events,
+    } as CoachMatchAnalytics)
+  it('plays the opening serve through the attack and keeps the score with the attacker', () => {
+    const events = opening()
+    const moments = momentsFor(events)
+    const [play] = stageReel(moments, { ...choice, rosterEntryId: 'passer' })
+    const spike = stageReel(moments, { ...choice, reel: 'spikes' })[0]!
+    expect(play).toMatchObject({ kind: 'spike', at: spike.at, to: spike.to, player: { id: 'h1' } })
+    expect(play!.from).toBeLessThan(Number(events[0]!.anchor_time_us) / 1e6)
+    expect(play!.from).toBeLessThan(spike.from)
+    expect(stageReel(moments, { ...choice, rosterEntryId: 'h1' })).toEqual([])
+    expect(stageReel(moments, { ...choice, setNumber: 2 })).toEqual([])
+    expect(stageReel(moments, { ...choice, reel: 'best' })).toEqual([spike])
+    expect(stageLeaders(match, analytics, moments).home[0]?.points).toBe(1)
+  })
+
+  it('skips a failed pass, opposing touch, missing set, lost attack or later counterattack', () => {
+    const [serve, pass, set, attack] = opening()
+    for (const events of [
+      [serve, { ...pass, result_key: 'failure', outcome: 'won' }, set, attack],
+      [serve, { ...pass, outcome: 'lost' }, set, attack],
+      [serve, { ...pass, result_key: null }, set, attack],
+      [serve, pass, { ...set, team_id: 'away' }, attack],
+      [serve, pass, attack],
+      [serve, pass, set, { ...attack, outcome: 'lost' }],
+      [
+        serve,
+        pass,
+        set,
+        { ...attack, wins_rally: false },
+        hit('r1-1', 'spike', 'h1', 'home', true),
+      ],
+    ])
+      expect(stageReel(momentsFor(events), choice)).toEqual([])
+  })
+})

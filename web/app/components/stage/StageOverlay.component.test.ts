@@ -325,3 +325,39 @@ it.each([true, false])(
     view.unmount()
   },
 )
+
+it('retires the set before a double contact even when both net hits arrive together', async () => {
+  vi.useFakeTimers()
+  try {
+    const analysis = {
+      id: 'quick',
+      tracks: [],
+      paths: [],
+      contact_events: ['set', 'spike', 'block'].map((kind, i) => ({
+        key_point_id: String(i),
+        anchor_time_us: ['1000000', '1450000', '1490000'][i],
+        anchor_frame_index: String([30, 44, 45][i]),
+        sequence_index: i,
+        actors: [],
+        ball_event: { kind },
+        ball: { frame_pos: { x: 0.5, y: 0.45 } },
+      })),
+    }
+    vi.stubGlobal('useStageReplay', () =>
+      ref({ rally: { left_team: { id: 'h' }, right_team: { id: 'a' } }, analysis }),
+    )
+    const { view, present } = await overlay()
+    const shown = () => view.findAll('stage-call-stub').map(el => el.attributes('what'))
+    await present(1)
+    expect(shown()).toEqual(['舉球'])
+    await vi.advanceTimersByTimeAsync(340)
+    expect(shown()).toEqual(['舉球'])
+    await vi.advanceTimersByTimeAsync(160)
+    await present(1.5)
+    await present(1.51)
+    expect(shown()).toEqual(['殺球', '攔網'])
+    view.unmount()
+  } finally {
+    vi.useRealTimers()
+  }
+})

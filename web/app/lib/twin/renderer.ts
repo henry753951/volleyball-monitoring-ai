@@ -34,6 +34,8 @@ import {
   type Contact,
   type Edit,
 } from './refine'
+import { filmImpact, impactFlash } from './impact'
+import type { Segments } from '../../composables/useMotionMedia'
 import { shot, film } from './graphics'
 import {
   motionPerson,
@@ -271,6 +273,11 @@ function cinema(view: View) {
       )
     )
       return false
+    if (ball && edit?.impact != null) {
+      const v = orb.mesh.position.clone().project(camera)
+      if (Math.abs(v.z) <= 1)
+        impactFlash(ctx, (w * (1 + v.x)) / 2, (h * (1 - v.y)) / 2, h, edit.impact)
+    }
     if (input.projection) {
       const pos = project(ground, w, h)
       ctx.beginPath()
@@ -482,6 +489,7 @@ export function canOrbit(
 }
 
 interface Playback {
+  seg?: Segments | null
   frameTime?: number
   chunk?: AnalysisFrameChunk | null
   nearby?: readonly AnalysisFrameChunk[]
@@ -524,6 +532,16 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
       options.nearby ?? options.chunk,
     )
     const framing = film(ctx, video, w, h, crop.x, crop.y, options.reduced ? 1 : crop.zoom)
+    if (!options.reduced && move.blend < 1)
+      filmImpact(
+        ctx,
+        framing,
+        media,
+        index,
+        edit,
+        options.seg,
+        options.ball ? options.imageBall : undefined,
+      )
     const landing = options.landing
     if (
       landing &&

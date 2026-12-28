@@ -24,6 +24,8 @@ export interface StageMoment {
   trackId: number | null
   /** The other team touched it, but could not keep it in play. */
   touched: boolean
+  /** The same scoring attack can also be watched from the serve that started the move. */
+  sideOut?: { from: number; receiverId: string | null }
 }
 export interface StagePoint {
   rallyId: string
@@ -53,6 +55,7 @@ export const REEL_LABELS: Record<StageReelKind, string> = {
   spikes: '殺球得分',
   blocks: '攔網得分',
   aces: '發球得分',
+  sideout: '接發一攻',
   faults: '失誤',
   long: '長回合',
 }
@@ -71,6 +74,7 @@ const REEL_LENGTH: Record<StageReelKind, number> = {
   spikes: 10,
   blocks: 10,
   aces: 10,
+  sideout: 10,
   faults: 10,
   long: 5,
 }
@@ -105,6 +109,33 @@ function possessionStart(events: readonly ActionEvent[], decisive: ActionEvent) 
     first = event
   }
   return Number(first.anchor_time_us) / 1_000_000
+}
+
+/** Only a successful first pass converted on the very first attack. The receiver sets up
+ * the point; the scorer and the deciding clock stay with the spike. */
+function sideOut(
+  hits: readonly ActionEvent[],
+  winning: ActionEvent | null,
+  winner: string,
+  opponent: string,
+) {
+  const [serve, pass, set, attack] = hits
+  if (
+    serve?.action_key !== 'serve' ||
+    serve.team_id !== opponent ||
+    pass?.action_key !== 'receive' ||
+    (pass.result_key !== 'success' && pass.outcome !== 'won') ||
+    set?.action_key !== 'set' ||
+    attack?.action_key !== 'spike' ||
+    attack !== winning ||
+    [pass, set, attack].some(hit => hit.team_id !== winner) ||
+    [serve, pass, set, attack].some(hit => hit.result_key === 'failure' || hit.outcome === 'lost')
+  )
+    return undefined
+  return {
+    from: Math.max(0, Number(serve.anchor_time_us) / 1_000_000 - BEFORE_TOUCH_S),
+    receiverId: pass.roster_entry_id,
+  }
 }
 
 function pointsAfter(rally: CoachRally, teamId: string) {
@@ -204,6 +235,12 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
           : null,
         trackId: decisive.track_id ?? null,
         touched,
+        sideOut: sideOut(
+          events,
+          winning,
+          teams[side].id,
+          teams[side === 'home' ? 'away' : 'home'].id,
+        ),
       })
     }
     if (events.length >= LONG_RALLY_CONTACTS) {
@@ -247,15 +284,25 @@ export function stageReel(moments: readonly StageMoment[], choice: ReelChoice): 
     spikes: ['spike'],
     blocks: ['block'],
     aces: ['ace'],
+    sideout: ['spike'],
     faults: ['serve_error', 'spike_error'],
     long: ['long'],
   }
-  const picked = moments
+  // Use the receiver for this filter without assigning the attacker's point to the receiver.
+  const candidates =
+    choice.reel === 'sideout'
+      ? moments.flatMap(moment =>
+          moment.sideOut ? [{ ...moment, from: moment.sideOut.from }] : [],
+        )
+      : moments
+  const picked = candidates
     .filter(
       moment =>
         kinds[choice.reel].includes(moment.kind) &&
         (choice.setNumber === null || moment.setNumber === choice.setNumber) &&
-        (choice.rosterEntryId === null || moment.player?.id === choice.rosterEntryId),
+        (choice.rosterEntryId === null ||
+          (choice.reel === 'sideout' ? moment.sideOut?.receiverId : moment.player?.id) ===
+            choice.rosterEntryId),
     )
     .toSorted((left, right) => excitement(right) - excitement(left))
     .slice(0, REEL_LENGTH[choice.reel])

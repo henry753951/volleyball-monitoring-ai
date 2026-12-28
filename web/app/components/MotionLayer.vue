@@ -7,6 +7,7 @@ import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { stablePose, type Edit } from '~/lib/twin/refine'
 import { Move, X, MoveDiagonal2 } from 'lucide-vue-next'
 import { followCrop, followEntry, frameFollow, rallyCrop } from '~/lib/twin/framing'
+import { filmImpact } from '~/lib/twin/impact'
 import { film } from '~/lib/twin/graphics'
 import { chunkAt, videoBall } from '~/lib/twin/tracks'
 import { useElementSize, useEventListener, usePreferredReducedMotion } from '@vueuse/core'
@@ -50,6 +51,7 @@ const props = defineProps<{
   ) => void
   scoreCorner?: 'left' | 'right'
   highlight?: StageCloseUp | null
+  prepareImpact?: boolean
   cameraShot?: StageCloseUp | null
   fps?: number
   suspended?: boolean
@@ -93,11 +95,15 @@ const { media, status } = useMotionMedia<MotionMedia>(
   false,
   value => emit('availability', value),
 )
-const { media: segments, status: segmentStatus } = useMotionMedia<SegmentMedia>(
+const reduced = usePreferredReducedMotion()
+const prepareCutout = computed(
   () =>
-    enabled.value && !props.highlight && !props.cameraShot && needsSegments(opts.value)
-      ? props.runId
-      : null,
+    !dataSaverActive.value &&
+    reduced.value !== 'reduce' &&
+    (props.prepareImpact || !!props.highlight || !!props.cameraShot),
+)
+const { media: segments, status: segmentStatus } = useMotionMedia<SegmentMedia>(
+  () => (prepareCutout.value || (enabled.value && needsSegments(opts.value)) ? props.runId : null),
   true,
 )
 usePictureZone('inset', () => {
@@ -139,7 +145,6 @@ const panels = computed(() => {
 })
 const insetReady = ref(false)
 const canOrbit = shallowRef<typeof import('~/lib/twin/renderer').canOrbit>()
-const reduced = usePreferredReducedMotion()
 const hitFrame = computed(() => props.highlight?.hitFrame)
 const hitTrack = computed(() => props.highlight?.trackId)
 const hitScript = computed(() => props.highlight?.script)
@@ -256,6 +261,11 @@ function paint() {
   const ballAt = (frame: number | undefined) => videoBall(props.nearby ?? props.chunk, frame)
   const destination = (edit: Edit) =>
     props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ?? ballAt(edit.flightEndFrame)
+  const seg =
+    segments.value?.runId === m.runId && segments.value.sha256 === m.sha256
+      ? segments.value.frames[idx]
+      : null
+  const imageBall = props.showBall === false ? undefined : ballAt(idx)
   if (props.cameraShot && props.video) {
     const crop = rallyCrop(
       m,
@@ -265,13 +275,15 @@ function paint() {
       destination(props.cameraShot),
       props.nearby ?? props.chunk,
     )
-    if (reduced.value !== 'reduce') film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
+    if (reduced.value !== 'reduce') {
+      const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
+      filmImpact(ctx, framing, m, idx, sampleShot(props.cameraShot, time, at), seg, imageBall)
+    }
     return
   }
   const id = selected.value?.id ?? null
   const p = selected.value?.person ?? null
   const tone = props.color ?? '#29b18c'
-  const seg = segments.value?.sha256 === m.sha256 ? segments.value.frames[idx] : null
   const orbit = !!o.autoOrbit && reduced.value !== 'reduce'
   if (floating.value) {
     const miniCanvas = inset.value,
@@ -359,7 +371,8 @@ function paint() {
         mode: !edit && orbit ? { ...o, angle: o.angle + 48 * Math.sin(time * 0.52) } : o,
         ball: props.showBall !== false,
         reduced: reduced.value === 'reduce',
-        imageBall: videoBall(props.chunk, idx),
+        imageBall,
+        seg,
         destination: edit ? destination(edit) : undefined,
         landing: edit?.landed
           ? (ballAt(edit.flightEndFrame) ??
@@ -373,7 +386,8 @@ function paint() {
       // A slow WebGL import must not force a wide frame mid-approach.
       if (props.video && reduced.value !== 'reduce') {
         const crop = rallyCrop(m, at, edit, true, destination(edit), props.nearby ?? props.chunk)
-        film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
+        const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
+        filmImpact(ctx, framing, m, idx, edit, seg, imageBall)
       }
       return
     }
@@ -512,7 +526,7 @@ watch(
     () => JSON.stringify(opts.value),
   ],
   () => {
-    if (props.highlight?.impact !== undefined) invalidate.paintNow()
+    if ((props.highlight ?? props.cameraShot)?.impact !== undefined) invalidate.paintNow()
     else invalidate()
   },
   { flush: 'post' },
