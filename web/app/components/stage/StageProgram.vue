@@ -1021,6 +1021,8 @@ defineExpose({
   height: 100%;
   overflow: hidden;
   background: var(--ink);
+  /* Its own layers are counted in millions; nothing beside it may end up between or below them. */
+  isolation: isolate;
 }
 .live-curtain {
   z-index: 1;

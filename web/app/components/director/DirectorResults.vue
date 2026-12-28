@@ -45,6 +45,7 @@ onBeforeUnmount(() => (solo.value = null))
           :key="part.key"
           :content="lookWhy[part.key]"
           :delay="700"
+          side="bottom"
           ><LookSwitch
             :label="part.label"
             :on="part.on && !off"
