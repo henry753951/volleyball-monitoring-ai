@@ -517,15 +517,17 @@ useDirectorKeys({
   overflow: hidden;
   padding: 6px var(--s4) var(--s2);
 }
+/* Both places are fixed: whatever comes or goes on the shelf may not push them aside. */
 .director__screens > .next {
-  grid-row: 1 / 3;
+  grid-area: 1 / 1 / 3 / 2;
 }
 .director__screens > .air {
   grid-area: 1 / 2;
 }
 /* The details need the height; the other pictures make room, the two monitors do not. */
 .director__screens.advanced > .next {
-  grid-row: 1 / -1;
+  z-index: 1;
+  grid-area: 1 / 1 / -1 / 2;
 }
 /* Both stand on the same shelf: one sinks while the other rises. */
 .shelf-enter-active {
