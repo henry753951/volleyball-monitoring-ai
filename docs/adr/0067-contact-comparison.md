@@ -28,3 +28,16 @@ Nitro serves the three files only after checking the signed-in viewer's access t
 via the domain API. `NUXT_COMPARISON_GRAPHQL` selects the internal GraphQL endpoint. The route
 uses private, non-cacheable responses. The snapshot carries only selected observations. Media
 and tracking data stay on their original authorized endpoints.
+
+## Re-evaluating saved observations
+
+An optional third column records a repeat of contact assignment and classification on the
+saved per-frame observations at the same contact timestamps. It has no independent recording
+or analysis run. Scores and filters use the selected pair. A separate control can store the
+decision from the same code with the fine-action weight disabled.
+
+Repaired track numbers are local to the repeat. Never look them up in either recorded run.
+Load only the selected rally's short subject tracks from the same authenticated route
+(`boxes-<updated rally UUID>.json`). Samples are zero-based frame indices followed by
+x, y, width and height in the 1920 × 1080 video viewport. Missing frames have no box.
+The ball overlay and replay clock still come from the second recording.

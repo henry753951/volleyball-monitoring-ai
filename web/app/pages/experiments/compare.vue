@@ -5,6 +5,7 @@ import { hitVar } from '~/utils/hitColors'
 import {
   actionText,
   versions,
+  pairs,
   titles,
   score,
   contactQuery,
@@ -28,14 +29,19 @@ const { data, error, refresh } = await useFetch<Comparison>('/experiments/files/
   retry: 0,
 })
 const rows = computed(() => data.value?.rows ?? [])
+const revised = computed(() => rows.value.length > 0 && rows.value.every(r => !!r.revised))
+const selected = ref<keyof typeof pairs>('revision')
+const pair = computed(() => (revised.value ? pairs[selected.value] : pairs.history))
+const available = computed(() => (revised.value ? versions : pairs.history))
 const kind = ref<Kind | 'all'>('all')
 const filter = ref<Category>('all')
 const game = ref(0)
 const games = computed(() => [...new Set(rows.value.map(r => r.set))])
+const inGame = computed(() => rows.value.filter(r => !game.value || r.set === game.value))
 const metrics = computed(() =>
-  kinds.map(key => {
-    const contacts = rows.value.filter(r => r.kind === key)
-    return { key, a: score(contacts, 'original'), b: score(contacts, 'updated') }
+  (['all', ...kinds] as const).map(key => {
+    const contacts = key === 'all' ? inGame.value : inGame.value.filter(r => r.kind === key)
+    return { key, total: contacts.length, scores: available.value.map(v => score(contacts, v)) }
   }),
 )
 const subset = computed(() =>
@@ -43,13 +49,17 @@ const subset = computed(() =>
     r => (!game.value || r.set === game.value) && (kind.value === 'all' || r.kind === kind.value),
   ),
 )
-const filtered = computed(() => subset.value.filter(r => includesContact(r, filter.value)))
+const filtered = computed(() =>
+  subset.value.filter(r => includesContact(r, filter.value, pair.value)),
+)
 const counts = computed(() =>
-  Object.keys(categories).map(key => ({
-    key,
-    label: categories[key as Category],
-    n: subset.value.filter(r => includesContact(r, key as Category)).length,
-  })),
+  Object.keys(categories)
+    .filter(key => key !== 'weight' || pair.value[1] === 'revised')
+    .map(key => ({
+      key,
+      label: categories[key as Category],
+      n: subset.value.filter(r => includesContact(r, key as Category, pair.value)).length,
+    })),
 )
 const linked = computed(() => locateContact(rows.value, route.query.rally, route.query.seq))
 const invalid = computed(() => rows.value.length && route.query.rally && !linked.value)
@@ -74,7 +84,9 @@ watch(
   list => {
     if (list.length && !list.includes(linked.value!) && !invalid.value)
       choose(
-        !route.query.rally ? (list.find(r => includesContact(r, 'overruled')) ?? list[0]) : list[0],
+        !route.query.rally
+          ? (list.find(r => includesContact(r, 'gained', pair.value)) ?? list[0])
+          : list[0],
       )
   },
   { immediate: true },
@@ -153,8 +165,8 @@ async function copyLink() {
             <span>{{ index + 1 }} / {{ filtered.length }}</span>
             <button class="share" @click="copyLink"><Link2 />複製連結</button>
           </div>
-          <ContactFilm :row="active" />
-          <div class="result">
+          <ContactFilm :row="active" :pair="pair" />
+          <div class="result" :class="{ revised }">
             <div class="truth">
               <span>人工標記</span
               ><strong :style="{ color: hitVar(active.kind) }">{{
@@ -164,8 +176,10 @@ async function copyLink() {
                 >{{ active.team }} {{ active.jersey ? active.jersey + ' 號' : '' }}</span
               >
             </div>
-            <div v-for="k in versions" :key="k">
+            <div v-for="k in available" :key="k">
+              <span v-if="k === 'revised'" :title="data.revision">修正後 · 重算</span>
               <a
+                v-else
                 :href="
                   '/matches/' +
                   (k === 'original' ? data.originalId : data.updatedId) +
@@ -178,14 +192,17 @@ async function copyLink() {
                 >{{ titles[k] }}回放<ArrowUpRight
               /></a>
               <strong
-                >{{ actionText(active[k].final)
-                }}<Check v-if="active[k].final === active.kind" aria-label="相符" /><X
+                >{{ actionText(active[k]?.final)
+                }}<Check v-if="active[k]?.final === active.kind" aria-label="相符" /><X
                   v-else
                   class="miss"
                   aria-label="不符"
               /></strong>
-              <span v-if="active[k].initial">初判 {{ actionText(active[k].initial) }}</span>
-              <span v-else>無球員配對</span>
+              <span v-if="k === 'revised' && filter === 'weight'"
+                >不加權 {{ actionText(active.unweighted?.final) }}</span
+              >
+              <span v-else-if="active[k]?.initial">投票 {{ actionText(active[k]?.initial) }}</span>
+              <span v-else>{{ active[k]?.track == null ? '未配到人' : '無動作票' }}</span>
             </div>
           </div>
         </section>
@@ -195,23 +212,39 @@ async function copyLink() {
         <aside>
           <div class="summary">
             <h2>
-              人工標記 <span>{{ rows.length }} 次</span>
+              人工觸球時間 · 動作判對率 <span>{{ inGame.length }} 次</span>
             </h2>
-            <div class="gridrow heading">
-              <span>篩選動作</span><span>次數</span><span>原版判對</span><span>新版判對</span>
+            <div class="gridrow heading" :class="{ revised }">
+              <span>動作</span><span>次數</span
+              ><span v-for="v in available" :key="v">{{ titles[v] }}</span>
             </div>
             <button
               v-for="m in metrics"
               :key="m.key"
               class="gridrow metric"
+              :class="{ revised }"
               :aria-pressed="kind === m.key"
               @click="kind = kind === m.key ? 'all' : m.key"
             >
-              <b :style="{ borderColor: hitVar(m.key) }">{{ actionText(m.key) }}</b>
-              <span>{{ m.a.total }}</span
-              ><span>{{ m.a.rate }}</span
-              ><span>{{ m.b.rate }}</span>
+              <b :style="{ borderColor: m.key === 'all' ? 'var(--text-2)' : hitVar(m.key) }">{{
+                m.key === 'all' ? '全部' : actionText(m.key)
+              }}</b>
+              <span>{{ m.total }}</span>
+              <span v-for="(s, i) in m.scores" :key="i" :title="s.hits + ' / ' + s.total">{{
+                s.rate
+              }}</span>
             </button>
+            <select
+              v-if="revised"
+              v-model="selected"
+              aria-label="比較版本"
+              class="pair"
+              @change="filter = 'all'"
+            >
+              <option v-for="(p, key) in pairs" :value="key" :key="key">
+                {{ titles[p[0]] }} → {{ titles[p[1]] }}
+              </option>
+            </select>
           </div>
           <div class="filters">
             <select v-model="game" aria-label="局數">
@@ -226,7 +259,8 @@ async function copyLink() {
             <button @click="reset">清除</button>
           </div>
           <div class="gridrow heading">
-            <span>局 · 球</span><span>人工</span><span>原版</span><span>新版</span>
+            <span>局 · 球</span><span>人工</span
+            ><span v-for="v in pair" :key="v">{{ titles[v] }}</span>
           </div>
           <div ref="rail" class="rail">
             <button
@@ -241,8 +275,8 @@ async function copyLink() {
                 }}<small>{{ (r.timeUs / 1e6).toFixed(2) }} 秒</small></span
               >
               <b :style="{ color: hitVar(r.kind) }">{{ actionText(r.kind) }}</b>
-              <span v-for="k in versions" :key="k" :class="{ wrong: r[k].final !== r.kind }">{{
-                actionText(r[k].final)
+              <span v-for="k in pair" :key="k" :class="{ wrong: r[k]?.final !== r.kind }">{{
+                actionText(r[k]?.final)
               }}</span>
             </button>
           </div>
@@ -369,6 +403,24 @@ h2 span {
 }
 .result > div + div {
   border-left: 1px solid var(--line);
+}
+.result.revised {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.result.revised > div {
+  padding-inline: clamp(6px, 1.1vw, 20px);
+}
+.gridrow.revised {
+  grid-template-columns: 1fr 0.65fr repeat(3, 1fr);
+  padding-inline: 10px;
+  font-size: 13px;
+}
+.pair {
+  width: calc(100% - 24px);
+  margin: 8px 12px 0;
+  padding: 6px 10px;
+  border-radius: 5px;
+  background-color: var(--surface-2);
 }
 .result strong {
   font-size: var(--text-lg);

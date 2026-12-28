@@ -1,15 +1,34 @@
 export const kinds = ['serving', 'digging', 'spiking'] as const
 export type Kind = (typeof kinds)[number]
-export const versions = ['original', 'updated'] as const
+export const versions = ['original', 'updated', 'revised'] as const
 export type Version = (typeof versions)[number]
-export const titles = { original: '原版', updated: '新版' }
-export interface Prediction {
-  rally: string
-  run: string
+export const titles = { original: '原系統', updated: '修正前', revised: '修正後' }
+export const pairs = {
+  revision: ['updated', 'revised'],
+  baseline: ['original', 'revised'],
+  history: ['original', 'updated'],
+} as const
+export type Pair = (typeof pairs)[keyof typeof pairs]
+export interface Verdict {
   track: number | null
   initial: string | null
   final: string | null
   resolved: number | null
+}
+export interface ContactBoxes {
+  rally: string
+  tracks: Record<string, [number, number, number, number, number][]>
+}
+export function revisedBox(boxes: ContactBoxes | undefined, row: ContactRow, frame: number) {
+  if (!boxes || boxes.rally !== row.updated.rally || row.revised?.track == null) return
+  const box = boxes.tracks[row.seq]?.find(b => b[0] === frame)
+  if (!box) return
+  const [, x, y, width, height] = box
+  return { x, y, width, height }
+}
+export interface Prediction extends Verdict {
+  rally: string
+  run: string
 }
 export interface ContactRow {
   set: number
@@ -22,11 +41,14 @@ export interface ContactRow {
   kind: Kind
   original: Prediction
   updated: Prediction
+  revised?: Verdict
+  unweighted?: Pick<Verdict, 'initial' | 'final' | 'track'>
 }
 export interface Comparison {
   title: string
   originalId: string
   updatedId: string
+  revision?: string
   rows: ContactRow[]
   pdf: boolean
   excel: boolean
@@ -40,25 +62,30 @@ const labels: Record<string, string> = {
   blocking: '攔網',
   setting: '舉球',
 }
-export const actionText = (key: string | null) => (key ? (labels[key] ?? key) : '未配到人')
+export const actionText = (key: string | null | undefined) =>
+  key ? (labels[key] ?? key) : '未判定'
 export const categories = {
   all: '全部結果',
   different: '兩版不同',
-  gained: '新版改對',
-  lost: '新版改錯',
+  gained: '改對',
+  lost: '改錯',
   bothWrong: '兩版都錯',
   bothRight: '兩版都對',
-  overruled: '新版初判對、改錯',
+  overruled: '投票對、最後改錯',
+  weight: '細項加權改變結果',
 }
 export type Category = keyof typeof categories
-export function includesContact(row: ContactRow, filter: Category) {
-  const a = row.original.final === row.kind
-  const b = row.updated.final === row.kind
+export function includesContact(row: ContactRow, filter: Category, pair: Pair = pairs.history) {
+  const before = row[pair[0]]
+  const after = row[pair[1]]
+  if (!after) return false
+  const a = before.final === row.kind
+  const b = after.final === row.kind
   switch (filter) {
     case 'all':
       return true
     case 'different':
-      return row.original.final !== row.updated.final
+      return before.final !== after.final
     case 'gained':
       return !a && b
     case 'lost':
@@ -68,11 +95,13 @@ export function includesContact(row: ContactRow, filter: Category) {
     case 'bothRight':
       return a && b
     case 'overruled':
-      return row.updated.initial === row.kind && !b
+      return after.initial === row.kind && !b
+    case 'weight':
+      return pair[1] === 'revised' && !!row.unweighted && row.unweighted.final !== after.final
   }
 }
 export function score(rows: ContactRow[], version: Version) {
-  const hits = rows.filter(row => row[version].final === row.kind).length
+  const hits = rows.filter(row => row[version]?.final === row.kind).length
   return {
     hits,
     total: rows.length,

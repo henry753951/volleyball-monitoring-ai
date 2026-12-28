@@ -1,21 +1,28 @@
 <script setup lang="ts">
 import { Pause, Play, StepBack, StepForward, LocateFixed, Repeat2 } from 'lucide-vue-next'
-import { titles, versions, type ContactRow, type Version } from '~/utils/contactComparison'
+import {
+  titles,
+  revisedBox,
+  type ContactBoxes,
+  type ContactRow,
+  type Pair,
+  type Version,
+} from '~/utils/contactComparison'
 import { boxesAt, trailAt } from '~/utils/stageOverlay'
 import { resolveFrameFromTimeline, resolveFrameFromRate } from '~/utils/overlayFrameTimeline'
 import { coachEventReplayWindow } from '~/utils/coachEventReplay'
 
-const props = defineProps<{ row: ContactRow }>()
+const props = defineProps<{ row: ContactRow; pair: Pair }>()
 const film = useTemplateRef<HTMLVideoElement>('film')
 const copy = useTemplateRef<HTMLCanvasElement>('copy')
-const mode = ref<'both' | 'split' | Version | 'none'>('both')
-const modes = {
+const mode = ref<'both' | 'split' | 'before' | 'after' | 'none'>('both')
+const modes = computed(() => ({
   both: '疊合',
   split: '並排',
-  original: '原版',
-  updated: '新版',
+  before: titles[props.pair[0]],
+  after: titles[props.pair[1]],
   none: '原片',
-} as const
+}))
 const speed = ref(0.5)
 const playing = ref(false)
 const ready = ref(false)
@@ -43,7 +50,7 @@ const segment = computed(() =>
 )
 const frame = ref(props.row.frame)
 const rect = { x: 0, y: 0, width: 1920, height: 1080 }
-function useLayer(version: Version) {
+function useLayer(version: Exclude<Version, 'revised'>) {
   const chunks = useAnalysisFrameChunks(() => props.row[version].run, frame)
   const drawing = computed(() => {
     const chunk = chunks.currentChunk.value
@@ -59,14 +66,51 @@ function useLayer(version: Version) {
   })
   return { chunks, drawing }
 }
-const layers = { original: useLayer('original'), updated: useLayer('updated') }
-const manifest = layers.updated.chunks.manifest
+const original = useLayer('original')
+const updated = useLayer('updated')
+// The rule replay repairs tracks. Its IDs never index a saved analysis.
+const boxes = shallowRef<ContactBoxes>()
+const boxError = ref(false)
+watch(
+  () => (props.row.revised && props.pair[1] === 'revised' ? props.row.updated.rally : null),
+  async (rally, _, cleanup) => {
+    boxes.value = undefined
+    boxError.value = false
+    if (!rally || !import.meta.client) return
+    const cancel = new AbortController()
+    cleanup(() => cancel.abort())
+    try {
+      const value = await $fetch<ContactBoxes>(`/experiments/files/boxes-${rally}.json`, {
+        signal: cancel.signal,
+      })
+      if (!cancel.signal.aborted) boxes.value = value
+    } catch {
+      if (!cancel.signal.aborted) boxError.value = true
+    }
+  },
+  { immediate: true },
+)
+const revised = {
+  chunks: updated.chunks,
+  drawing: computed(() => ({
+    box: revisedBox(boxes.value, props.row, frame.value),
+    paths: updated.drawing.value?.paths,
+    ball: updated.drawing.value?.ball,
+  })),
+}
+const layers = { original, updated, revised }
+const manifest = updated.chunks.manifest
 const visible = computed(() =>
-  versions.filter(k => mode.value === 'both' || mode.value === 'split' || mode.value === k),
+  props.pair.filter(
+    (_, i) =>
+      mode.value === 'both' ||
+      mode.value === 'split' ||
+      mode.value === (i === 0 ? 'before' : 'after'),
+  ),
 )
 const layerStatus = computed(() =>
   visible.value
-    .filter(k => layers[k].chunks.error.value)
+    .filter(k => layers[k].chunks.error.value || (k === 'revised' && boxError.value))
     .map(k => titles[k])
     .join('、'),
 )
@@ -202,7 +246,9 @@ onBeforeUnmount(stopTick)
         </button>
       </div>
       <div v-if="mode !== 'split'" class="legend">
-        <span v-for="k in visible" :key="k" :class="k">{{ titles[k] }}</span>
+        <span v-for="k in visible" :key="k" :class="k === pair[0] ? 'before' : 'after'">{{
+          titles[k]
+        }}</span>
       </div>
     </div>
     <div class="stage" :class="{ split: mode === 'split' }">
@@ -226,15 +272,22 @@ onBeforeUnmount(stopTick)
         <canvas v-if="mode === 'split'" ref="copy" width="1920" height="1080" @click="play()" />
         <template v-if="ready && !mismatch">
           <div v-if="mode === 'split'" class="split-labels">
-            <span class="original">原版</span><span class="updated">新版</span>
+            <span class="before">{{ titles[pair[0]] }}</span
+            ><span class="after">{{ titles[pair[1]] }}</span>
           </div>
-          <svg v-for="k in visible" :key="k" :class="k" viewBox="0 0 1920 1080" aria-hidden="true">
+          <svg
+            v-for="k in visible"
+            :key="k"
+            :class="[k, k === pair[0] ? 'before' : 'after']"
+            viewBox="0 0 1920 1080"
+            aria-hidden="true"
+          >
             <g
               v-if="layers[k].drawing.value"
               fill="none"
               stroke="currentColor"
-              :stroke-width="k === 'original' ? 5 : 4"
-              :stroke-dasharray="k === 'original' ? '13 8' : undefined"
+              :stroke-width="k === pair[0] ? 5 : 4"
+              :stroke-dasharray="k === pair[0] ? '13 8' : undefined"
             >
               <polyline
                 v-for="(line, i) in layers[k].drawing.value?.paths"
@@ -251,7 +304,7 @@ onBeforeUnmount(stopTick)
                 v-if="layers[k].drawing.value?.ball"
                 :cx="layers[k].drawing.value?.ball?.x"
                 :cy="layers[k].drawing.value?.ball?.y"
-                :r="k === 'original' ? 26 : 18"
+                :r="k === pair[0] ? 26 : 18"
               />
             </g>
           </svg>
@@ -361,10 +414,10 @@ button:disabled {
 .legend {
   gap: 15px;
 }
-.original {
+.before {
   color: var(--chalk);
 }
-.updated {
+.after {
   color: var(--ball);
 }
 .legend span:before {
@@ -373,7 +426,7 @@ button:disabled {
   margin-right: 6px;
   border-top: 2px solid;
 }
-.legend .original:before {
+.legend .before:before {
   border-top-style: dashed;
 }
 .stage {
@@ -404,7 +457,7 @@ button:disabled {
 .split .picture :is(video, canvas, svg) {
   width: 50%;
 }
-.split .picture :is(canvas, .updated) {
+.split .picture :is(canvas, svg.after) {
   left: 50%;
 }
 .picture .split-labels {
@@ -484,7 +537,7 @@ input {
     width: 100%;
     height: 50%;
   }
-  .split .picture :is(canvas, svg.updated) {
+  .split .picture :is(canvas, svg.after) {
     left: 0;
     top: 50%;
   }
