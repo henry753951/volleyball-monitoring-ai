@@ -109,7 +109,7 @@ export function withHitters<Touch extends ReplayTouch>(
     let nearest = { far: Infinity, id: null as number | null }
     for (let index = touch.frame - REACH_FRAMES; index <= touch.frame + REACH_FRAMES; index++)
       for (const person of frames[index]?.people ?? []) {
-        if (!stands(person.id, person.ground?.[0])) continue
+        if (person.held || !stands(person.id, person.ground?.[0])) continue
         const tall = Math.max(1, (person.box[3] ?? 0) - (person.box[1] ?? 0))
         for (const wrist of WRISTS) {
           const hand = person.uv[wrist]

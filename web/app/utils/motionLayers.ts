@@ -11,6 +11,8 @@ export interface MotionPerson {
   airborne: boolean
   /** Place, joints and height went through the engine's pass over the whole track. */
   steady?: boolean
+  /** Out of sight: where they are is remembered. For the 3D view only, nothing is read from it. */
+  held?: boolean
   action: string
   body: string
   detail: string

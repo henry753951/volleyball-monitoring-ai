@@ -191,6 +191,7 @@ function contactLock(
   const ball = frames[hit.frame]?.ball
   if (
     !p?.xyz ||
+    p.held ||
     !ball ||
     !hit.ball ||
     !p.ground ||

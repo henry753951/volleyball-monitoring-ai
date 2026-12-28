@@ -68,7 +68,9 @@ function motionTracks({ layers, frame, touches }: ReplayOverlayScene) {
   const id = motionFocus(touches, frame, motion.focus)
   const primary = id != null && motionPerson(motion.frames, frame, id) ? new Set([id]) : null
   // Only the focused player has a detail panel.
-  const players = motion.everyone ? new Set(people.map(person => person.id)) : primary
+  const players = motion.everyone
+    ? new Set(people.filter(person => !person.held).map(person => person.id))
+    : primary
   if (primary && id != null) players?.add(id)
   return {
     boxes: motion.boxes ? players : null,
