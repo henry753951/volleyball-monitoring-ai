@@ -10,8 +10,8 @@ const UP_M = [0.35, 0.78] as const
 const SAVE_M = [-0.8, 0.78] as const
 /** From the wrist to the middle of the ball. */
 const HAND_M = 0.24
-/** Farther off it is another ball, or another player. */
-const MOST_M = 7
+/** Farther off it is another player: the flight itself is known better than this. */
+const MOST_M = 2.5
 /** After the last touch the ball finds back to its own way. */
 const FREE_FRAMES = 45
 
