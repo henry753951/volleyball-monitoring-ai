@@ -4,6 +4,7 @@ import {
   MOST_PER_SET,
   presetOf,
   reelKinds,
+  reelLength,
   reelPresets,
   reelWeights,
   WEIGHTS,
@@ -35,10 +36,6 @@ function more(step: number) {
   const next = perSet + step
   change({ perSet: next > MOST_PER_SET ? null : Math.max(1, next) })
 }
-const length = computed(() => {
-  const s = Math.round(props.seconds)
-  return s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`
-})
 </script>
 
 <template>
@@ -47,7 +44,7 @@ const length = computed(() => {
       <SlidersHorizontal :size="15" aria-hidden="true" />
       <span>挑球規則</span>
       <b>{{ preset ?? '自訂' }}</b>
-      <small>{{ props.count }} 球 · {{ length }}</small>
+      <small>{{ props.count }} 球 · {{ reelLength(props.seconds) }}</small>
     </button>
     <div class="fold" :class="{ open }" :inert="!open">
       <div class="body">
@@ -173,7 +170,7 @@ button:disabled {
   padding: 0 14px;
 }
 .fold.open .body {
-  padding-bottom: 14px;
+  padding-block: 8px 14px;
 }
 .presets {
   display: grid;
@@ -189,7 +186,7 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   min-height: 32px;
 }
 .row > span,
@@ -200,14 +197,17 @@ button:disabled {
 .segments,
 .count {
   display: flex;
-  width: 190px;
+  flex: 0 1 190px;
+  min-width: 0;
   padding: 2px;
   border-radius: 7px;
   background: var(--surface);
 }
 .segments button {
   flex: 1;
+  min-width: 0;
   min-height: 28px;
+  padding: 0;
   border-radius: 5px;
 }
 .count {

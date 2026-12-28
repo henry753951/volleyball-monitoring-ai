@@ -2,7 +2,7 @@
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import type { StageReelKind } from '~/lib/stageLink'
-import type { ReelRules } from '~/utils/reelRules'
+import { reelLength, type ReelRules } from '~/utils/reelRules'
 import { cueWord } from '~/utils/cueWord'
 import { pointReasons } from '~/utils/pointReason'
 import { doubtsOf } from '~/utils/rallyReview'
@@ -172,7 +172,9 @@ const reels = computed(() =>
         >
           <strong>{{ item.label }}</strong
           ><i v-if="item.count">{{ cueWord(cueState(item.scene)) }}</i
-          ><span>{{ item.count ? `${item.count} 段 · ${item.seconds} 秒` : '還沒有' }}</span>
+          ><span>{{
+            item.count ? `${item.count} 球 · ${reelLength(item.seconds)}` : '還沒有'
+          }}</span>
         </button>
       </div>
     </template>
@@ -254,6 +256,7 @@ const reels = computed(() =>
 }
 .reels button {
   --mark: var(--text);
+  position: relative;
   width: 100%;
   min-height: 60px;
   display: flex;
@@ -270,8 +273,11 @@ const reels = computed(() =>
 }
 .reels strong {
   font-weight: var(--weight-strong);
+  white-space: nowrap;
 }
 .reels i {
+  position: absolute;
+  right: var(--s4);
   padding: 1px 8px;
   background: var(--mark);
   color: var(--ink);
@@ -289,6 +295,13 @@ const reels = computed(() =>
 }
 .reels .air i {
   color: #fff;
+}
+/* The word of the button takes the place of the length. */
+.reels .next span,
+.reels .air span,
+.reels button:hover:not(:disabled) span,
+.reels button:focus-visible span {
+  opacity: 0;
 }
 .reels span {
   margin-left: auto;

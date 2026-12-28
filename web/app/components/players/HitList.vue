@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rallyName } from '~/utils/rallyName'
 import type { CoachPlayerActionEvent } from '~/utils/coachPlayerActions'
 import { hitVar } from '~/utils/hitColors'
 
@@ -47,7 +48,7 @@ function point(event: PointerEvent, hit: CoachPlayerActionEvent | null) {
         /></template>
         <span class="hits__copy"
           ><b>{{ hit.actionLabel }}</b
-          ><span>第 {{ hit.setNumber }} 局 第 {{ hit.rallyOrdinal }} 球</span></span
+          ><span>第 {{ hit.setNumber }} 局 {{ rallyName(hit.rallyOrdinal) }}</span></span
         >
         <template #trail
           ><span class="hits__outcome" :data-outcome="hit.outcome">{{

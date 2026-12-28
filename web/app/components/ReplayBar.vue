@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rallyName } from '~/utils/rallyName'
 import { ChevronLeft, ChevronRight, ListTree } from 'lucide-vue-next'
 
 /** Under a replay: the rally before, which one this is, the rally after, and its hits. */
@@ -36,7 +37,7 @@ function open(rallyId: string | null | undefined) {
       /></UiButton>
     </div>
     <p v-if="status">
-      <strong>第 {{ status.setNumber }} 局 第 {{ status.rallyOrdinal }} 球</strong
+      <strong>第 {{ status.setNumber }} 局 {{ rallyName(status.rallyOrdinal) }}</strong
       ><span>{{ status.filter ?? `${status.contactCount} 次觸球` }}</span>
     </p>
     <span v-else />

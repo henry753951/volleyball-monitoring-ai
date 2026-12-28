@@ -70,6 +70,12 @@ export function parseReelRules(value: unknown): ReelRules {
   }
 }
 
+/** How long a reel runs, in words. */
+export function reelLength(seconds: number) {
+  const s = Math.round(seconds)
+  return s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`
+}
+
 const FAST_KMH = 60
 const RARE: Partial<Record<StageMoment['kind'], number>> = { ace: 6, block: 5 }
 /** How much a rally wants to be in the reel. `worth` is what the point meant for the set. */

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rallyName } from '~/utils/rallyName'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { replayTouches } from '~/utils/replayTouches'
 import type { MotionMedia } from '~/utils/motionLayers'
@@ -160,7 +161,7 @@ watch(
       </div>
       <figcaption v-if="contact && action">
         <b>{{ contact.label }}</b>
-        <span>第 {{ action.set_number }} 局　第 {{ action.rally_ordinal }} 球</span>
+        <span>第 {{ action.set_number }} 局　{{ rallyName(action.rally_ordinal) }}</span>
       </figcaption>
     </figure>
     <div v-if="enough" class="player__court">

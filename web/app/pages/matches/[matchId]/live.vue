@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rallyName } from '~/utils/rallyName'
 import { doubtsOf } from '~/utils/rallyReview'
 import { SkipBack, SkipForward } from 'lucide-vue-next'
 import { useLocalStorage } from '@vueuse/core'
@@ -241,7 +242,7 @@ const because = computed(() => {
 
         <div v-if="shown" class="watch__story" :class="shown.side ?? 'open'">
           <p>
-            <b>第 {{ shown.setNumber }} 局 第 {{ shown.ordinal }} 球</b
+            <b>第 {{ shown.setNumber }} 局 {{ rallyName(shown.ordinal) }}</b
             ><em>{{ shown.home }}:{{ shown.away }}</em
             ><strong>{{ storyTitle(shown, names) }}</strong
             ><span v-if="shown.player" class="watch__who"
