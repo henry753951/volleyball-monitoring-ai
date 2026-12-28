@@ -9,6 +9,7 @@ import {
   providerMatchScopeWhere,
   providerStorageEndpoint,
   recoverExpiredProviderJobs,
+  updateDelivery,
 } from '../src/realtime/provider-work-ws.js'
 
 const capability: ProviderWorkCapability = {
@@ -23,6 +24,17 @@ const capability: ProviderWorkCapability = {
 }
 
 describe('Provider Work v2 scheduling', () => {
+  it('leaves a job alone that ended before the worker was heard', async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 0 })
+    const database = { providerJob: { updateMany } } as unknown as PrismaClient
+    const delivery = { id: 'job', deliveryId: 'delivery', providerInstanceId: 'worker' }
+    expect(await updateDelivery(database, delivery, { status: JobStatus.RUNNING })).toBe(false)
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { ...delivery, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } },
+      data: { status: JobStatus.RUNNING },
+    })
+  })
+
   it('limits candidate queries to the work kinds declared by the provider', () => {
     expect(
       providerDatabaseWorkKinds({

@@ -9,6 +9,7 @@ const rally = (id: string, more: Partial<WorkRally> = {}): WorkRally => ({
   failed: false,
   clipReady: true,
   clipSeconds: 10,
+  queuedAt: null,
   startedAt: null,
   settled: false,
   notPlayed: false,
@@ -28,6 +29,20 @@ describe('how far a rally is', () => {
     expect(work.get('new')).toMatchObject({ step: 'clip', left_s: 99 })
     expect(work.get('old')).toMatchObject({ step: 'queue' })
     expect(work.get('old')!.left_s!).toBeGreaterThan(work.get('new')!.left_s!)
+  })
+  it('lets nobody wait behind newer ones for long', () => {
+    const work = rallyWork(
+      [
+        rally('old', { queuedAt: ago(130) }),
+        rally('middle', { queuedAt: ago(60) }),
+        rally('new', { queuedAt: ago(5) }),
+      ],
+      true,
+      now,
+    )
+    const left = (id: string) => work.get(id)!.left_s!
+    expect(left('old')).toBeLessThan(left('new'))
+    expect(left('new')).toBeLessThan(left('middle'))
   })
   it('never says that it is over before it is', () => {
     const late = rallyWork([rally('late', { startedAt: ago(500) })], true, now)

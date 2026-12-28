@@ -20,6 +20,7 @@ import {
 import type { FastifyPluginAsync } from 'fastify'
 import { Client } from 'minio'
 import type { RawData } from 'ws'
+import { WAITS_AT_MOST_S } from '../domain/rally-work.js'
 import { authenticateAiWorkerToken } from '../services/ai-worker-access.js'
 import {
   acceptedProviderResultKinds,
@@ -152,6 +153,28 @@ export interface ProviderWorkWebSocketDependencies {
   database: PrismaClient
   callbackBaseUrl?: string
   presign?: (bucket: string, objectKey: string, expiresSeconds: number) => Promise<string>
+}
+
+/**
+ * Writes what a worker said about its job, unless the job ended meanwhile. The result arrives on
+ * another connection: with quick work it is stored while "accepted" is still being handled, and
+ * must not be turned back into running work, which nobody does any more.
+ */
+export async function updateDelivery(
+  database: Pick<PrismaClient, 'providerJob'>,
+  delivery: { id: string; deliveryId: string; providerInstanceId: string },
+  data: Prisma.ProviderJobUncheckedUpdateManyInput,
+) {
+  const { count } = await database.providerJob.updateMany({
+    where: {
+      id: delivery.id,
+      deliveryId: delivery.deliveryId,
+      providerInstanceId: delivery.providerInstanceId,
+      status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] },
+    },
+    data,
+  })
+  return count === 1
 }
 
 export async function recoverExpiredProviderJobs(database: PrismaClient, now: Date) {
@@ -419,25 +442,29 @@ export const providerWorkWebSocketRoutes =
           // Following incoming media is short and everything else waits for it. A whole-match scan
           // queues many long jobs and must never delay an operator's rally.
           const following = queuedCandidates({ equals: ProviderWorkKind.RALLY_SCAN })
-          const newestLiveAnalysis = async () => {
+          const nextLiveAnalysis = async () => {
             const live = await database.captureSession.findMany({
               where: { status: CaptureStatus.LIVE },
               select: { matchId: true },
             })
             if (!live.length) return undefined
             const queued = queuedCandidates({ equals: ProviderWorkKind.ANALYSIS })
-            return (
-              await database.providerJob.findMany({
-                ...queued,
-                where: {
-                  AND: [
-                    queued.where,
-                    { OR: live.map(capture => providerMatchScopeWhere(capture.matchId)) },
-                  ],
-                },
-                orderBy: { createdAt: 'desc' },
-              })
-            ).find(isOfferable)
+            const next = async (when: Prisma.ProviderJobWhereInput, createdAt: Prisma.SortOrder) =>
+              (
+                await database.providerJob.findMany({
+                  ...queued,
+                  where: {
+                    AND: [
+                      queued.where,
+                      when,
+                      { OR: live.map(capture => providerMatchScopeWhere(capture.matchId)) },
+                    ],
+                  },
+                  orderBy: { createdAt },
+                })
+              ).find(isOfferable)
+            const patience = new Date(Date.now() - WAITS_AT_MOST_S * 1_000)
+            return (await next({ createdAt: { lt: patience } }, 'asc')) ?? (await next({}, 'desc'))
           }
           const job =
             (supportedWorkKinds.includes(ProviderWorkKind.RALLY_SCAN)
@@ -455,10 +482,10 @@ export const providerWorkWebSocketRoutes =
                   })
                 ).find(isOfferable)
               : undefined) ??
-            // During a match the rally that just ended is the one people wait for. Older ones that
-            // were left behind are caught up in the breaks.
+            // During a match the rally that just ended is the one people wait for, but none is left
+            // behind: the point of the rally before it depends on every one.
             (supportedWorkKinds.includes(ProviderWorkKind.ANALYSIS)
-              ? await newestLiveAnalysis()
+              ? await nextLiveAnalysis()
               : undefined) ??
             (await nextReady(normalKinds)) ??
             (supportedWorkKinds.includes(ProviderWorkKind.IDENTITY_PREVIEW_GENERATION)
@@ -632,26 +659,20 @@ export const providerWorkWebSocketRoutes =
           const leasedUntil = new Date(now.getTime() + leaseMs)
           switch (message.type) {
             case 'job_accepted':
-              await database.providerJob.update({
-                where: { id: job.id },
-                data: {
-                  status: JobStatus.RUNNING,
-                  acceptedAt: new Date(message.accepted_at),
-                  startedAt: job.startedAt ?? now,
-                  leasedUntil,
-                  stage: 'accepted',
-                },
+              await updateDelivery(database, where, {
+                status: JobStatus.RUNNING,
+                acceptedAt: new Date(message.accepted_at),
+                startedAt: job.startedAt ?? now,
+                leasedUntil,
+                stage: 'accepted',
               })
               break
             case 'progress':
-              await database.providerJob.update({
-                where: { id: job.id },
-                data: {
-                  status: JobStatus.RUNNING,
-                  progress: message.progress,
-                  ...(message.stage !== undefined ? { stage: message.stage } : {}),
-                  leasedUntil,
-                },
+              await updateDelivery(database, where, {
+                status: JobStatus.RUNNING,
+                progress: message.progress,
+                ...(message.stage !== undefined ? { stage: message.stage } : {}),
+                leasedUntil,
               })
               send({
                 schema_version: '2.0.0',
@@ -665,31 +686,25 @@ export const providerWorkWebSocketRoutes =
             case 'job_rejected':
             case 'job_failed': {
               const retry = message.retryable && job.attemptCount < job.maxAttempts
-              await database.providerJob.update({
-                where: { id: job.id },
-                data: {
-                  status: retry ? JobStatus.QUEUED : JobStatus.FAILED,
-                  providerInstanceId: null,
-                  deliveryId: null,
-                  leasedUntil: null,
-                  availableAt: now,
-                  completedAt: retry ? null : now,
-                  stage: message.type,
-                  errorCode: message.code.slice(0, 128),
-                  errorMessage: message.message.slice(0, 1_000),
-                },
+              await updateDelivery(database, where, {
+                status: retry ? JobStatus.QUEUED : JobStatus.FAILED,
+                providerInstanceId: null,
+                deliveryId: null,
+                leasedUntil: null,
+                availableAt: now,
+                completedAt: retry ? null : now,
+                stage: message.type,
+                errorCode: message.code.slice(0, 128),
+                errorMessage: message.message.slice(0, 1_000),
               })
               break
             }
             case 'abort_ack':
-              await database.providerJob.update({
-                where: { id: job.id },
-                data: {
-                  status: JobStatus.CANCELLED,
-                  cancelAcknowledgedAt: new Date(message.acknowledged_at),
-                  completedAt: now,
-                  leasedUntil: null,
-                },
+              await updateDelivery(database, where, {
+                status: JobStatus.CANCELLED,
+                cancelAcknowledgedAt: new Date(message.acknowledged_at),
+                completedAt: now,
+                leasedUntil: null,
               })
               break
           }

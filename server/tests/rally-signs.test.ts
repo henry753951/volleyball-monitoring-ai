@@ -118,7 +118,7 @@ describe('whether a piece was a rally', () => {
     landing: null,
   })
   it('leaves out a replay and players who walk back', () => {
-    expect(wasPlayed(signs(0.1), 4, false)).toBe(false)
+    expect(wasPlayed(signs(0.1), 3, false)).toBe(false)
     expect(wasPlayed(signs(2), 0, false)).toBe(false)
   })
   it('keeps a missed serve without another touch, and a rally whose serve was named', () => {
@@ -126,7 +126,7 @@ describe('whether a piece was a rally', () => {
     expect(wasPlayed(signs(1), 3, false)).toBe(true)
     expect(wasPlayed(signs(0), 1, true)).toBe(true)
     // The serve was cut off or not seen, but nobody rallies like this in a pause.
-    expect(wasPlayed(signs(0), 6, false)).toBe(true)
+    expect(wasPlayed(signs(0), 4, false)).toBe(true)
     // Somebody who serves once without anybody else is no rally by the name alone.
     expect(wasPlayed(signs(1), 1, false)).toBe(false)
   })

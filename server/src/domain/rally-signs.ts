@@ -210,7 +210,7 @@ const SERVING_S = 0.4
  * Nobody keeps the ball in the air this long except in play. The piece may simply have been cut
  * after its serve; a replay in slow motion is shorter.
  */
-const MANY_TOUCHES = 6
+const MANY_TOUCHES = 4
 
 /**
  * Whether a piece of the recording is a rally. Replays show touches but no serve; players walking

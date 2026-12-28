@@ -17,6 +17,8 @@ export interface WorkRally {
   failed: boolean
   clipReady: boolean
   clipSeconds: number
+  /** When its analysis was asked for. */
+  queuedAt: Date | null
   /** Null while the analysis waits for its turn. */
   startedAt: Date | null
   /** Who got the point is known, was given by hand, or nobody asks for it. */
@@ -35,9 +37,12 @@ const LEAST_S = 3
 /** The point is worked out this soon after the analysis of the next rally. */
 const SETTLES_S = 12
 
+/** The newest rally goes first, but one that waited this long goes before all newer ones. */
+export const WAITS_AT_MOST_S = 120
+
 const analysisTime = (rally: WorkRally) => ANALYSIS_S + ANALYSIS_PER_CLIP_S * rally.clipSeconds
 
-/** In playing order. The engine takes the newest rally first. */
+/** In playing order. */
 export function rallyWork(rallies: readonly WorkRally[], live: boolean, now: Date) {
   const work = new Map<string, RallyWork>()
   const readyIn = new Map<string, number>()
@@ -55,7 +60,13 @@ export function rallyWork(rallies: readonly WorkRally[], live: boolean, now: Dat
     ahead += left
     add(rally, 'analysis', left, total + CLIP_S)
   }
-  for (const rally of open.filter(item => !item.startedAt).toReversed()) {
+  const waiting = open.filter(item => !item.startedAt)
+  const late = (rally: WorkRally) =>
+    rally.queuedAt !== null && since(rally.queuedAt) > WAITS_AT_MOST_S
+  for (const rally of [
+    ...waiting.filter(late),
+    ...waiting.filter(item => !late(item)).toReversed(),
+  ]) {
     const wait = ahead / AT_ONCE
     const cut = rally.clipReady ? 0 : CLIP_S
     add(

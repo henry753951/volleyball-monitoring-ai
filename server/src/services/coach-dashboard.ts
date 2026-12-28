@@ -309,6 +309,7 @@ export async function getCoachMatchState(
             maxAttempts: true,
             errorCode: true,
             errorMessage: true,
+            createdAt: true,
             startedAt: true,
             updatedAt: true,
             providerInstance: { select: { instanceKey: true, providerBuildId: true } },
@@ -456,6 +457,7 @@ export async function getCoachMatchState(
           failed: rally.processingStatus === 'FAILED' || rally.processingStatus === 'CANCELLED',
           clipReady: submission.clipJobs[0]?.status === 'COMPLETED',
           clipSeconds: clip ? Number(clip.end - clip.start) / 1_000_000 : 0,
+          queuedAt: job?.createdAt ?? null,
           startedAt: job?.status === 'RUNNING' ? (job.startedAt ?? job.updatedAt) : null,
           settled:
             Boolean(projection?.scoringTeamId) || isDecidedByHand(submission.autoScoringBasis),
