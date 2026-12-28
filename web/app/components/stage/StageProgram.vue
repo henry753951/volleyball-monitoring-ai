@@ -609,7 +609,7 @@ const scoreAbout = computed(() =>
 const showsScore = computed(() => isPictureScene(look.value) && props.cue.scorebug)
 const replay = computed(() => scene.value.kind === 'reel' || scene.value.kind === 'rally')
 const pointWinner = computed(() => {
-  if (!replay.value || !isDecided.value || props.still) return null
+  if (showsScore.value || !replay.value || !isDecided.value || props.still) return null
   const team = shownRally.value?.scoring_team_id
   if (!team || !score.value) return null
   return team === score.value.home.team.id
@@ -945,7 +945,6 @@ defineExpose({
         :score="score"
         :shown="showsScore"
         :about="scoreAbout"
-        :plain="replay"
         :corner="cue.corner"
         :note="caption"
       />
