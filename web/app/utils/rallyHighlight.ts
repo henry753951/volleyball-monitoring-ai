@@ -56,6 +56,22 @@ const NET_M = 9
 const OVER_NET_M = 0.4
 const REACH_FRAMES = 4
 
+const known = new WeakMap<readonly MotionFrame[], Map<number, 'left' | 'right'>>()
+/** The end every player spent the rally on. At the net a single frame would tell nothing. */
+function endsOf(frames: readonly MotionFrame[]) {
+  const before = known.get(frames)
+  if (before) return before
+  const balance = new Map<number, number>()
+  for (const { people } of frames)
+    for (const { id, ground } of people)
+      if (id !== null && ground)
+        balance.set(id, (balance.get(id) ?? 0) + Math.max(-1, Math.min(1, ground[0]! - NET_M)))
+  const ends = new Map<number, 'left' | 'right'>()
+  for (const [id, sum] of balance) if (Math.abs(sum) > 5) ends.set(id, sum < 0 ? 'left' : 'right')
+  known.set(frames, ends)
+  return ends
+}
+
 /**
  * Who hit it, seen in the picture: the hand that was at the ball. The analysis often knows the
  * place but not the person, and now and then names somebody who only stands by. Whose name it is
@@ -68,19 +84,25 @@ export function withHitters<Touch extends ReplayTouch>(
   /** Which end the touch must have come from, where the score tells it. */
   sideOf: (touch: Touch) => 'left' | 'right' | null = touch => touch.side,
 ): Touch[] {
+  const ends = endsOf(frames)
   return touches.map(touch => {
     if (touch.landing || !touch.ball || !frames.length) return touch
     const spot = { x: touch.ball.x * picture.width, y: touch.ball.y * picture.height }
     const side = sideOf(touch)
-    const stands = (along: number | undefined) =>
-      !side ||
-      along == null ||
-      (side === 'left' ? along < NET_M + OVER_NET_M : along > NET_M - OVER_NET_M)
+    const stands = (id: number | null, along: number | undefined) => {
+      const end = id === null ? undefined : ends.get(id)
+      if (!side || (end === undefined && along == null)) return true
+      return end === undefined
+        ? side === 'left'
+          ? along! < NET_M + OVER_NET_M
+          : along! > NET_M - OVER_NET_M
+        : end === side
+    }
     let own = Infinity
     let nearest = { far: Infinity, id: null as number | null }
     for (let index = touch.frame - REACH_FRAMES; index <= touch.frame + REACH_FRAMES; index++)
       for (const person of frames[index]?.people ?? []) {
-        if (!stands(person.ground?.[0])) continue
+        if (!stands(person.id, person.ground?.[0])) continue
         const tall = Math.max(1, (person.box[3] ?? 0) - (person.box[1] ?? 0))
         for (const wrist of WRISTS) {
           const hand = person.uv[wrist]

@@ -469,25 +469,29 @@ function bodyAnchor(joints: number[][]) {
     .lerp(world(joints[5]!).lerp(world(joints[6]!), 0.5), 0.42)
 }
 
-export function canOrbit(
+/** Null when the twin can be shown, otherwise what is missing. */
+export function orbitLack(
   media: MotionMedia,
   hit: Contact,
   chunk: AnalysisFrameChunk | null | undefined,
   reduced: boolean,
   /** A block that decides the point has to be seen as well. */
   winningBlock?: { flight: HighlightFlight; contact?: Contact } | null,
-): boolean {
-  if (reduced || typeof document === 'undefined') return false
+): string | null {
+  if (reduced || typeof document === 'undefined') return 'still'
   try {
     if (winningBlock) {
       const { flight, contact } = winningBlock
-      if (!contact || !blockPair(media, flight) || !handAtBall(media, contact)) return false
+      if (!contact || !blockPair(media, flight) || !handAtBall(media, contact)) return 'block'
     }
-    return !!orbitLens(media, hit, chunk) && !!closeUp()
+    if (!handAtBall(media, hit)) return 'hand'
+    if (!orbitLens(media, hit, chunk)) return chunk ? 'court' : 'chunk'
+    return closeUp() ? null : 'graphics'
   } catch {
-    return false
+    return 'error'
   }
 }
+export const canOrbit = (...given: Parameters<typeof orbitLack>) => orbitLack(...given) === null
 
 interface Playback {
   seg?: Segments | null

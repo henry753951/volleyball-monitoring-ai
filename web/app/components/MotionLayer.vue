@@ -150,7 +150,7 @@ const panels = computed(() => {
   return programmePanels(rows, !!props.ballOnCourt, !!props.announcing, props.scope)
 })
 const insetReady = ref(false)
-const canOrbit = shallowRef<typeof import('~/lib/twin/renderer').canOrbit>()
+const orbitLack = shallowRef<typeof import('~/lib/twin/renderer').orbitLack>()
 const hitFrame = computed(() => props.highlight?.hitFrame)
 const hitTrack = computed(() => props.highlight?.trackId)
 const hitScript = computed(() => props.highlight?.script)
@@ -161,9 +161,9 @@ const hitChunk = computed(() =>
 const shotCheck = computed(() => {
   const m = media.value
   const script = hitScript.value
-  if (!m || hitFrame.value == null || !script || !canOrbit.value) return false
+  if (!m || hitFrame.value == null || !script || !orbitLack.value) return 'loading'
   const hit = props.hits.find(h => h.frame === hitFrame.value && h.trackId === hitTrack.value)
-  if (!hit) return false
+  if (!hit) return 'nobody'
   const block = hitBlock.value
   const winningBlock =
     block && script.decide > script.hit
@@ -172,9 +172,9 @@ const shotCheck = computed(() => {
           contact: props.hits.find(h => h.frame === block.frame && h.trackId === block.trackId),
         }
       : null
-  return canOrbit.value(m, hit, hitChunk.value, reduced.value === 'reduce', winningBlock)
+  return orbitLack.value(m, hit, hitChunk.value, reduced.value === 'reduce', winningBlock)
 })
-watch(shotCheck, v => emit('orbitReady', v))
+watch(shotCheck, lack => emit('orbitReady', lack === null))
 
 const renderer = shallowRef<typeof import('~/lib/twin/renderer').render>()
 const virtualView = computed(
@@ -192,7 +192,7 @@ watchEffect(() => {
     .then(module => {
       renderer.value = module.render
       wideRenderer.value = module.broadcast
-      canOrbit.value = module.canOrbit
+      orbitLack.value = module.orbitLack
     })
     .catch(() => {
       /* Keep Canvas 2D available offline. */
@@ -556,6 +556,7 @@ watch(
     :data-view="cameraShot ? 'slow' : highlight ? 'replay' : view"
     :data-impact="highlight?.impact"
     :data-ready="!!media"
+    :data-twin="shotCheck ?? 'ready'"
     :data-frame="frame"
     :data-renderer="(virtualView || floating) && renderer ? 'mesh' : undefined"
   >
