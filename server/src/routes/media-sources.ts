@@ -95,7 +95,7 @@ function rtmpPublicBase(value: string): string {
 
 /** Letters and digits only: a key that begins with a dash is no valid path of a stream. */
 export function rtmpStreamKey(): string {
-  return randomBytes(20).toString('hex')
+  return randomBytes(16).toString('hex')
 }
 
 function rtmpCredentials(streamKey: string, publicBase: string) {

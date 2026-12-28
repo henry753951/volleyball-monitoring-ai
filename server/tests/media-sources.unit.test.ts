@@ -138,7 +138,7 @@ describe('match media source routes', () => {
       expect(body.rtmp.publish_url).toBe(
         `rtmp://encoder.example:1935/app/${encodeURIComponent(body.rtmp.stream_key)}`,
       )
-      expect(body.rtmp.stream_key).toMatch(/^[A-Za-z0-9_-]{32}$/)
+      expect(body.rtmp.stream_key).toMatch(/^[a-f0-9]{32}$/)
       expect(createCapture).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ role: UserRole.OPERATOR }),
