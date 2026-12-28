@@ -299,7 +299,8 @@ function paint() {
   const id = selected.value?.id ?? null
   const p = selected.value?.person ?? null
   const tone = props.color ?? '#29b18c'
-  const orbit = !!o.autoOrbit && reduced.value !== 'reduce'
+  // The camera directs itself until somebody turns it by hand.
+  const orbit = o.autoOrbit !== false && reduced.value !== 'reduce'
   if (floating.value) {
     const miniCanvas = inset.value,
       context = miniCanvas?.getContext('2d')
@@ -323,10 +324,11 @@ function paint() {
           orbit,
           o.zoom,
           props.showBall !== false,
+          props.fps,
         )
     }
   }
-  if (!props.highlight && props.scope === 'coach' && o.view === 'figure' && !o.closeView) {
+  if (!props.highlight && virtualView.value && !o.closeView) {
     if (
       !wideRenderer.value?.(
         ctx,
@@ -341,7 +343,9 @@ function paint() {
         orbit,
         o.zoom,
         props.showBall !== false,
-      )
+        props.fps,
+      ) &&
+      props.scope !== 'stage'
     )
       info.value = wideRenderer.value ? '這一幀無法顯示 3D 全場，顯示原片' : '3D 載入中'
     return

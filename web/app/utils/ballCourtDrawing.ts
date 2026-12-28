@@ -11,6 +11,7 @@ import {
 } from '~/lib/courtCamera'
 import {
   ballSpot,
+  flownBetween,
   flownUntil,
   lineStrength,
   type BallRoute,
@@ -321,13 +322,8 @@ export function drawBallCourt(
     context.globalAlpha = 1
   })
   if (speedArc?.length && space) {
-    const section = speedArc
-      .filter(p => p[0] <= at)
-      .map(([, along, across, z]) => ({
-        x: along - HALF_LENGTH,
-        y: HALF_WIDTH - across,
-        z,
-      }))
+    // Only the times come from the measurement: the light lies on the line that is drawn already.
+    const section = flownBetween(path, speedArc[0]![0], Math.min(at, speedArc.at(-1)![0])).map(lift)
     // The way of the ball itself lights up where it was measured, and cools down again.
     const heat = arcHeat(speedArc, at)
     if (section.length > 1 && heat > 0) {

@@ -1,3 +1,4 @@
+import { directedCamera } from './direction'
 import { broadcastBall, broadcastCamera } from './director'
 import { blockPair, rallyCrop } from './framing'
 import type { BallPlace } from '../../utils/stageBallRoute'
@@ -357,7 +358,7 @@ export function courtView(
     const wide = courts[target]
     if (!wide) return false
     wide.cameraAt(
-      new T.Vector3(9 + (cam.look?.x ?? 0), 0, 4.5 - (cam.look?.y ?? 0)),
+      new T.Vector3(9 + (cam.look?.x ?? 0), cam.look?.z ?? 0, 4.5 - (cam.look?.y ?? 0)),
       cam.turn,
       cam.height,
       cam.distance,
@@ -372,7 +373,7 @@ export function courtView(
       // with the much larger tactical marker used on a flat map.
       const mesh = wide.orb.mesh
       const depth = -mesh.position.clone().applyMatrix4(wide.camera.matrixWorldInverse).z
-      mesh.scale.setScalar(Math.max(1, (3.5 * depth) / (1700 * 0.105)))
+      mesh.scale.setScalar(Math.max(1, ((target === 'rail' ? 3.5 : 9) * depth) / (1700 * 0.105)))
       mesh.material.transparent = true
       mesh.material.opacity = ball.strength
     }
@@ -658,6 +659,7 @@ export function broadcast(
   auto: boolean,
   zoom: boolean,
   showBall: boolean,
+  fps = 60,
 ) {
   const frames = media.frames
   const frame = frames[index]
@@ -701,7 +703,9 @@ export function broadcast(
   if (!players.length) return false
   const width = 1920,
     height = (width * h) / w
-  const camera = broadcastCamera(media, at, hits, width, height, angle, auto, zoom)
+  const camera =
+    (auto && directedCamera(media, at, hits, width, height, zoom, fps)) ||
+    broadcastCamera(width, height, angle, zoom)
   const q = showBall && broadcastBall(media, at)
   ctx.save()
   ctx.scale(w / width, h / height)

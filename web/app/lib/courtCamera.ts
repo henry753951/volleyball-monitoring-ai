@@ -14,7 +14,7 @@ export interface CourtCamera {
   /** How bright the court is drawn. */
   light: number
   /** The place in the middle of the picture; the middle of the court without it. */
-  look?: { x: number; y: number }
+  look?: { x: number; y: number; z?: number }
 }
 export interface Spot {
   x: number
@@ -40,11 +40,11 @@ export function projector(camera: CourtCamera) {
   const height = (camera.height * Math.PI) / 180
   const [sinTurn, cosTurn] = [Math.sin(turn), Math.cos(turn)]
   const [sinHeight, cosHeight] = [Math.sin(height), Math.cos(height)]
-  const look = camera.look ?? { x: 0, y: 0 }
+  const look: Spot = camera.look ?? { x: 0, y: 0 }
   return (spot: Spot): Projected | null => {
     const x = spot.x - look.x
     const y = spot.y - look.y
-    const z = spot.z ?? 0
+    const z = (spot.z ?? 0) - (look.z ?? 0)
     const depth =
       camera.distance - x * sinTurn * cosHeight + y * cosTurn * cosHeight - z * sinHeight
     if (depth < 0.5) return null

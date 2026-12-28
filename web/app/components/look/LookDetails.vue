@@ -85,10 +85,10 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
           @click="adjust({ closeView: !motion.closeView })"
         />
         <LookToggle
-          v-if="!stage && view !== 'follow'"
+          v-if="view !== 'follow'"
           label="自動運鏡"
-          :on="!!motion.autoOrbit"
-          @click="adjust({ autoOrbit: !motion.autoOrbit })"
+          :on="motion.autoOrbit !== false"
+          @click="adjust({ autoOrbit: motion.autoOrbit === false })"
         />
         <label v-if="view !== 'follow'" class="angle"
           >角度<input

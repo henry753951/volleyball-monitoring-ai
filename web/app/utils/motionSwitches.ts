@@ -42,7 +42,7 @@ export function allowsMotionOption(o: MotionOptions, scope: MotionScope, key: Mo
   if (key === 'zoom') return o.view !== 'video'
   if (o.view !== 'figure' && o.view !== 'split') return true
   if (key === 'motionBoxes') return false
-  return scope !== 'coach' || !!o.closeView || !['projection', 'skeleton', 'smooth'].includes(key)
+  return !!o.closeView || !['projection', 'skeleton', 'smooth'].includes(key)
 }
 
 export function motionDetailSettings(o: MotionOptions, scope: MotionScope) {

@@ -377,6 +377,18 @@ export function lineStrength(route: BallRoute, at: number) {
   return from ? Math.max(0, 1 - Math.max(0, at - from.at - JOINED_S) / (FADE_S * 3)) : 1
 }
 
+/** The drawn way between two moments; whatever is lit on it can never lie beside it. */
+export function flownBetween(route: BallRoute, from: number, to: number): Required<Spot>[] {
+  if (to <= from) return []
+  const ends = [ballSpot(route, from), ballSpot(route, to - 0.0001)]
+  const way = [
+    ends[0],
+    ...(route.track ?? []).filter(point => point.at > from && point.at < to),
+    ends[1],
+  ]
+  return way.flatMap(spot => (spot ? [{ x: spot.x, y: spot.y, z: spot.z }] : []))
+}
+
 /** What was flown up to this moment, one list per flight; the last one is the newest. */
 export function flownUntil(route: BallRoute, at: number): FlownSpot[][] {
   const now = route.stops.findLastIndex(stop => stop.at <= at)

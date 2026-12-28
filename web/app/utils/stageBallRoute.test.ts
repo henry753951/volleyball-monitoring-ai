@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CoachRallyReplay } from '~/lib/coachDomain'
 import { stretches } from './ballCourtDrawing'
-import { ballRoute, ballSpot, flownUntil, lineStrength } from './stageBallRoute'
+import { ballRoute, ballSpot, flownBetween, flownUntil, lineStrength } from './stageBallRoute'
 
 const hit = (seconds: number, x: number) => ({
   anchor_time_us: String(seconds * 1_000_000),
@@ -27,6 +27,17 @@ describe('ballRoute', () => {
     expect(ballSpot(route, 1)).toMatchObject({ x: 0, y: 0, z: 1 })
     expect(ballSpot(route, 2.5)).toBeNull()
     expect(flownUntil(route, 1)).toHaveLength(1)
+  })
+  it('lights a stretch on the drawn way itself', () => {
+    const route = ballRoute(replay([hit(0.5, 0)], serve))!
+    const lit = flownBetween(route, 0.55, 1.25)
+    expect(lit[0]).toMatchObject({ y: 0 })
+    expect(lit[0]!.x).toBeCloseTo(0.55 * 9 - 9)
+    expect(lit.at(-1)!.x).toBeCloseTo(1.25 * 9 - 9, 1)
+    const drawn = flownUntil(route, 1.25).flat()
+    for (const spot of lit.slice(1, -1))
+      expect(drawn.some(other => other.x === spot.x && other.z === spot.z)).toBe(true)
+    expect(flownBetween(route, 1, 1)).toEqual([])
   })
   /** An attack from the left half at 12 m/s that falls into the right one, seen 30 times a second. */
   const spike = (label: string, until = Infinity) => {
