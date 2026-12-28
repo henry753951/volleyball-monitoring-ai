@@ -154,6 +154,7 @@ type Mutation {
   requestReidJerseySuggestions(analysisRunId: ID!, runId: ID!): JSON!
   rerunCourtLines(matchId: ID!): JSON!
   retryProcessing(input: RetryProcessingInput!): ProcessingState!
+  saveScoutingNote(expectedVersion: Int!, matchId: ID!, note: JSON!, rallyId: ID!, teamId: ID!): JSON!
   setAutoScan(captureSessionId: ID!, enabled: Boolean!, matchId: ID!): Boolean!
   setCourtLines(captureSessionId: ID, courtToImage: [Float!], fromUs: String, matchId: ID!, mode: String!): JSON!
   setHitKind(analysisRunId: ID!, contactId: ID!, kind: String): Boolean!
@@ -234,6 +235,7 @@ type Query {
   reidAssociationRerunRequest(requestId: ID!): JSON
   reidFeatureRebuildRequest(requestId: ID!): JSON
   reidJerseySuggestionRun(runId: ID!): JSON
+  scoutingNotes(matchId: ID!): JSON!
   viewer: Viewer!
 }
 

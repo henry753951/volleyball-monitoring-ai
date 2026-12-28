@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dataSaverActive } from '~/composables/useDataSaver'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import { STAGE_COVER } from '~/lib/stageLink'
 import type { StageControl, StageLayers, StageTransport, TeamColors } from '~/lib/stageLink'
@@ -75,6 +76,14 @@ const players = computed(() => {
   for (const player of [shown.value, wanted.value, playerAt(at.value + 1)])
     if (player && !list.some(item => item.url === player.url)) list.push(player)
   return list
+})
+// Only one set of off-air graphics. A request to jump elsewhere replaces the
+// speculative load, while the current rally keeps its own overlay until the cut.
+const prepareOverlay = computed(() => {
+  if (wanted.value?.url !== shown.value?.url) return wanted.value?.url
+  if (!shown.value || props.paused || dataSaverActive.value) return
+  if (props.stops && at.value === reel.value.length - 1) return
+  return playerAt(at.value + 1)?.url
 })
 watch(
   () => (captureId.value ? null : shown.value?.rally.id),
@@ -281,13 +290,16 @@ onBeforeUnmount(() => {
         :ref="node => (node ? clips.set(item.url, node as never) : clips.delete(item.url))"
         :url="item.url"
         :class="{ waiting: item.url !== shown?.url }"
+        :standby="item.url !== shown?.url"
         :playing="item.url === shown?.url && !paused"
         :early="shown !== null"
         :rate="rate"
         @ready="onReady(item.url)"
         @failed="onFailed(item.url)"
         :overlay="
-          overlay && item.url === shown?.url ? { ...overlay, rallyId: item.rally.id } : null
+          overlay && (item.url === shown?.url || item.url === prepareOverlay)
+            ? { ...overlay, rallyId: item.rally.id }
+            : null
         "
         @decided="item.url === shown?.url && emit('decided')"
         @over="over(item.url)"

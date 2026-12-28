@@ -1,3 +1,4 @@
+import { arcHeat, type SpeedReading } from './hitSpeed'
 import { inkOn } from '~/lib/shirtColors'
 import {
   HALF_LENGTH,
@@ -21,6 +22,7 @@ const BALL = '#f7cf47'
 
 export interface CourtFigure extends Spot {
   color: string
+  jersey?: string | null
   /** Plays the ball now. */
   active?: boolean
 }
@@ -155,27 +157,93 @@ export function drawCourt(
   }
 }
 
+/** A compact kit marker. The floor ellipse stays exactly on the observed player position. */
+export function drawCourtFigure(
+  ctx: CanvasRenderingContext2D,
+  place: { x: number; y: number },
+  { color, active, jersey }: Pick<CourtFigure, 'color' | 'active' | 'jersey'>,
+  size: number,
+) {
+  ctx.save()
+  ctx.translate(place.x, place.y)
+  const scale = size * (active ? 1.12 : 1)
+  ctx.scale(scale, scale)
+  ctx.lineJoin = ctx.lineCap = 'round'
+  const dark = '#111b29'
+  const trim = inkOn(color)
+  const oval = (x: number, y: number, rx: number, ry: number, paint: string) => {
+    ctx.beginPath()
+    ctx.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI)
+    ctx.fillStyle = paint
+    ctx.fill()
+  }
+  oval(0, 0, 9, 3, '#08111e70')
+  if (active) {
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+  }
+  // Shorts and two feet, then bare forearms below the sleeves.
+  for (const side of [-1, 1]) {
+    oval(3.7 * side, -4, 3.1, 4.7, dark)
+    oval(4.1 * side, -0.7, 2.7, 1.1, '#fff')
+    oval(9 * side, -10, 1.9, 4.3, '#dfaa81')
+  }
+  ctx.beginPath()
+  ctx.moveTo(-3, -21)
+  ctx.quadraticCurveTo(-11, -20, -11.5, -14)
+  ctx.lineTo(-7, -12.5)
+  ctx.lineTo(-7, -6.5)
+  ctx.quadraticCurveTo(0, -5, 7, -6.5)
+  ctx.lineTo(7, -12.5)
+  ctx.lineTo(11.5, -14)
+  ctx.quadraticCurveTo(11, -20, 3, -21)
+  ctx.closePath()
+  ctx.fillStyle = color
+  ctx.fill()
+  ctx.strokeStyle = active ? '#fff' : dark
+  ctx.lineWidth = active ? 1.6 : 1
+  ctx.stroke()
+  oval(0, -20.5, 4, 2.1, trim)
+  oval(0, -23, 4.3, 4.6, '#e9b58b')
+  oval(0, -24.6, 4.6, 3.9, dark)
+  if (jersey) {
+    ctx.font = "800 10px 'Archivo Variable', system-ui, sans-serif"
+    ctx.fillStyle = trim
+    ctx.textBaseline = 'middle'
+    ctx.textAlign = 'center'
+    ctx.fillText(jersey, 0, -12, 12)
+  }
+  ctx.restore()
+}
+
 /** Draws the court and the ball at one moment of the clip. The canvas has to be empty. */
 export function drawBallCourt(
   context: CanvasRenderingContext2D,
   {
     route: path,
+    speedArc,
     at,
     camera,
     left,
     right,
+    rendered = false,
     players = [],
+    showNumbers = true,
     size = 1,
     names,
     glass = false,
   }: {
     route: BallRoute
+    speedArc?: SpeedReading['samples']
     at: number
     camera: CourtCamera
     /** Colours of the teams on the two halves. */
     left: string
     right: string
+    rendered?: boolean
     players?: readonly CourtFigure[]
+    showNumbers?: boolean
     /** Of lines and marks. */
     size?: number
     /** Written behind each half, so they stay with their side when the court is turned. */
@@ -187,25 +255,38 @@ export function drawBallCourt(
   const space = path.kind === 'space'
   const project = projector(camera)
   const line = liner(context, project)
-  drawCourt(context, project, { left, right, size, names, glass, net: space })
-  for (const player of players) {
+  if (!rendered) drawCourt(context, project, { left, right, size, names, glass, net: space })
+  // Near players overlap distant ones. Keep the current hitter readable at the net.
+  const figures = players.flatMap(player => {
     const place = project(player)
-    if (!place) continue
-    context.beginPath()
-    context.ellipse(place.x, place.y, 6 * size, 4 * size, 0, 0, 7)
-    context.fillStyle = player.color
-    context.fill()
-    if (player.active) {
-      context.strokeStyle = '#ffffff'
-      context.lineWidth = 2 * size
-      context.stroke()
-    }
+    return place ? [{ player, place }] : []
+  })
+  figures.sort(
+    (a, b) =>
+      Number(!!a.player.active) - Number(!!b.player.active) || a.place.scale - b.place.scale,
+  )
+  for (const { player, place } of figures) {
+    const scale = Math.min(size * 1.1, Math.max(size * 0.75, place.scale * 0.053))
+    drawCourtFigure(context, place, showNumbers ? player : { ...player, jersey: null }, scale)
   }
   const lift = (spot: Required<Spot>) => (space ? spot : { ...spot, z: 0 })
   // Every flight up to now, the newest the brightest.
   const flights = flownUntil(path, at)
   // A ball that came down has its whole way: the one that won the point stays bright.
   const landed = path.landing !== null && at >= path.landing.at
+  const ball = ballSpot(path, at)
+  // Leave the depth-tested ball visible even at the exact contact frame.
+  // Both the white contact disc and the tactical line would otherwise cover it.
+  const live = rendered && space && ball ? project(ball) : null
+  if (live) {
+    context.save()
+    context.beginPath()
+    context.rect(0, 0, context.canvas.width, context.canvas.height)
+    const radius = Math.max(3.5, 0.105 * live.scale) + 0.75
+    context.moveTo(live.x + radius, live.y)
+    context.arc(live.x, live.y, radius, 0, Math.PI * 2)
+    context.clip('evenodd')
+  }
   const newest = landed ? 1 : lineStrength(path, at)
   flights.forEach((spots, index) => {
     const age = flights.length - 1 - index
@@ -231,7 +312,7 @@ export function drawBallCourt(
     context.lineCap = 'butt'
     context.globalAlpha = 1
     const place = project(lift(spots[0]!))
-    if (!place) return
+    if (!place || (live && Math.hypot(live.x - place.x, live.y - place.y) < 10 * size)) return
     context.beginPath()
     context.arc(place.x, place.y, (age ? 3 : 4.5) * size, 0, 7)
     context.fillStyle = '#ffffff'
@@ -239,23 +320,73 @@ export function drawBallCourt(
     context.fill()
     context.globalAlpha = 1
   })
+  if (speedArc?.length && space) {
+    const section = speedArc
+      .filter(p => p[0] <= at)
+      .map(([, along, across, z]) => ({
+        x: along - HALF_LENGTH,
+        y: HALF_WIDTH - across,
+        z,
+      }))
+    // The way of the ball itself lights up where it was measured, and cools down again.
+    const heat = arcHeat(speedArc, at)
+    if (section.length > 1 && heat > 0) {
+      context.save()
+      context.lineCap = context.lineJoin = 'round'
+      line(section)
+      context.globalAlpha = 0.35 * heat
+      context.strokeStyle = BALL
+      context.lineWidth = (4 + 7 * heat) * size
+      context.stroke()
+      context.globalAlpha = heat
+      context.strokeStyle = '#fffbe6'
+      context.lineWidth = (2 + 2 * heat) * size
+      context.stroke()
+      context.restore()
+    }
+  }
+  if (live) context.restore()
   const down = path.landing && at >= path.landing.at ? project({ ...path.landing, z: 0 }) : null
   if (down) {
+    const { guessed, at: contact } = path.landing!
+    context.save()
+    // A brief expanding wave on impact, then a high-contrast target that stays
+    // visible after the ball and its shadow have faded. Follow the media clock.
+    const phase = Math.min(1, (at - contact) / 0.42)
+    if (glass && phase < 1) {
+      const radius = (15 + 18 * phase) * size
+      context.beginPath()
+      context.ellipse(down.x, down.y, radius, radius * 0.54, 0, 0, 7)
+      context.globalAlpha = 1 - phase
+      context.strokeStyle = '#ffffff'
+      context.lineWidth = 2.5 * size
+      context.stroke()
+      context.globalAlpha = 1
+    }
     context.beginPath()
     context.ellipse(down.x, down.y, 13 * size, 7 * size, 0, 0, 7)
+    context.strokeStyle = '#08111ed9'
+    context.lineWidth = 6 * size
+    context.stroke()
     context.strokeStyle = BALL
-    context.lineWidth = 2.5 * size
+    context.lineWidth = 3 * size
     // Not seen, only calculated: that has to be told at once from a place that was measured.
-    const { guessed } = path.landing!
     if (guessed) context.setLineDash([5 * size, 4 * size])
     context.stroke()
     context.setLineDash([])
     context.fillStyle = '#ffffff'
-    context.font = `600 ${20 * size}px system-ui, sans-serif`
-    context.textAlign = 'center'
-    context.fillText(guessed ? '推估落點' : '落點', down.x, down.y + 28 * size)
+    if (glass) {
+      // The mini court has its own readout below the near baseline.
+      context.beginPath()
+      context.arc(down.x, down.y, 3.8 * size, 0, Math.PI * 2)
+      context.fill()
+    } else {
+      context.font = `600 ${20 * size}px system-ui, sans-serif`
+      context.textAlign = 'center'
+      context.fillText(guessed ? '推估落點' : '落點', down.x, down.y + 28 * size)
+    }
+    context.restore()
   }
-  const ball = ballSpot(path, at)
   if (!ball) return
   context.globalAlpha = ball.strength
   const ground = project({ ...ball, z: 0 })
@@ -275,6 +406,10 @@ export function drawBallCourt(
     context.strokeStyle = '#ffffff45'
     context.lineWidth = 1.5 * size
     context.stroke()
+  }
+  if (rendered && space) {
+    context.globalAlpha = 1
+    return
   }
   const old = ballSpot(path, at - TRAIL_S / 10)
   const tail = old && project(lift(old))

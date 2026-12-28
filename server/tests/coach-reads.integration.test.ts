@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { GraphQLContext } from '../src/graphql/context.js'
 import { schema } from '../src/graphql/schema.js'
 import { createCoachChangeWatcher } from '../src/realtime/coach-change-watcher.js'
+import { isLegacyMatch } from '../src/services/analysis-generation.js'
 import { coachReadCache } from '../src/services/coach-read-cache.js'
 
 const id = Object.fromEntries(
@@ -180,7 +181,7 @@ beforeAll(async () => {
       analysisDataSchemaVersion: '1.0.0',
       inputClipSha256: 'd'.repeat(64),
       producerName: 'test',
-      producerBuildId: 'test',
+      producerBuildId: 'perframe-v2-contact-0.9.0',
       status: 'COMPLETED',
       activatedAt: new Date(),
       tracks: {
@@ -231,6 +232,9 @@ afterAll(async () => {
 })
 
 describe('coach reads on a real database', () => {
+  it('recognises a match analysed with PerFrame on the match list', async () => {
+    expect(await isLegacyMatch(db, id.match!)).toBe(false)
+  })
   it('gives coach pages the same rally as the full state, without the rest', async () => {
     const full = await ask('coachMatchState')
     const coach = await ask('coachMatchState', { profile: 'coach' })
@@ -292,5 +296,129 @@ describe('coach reads on a real database', () => {
     await watcher.check()
     expect(publish).toHaveBeenCalledWith(id.match)
     expect(onError).not.toHaveBeenCalled()
+  })
+})
+
+describe('shared reception scouting', () => {
+  type Editor = GraphQLContext['user']
+  const editor: Editor = { id: id.user!, role: UserRole.COACH }
+  const reader: Editor = { ...editor, role: UserRole.VIEWER }
+  const outsider: Editor = { id: id.outsider!, role: UserRole.OPERATOR }
+  const query = 'query($matchId:ID!){ scoutingNotes(matchId:$matchId) }'
+  const mutation = `mutation($matchId:ID!,$rallyId:ID!,$teamId:ID!,$expectedVersion:Int!,$note:JSON!){
+    saveScoutingNote(matchId:$matchId,rallyId:$rallyId,teamId:$teamId,expectedVersion:$expectedVersion,note:$note)
+  }`
+  async function request(user: Editor, operation: string, variables: Record<string, unknown> = {}) {
+    const yoga = createYoga<object, GraphQLContext>({
+      schema,
+      context: ({ request }) => ({ request, user }),
+      maskedErrors: false,
+      logging: false,
+    })
+    const response = await yoga.fetch('http://test.invalid/graphql', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: operation, variables: { matchId: id.match, ...variables } }),
+    })
+    return (await response.json()) as {
+      data?: { scoutingNotes?: { canEdit: boolean; items: unknown[] }; saveScoutingNote?: unknown }
+      errors?: { extensions: { code: string } }[]
+    }
+  }
+  const save = (
+    user: Editor,
+    expectedVersion: number,
+    note: unknown,
+    teamId = id.left,
+    rallyId = id.rally,
+  ) => request(user, mutation, { rallyId, teamId, expectedVersion, note })
+
+  it('checks login, match access, both roles, the roster and the rally before writing', async () => {
+    expect((await request(null, query)).errors?.[0]?.extensions.code).toBe('UNAUTHENTICATED')
+    expect((await request(outsider, query)).errors?.[0]?.extensions.code).toBe('NOT_FOUND')
+    expect((await save(outsider, 0, {})).errors?.[0]?.extensions.code).toBe('NOT_FOUND')
+    expect((await request(reader, query)).data?.scoutingNotes?.canEdit).toBe(false)
+    expect((await save(reader, 0, {})).errors?.[0]?.extensions.code).toBe('FORBIDDEN')
+    expect((await save(editor, 0, {}, randomUUID())).errors?.[0]?.extensions.code).toBe('NOT_FOUND')
+    expect((await save(editor, 0, {}, id.left, randomUUID())).errors?.[0]?.extensions.code).toBe(
+      'NOT_FOUND',
+    )
+    expect(
+      (await save(editor, 0, { receiverId: id.player }, id.right)).errors?.[0]?.extensions.code,
+    ).toBe('BAD_USER_INPUT')
+    expect(
+      (await save(editor, 0, { lineup: [null, null, null, null, null, randomUUID()] })).errors?.[0]
+        ?.extensions.code,
+    ).toBe('BAD_USER_INPUT')
+    expect((await save(editor, -1, {})).errors?.[0]?.extensions.code).toBe('BAD_USER_INPUT')
+    await db.matchMember.create({
+      data: { userId: id.outsider!, matchId: id.match!, role: 'VIEWER' },
+    })
+    try {
+      expect((await request(outsider, query)).data?.scoutingNotes?.canEdit).toBe(false)
+      expect((await save(outsider, 0, {})).errors?.[0]?.extensions.code).toBe('FORBIDDEN')
+    } finally {
+      await db.matchMember.deleteMany({ where: { userId: id.outsider!, matchId: id.match! } })
+    }
+    expect(
+      (await request({ ...outsider, role: UserRole.ADMIN }, query)).data?.scoutingNotes?.canEdit,
+    ).toBe(true)
+  })
+
+  it('keeps one receiver team, rejects stale writes and preserves the version after a clear', async () => {
+    const note = {
+      teamId: id.left,
+      hasReception: true,
+      receiverId: id.player,
+      quality: null,
+      organization: 'repair',
+      hasSet: true,
+      targetId: id.player,
+      hasAttack: false,
+    }
+    const first = await save(editor, 0, note)
+    expect(first.errors).toBeUndefined()
+    expect(first.data?.saveScoutingNote).toEqual({
+      matchId: id.match,
+      rallyId: id.rally,
+      teamId: id.left,
+      version: 1,
+      note,
+      updatedAt: expect.any(String),
+    })
+    expect((await request(reader, query)).data?.scoutingNotes).toEqual({
+      canEdit: false,
+      items: [first.data?.saveScoutingNote],
+    })
+    expect((await save(editor, 0, {}, id.right)).errors?.[0]?.extensions.code).toBe('CONFLICT')
+    const second = await save(editor, 1, { hasReception: false }, id.right)
+    expect(second.data?.saveScoutingNote).toMatchObject({
+      teamId: id.right,
+      version: 2,
+      note: { hasReception: false },
+    })
+    expect((await save(editor, 1, note)).errors?.[0]?.extensions.code).toBe('CONFLICT')
+    expect((await request(editor, query)).data?.scoutingNotes).toEqual({
+      canEdit: true,
+      items: [second.data?.saveScoutingNote],
+    })
+    const cleared = await save(editor, 2, {}, id.right)
+    expect(cleared.data?.saveScoutingNote).toMatchObject({ version: 3, note: {} })
+    expect((await save(editor, 0, note)).errors?.[0]?.extensions.code).toBe('CONFLICT')
+    expect((await request(editor, query)).data?.scoutingNotes?.items).toEqual([
+      cleared.data?.saveScoutingNote,
+    ])
+
+    const race = await Promise.all([
+      save(editor, 3, { quality: 'A' }),
+      save(editor, 3, { quality: 'B' }),
+    ])
+    const accepted = race.filter(reply => reply.data?.saveScoutingNote)
+    expect(accepted).toHaveLength(1)
+    expect(accepted[0]?.data?.saveScoutingNote).toMatchObject({ version: 4 })
+    expect(race.find(reply => reply.errors)?.errors?.[0]?.extensions.code).toBe('CONFLICT')
+    expect((await request(reader, query)).data?.scoutingNotes?.items).toEqual([
+      accepted[0]?.data?.saveScoutingNote,
+    ])
   })
 })

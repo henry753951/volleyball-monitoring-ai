@@ -1,0 +1,684 @@
+<script setup lang="ts">
+import { useMotionPaint, motionFrameTime } from '~/composables/useMotionPaint'
+import type { StageCloseUp } from '~/utils/stageCloseUp'
+import { drawAnnotations } from '~/lib/twin/annotations'
+import { useMotionMedia, type SegmentMedia } from '~/composables/useMotionMedia'
+import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
+import { stablePose, type Edit } from '~/lib/twin/refine'
+import { Move, X, MoveDiagonal2 } from 'lucide-vue-next'
+import { followCrop, followEntry, frameFollow, rallyCrop } from '~/lib/twin/framing'
+import { filmImpact } from '~/lib/twin/impact'
+import type { HeroMark } from '~/lib/twin/aura'
+import { film } from '~/lib/twin/graphics'
+import { chunkAt, videoBall } from '~/lib/twin/tracks'
+import { useElementSize, useEventListener, usePreferredReducedMotion } from '@vueuse/core'
+import { drawMotionFigure } from '~/utils/motionFigure'
+import {
+  motionEnabled,
+  motionFocus,
+  motionPerson,
+  monoTrail,
+  motionPanels,
+  programmePanels,
+  needsSegments,
+  type MotionScope,
+  type MotionFrame,
+  type MotionMedia,
+} from '~/utils/motionLayers'
+const props = defineProps<{
+  scope: MotionScope
+  runId: string | null
+  frame: number
+  video: HTMLVideoElement | null
+  hits: readonly {
+    frame: number
+    trackId: number | null
+    person?: { jersey: string | null } | null
+    side?: 'left' | 'right' | null
+    group?: string
+    label?: string
+    ball?: { x: number; y: number } | null
+  }[]
+  focus?: number | null
+  /** Whom a replay is about, for the light and the name on the film. */
+  hero?: HeroMark
+  color?: string
+  kits?: { left: string; right: string }
+  announcing?: boolean
+  ballOnCourt?: boolean
+  /** Full image rectangle after the same crop used by drawImage, in canvas fractions. */
+  paintFollow?: (
+    ctx: CanvasRenderingContext2D,
+    image: { x: number; y: number; width: number; height: number },
+    frame: number,
+  ) => void
+  scoreCorner?: 'left' | 'right'
+  highlight?: StageCloseUp | null
+  prepareImpact?: boolean
+  cameraShot?: StageCloseUp | null
+  fps?: number
+  suspended?: boolean
+  wide?: boolean
+  clipFrom?: number
+  clipTo?: number
+  timeline?: readonly string[] | null
+  chunk?: AnalysisFrameChunk | null
+  nearby?: readonly AnalysisFrameChunk[]
+  inspect?: boolean
+  forCourt?: boolean
+  showBall?: boolean
+}>()
+const opts = useMotionSettings(props.scope)
+const view = computed(() => (props.wide ? 'video' : opts.value.view))
+const replaySettings = props.scope === 'coach' ? useReplayLayers() : null
+const emit = defineEmits<{
+  ready: [frames: MotionFrame[]]
+  availability: [value: boolean | undefined]
+  orbitReady: [value: boolean]
+}>()
+const enabled = computed(() => motionEnabled(opts.value) || !!props.highlight || !!props.cameraShot)
+const preload = computed(
+  () =>
+    props.scope !== 'annotation' &&
+    ((props.scope === 'coach' && !!props.inspect) ||
+      (props.scope === 'coach' && !!opts.value.reprise && opts.value.reprise !== 'off') ||
+      (((props.scope === 'stage' && opts.value.autoHighlight) || props.forCourt) &&
+        !dataSaverActive.value)),
+)
+const host = useTemplateRef<HTMLElement>('host')
+const inset = useTemplateRef<HTMLCanvasElement>('inset')
+const mini = useTwinWindow(host)
+const miniSize = useElementSize(inset)
+const floating = computed(() => view.value === 'window' && !props.highlight && !props.cameraShot)
+const wideRenderer = shallowRef<typeof import('~/lib/twin/renderer').broadcast>()
+const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
+const size = useElementSize(canvas)
+const { media, status } = useMotionMedia<MotionMedia>(
+  () => (enabled.value || preload.value ? props.runId : null),
+  false,
+  value => emit('availability', value),
+)
+const reduced = usePreferredReducedMotion()
+const prepareCutout = computed(
+  () =>
+    !dataSaverActive.value &&
+    reduced.value !== 'reduce' &&
+    (props.prepareImpact || !!props.highlight || !!props.cameraShot),
+)
+const { media: segments, status: segmentStatus } = useMotionMedia<SegmentMedia>(
+  () => (prepareCutout.value || (enabled.value && needsSegments(opts.value)) ? props.runId : null),
+  true,
+)
+usePictureZone('inset', () => {
+  const b = mini.box.value
+  return floating.value && media.value ? [{ x: b.left, y: b.top, width: b.w, height: b.h }] : []
+})
+watch(media, m => emit('ready', m?.frames ?? []))
+const followIn = followEntry()
+watch([media, view, () => props.video], followIn.reset)
+useEventListener(
+  () => props.video,
+  'seeking',
+  () => followIn.seek(props.clipFrom ?? 0),
+)
+const info = ref('')
+// Keep labels and raw analysis on the presented sample. Only geometry runs at display rate.
+const selected = computed(() => {
+  const m = media.value
+  if (!m || m.runId !== props.runId || !m.frames[props.frame] || props.cameraShot) return null
+  const id = motionFocus(props.hits, props.frame, props.highlight?.trackId ?? props.focus)
+  const raw = motionPerson(m.frames, props.frame, id)
+  const person = raw && opts.value.smooth ? stablePose(m.frames, props.frame, raw) : raw
+  const contact = props.hits.find(q => q.trackId === id)
+  return { id, person, contact }
+})
+const playerSide = computed(() => selected.value?.contact?.side)
+const panels = computed(() => {
+  const fr = media.value?.frames[props.frame]
+  const who = selected.value
+  if (!fr || !who || props.highlight || (props.wide && props.scope === 'stage')) return []
+  const rows = motionPanels(
+    fr,
+    who.person,
+    opts.value,
+    props.showBall !== false,
+    who.contact?.person?.jersey,
+  )
+  return programmePanels(rows, !!props.ballOnCourt, !!props.announcing, props.scope)
+})
+const insetReady = ref(false)
+const canOrbit = shallowRef<typeof import('~/lib/twin/renderer').canOrbit>()
+const hitFrame = computed(() => props.highlight?.hitFrame)
+const hitTrack = computed(() => props.highlight?.trackId)
+const hitScript = computed(() => props.highlight?.script)
+const hitBlock = computed(() => props.highlight?.block)
+const hitChunk = computed(() =>
+  hitFrame.value == null ? null : (chunkAt(props.nearby, hitFrame.value) ?? props.chunk),
+)
+const shotCheck = computed(() => {
+  const m = media.value
+  const script = hitScript.value
+  if (!m || hitFrame.value == null || !script || !canOrbit.value) return false
+  const hit = props.hits.find(h => h.frame === hitFrame.value && h.trackId === hitTrack.value)
+  if (!hit) return false
+  const block = hitBlock.value
+  const winningBlock =
+    block && script.decide > script.hit
+      ? {
+          flight: { trackId: hit.trackId, hitFrame: hit.frame, block },
+          contact: props.hits.find(h => h.frame === block.frame && h.trackId === block.trackId),
+        }
+      : null
+  return canOrbit.value(m, hit, hitChunk.value, reduced.value === 'reduce', winningBlock)
+})
+watch(shotCheck, v => emit('orbitReady', v))
+
+const renderer = shallowRef<typeof import('~/lib/twin/renderer').render>()
+const virtualView = computed(
+  () => !!props.highlight || view.value === 'figure' || view.value === 'split',
+)
+watchEffect(() => {
+  if (
+    !import.meta.client ||
+    !media.value ||
+    !(virtualView.value || floating.value || preload.value) ||
+    renderer.value
+  )
+    return
+  void import('~/lib/twin/renderer')
+    .then(module => {
+      renderer.value = module.render
+      wideRenderer.value = module.broadcast
+      canOrbit.value = module.canOrbit
+    })
+    .catch(() => {
+      /* Keep Canvas 2D available offline. */
+    })
+})
+const hint = computed(() =>
+  props.scope === 'stage' || props.highlight || props.cameraShot
+    ? ''
+    : status.value || segmentStatus.value,
+)
+/** The script says where the film is held, so the clock may be read as often as the screen is drawn. */
+const sampleShot = (shot: StageCloseUp, time: number, frameTime: number): Edit => ({
+  ...shot,
+  at: props.video ? time : shot.at,
+  frameTime,
+})
+function paint() {
+  if (props.suspended) return
+  const c = canvas.value,
+    ctx = c?.getContext('2d')
+  if (!c || !ctx) return
+  // During a seek the browser can briefly drop to HAVE_METADATA. Hold the
+  // previous composite until the camera frame arrives instead of cutting to full 3D.
+  if (
+    (props.highlight || props.cameraShot || opts.value.view === 'split') &&
+    props.video &&
+    (props.video.seeking || props.video.readyState < 2)
+  )
+    return
+  const ratio = Math.min(2, window.devicePixelRatio || 1, 1920 / Math.max(1, size.width.value))
+  const w = Math.round(size.width.value * ratio),
+    h = Math.round(size.height.value * ratio)
+  if (c.width !== w) c.width = w
+  if (c.height !== h) c.height = h
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+  if (info.value) info.value = ''
+  if (!floating.value || !media.value) insetReady.value = false
+
+  const m = media.value,
+    idx = props.frame,
+    o =
+      floating.value || view.value !== opts.value.view
+        ? { ...opts.value, view: 'video' as const }
+        : opts.value
+  if (
+    !m ||
+    !w ||
+    !h ||
+    !enabled.value ||
+    m.runId !== props.runId ||
+    (props.wide && props.scope === 'stage')
+  )
+    return
+  const fr = m.frames[idx]
+  if (!fr) return
+  const time = props.video?.currentTime ?? 0
+  const at =
+    reduced.value === 'reduce'
+      ? idx
+      : motionFrameTime(
+          props.video,
+          idx,
+          props.timeline,
+          props.fps,
+          props.highlight || props.cameraShot?.impact !== undefined
+            ? 'shot'
+            : props.cameraShot || o.view === 'follow'
+              ? 'camera'
+              : 'sample',
+        )
+  const ballAt = (frame: number | undefined) => videoBall(props.nearby ?? props.chunk, frame)
+  const destination = (edit: Edit) =>
+    props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ?? ballAt(edit.flightEndFrame)
+  const seg =
+    segments.value?.runId === m.runId && segments.value.sha256 === m.sha256
+      ? segments.value.frames[idx]
+      : null
+  const imageBall = props.showBall === false ? undefined : ballAt(idx)
+  if (props.cameraShot && props.video) {
+    const crop = rallyCrop(
+      m,
+      at,
+      sampleShot(props.cameraShot, time, at),
+      props.scope === 'stage' || opts.value.reprise === 'orbit',
+      destination(props.cameraShot),
+      props.nearby ?? props.chunk,
+    )
+    if (reduced.value !== 'reduce') {
+      const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
+      filmImpact(
+        ctx,
+        framing,
+        m,
+        idx,
+        sampleShot(props.cameraShot, time, at),
+        seg,
+        imageBall,
+        props.hero,
+      )
+    }
+    return
+  }
+  const id = selected.value?.id ?? null
+  const p = selected.value?.person ?? null
+  const tone = props.color ?? '#29b18c'
+  const orbit = !!o.autoOrbit && reduced.value !== 'reduce'
+  if (floating.value) {
+    const miniCanvas = inset.value,
+      context = miniCanvas?.getContext('2d')
+    if (miniCanvas && context) {
+      const width = Math.round(miniSize.width.value * ratio),
+        height = Math.round(miniSize.height.value * ratio)
+      if (miniCanvas.width !== width) miniCanvas.width = width
+      if (miniCanvas.height !== height) miniCanvas.height = height
+      context.clearRect(0, 0, width, height)
+      if (width && height)
+        insetReady.value = !!wideRenderer.value?.(
+          context,
+          width,
+          height,
+          m,
+          idx,
+          at,
+          props.hits,
+          props.kits,
+          o.angle,
+          orbit,
+          o.zoom,
+          props.showBall !== false,
+        )
+    }
+  }
+  if (!props.highlight && props.scope === 'coach' && o.view === 'figure' && !o.closeView) {
+    if (
+      !wideRenderer.value?.(
+        ctx,
+        w,
+        h,
+        m,
+        idx,
+        at,
+        props.hits,
+        props.kits,
+        o.angle,
+        orbit,
+        o.zoom,
+        props.showBall !== false,
+      )
+    )
+      info.value = wideRenderer.value ? '這一幀無法顯示 3D 全場，顯示原片' : '3D 載入中'
+    return
+  }
+  if (
+    !props.highlight &&
+    props.scope !== 'stage' &&
+    virtualView.value &&
+    (!p || (virtualView.value && (!p.xyz || !p.ground)))
+  ) {
+    info.value = id === null ? '這段沒有對應的擊球球員，顯示原片' : '這一幀缺少球員資料，顯示原片'
+  }
+  if (virtualView.value) {
+    const edit = props.highlight ? sampleShot(props.highlight, time, at) : null
+    const hit = props.hits
+      .filter(q => q.trackId === id)
+      .sort(
+        (a, b) =>
+          Math.abs(a.frame - (edit?.hitFrame ?? idx)) - Math.abs(b.frame - (edit?.hitFrame ?? idx)),
+      )[0]
+    if (
+      renderer.value?.(ctx, w, h, {
+        media: m,
+        chunk: props.chunk,
+        nearby: props.nearby,
+        index: idx,
+        frameTime: at,
+        edit,
+        hit,
+        blocker: edit?.block
+          ? props.hits.find(
+              q =>
+                q.frame === edit.block?.frame &&
+                q.trackId === edit.block.trackId &&
+                q.group === 'block',
+            )
+          : undefined,
+        kits: props.kits,
+        color: tone,
+        track: id,
+        video: props.video,
+        mode: !edit && orbit ? { ...o, angle: o.angle + 48 * Math.sin(time * 0.52) } : o,
+        ball: props.showBall !== false,
+        reduced: reduced.value === 'reduce',
+        imageBall,
+        seg,
+        hero: props.hero,
+        destination: edit ? destination(edit) : undefined,
+        landing: edit?.landed
+          ? (ballAt(edit.flightEndFrame) ??
+            props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ??
+            undefined)
+          : undefined,
+      })
+    )
+      return
+    if (edit) {
+      // A slow WebGL import must not force a wide frame mid-approach.
+      if (props.video && reduced.value !== 'reduce') {
+        const crop = rallyCrop(m, at, edit, true, destination(edit), props.nearby ?? props.chunk)
+        const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
+        filmImpact(ctx, framing, m, idx, edit, seg, imageBall, props.hero)
+      }
+      return
+    }
+    if (p?.xyz && p.ground) {
+      drawMotionFigure(ctx, w, h, {
+        joints: p.xyz,
+        ground: p.ground,
+        angle: o.angle,
+        zoom: o.zoom ? 1.27 : 1,
+        skeleton: o.skeleton,
+        projection: o.projection,
+        ball: props.showBall === false ? null : fr.ball,
+        trail: props.showBall === false ? [] : monoTrail(m.frames, idx),
+        color: (hit?.side && props.kits?.[hit.side]) || tone,
+      })
+      return
+    }
+  }
+  const factor = props.scope === 'stage' ? Math.max : Math.min
+  let scale = factor(w / m.width, h / m.height),
+    dx = (w - m.width * scale) / 2,
+    dy = (h - m.height * scale) / 2
+  const duration = props.video?.duration
+  const finish = Math.min(
+    props.clipTo ?? Infinity,
+    duration && Number.isFinite(duration) ? duration : Infinity,
+  )
+  const follow =
+    o.view === 'follow'
+      ? frameFollow(
+          followCrop(m, at, props.hits, props.focus, o.zoom),
+          followIn.elapsed(time, props.clipFrom ?? 0, !!props.video?.paused),
+          finish - time,
+        )
+      : null
+  const following = follow && props.video && props.video.readyState >= 2
+  if (following && follow && props.video) {
+    const z = follow.zoom
+    const areaW = m.width * scale,
+      areaH = m.height * scale
+    const x = Math.max(0, Math.min(m.width - m.width / z, follow.x * m.width - m.width / z / 2))
+    const y = Math.max(
+      0,
+      Math.min(m.height - m.height / z, follow.y * m.height - (m.height / z) * 0.5),
+    )
+    const v = props.video
+    ctx.drawImage(
+      v,
+      (x * v.videoWidth) / m.width,
+      (y * v.videoHeight) / m.height,
+      v.videoWidth / z,
+      v.videoHeight / z,
+      dx,
+      dy,
+      areaW,
+      areaH,
+    )
+    scale *= z
+    dx -= x * scale
+    dy -= y * scale
+  }
+  if (!virtualView.value)
+    drawAnnotations(ctx, {
+      scale,
+      dx,
+      dy,
+      ratio,
+      m,
+      idx,
+      fr,
+      p,
+      o,
+      scope: props.scope,
+      seg,
+      focus: props.focus,
+    })
+  if (following && props.paintFollow) {
+    ctx.save()
+    props.paintFollow(
+      ctx,
+      { x: dx / w, y: dy / h, width: (m.width * scale) / w, height: (m.height * scale) / h },
+      idx,
+    )
+    ctx.restore()
+  }
+}
+const invalidate = useMotionPaint({
+  video: () => props.video,
+  continuous: () =>
+    !!(
+      canvas.value &&
+      size.width.value &&
+      size.height.value &&
+      media.value &&
+      !props.suspended &&
+      reduced.value !== 'reduce' &&
+      (props.cameraShot || virtualView.value || floating.value || view.value === 'follow')
+    ),
+  paint,
+})
+defineExpose({ refresh: () => invalidate() })
+watch(
+  [
+    canvas,
+    inset,
+    mini.box,
+    miniSize.width,
+    miniSize.height,
+    wideRenderer,
+    renderer,
+    reduced,
+    size.width,
+    size.height,
+    media,
+    segments,
+    () => props.frame,
+    () => props.timeline,
+    () => props.fps,
+    () => props.suspended,
+    () => props.clipFrom,
+    () => props.clipTo,
+    view,
+    () => props.chunk,
+    () => props.nearby,
+    () => props.highlight,
+    () => props.cameraShot,
+    () => props.focus,
+    () => props.hits,
+    () => props.color,
+    () => props.kits,
+    () => props.scoreCorner,
+    () => props.showBall,
+    () => props.paintFollow,
+    () => props.wide,
+    () => props.video,
+    () => JSON.stringify(opts.value),
+  ],
+  () => {
+    if ((props.highlight ?? props.cameraShot)?.impact !== undefined) invalidate.paintNow()
+    else invalidate()
+  },
+  { flush: 'post' },
+)
+</script>
+<template>
+  <div
+    v-if="enabled"
+    ref="host"
+    class="motion-layer"
+    :data-view="cameraShot ? 'slow' : highlight ? 'replay' : view"
+    :data-impact="highlight?.impact"
+    :data-ready="!!media"
+    :data-frame="frame"
+    :data-renderer="(virtualView || floating) && renderer ? 'mesh' : undefined"
+  >
+    <!-- A seek within a shot may hold that shot, but never an earlier scene. -->
+    <canvas
+      :key="[runId, cameraShot || highlight ? 'shot' : view].join('/')"
+      ref="canvas"
+      aria-hidden="true"
+    />
+    <MotionHud
+      v-if="!highlight && !cameraShot && panels.length"
+      :panels="panels"
+      :player-side="playerSide"
+      :stage="scope === 'stage'"
+      :score-corner="scoreCorner"
+      :width="size.width.value"
+      :map="opts.view === 'video' && replaySettings?.layers.value.map"
+      :inset="floating ? mini.box.value : null"
+    />
+    <div v-if="floating && media" class="inset" :style="mini.style.value" @click.stop>
+      <canvas ref="inset" aria-label="同步 3D 球場" />
+      <div v-if="!insetReady" class="inset-message">
+        {{ wideRenderer ? '這一幀無 3D 畫面' : '3D 載入中' }}
+      </div>
+      <div
+        class="handle"
+        title="拖曳小窗，按兩下重設位置"
+        @pointerdown="mini.startMove"
+        @dblclick="mini.reset"
+      >
+        <Move :size="15" />
+      </div>
+      <button class="dismiss" type="button" aria-label="關閉小窗" @click.stop="opts.view = 'video'">
+        <X :size="15" />
+      </button>
+      <div class="resize" title="調整小窗大小" @pointerdown="mini.startResize">
+        <MoveDiagonal2 :size="16" />
+      </div>
+    </div>
+    <span v-if="!highlight && !cameraShot && (hint || info)" class="motion-info" data-copy="text">{{
+      hint || info
+    }}</span>
+  </div>
+</template>
+<style scoped>
+.motion-layer,
+.motion-layer canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+}
+.motion-layer {
+  container-type: inline-size;
+}
+.motion-layer > span {
+  position: absolute;
+  background: rgb(12 16 20 / 86%);
+  color: white;
+  font-size: clamp(11px, 1.55cqw, 26px);
+  line-height: 1.45;
+  padding: 0.32em 0.65em;
+  border-left: 3px solid #86d9b4;
+  max-width: 88%;
+  font-variant-numeric: tabular-nums;
+}
+.motion-info {
+  top: 4%;
+  left: 3%;
+}
+.inset-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #eee;
+  font-size: 13px;
+}
+.inset {
+  z-index: 2;
+  background: #0b1c26;
+  box-shadow: 0 4px 24px #0008;
+  overflow: hidden;
+  border-radius: 10px;
+  outline: 1px solid #ffffff40;
+  pointer-events: auto;
+  touch-action: none;
+}
+.handle,
+.resize,
+.dismiss {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  color: white;
+  background: #07152088;
+  border: 0;
+  touch-action: none;
+  user-select: none;
+  min-width: 30px;
+  min-height: 30px;
+}
+.handle {
+  inset: 0;
+  align-items: start;
+  justify-items: start;
+  padding: 7px;
+  cursor: grab;
+  background: transparent;
+  filter: drop-shadow(0 1px 3px black);
+}
+.handle:active {
+  cursor: grabbing;
+}
+.resize {
+  bottom: 0;
+  right: 0;
+  cursor: nwse-resize;
+  border-radius: 8px 0 0;
+}
+.dismiss {
+  top: 0;
+  right: 0;
+  cursor: pointer;
+  border-radius: 0 0 0 8px;
+}
+</style>

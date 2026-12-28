@@ -2,6 +2,7 @@
 import { readState } from '~/lib/readState'
 
 /** The state of the line, one word in the bar. A tap shows what it means and the data saver. */
+withDefaults(defineProps<{ live?: boolean }>(), { live: true })
 const { state } = useCoachSocket()
 const net = useNetHealth()
 const saver = useDataSaver()
@@ -67,6 +68,7 @@ const mode = computed({
 
 <template>
   <UiPopover
+    v-if="live || status.tone !== 'good' || open"
     :open="open"
     side="bottom"
     align="end"

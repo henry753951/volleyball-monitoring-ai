@@ -16,11 +16,15 @@ import {
   type OrbitName,
 } from '~/lib/ballCamera'
 import { courtSpot, HALF_LENGTH, HALF_WIDTH } from '~/lib/courtCamera'
-import { drawBallCourt, stretches } from '~/utils/ballCourtDrawing'
+import { drawBallCourt, drawCourtFigure, stretches } from '~/utils/ballCourtDrawing'
 import { courtFloorPoint, courtFloorViewBox } from '~/utils/courtFloor'
 import { ballSpot, flownUntil, lineStrength, type BallRoute } from '~/utils/stageBallRoute'
 import { hitVar } from '~/utils/hitColors'
-import { courtPlayersAt, drawPlate, touchNow } from '~/utils/replayOverlay'
+import { motionFrameTime, useMotionPaint } from '~/composables/useMotionPaint'
+import { courtSeconds, createCourtSampler } from '~/utils/courtPlayback'
+import type { MotionFrame } from '~/utils/motionLayers'
+import { shallowRef } from 'vue'
+import { drawPlate, touchNow } from '~/utils/replayOverlay'
 import {
   curvePath,
   pointOnCurve,
@@ -41,8 +45,11 @@ import {
 const props = withDefaults(
   defineProps<{
     clock: ReplayClock
+    video?: HTMLVideoElement | null
+    timeline?: readonly string[] | null
     paths: ReplayPath[]
     touches: ReplayTouch[]
+    motionFrames?: MotionFrame[]
     chunk?: AnalysisFrameChunk | null
     sides?: ReadonlyMap<number, CourtSide>
     named?: ReadonlyMap<number, ReplayPerson>
@@ -106,12 +113,12 @@ const VIEWS = [
   { value: 'side', label: '側面' },
   { value: 'top', label: '俯視' },
 ]
-const chosen = useLocalStorage('vollyai-court-from', 'back', { initOnMounted: true })
+const chosen = useLocalStorage('vollyai-court-from', 'side', { initOnMounted: true })
 const measured = computed(() => props.route?.kind === 'space')
 const inSpace = computed(() => chosen.value !== 'top' && measured.value)
 const nameOf = (value: string): OrbitName => (value === 'side' ? 'side' : 'back')
 /** Not reactive: it changes with every move of the hand, and only the canvas needs to know. */
-let orbit: Orbit = ORBITS.back
+let orbit: Orbit = ORBITS.side
 const byHand = ref(false)
 const view3d = computed({
   get: () => (measured.value ? (byHand.value && inSpace.value ? '' : chosen.value) : 'top'),
@@ -120,7 +127,8 @@ const view3d = computed({
     const already = inSpace.value
     chosen.value = value
     byHand.value = false
-    if (value !== 'top') swing(already ? from : { ...ORBITS[nameOf(value)], height: 88 })
+    if (value === 'top') running?.stop()
+    else swing(already ? from : { ...ORBITS[nameOf(value)], height: 88 })
   },
 })
 let running: ReturnType<typeof animate> | null = null
@@ -138,7 +146,7 @@ function swing(from: Orbit) {
         height: from.height + (to.height - from.height) * at,
         zoom: from.zoom + (to.zoom - from.zoom) * at,
       }
-      draw()
+      invalidate()
     },
   })
 }
@@ -161,7 +169,7 @@ function drag(event: PointerEvent) {
   if (wide) orbit = zoomOrbit(orbit, spread() / wide)
   else orbit = turnOrbit(orbit, event.clientX - before.x, event.clientY - before.y)
   byHand.value = true
-  draw()
+  invalidate()
 }
 const release = (event: PointerEvent) => fingers.delete(event.pointerId)
 function wheel(event: WheelEvent) {
@@ -170,7 +178,7 @@ function wheel(event: WheelEvent) {
   running?.stop()
   orbit = zoomOrbit(orbit, Math.exp(-event.deltaY * 0.0025))
   byHand.value = true
-  draw()
+  invalidate()
 }
 function turnByKey(event: KeyboardEvent) {
   const moves: Record<string, [number, number]> = {
@@ -183,9 +191,10 @@ function turnByKey(event: KeyboardEvent) {
   if (!by || !inSpace.value) return
   event.preventDefault()
   event.stopPropagation()
+  running?.stop()
   orbit = turnOrbit(orbit, ...by)
   byHand.value = true
-  draw()
+  invalidate()
 }
 function reset() {
   byHand.value = false
@@ -200,6 +209,29 @@ function step(by: -1 | 1) {
 /* Players, ball and plates move with every picture: a canvas costs no layout. */
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const size = ref({ width: 0, height: 0 })
+const sampleCourt = createCourtSampler()
+const fitted = computed(() =>
+  fitDistance(ORBITS[nameOf(chosen.value)], size.value.width, size.value.height),
+)
+const invalidate = useMotionPaint({
+  video: () => props.video,
+  continuous: () => measured.value && size.value.width > 0 && size.value.height > 0,
+  paint: draw,
+})
+const studio = shallowRef<typeof import('~/lib/twin/renderer').courtView>()
+watch(
+  inSpace,
+  value => {
+    if (value && !studio.value && import.meta.client)
+      void import('~/lib/twin/renderer')
+        .then(module => {
+          studio.value = module.courtView
+          invalidate()
+        })
+        .catch(() => {})
+  },
+  { immediate: true },
+)
 const view = courtFloorViewBox('upright')
 
 function draw() {
@@ -210,23 +242,46 @@ function draw() {
   const ratio = Math.min(2, window.devicePixelRatio || 1)
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, width, height)
+  const frame = props.clock.frame.value
+  const atFrame = motionFrameTime(props.video, frame, props.timeline, props.fps)
+  const seconds = courtSeconds(frame, atFrame, props.clock.seconds.value, props.timeline, props.fps)
+  const tracks = sampleCourt(props.chunk, frame, atFrame, props.sides)
   if (inSpace.value && props.route) {
-    const fitted = fitDistance(ORBITS[nameOf(chosen.value)], width, height)
     const hitter = touchNow(props.touches, props.clock.frame.value, props.fps)?.trackId
+    const camera = orbitCamera(orbit, width, height, fitted.value)
+    const players = tracks
+      .filter(player => props.showOthers || player.trackId === hitter)
+      .map(player => ({
+        ...courtSpot(player),
+        trackId: player.trackId,
+        jersey: props.named.get(player.trackId)?.jersey,
+        color: props.colors[player.side],
+        active: player.trackId === hitter,
+      }))
+    const rendered =
+      studio.value?.(
+        context,
+        width,
+        height,
+        camera,
+        players,
+        props.motionFrames ?? [],
+        frame,
+        props.touches,
+        ballSpot(props.route, seconds),
+        'rail',
+        atFrame,
+      ) ?? false
     drawBallCourt(context, {
       route: props.route,
-      at: props.clock.seconds.value,
-      camera: orbitCamera(orbit, width, height, fitted),
+      at: seconds,
+      camera,
+      rendered,
       names: { left: props.leftTeam, right: props.rightTeam },
       left: props.colors.left,
       right: props.colors.right,
-      players: courtPlayersAt(props.chunk, props.clock.frame.value, props.sides)
-        .filter(player => props.showOthers || player.trackId === hitter)
-        .map(player => ({
-          ...courtSpot(player),
-          color: props.colors[player.side],
-          active: player.trackId === hitter,
-        })),
+      players: rendered ? [] : players,
+      showNumbers: props.showNames,
       size: Math.min(1.7, Math.max(0.9, Math.min(width, height) / 330)),
     })
     return
@@ -238,40 +293,32 @@ function draw() {
     x: left + (point.x - view.x) * scale,
     y: top + (point.y - view.y) * scale,
   })
-  const frame = props.clock.frame.value
   const route = routes.value[focus.value]
   const now = touchNow(props.touches, frame, props.fps)
   const hitter = now?.trackId ?? route?.touch?.trackId ?? null
 
-  context.textAlign = 'center'
-  context.textBaseline = 'middle'
-  for (const player of courtPlayersAt(props.chunk, frame, props.sides)) {
+  const markerSize = Math.min(1.35, Math.max(0.8, scale * 4))
+  const figures = tracks.toSorted(
+    (a, b) => Number(a.trackId === hitter) - Number(b.trackId === hitter),
+  )
+  for (const player of figures) {
     const plays = player.trackId === hitter
     if (!props.showOthers && !plays) continue
-    const { x, y } = at(courtFloorPoint(player, 'upright'))
+    const place = at(courtFloorPoint(player, 'upright'))
     const person = props.named.get(player.trackId) ?? (plays ? (now?.person ?? null) : null)
-    const number = props.showNames ? person?.jersey : null
-    context.globalAlpha = plays ? 1 : 0.62
-    context.beginPath()
-    context.arc(x, y, number ? 10 : 5.5, 0, Math.PI * 2)
-    context.fillStyle = props.colors[player.side]
-    context.fill()
-    if (plays) {
-      context.lineWidth = 2
-      context.strokeStyle = '#ffffff'
-      context.stroke()
-    }
-    if (number) {
-      context.globalAlpha = 1
-      context.fillStyle = '#0b0d10'
-      context.font = "700 12px 'Archivo Variable', system-ui, sans-serif"
-      context.fillText(number, x, y + 0.5)
-    }
+    drawCourtFigure(
+      context,
+      place,
+      {
+        color: props.colors[player.side],
+        active: plays,
+        jersey: props.showNames ? person?.jersey : null,
+      },
+      markerSize,
+    )
   }
-  context.globalAlpha = 1
-  context.textAlign = 'left'
   if (measured.value && props.route) {
-    drawFromAbove(context, props.route, spot =>
+    drawFromAbove(context, props.route, seconds, spot =>
       at(
         courtFloorPoint(
           { x: spot.x / (HALF_LENGTH * 2) + 0.5, y: 0.5 - spot.y / (HALF_WIDTH * 2) },
@@ -315,7 +362,7 @@ function draw() {
       )
     }
 
-  const progress = routeProgress(route, frame)
+  const progress = routeProgress(route, atFrame)
   for (const [behind, radius, alpha] of [
     [0.09, 3, 0.25],
     [0.045, 4, 0.5],
@@ -335,9 +382,9 @@ function draw() {
 function drawFromAbove(
   context: CanvasRenderingContext2D,
   route: BallRoute,
+  seconds: number,
   place: (spot: { x: number; y: number }) => { x: number; y: number },
 ) {
-  const seconds = props.clock.seconds.value
   const flights = flownUntil(route, seconds)
   const newest = lineStrength(route, seconds)
   flights.forEach((spots, index) => {
@@ -394,18 +441,25 @@ function drawFromAbove(
 let observer: ResizeObserver | null = null
 function measure() {
   const element = canvas.value
-  if (!element?.clientWidth) return
+  if (!element?.clientWidth || !element.clientHeight) {
+    size.value = { width: 0, height: 0 }
+    return
+  }
   const ratio = Math.min(2, window.devicePixelRatio || 1)
   size.value = { width: element.clientWidth, height: element.clientHeight }
   element.width = Math.round(element.clientWidth * ratio)
   element.height = Math.round(element.clientHeight * ratio)
-  draw()
+  invalidate()
 }
-watch(() => props.clock.frame.value, draw, { flush: 'sync' })
 watch(
   () => [
     routes.value,
+    props.clock.frame.value,
+    props.clock.seconds.value,
+    props.timeline,
+    props.fps,
     props.chunk,
+    props.motionFrames,
     props.sides,
     props.named,
     props.colors,
@@ -414,13 +468,13 @@ watch(
     inSpace.value,
     props.route,
   ],
-  draw,
+  invalidate,
   { flush: 'post' },
 )
 onMounted(() => {
   orbit = ORBITS[nameOf(chosen.value)]
   measure()
-  void document.fonts?.ready.then(draw)
+  void document.fonts?.ready.then(invalidate)
   if (typeof ResizeObserver === 'undefined' || !canvas.value) return
   observer = new ResizeObserver(measure)
   observer.observe(canvas.value)

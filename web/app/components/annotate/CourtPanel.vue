@@ -15,7 +15,7 @@ const props = defineProps<{
 }>()
 const { editor } = props
 const { saved, draft, points, target, handles, selected, matrix, plan, placed, problem } = editor
-const { searching, notFound, busy, changed, mode } = editor
+const { searching, notFound, busy, changed, mode, partly } = editor
 
 const court = computed(() => COURT_PLANS[draft.value.layout])
 const upright = computed(() => draft.value.layout === 'end')
@@ -31,7 +31,9 @@ watch(
   () => (wholeMatch.value = true),
 )
 const canPart = computed(() => Boolean(saved.value?.locks.length && props.rally && changed.value))
-const lock = () => editor.lock(canPart.value && !wholeMatch.value ? props.rally!.from : null)
+const from = computed(() => (canPart.value && !wholeMatch.value ? props.rally!.from : null))
+const lock = () => editor.lock(from.value)
+const effect = computed(() => editor.effect(from.value))
 
 /* A close look at every point, all at once: a line that lies beside the painted one shows. */
 const checks = computed(() => (plan.value ? handles.value.filter(item => item.visible) : []))
@@ -160,15 +162,23 @@ useRafFn(
           從{{ rally!.name }}起
         </button>
       </div>
+      <p v-if="locking && changed && matrix && effect.rallies" class="effect">
+        重新分析 {{ effect.rallies }} 球，約 {{ effect.minutes }} 分鐘
+      </p>
       <UiButton
         v-if="locking && (changed || mode !== 'locked')"
         block
         :disabled="!matrix || Boolean(problem) || searching"
         :loading="busy"
         @click="lock"
-        >鎖定這個位置</UiButton
+        >{{ from ? `從${rally!.name}起套用` : '套用到整場' }}</UiButton
       >
-      <p v-else-if="mode === 'locked'" class="done"><Check :size="17" />已鎖定</p>
+      <div v-else-if="mode === 'locked'" class="done">
+        <Check :size="17" />{{ partly ? '已鎖定，前後不同' : '整場已鎖定' }}
+        <UiButton v-if="partly" variant="secondary" :loading="busy" @click="editor.everywhere"
+          >整場都用這個</UiButton
+        >
+      </div>
       <div v-if="!changed && saved && (saved.outdated || saved.working)" class="old">
         <span>{{
           saved.working ? `${saved.working} 球分析中` : `${saved.outdated} 球用的是舊的球場線`
@@ -388,6 +398,13 @@ footer .modes {
 }
 footer:empty {
   display: none;
+}
+.effect {
+  margin: 0 0 8px;
+  color: #a3acb6;
+}
+.done :deep(button) {
+  margin-left: auto;
 }
 .done {
   display: flex;

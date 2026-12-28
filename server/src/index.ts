@@ -43,6 +43,7 @@ import { createAnnotationSnapshotEventService } from './realtime/annotation-even
 import { createAiProgressService } from './realtime/ai-progress.js'
 import { annotationWebSocketRoutes } from './realtime/annotation-ws.js'
 import { createCoachChangeWatcher } from './realtime/coach-change-watcher.js'
+import { stageWebSocketRoutes } from './realtime/stage-ws.js'
 import { CoachMatchEventHub, coachWebSocketRoutes } from './realtime/coach-ws.js'
 import { configureCoachAnalyticsGraphQL } from './graphql/coach-analytics.js'
 import { providerWorkWebSocketRoutes } from './realtime/provider-work-ws.js'
@@ -318,6 +319,12 @@ await app.register(
       })
       return value?.type === 'rally_snapshot' ? value : null
     },
+  }),
+)
+await app.register(
+  stageWebSocketRoutes({
+    database: db,
+    authenticate: request => authenticateAnnotationRequest(request, db),
   }),
 )
 await app.register(

@@ -34,7 +34,16 @@ const other = (side: Side): Side => (side === 'home' ? 'away' : 'home')
 
 <template>
   <div class="boards">
-    <template v-if="scene.kind === 'sets' && teams && won">
+    <StageScoutStories
+      v-if="
+        scene.kind === 'distribution' || scene.kind === 'connections' || scene.kind === 'attackers'
+      "
+      :still="still"
+      :match="match"
+      :analytics="analytics"
+      :scene="scene"
+    />
+    <template v-else-if="scene.kind === 'sets' && teams && won">
       <div class="sets" :style="{ '--sets': sets.length }">
         <span />
         <em>局數</em>
@@ -124,7 +133,8 @@ const other = (side: Side): Side => (side === 'home' ? 'away' : 'home')
               />
               <small
                 >殺球 {{ player.spikes
-                }}<template v-if="player.aces"> · 發球 {{ player.aces }}</template></small
+                }}<template v-if="player.blocks"> · 攔網 {{ player.blocks }}</template
+                ><template v-if="player.aces"> · 發球 {{ player.aces }}</template></small
               >
             </div>
             <b>{{ player.points }}</b>

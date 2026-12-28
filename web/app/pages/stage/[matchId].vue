@@ -48,7 +48,8 @@ link.onControl(value => program.value?.control(value))
 /** Often enough for a line that moves; nobody asks for it without a desk. */
 const TRANSPORT_MS = 200
 useIntervalFn(() => {
-  if (program.value && link.watched()) link.reportTransport(program.value.transport())
+  if (program.value && (link.watched() || link.remote.status.value === 'paired'))
+    link.reportTransport(program.value.transport())
 }, TRANSPORT_MS)
 
 useShirtColors(match)
@@ -87,9 +88,17 @@ onMounted(() => void wakeLock.request('screen').catch(() => undefined))
     />
     <!-- The audience may be watching already, so loading shows nothing. -->
     <p v-else-if="state.error.value" role="status">讀不到這場比賽，請確認已登入</p>
-    <button v-if="!isFullscreen && !idle" type="button" @click="toggle">
-      <Maximize :size="20" />全螢幕
-    </button>
+    <div
+      v-if="match && !isFullscreen"
+      class="stage-tools"
+      :class="{
+        sleeping: idle && !['waiting', 'connecting'].includes(link.remote.status.value),
+      }"
+      @dblclick.stop
+    >
+      <DirectorPair host :remote="link.remote" />
+      <button type="button" @click="toggle"><Maximize :size="20" />全螢幕</button>
+    </div>
   </main>
 </template>
 
@@ -110,11 +119,20 @@ onMounted(() => void wakeLock.request('screen').catch(() => undefined))
   margin: 0;
   font-size: 1.5rem;
 }
-.stage-page button {
+.stage-tools {
+  display: flex;
+  gap: 12px;
+  align-items: center;
   position: absolute;
   z-index: 1;
   right: 24px;
   bottom: 24px;
+}
+.stage-tools.sleeping:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}
+.stage-tools > button {
   min-height: 48px;
   display: inline-flex;
   align-items: center;

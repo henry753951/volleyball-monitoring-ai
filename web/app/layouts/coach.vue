@@ -10,10 +10,10 @@ const isReplay = computed(() => page.value === 'replay')
 /** These pages fill the screen and scroll inside; the others are one long sheet. */
 const fills = computed(
   () =>
-    ['/', '/control', '/matches/new'].includes(route.path) ||
+    ['/', '/experiments/compare', '/control', '/matches/new'].includes(route.path) ||
     ['live', 'players', 'stats', 'replay', 'setup'].includes(page.value),
 )
-const needsWidth = computed(() => isReplay.value || page.value === 'players')
+const needsWidth = isReplay
 
 useHead({ bodyAttrs: { class: 'coach-viewport-body' } })
 

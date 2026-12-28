@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+import { retainAssets } from './retainAssets'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -10,10 +12,27 @@ if (process.env.NODE_ENV !== 'production' && typeof process.loadEnvFile === 'fun
 
 const developmentBackendOrigin = process.env.NUXT_DEV_BACKEND_ORIGIN ?? 'https://localhost'
 
+const comparisonDir =
+  process.env.VOLLEY_COMPARISON_DIR ||
+  fileURLToPath(new URL('./.data/comparison/', import.meta.url))
+const comparisonEnabled = existsSync(join(comparisonDir, 'review.json'))
+
 export default defineNuxtConfig({
   compatibilityDate: '2026-08-01',
   devtools: { enabled: true },
-  modules: ['@nuxtjs/tailwindcss', '@pinia/nuxt', '@vite-pwa/nuxt'],
+  modules: [
+    '@nuxtjs/tailwindcss',
+    '@pinia/nuxt',
+    '@vite-pwa/nuxt',
+    // Register after the PWA module so earlier chunks stay out of its precache.
+    (_options, nuxt) => {
+      const previous = process.env.VOLLEY_PREVIOUS_NUXT
+      if (!previous || nuxt.options.dev || !existsSync(previous)) return
+      nuxt.hook('nitro:build:public-assets', nitro =>
+        retainAssets(previous, join(nitro.options.output.publicDir, '_nuxt')),
+      )
+    },
+  ],
   css: ['~/assets/css/main.css'],
   app: {
     head: {
@@ -34,7 +53,9 @@ export default defineNuxtConfig({
     },
   },
   runtimeConfig: {
+    comparisonGraphql: 'http://server:4000/graphql',
     public: {
+      comparisonEnabled,
       // Browser-facing APIs are same-origin behind Traefik. Do not hard-code localhost,
       // because an iPad reaches the host by LAN IP or DNS name.
       graphqlPath: process.env.NUXT_PUBLIC_GRAPHQL_PATH ?? '/graphql',
@@ -51,10 +72,12 @@ export default defineNuxtConfig({
   },
   routeRules: {
     '/annotate/**': { ssr: false },
+    '/experiments/compare': { ssr: false },
     '/control/**': { ssr: false },
     '/matches/**': { ssr: false },
   },
   nitro: {
+    serverAssets: comparisonEnabled ? [{ baseName: 'comparison', dir: comparisonDir }] : [],
     // Nothing in front of the web server compresses its files.
     compressPublicAssets: { gzip: true, brotli: true },
     devProxy: {

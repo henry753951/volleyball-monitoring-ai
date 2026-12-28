@@ -10,6 +10,7 @@ import type {
 } from '~/lib/stageLink'
 import { STAGE_CORNER, STAGE_COVER } from '~/lib/stageLink'
 import { REEL_LABELS, stageMoments, stageReel, type StageMoment } from '~/utils/stageHighlights'
+import { isEarned } from '~/utils/pointPlay'
 import { rallyClipUrl } from '~/utils/stagePresentation'
 import type StageClipView from './StageClip.vue'
 import type StageCurtain from './StageCurtain.vue'
@@ -20,6 +21,7 @@ const props = defineProps<{
   scene: Extract<StageScene, { kind: 'reel' }>
   /** On screen. Before that the first clip is loaded and stands still. */
   playing: boolean
+  rate?: number
   layers: StageLayers
   colors: TeamColors
   level: number
@@ -28,6 +30,8 @@ const props = defineProps<{
   /** The big screen is loading these clips already. */
   wait?: boolean
   still?: boolean
+  /** A local copy waits for the stage's transport before changing clips. */
+  follower?: boolean
   /** Starts over instead of ending. */
   again?: boolean
 }>()
@@ -38,6 +42,7 @@ const emit = defineEmits<{
   moment: [value: StageMoment | null]
   /** The point of the clip on screen is over. */
   decided: []
+  closeUp: [visible: boolean]
 }>()
 
 /** With no other clip ready the last picture stays for a while; then the reel is over. */
@@ -57,6 +62,14 @@ type ClipState = Exclude<StageClipState, 'none'>
 const states = reactive(new Map<number, ClipState>())
 const unreadable = reactive(new Set<number>())
 const onScreen = ref(0)
+const closeUpClip = ref<number | null>(null)
+const inCloseUp = computed(() => closeUpClip.value === onScreen.value)
+/** From the highlight on, the plate and the result say whose moment it is. */
+const told = ref(false)
+watch(inCloseUp, visible => {
+  if (visible) told.value = true
+  emit('closeUp', visible)
+})
 /** The reel ends here. Going back means going on into one more round. */
 const limit = ref(moments.length)
 /** Asked for by the director; it comes as soon as it can play. */
@@ -74,7 +87,9 @@ const following = computed(() =>
 const loaded = computed(() =>
   [
     onScreen.value,
-    ...(asked.value === null ? [] : [asked.value]),
+    // During a cut, bring() changes onScreen before answer() clears asked.
+    // Mounting the same key twice drops the surviving player's ref on cleanup.
+    ...(asked.value === null || asked.value === onScreen.value ? [] : [asked.value]),
     ...following.value
       .filter(place => place !== asked.value)
       .slice(0, props.still || asked.value !== null ? 0 : AHEAD),
@@ -90,8 +105,21 @@ let waiting: ReturnType<typeof setTimeout> | undefined
 let due = false
 
 const current = computed(() => momentAt(onScreen.value))
-watch(onScreen, () => emit('moment', current.value), { immediate: true })
+watch(
+  onScreen,
+  () => {
+    told.value = false
+    emit('moment', current.value)
+  },
+  { immediate: true },
+)
 const corner = inject(STAGE_CORNER, ref('left'))
+/** An error is nobody's moment: the result alone says who got the point. */
+// A side-out needs its full first pass. A scoring close-up can follow it, never replace it.
+const sideOut = computed(() => props.scene.reel === 'sideout')
+const wholePlay = (moment: StageMoment) => sideOut.value || moment.kind === 'long'
+const isGlory = ({ kind }: StageMoment) => kind !== 'long' && isEarned(kind)
+const isError = (moment: StageMoment) => moment.kind !== 'long' && !isGlory(moment)
 const titlePlaces = computed(() => [corner.value === 'right' ? 'top-left' : 'top-right'] as const)
 const title = computed(() =>
   props.scene.setNumber === null
@@ -156,8 +184,9 @@ async function bring(at: number) {
     onScreen.value = at
     void nextTick(() => curtains.get(at)?.set(1))
   }
-  if (!cover || !rally) return swap()
-  await cover(rally, swap, `${title.value} ${(at % moments.length) + 1} / ${moments.length}`)
+  if (props.follower || !cover || !rally) return swap()
+  const place = at % moments.length
+  await cover(rally, swap, `${title.value} ${place + 1} / ${moments.length}`, place === 0)
 }
 async function answer() {
   const at = asked.value
@@ -173,7 +202,23 @@ function jump(moment: number) {
   while (at % moments.length !== moment) at += 1
   limit.value = Math.max(limit.value, (Math.floor(at / moments.length) + 1) * moments.length)
   asked.value = at
-  if (states.get(at) === 'ready') void answer()
+  if (states.get(at) === 'ready' && (!props.follower || clips.has(at))) void answer()
+}
+function followPart(part: number) {
+  if (
+    !props.follower ||
+    !props.playing ||
+    !Number.isInteger(part) ||
+    part < 0 ||
+    part >= moments.length
+  )
+    return
+  if (part === onScreen.value % moments.length) {
+    asked.value = null
+    return
+  }
+  if (asked.value !== null && part === asked.value % moments.length) return
+  jump(part)
 }
 type ClipView = InstanceType<typeof StageClipView>
 const clips = new Map<number, ClipView>()
@@ -186,8 +231,13 @@ function control(value: StageControl) {
   if (!count) return
   const now = onScreen.value % count
   const clip = clips.get(onScreen.value)
-  if (value.action === 'seek') clip?.seek((current.value?.from ?? 0) + value.at)
-  else if (value.action === 'restart' || (value.action === 'toggle' && stands)) jump(0)
+  if (value.action === 'seek') {
+    // A seek back into the current clip cancels the pending automatic cut.
+    due = stands = false
+    clearTimeout(waiting)
+    emit('moment', current.value)
+    clip?.seek((current.value?.from ?? 0) + value.at)
+  } else if (value.action === 'restart' || (value.action === 'toggle' && stands)) jump(0)
   else if (value.action === 'toggle') clip?.toggle()
   else if (value.action === 'next') jump((now + 1) % count)
   else jump((now - 1 + count) % count)
@@ -205,9 +255,16 @@ function transport(): StageTransport {
     parts: moments.length,
   }
 }
-defineExpose({ control, transport })
+defineExpose({ control, transport, followPart })
 function next(at: number) {
-  if (at !== onScreen.value || asked.value !== null || due || !props.playing) return
+  if (at !== onScreen.value || due || !props.playing) return
+  if (props.follower) {
+    stands = true
+    const clip = clips.get(at)
+    if (clip && !clip.times().paused) clip.toggle()
+    return
+  }
+  if (asked.value !== null) return
   due = true
   waiting = setTimeout(over, PATIENCE_MS)
   advance()
@@ -225,7 +282,7 @@ onBeforeUnmount(() => clearTimeout(waiting))
 </script>
 
 <template>
-  <div class="reel">
+  <div class="reel" :class="{ 'in-close-up': inCloseUp }">
     <StageCurtain
       v-for="item in loaded"
       :key="item.at"
@@ -236,9 +293,10 @@ onBeforeUnmount(() => clearTimeout(waiting))
       <StageClip
         :ref="node => keepClip(item.at, node as ClipView | null)"
         :src="item.moment.src"
+        :rate="rate"
         :from="item.moment.from"
         :to="item.moment.to"
-        :hit="item.moment.kind === 'long' ? undefined : item.moment.at"
+        :hit="wholePlay(item.moment) ? undefined : item.moment.at"
         :decided-at="item.moment.at"
         :active="playing && item.at <= onScreen"
         :stored="early || item.at !== onScreen"
@@ -253,17 +311,19 @@ onBeforeUnmount(() => clearTimeout(waiting))
                 layers,
                 colors,
                 level,
-                only: item.moment.kind === 'long' || layers.reelHits === 'all' ? null : item.moment,
-                quiet: layers.reelHits === 'none',
+                only: wholePlay(item.moment) || layers.reelHits === 'all' ? null : item.moment,
+                quiet: layers.reelHits === 'none' || isError(item.moment),
+                titled: scene.rosterEntryId !== null,
               }
         "
         @state="onState(item.at, $event)"
+        @close-up="item.at === onScreen && (closeUpClip = $event ? item.at : null)"
         @progress="item.at === onScreen && emit('progress', $event)"
         @decided="item.at === onScreen && emit('decided')"
         @done="next(item.at)"
       />
     </StageCurtain>
-    <div class="reel__shade" />
+    <!-- Keep our place while the camera moves, including during a cut to the next clip. -->
     <StagePlace :places="titlePlaces" :order="1" :smallest="0.7">
       <div class="reel__title" :class="{ left: corner === 'right' }">
         <strong>{{ title }}</strong
@@ -274,7 +334,11 @@ onBeforeUnmount(() => clearTimeout(waiting))
             :class="{ on: at <= onScreen % moments.length }"
         /></span>
         <Transition name="who" mode="out-in">
-          <p v-if="current && !scene.rosterEntryId" :key="onScreen" :class="current.side">
+          <p
+            v-if="current && !told && !sideOut && !scene.rosterEntryId && isGlory(current)"
+            :key="onScreen"
+            :class="current.side"
+          >
             <b v-if="current.player">{{ current.player.jersey }}</b
             >{{ current.player?.name ?? match.teams[current.side === 'home' ? 0 : 1]?.name }}
           </p>
@@ -289,15 +353,15 @@ onBeforeUnmount(() => clearTimeout(waiting))
   position: absolute;
   inset: 0;
 }
-.reel__shade {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(225deg, #0b0d1099, transparent 26%);
-}
 .reel__title {
   display: grid;
   justify-items: end;
   gap: 16px;
+  text-shadow: 0 2px 6px #0b0d10aa;
+  transition: opacity 280ms ease-in-out;
+}
+.in-close-up .reel__title {
+  opacity: 0.8;
 }
 .reel__title.left {
   justify-items: start;
@@ -308,6 +372,7 @@ onBeforeUnmount(() => clearTimeout(waiting))
   align-items: center;
   margin: 0;
   padding-right: 14px;
+  text-shadow: none;
   background: #0b0d10;
   font-size: 26px;
   font-weight: 640;
@@ -352,6 +417,10 @@ onBeforeUnmount(() => clearTimeout(waiting))
 .who-enter-active,
 .who-leave-active {
   transition: opacity 0.2s linear;
+}
+.who-enter-active {
+  /* A highlight that starts at once brings its own name. */
+  transition-delay: 0.3s;
 }
 .who-enter-from,
 .who-leave-to {

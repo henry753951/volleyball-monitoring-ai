@@ -10,6 +10,8 @@ const rally = (ordinal: number, winner: string | null, basis: string | null, mor
   scoring_basis: basis,
   ...more,
   submission: {
+    left_team_id: 'a',
+    right_team_id: 'b',
     analysis: { status: 'completed' },
     end_capture_time_us: String(ordinal * 30_000_000),
     clip: { start_capture_time_us: String(ordinal * 30_000_000 - 10_000_000) },
@@ -58,7 +60,7 @@ describe('what a point is based on', () => {
     })
     expect(reasons.get('r2')).toMatchObject({
       who: '下一球 Iran 接發',
-      how: '對方發球失誤',
+      how: '對手發球失誤',
     })
     expect(reasons.get('r3')!.who).toBe('Iran 在慶祝')
   })

@@ -5,6 +5,8 @@ import type { FastifyPluginAsync } from 'fastify'
 import archiver from 'archiver'
 import { Client } from 'minio'
 import { extname } from 'node:path'
+import { pipeline } from 'node:stream'
+import { createGunzip } from 'node:zlib'
 import {
   buildAnalysisDataDatasetFiles,
   buildPersistedReidDatasetFiles,
@@ -990,6 +992,74 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
         reply.header('Cache-Control', 'private, no-cache').header('ETag', etag)
         if (matchesEtag(request.headers['if-none-match'], etag)) return reply.status(304).send()
         return reply.type('application/json; charset=utf-8').send(body)
+      },
+    )
+
+    // A motion overlay is optional and belongs to one exact run and input clip.
+    // Clients never supply an object key, a bucket, or a clip hash.
+    app.get<{ Params: { analysisRunId: string } }>(
+      '/api/v1/analysis-runs/:analysisRunId/motion',
+      { compress: false },
+      async (request, reply) => {
+        reply.header('Cache-Control', 'private, no-store')
+        const { analysisRunId } = request.params
+        if (!UUID.test(analysisRunId)) return reply.status(404).send({ code: 'NOT_FOUND' })
+        const identity = await authenticateDevelopmentAnnotationRequest(request, db)
+        if (!identity) return reply.status(401).send({ code: 'UNAUTHENTICATED' })
+        const run = await db.analysisRun.findFirst({
+          where: {
+            id: analysisRunId,
+            status: JobStatus.COMPLETED,
+            submission: {
+              rally: {
+                voidedAt: null,
+                ...(identity.role === UserRole.ADMIN
+                  ? {}
+                  : { match: { members: { some: { userId: identity.userId } } } }),
+              },
+            },
+          },
+          select: { id: true, inputClipSha256: true, createdAt: true },
+        })
+        if (!run || !/^[a-f0-9]{64}$/u.test(run.inputClipSha256))
+          return reply.status(404).send({ code: 'NOT_FOUND' })
+
+        const layer =
+          (request.query as { layer?: string }).layer === 'segments' ? 'segments' : 'motion'
+        const key = `${layer}/v1/${run.id}/${run.inputClipSha256}.json.gz`
+        let source
+        try {
+          source = await storage.getObject(
+            process.env.MINIO_ANALYSIS_BUCKET ?? 'analysis-artifacts',
+            key,
+          )
+        } catch (error) {
+          if (
+            isRecord(error) &&
+            ['NoSuchKey', 'NoSuchObject', 'NotFound'].includes(String(error.code))
+          ) {
+            // Optional media may arrive just after the main result. Only hint at
+            // retrying a missing object after checking this user's access to the run.
+            const age = Date.now() - run.createdAt.getTime()
+            if (age >= 0 && age < 90_000) reply.header('Retry-After', '4')
+            return reply.status(404).send({ code: 'NOT_FOUND' })
+          }
+          return reply.status(503).send({ code: 'MEDIA_UNAVAILABLE' })
+        }
+        reply.type('application/json; charset=utf-8').header('Vary', 'accept-encoding')
+        const acceptsGzip = request.headers['accept-encoding']?.split(',').some(value => {
+          const [encoding, quality = '1'] = value
+            .trim()
+            .toLowerCase()
+            .split(/\s*;\s*q\s*=\s*/u)
+          return encoding === 'gzip' && Number(quality) > 0
+        })
+        if (acceptsGzip) return reply.header('Content-Encoding', 'gzip').send(source)
+        const decoded = createGunzip()
+        pipeline(source, decoded, () => {
+          // Fastify handles errors on the response stream. Pipeline closes the source too.
+        })
+        return reply.send(decoded)
       },
     )
 

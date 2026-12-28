@@ -1,8 +1,8 @@
-import { purgeAnalysisRunReidDependencies } from './rally-administration.js'
+import { purgeAnalysisRuns, purgeRallySubmissions } from './rally-administration.js'
 import { rm } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import type { PrismaClient } from '@volleyball-monitoring/db'
-import { UserRole } from '@volleyball-monitoring/db/client'
+import { type Prisma, UserRole } from '@volleyball-monitoring/db/client'
 import type { AuthenticatedUser } from '../graphql/context.js'
 import { domainError } from '../graphql/errors.js'
 import type { MediaObjectLocation, MediaObjectRemover } from '../media/media-object-remover.js'
@@ -221,7 +221,7 @@ export async function finalizeMatchDeletion(
   const captureIds = match.captureSessions.map(capture => capture.id)
   const teamIds = match.matchTeams.map(item => item.teamId)
   const playerIds = match.rosterEntries.flatMap(item => (item.playerId ? [item.playerId] : []))
-  await database.$transaction(async tx => {
+  const removeRecords = async (tx: Prisma.TransactionClient) => {
     const rallyIds = (await tx.rally.findMany({ select: { id: true }, where: { matchId } })).map(
       item => item.id,
     )
@@ -230,14 +230,6 @@ export async function finalizeMatchDeletion(
           await tx.rallySubmission.findMany({
             select: { id: true },
             where: { rallyId: { in: rallyIds } },
-          })
-        ).map(item => item.id)
-      : []
-    const submissionKeyPointIds = submissionIds.length
-      ? (
-          await tx.rallySubmissionKeyPoint.findMany({
-            select: { id: true },
-            where: { submissionId: { in: submissionIds } },
           })
         ).map(item => item.id)
       : []
@@ -277,15 +269,7 @@ export async function finalizeMatchDeletion(
     ]
     await tx.outboxEvent.deleteMany({ where: { aggregateId: { in: aggregateIds } } })
 
-    if (analysisRunIds.length) {
-      // The jobs of a provider outlive the match; they only lose their link to the analysis.
-      await tx.providerJob.updateMany({
-        data: { analysisRunId: null },
-        where: { analysisRunId: { in: analysisRunIds } },
-      })
-      await purgeAnalysisRunReidDependencies(tx, analysisRunIds)
-      await tx.analysisRun.deleteMany({ where: { id: { in: analysisRunIds } } })
-    }
+    await purgeAnalysisRuns(tx, analysisRunIds, submissionIds)
     if (aiJobIds.length) await tx.aiJob.deleteMany({ where: { id: { in: aiJobIds } } })
     if (clipJobIds.length) await tx.clipJob.deleteMany({ where: { id: { in: clipJobIds } } })
     if (submissionIds.length) {
@@ -298,18 +282,8 @@ export async function finalizeMatchDeletion(
           ],
         },
       })
-      await tx.rallySubmission.updateMany({
-        data: { serviceKeyPointId: null, supersedesSubmissionId: null, terminalKeyPointId: null },
-        where: { id: { in: submissionIds } },
-      })
-      await tx.rallySubmissionBoundary.deleteMany({
-        where: { submissionId: { in: submissionIds } },
-      })
+      await purgeRallySubmissions(tx, submissionIds)
     }
-    if (submissionKeyPointIds.length)
-      await tx.rallySubmissionKeyPoint.deleteMany({ where: { id: { in: submissionKeyPointIds } } })
-    if (submissionIds.length)
-      await tx.rallySubmission.deleteMany({ where: { id: { in: submissionIds } } })
     if (rallyIds.length) {
       await tx.annotationOperation.deleteMany({ where: { rallyId: { in: rallyIds } } })
       await tx.annotationCommandReceipt.deleteMany({ where: { rallyId: { in: rallyIds } } })
@@ -351,7 +325,10 @@ export async function finalizeMatchDeletion(
       await tx.player.deleteMany({ where: { id: { in: playerIds }, rosterEntries: { none: {} } } })
     if (teamIds.length)
       await tx.team.deleteMany({ where: { id: { in: teamIds }, matchTeams: { none: {} } } })
-  })
+  }
+  // A full match can have thousands of tracklets. Even one cascade through
+  // their evidence can exceed the default five-second transaction timeout.
+  await database.$transaction(removeRecords, { timeout: 180_000 })
 
   return {
     cleanupWarnings: [],

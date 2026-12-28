@@ -1,9 +1,17 @@
 import type { InjectionKey, Ref } from 'vue'
+import {
+  validDistribution,
+  validConnections,
+  validAttackers,
+  type ConnectionsScene,
+  type AttackersScene,
+  type DistributionScene,
+} from '../utils/stageDistribution'
 import type { CoachRally } from './coachDomain'
 
 /** What the big screen shows, and how the director's window tells it. */
 
-export type StageReelKind = 'best' | 'spikes' | 'aces' | 'long'
+export type StageReelKind = 'best' | 'spikes' | 'blocks' | 'aces' | 'sideout' | 'faults' | 'long'
 
 /** After a single rally or a reel: the live picture, the score, the next rally, or the same again. */
 export type StageAfter = 'match' | 'score' | 'next' | 'repeat'
@@ -24,6 +32,9 @@ export type StageScene =
   | { kind: 'card' }
   | { kind: 'sets' }
   | { kind: 'teams' }
+  | DistributionScene
+  | ConnectionsScene
+  | AttackersScene
   | { kind: 'flow'; setNumber: number | null }
   | { kind: 'leaders' }
   /** Where balls come down: attacks or serves, or where a team loses its points. */
@@ -59,13 +70,17 @@ export interface TeamColors {
 }
 export const DEFAULT_COLORS: TeamColors = { home: '#3d8bff', away: '#ff6242' }
 
-/** Between two rallies of a match that is played back: closes the doors, swaps, opens them. */
+/** Between two rallies: closes the doors, swaps, opens them. A reel that begins shows its title. */
 export const STAGE_COVER: InjectionKey<
-  (rally: CoachRally, swap: () => void, label?: string) => Promise<void>
+  (rally: CoachRally, swap: () => void, label?: string, begins?: boolean) => Promise<void>
 > = Symbol('stage-cover')
 
 /** Which corner the score has; graphics keep out of its way. */
 export const STAGE_CORNER: InjectionKey<Ref<string>> = Symbol('stage-corner')
+
+/** Local to a director's on-air player while the queued monitor covers it. */
+export const STAGE_PREVIEW_HIDDEN: InjectionKey<Readonly<Ref<boolean>>> =
+  Symbol('stage-preview-hidden')
 
 export interface StageCue {
   id: string
@@ -96,6 +111,8 @@ export interface StageLayers {
   /** The model of the court in the corner. */
   court: boolean
   courtSize: 'small' | 'medium' | 'large'
+  /** Its camera walks around it with the ball. */
+  courtTurn: boolean
   /** Across from the score, or at the foot on that side. */
   courtPlace: 'top' | 'bottom'
   /** How fast serves and attacks were. */
@@ -118,6 +135,7 @@ export const DEFAULT_LAYERS: StageLayers = {
   names: true,
   court: true,
   courtSize: 'medium',
+  courtTurn: true,
   courtPlace: 'top',
   speed: true,
   speedPlace: 'bottom',
@@ -256,6 +274,9 @@ const SCENE_KINDS = new Set([
   'card',
   'sets',
   'teams',
+  'distribution',
+  'connections',
+  'attackers',
   'flow',
   'leaders',
   'zones',
@@ -265,7 +286,7 @@ const SCENE_KINDS = new Set([
   'rally',
   'reel',
 ])
-const REEL_KINDS = new Set(['best', 'spikes', 'aces', 'long'])
+const REEL_KINDS = new Set(['best', 'spikes', 'blocks', 'aces', 'sideout', 'faults', 'long'])
 const isNumberOrNull = (value: unknown) => value === null || typeof value === 'number'
 
 export function stageChannelName(matchId: string) {
@@ -292,6 +313,7 @@ export function parseStageLayers(value: unknown): StageLayers {
     names: pick('names'),
     court: pick('court'),
     courtSize: one('courtSize', ['small', 'medium', 'large']),
+    courtTurn: pick('courtTurn'),
     courtPlace: one('courtPlace', ['top', 'bottom']),
     speed: pick('speed'),
     speedPlace: one('speedPlace', ['bottom', 'middle']),
@@ -311,7 +333,16 @@ export function parsePlayback(value: unknown): StagePlayback {
 
 export function parseStageScene(value: unknown): StageScene | null {
   const scene = value as Record<string, unknown> | null | undefined
-  if (!scene || typeof scene !== 'object' || !SCENE_KINDS.has(String(scene.kind))) return null
+  if (
+    !scene ||
+    typeof scene !== 'object' ||
+    typeof scene.kind !== 'string' ||
+    !SCENE_KINDS.has(scene.kind)
+  )
+    return null
+  if (scene.kind === 'connections') return validConnections(scene) ? scene : null
+  if (scene.kind === 'attackers') return validAttackers(scene) ? scene : null
+  if (scene.kind === 'distribution') return validDistribution(scene) ? scene : null
   if (
     scene.kind === 'zones' &&
     ((scene.side !== 'home' && scene.side !== 'away') ||

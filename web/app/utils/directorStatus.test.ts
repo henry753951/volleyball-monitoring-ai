@@ -7,7 +7,7 @@ import {
   nextClip,
   showAge,
   showMbps,
-  showSeconds,
+  showDurationSeconds,
   type DeskFacts,
 } from './directorStatus'
 
@@ -53,7 +53,11 @@ const item = (id: string, change: Partial<DeskFacts> = {}) =>
 
 describe('director status', () => {
   it('shows a dash for what was not measured, never a zero', () => {
-    expect([showSeconds(null), showMbps(null), showAge(null)]).toEqual([UNKNOWN, UNKNOWN, UNKNOWN])
+    expect([showDurationSeconds(null), showMbps(null), showAge(null)]).toEqual([
+      UNKNOWN,
+      UNKNOWN,
+      UNKNOWN,
+    ])
     expect(showMbps(0)).toBe('0.0 Mbps')
   })
   it('drops the figures of a big screen that stopped reporting', () => {

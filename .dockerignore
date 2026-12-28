@@ -2,6 +2,7 @@
 .codex
 .codex-dev
 .data
+web/.data
 .playwright-cli
 .pytest_cache
 .ruff_cache

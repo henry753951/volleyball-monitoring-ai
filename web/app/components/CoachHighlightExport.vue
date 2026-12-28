@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { Clapperboard, Download } from 'lucide-vue-next'
 import {
   coachHighlightFingerprint,
@@ -9,6 +10,8 @@ import type { CoachPlayerActionEvent } from '~/utils/coachPlayerActions'
 const props = defineProps<{
   matchId: string
   events: CoachPlayerActionEvent[]
+  /** Omitted for a manual selection. An empty set never falls back to all contacts. */
+  winningIds?: ReadonlySet<string>
   replays: ReadonlyMap<
     string,
     {
@@ -42,8 +45,13 @@ const fingerprint = ref('')
 let controller: AbortController | null = null
 let generation = 0
 
+const highlights = computed(() => props.winningIds !== undefined)
+const selected = computed(() => {
+  const ids = props.winningIds
+  return ids ? props.events.filter(event => ids.has(event.id)) : props.events
+})
 const entries = computed(() =>
-  props.events.flatMap(event => {
+  selected.value.flatMap(event => {
     const clip = props.replays.get(event.rallyId)?.clip
     return clip
       ? [
@@ -81,14 +89,14 @@ function exportErrorText(code?: string) {
 class ExportRefused extends Error {}
 const line = computed(() => {
   if (error.value) return error.value
-  if (job.value?.status === 'completed') return `${job.value.total_events} 球，已經做好`
+  if (job.value?.status === 'completed') return `已完成 ${job.value.total_events} 段`
   if (running.value)
     return job.value?.status === 'queued' ? '排隊中' : `已完成 ${job.value?.progress ?? 0}%`
-  if (!props.events.length) return ''
+  if (!selected.value.length) return ''
   if (!entries.value.length) return props.loading ? '' : '這些球還沒有影片'
-  return entries.value.length < props.events.length
-    ? `${props.events.length} 球中有 ${entries.value.length} 球有影片`
-    : `${entries.value.length} 球接成一段影片`
+  return entries.value.length < selected.value.length
+    ? `有影片 ${entries.value.length}／${selected.value.length} 段`
+    : `${props.filterLabel} · ${entries.value.length} 段`
 })
 
 /** Going through the players quickly should not ask the server once for each of them. */
@@ -103,6 +111,7 @@ function forget() {
   generation += 1
   controller?.abort()
   controller = null
+  starting.value = false
   job.value = null
   error.value = ''
   fingerprint.value = ''
@@ -112,7 +121,7 @@ onBeforeUnmount(() => {
   forget()
 })
 onMounted(restoreSoon)
-watch([requestSignature, () => props.loading], restoreSoon)
+watch([requestSignature, highlights, () => props.matchId, () => props.loading], restoreSoon)
 
 async function readResponse(response: Response) {
   const body = (await response.json().catch(() => null)) as
@@ -181,6 +190,7 @@ async function restoreExisting() {
 
 async function startExport() {
   if (running.value || starting.value || props.loading || !entries.value.length) return
+  clearTimeout(restoreTimer)
   const currentGeneration = ++generation
   controller?.abort()
   const currentController = new AbortController()
@@ -196,6 +206,7 @@ async function startExport() {
         filterLabel: props.filterLabel,
         events: entries.value,
       }))
+    if (currentGeneration !== generation) return
     fingerprint.value = currentFingerprint
     const response = await fetch(
       `/api/v1/matches/${encodeURIComponent(props.matchId)}/highlight-exports`,
@@ -223,8 +234,10 @@ async function startExport() {
     console.warn('[highlight export]', cause)
     error.value = cause instanceof ExportRefused ? cause.message : '沒有連線，請稍後再試。'
   } finally {
-    starting.value = false
-    if (currentGeneration === generation) controller = null
+    if (currentGeneration === generation) {
+      starting.value = false
+      controller = null
+    }
   }
 }
 </script>
@@ -237,16 +250,19 @@ async function startExport() {
       :download="job.download_filename"
       size="lg"
       block
-      ><Download :size="18" />下載精彩影片</UiButton
+      ><Download :size="18" />{{ highlights ? '下載精彩影片' : '下載選取片段' }}</UiButton
     >
     <UiButton
       v-else
       size="lg"
       block
+      :variant="highlights ? 'primary' : 'secondary'"
       :disabled="loading || !entries.length || running"
       :loading="starting"
       @click="startExport"
-      ><Clapperboard :size="18" />{{ running ? '正在做影片' : '做成精彩影片' }}</UiButton
+      ><Clapperboard :size="18" />{{
+        running ? '正在製作' : highlights ? '做成精彩影片' : '匯出選取片段'
+      }}</UiButton
     >
     <div
       v-if="running"

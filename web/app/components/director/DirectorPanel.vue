@@ -10,7 +10,7 @@ import {
   showCount,
   showMbps,
   showMs,
-  showSeconds,
+  showDurationSeconds,
   showTime,
   showShare,
 } from '~/utils/directorStatus'
@@ -54,12 +54,12 @@ const pictureRows = computed<Row[]>(() => [
         ['畫面收到的時間', showTime(health.value.liveShownAt)],
         [
           '傳輸與處理',
-          showSeconds(health.value.liveDelayS - (health.value.liveBufferS ?? Number.NaN)),
+          showDurationSeconds(health.value.liveDelayS - (health.value.liveBufferS ?? Number.NaN)),
         ],
-        ['播放緩衝', showSeconds(health.value.liveBufferS)],
-        ['總延遲', showSeconds(health.value.liveDelayS)],
+        ['播放緩衝', showDurationSeconds(health.value.liveBufferS)],
+        ['總延遲', showDurationSeconds(health.value.liveDelayS)],
       ] satisfies Row[])
-    : ([['緩衝', showSeconds(health.value?.bufferS)]] satisfies Row[])),
+    : ([['緩衝', showDurationSeconds(health.value?.bufferS)]] satisfies Row[])),
   ['影片流量', showMbps(health.value?.bitrateKbps)],
 ])
 const netRows = computed<Row[]>(() => [

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** Where every figure of the match comes from, in the words of a coach. */
-const open = ref(false)
+defineProps<{ /** Opened by a button of its own somewhere else. */ bare?: boolean }>()
+const open = defineModel<boolean>('open', { default: false })
 const TODO = [
   ['比賽前', '填兩隊的名字和誰站左邊，選影片或開始推流。名單可以不填；有背號，AI 才寫得出名字。'],
   [
@@ -25,7 +26,7 @@ const ROWS = [
   ],
   [
     '球速',
-    '發球由 3D 球路估算。殺球用「從擊球點飛到下一次碰球或落地的距離」除以時間來算，誤差大約一成；吊球、被攔到和距離太短的不算。',
+    '用 3D 球路量球剛離手的那一小段。那一段沒看到球時，改用飛行的距離除以時間。45 km/h 以下的殺球多半是吊球或一出手就被攔到，轉播上不寫。',
   ],
   [
     '發球、接發、舉球、殺球',
@@ -48,6 +49,11 @@ const ROWS = [
     '發球得分、殺球得分',
     '得分那隊最後一次發球或殺球之後，對方最多只碰到一次球，而且球很快就落地，才算。對方有接起來再打，就不算。',
   ],
+  [
+    '精彩回顧',
+    '一局挑 8 球，只挑殺球、攔網和發球得分。回合越長越前面，發球和攔網得分、追平、超前、局末的球再加分。列表上有星號的就是。',
+  ],
+  ['重播的主角', '得分那一下是誰打的，光就在誰身上。手離球太遠就不標人，改成跟著球走。'],
   ['畫面延遲', '從伺服器收到畫面，到你看到它。不含攝影機傳到伺服器的時間，這段這裡量不到。'],
   [
     '球員名字',
@@ -57,7 +63,7 @@ const ROWS = [
 </script>
 
 <template>
-  <UiButton variant="ghost" @click="open = true">AI 怎麼判斷</UiButton>
+  <UiButton v-if="!bare" variant="ghost" @click="open = true">AI 怎麼判斷</UiButton>
   <UiAnimatedModal :open="open" title="AI 怎麼判斷" @close="open = false">
     <h3 class="explain__part">你要做的事</h3>
     <dl class="explain">

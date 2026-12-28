@@ -1,17 +1,14 @@
 import type { PrismaClient } from '@volleyball-monitoring/db'
 
-/** Builds of the current model; everything before it knew no ball in 3D. */
-const CURRENT = 'volleyball-unified-'
-
-/** Whether a match has only analyses that were made before the current model. */
+/** Only the pre-3D multitask family warrants the legacy badge. A new build name
+ * by itself says nothing about whether a recording has ball trajectories. */
 export async function isLegacyMatch(database: PrismaClient, matchId: string): Promise<boolean> {
-  const analysed = { submission: { rally: { matchId, voidedAt: null } }, supersededAt: null }
-  const [current, any] = await Promise.all([
-    database.analysisRun.findFirst({
-      select: { id: true },
-      where: { ...analysed, producerBuildId: { startsWith: CURRENT } },
-    }),
-    database.analysisRun.findFirst({ select: { id: true }, where: analysed }),
-  ])
-  return !current && Boolean(any)
+  const builds = await database.analysisRun.groupBy({
+    by: ['producerBuildId'],
+    where: { submission: { rally: { matchId, voidedAt: null } }, supersededAt: null },
+  })
+  return (
+    builds.length > 0 &&
+    builds.every(row => row.producerBuildId.startsWith('volleyball-multitask-'))
+  )
 }

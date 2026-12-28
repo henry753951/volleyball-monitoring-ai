@@ -1,21 +1,22 @@
 <script setup lang="ts">
+import { pointFocus } from '~/utils/pointPlay'
 import { pointReasons } from '~/utils/pointReason'
 import { rallyStories, storyTitle } from '~/utils/rallyStory'
 import {
   Gauge,
-  Layers,
   Maximize2,
   Minimize2,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
+  SkipForward,
   Volume2,
   VolumeX,
 } from 'lucide-vue-next'
 import { useLocalStorage } from '@vueuse/core'
 import type { ReplayLayers } from '~/composables/useReplayLayers'
-import { requestMediaPause, requestMediaPlay } from '~/utils/mediaPlaybackIntent'
+import { requestMediaPause } from '~/utils/mediaPlaybackIntent'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import { createReplayClock, formatClock } from '~/utils/replayClock'
 import { coachRallyNeighbours, coachRallyScore } from '~/utils/coachPresentation'
@@ -76,7 +77,7 @@ const fps = computed(() => {
 })
 
 /* The AI layers */
-const { layers: chosen, set: setLayer } = useReplayLayers()
+const { layers: chosen, apply: applyLayers } = useReplayLayers()
 const saver = useDataSaver()
 /** On a line that has to be spared, the layers come only when the coach asks for them. */
 const asked = ref(false)
@@ -91,17 +92,10 @@ const overlay = useAnalysisFrameChunks(
   clock.frame,
   computed(() => Boolean(analysisId.value) && layers.value.on),
 )
-function switchLayers(on: boolean) {
-  asked.value = on
-  setLayer('on', on)
+function updateLayers(value: ReplayLayers) {
+  asked.value = value.on
+  applyLayers(value)
 }
-const layerOptions = [
-  ['ball', '球路'],
-  ['boxes', '球員框'],
-  ['names', '名字'],
-  ['actions', '動作'],
-  ['map', '小球場'],
-] as const
 const overlayNote = computed(() => {
   if (!replay.value) return null
   if (!replay.value.analysis) return '這個回合還沒有分析'
@@ -220,6 +214,47 @@ function showFrame(seconds: number) {
   else if (rateOf?.num)
     clock.frame.value = resolveFrameFromRate(us, rateOf, String(Number.MAX_SAFE_INTEGER))
 }
+const motion = useMotionSettings('coach')
+function finish() {
+  if (ended.value) return
+  ended.value = true
+  playing.value = waiting.value = false
+}
+const activeRally = computed(() => match.value?.rallies.find(r => r.id === rallyId.value))
+const pointHit = computed(() => pointFocus(analytics.data.value, activeRally.value))
+const {
+  reel,
+  play,
+  seek,
+  showCentrePlay,
+  motionVisible,
+  loadMotion,
+  wholeCourt,
+  pictureLayers,
+  motionProps,
+  pickerProps,
+} = useCoachPlayback({
+  eligible: () => pointHit.value,
+  decided: () => !!activeRally.value?.scoring_team_id,
+  video,
+  duration,
+  showFrame,
+  run: analysisId,
+  fps,
+  clipTimeUs: () => overlay.manifest.value?.frame_timing?.clip_time_us,
+  chunk: overlay.currentChunk,
+  kits: colors,
+  layers,
+  motion,
+  court: { saveData: saver.active },
+  clock,
+  touches,
+  playing,
+  ended,
+  rate,
+  finish,
+})
+const { highlight, available, motionFrames } = reel
 let callback = 0
 function follow(element: HTMLVideoElement) {
   if (typeof element.requestVideoFrameCallback !== 'function') return
@@ -233,21 +268,10 @@ function onTime() {
   // Without frame callbacks the clock of the player has to do.
   if (video.value && !callback) showFrame(video.value.currentTime)
 }
-async function play() {
-  const element = video.value
-  if (!element) return
-  if (element.ended) element.currentTime = 0
-  await requestMediaPlay(element).catch(() => undefined)
-}
 function togglePlayback() {
+  if (reel.toggleImpact()) return
   if (video.value?.paused === false) requestMediaPause(video.value)
   else void play()
-}
-function seek(seconds: number) {
-  const element = video.value
-  if (!element || !Number.isFinite(seconds) || !element.readyState) return
-  element.currentTime = Math.max(0, Math.min(duration.value || seconds, seconds))
-  showFrame(element.currentTime)
 }
 function stepFrame(by: -1 | 1) {
   if (!video.value) return
@@ -266,6 +290,8 @@ let resumeAt: number | null = null
 let clipFailures = 0
 let clipTimer: ReturnType<typeof setTimeout> | undefined
 watch(rallyId, () => {
+  reel.cancel()
+  reel.ready([])
   resume = playing.value || ended.value
   resumeAt = null
   clearTimeout(clipTimer)
@@ -301,6 +327,7 @@ function reloadClip() {
   video.value?.load()
 }
 function onClipError() {
+  reel.skip()
   if (!clip.src.value) return
   if (clip.onDevice.value) {
     // The copy on this device cannot be read; the same clip goes on from the network.
@@ -318,7 +345,7 @@ function onClipError() {
   clipTimer = setTimeout(reloadClip, delay)
 }
 watch(rate, value => {
-  if (video.value) video.value.playbackRate = Number(value)
+  if (video.value && !highlight.value) video.value.playbackRate = Number(value)
   rateOpen.value = false
 })
 watch(video, (element, before) => {
@@ -330,7 +357,6 @@ watch(overlay.manifest, () => video.value && showFrame(video.value.currentTime))
 
 /* Room */
 const rateOpen = ref(false)
-const layersOpen = ref(false)
 const hitsOpen = useState('coach-replay-timeline-details-open', () => false)
 const large = ref(false)
 const picture = computed(() => {
@@ -446,7 +472,7 @@ const touchDetail = (touch: ReplayTouch) =>
     </h1>
     <template v-if="replay || (pending && !error)">
       <div class="replay__top" :class="{ 'is-court': courtLarge }">
-        <div ref="media" class="replay__media">
+        <div ref="media" :aria-busy="waiting || !shown" class="replay__media">
           <video
             v-show="!replay || replay.clip"
             ref="video"
@@ -462,26 +488,43 @@ const touchDetail = (touch: ReplayTouch) =>
             @canplaythrough="smooth = true"
             @timeupdate="onTime"
             @play="((playing = true), (ended = false))"
-            @pause="playing = false"
+            @pause="reel.onPause"
             @playing="waiting = false"
             @waiting="waiting = true"
             @canplay="waiting = false"
-            @ended="((ended = true), (playing = false))"
+            @ended="reel.onEnded"
             @seeking="ended = false"
+            @seeked="video && showFrame(video.currentTime)"
             @error="onClipError"
           />
           <div v-if="replay?.analysis && shown" class="replay__overlay" :style="picture">
             <ReplayOverlay
+              v-if="wholeCourt && layers.on"
+              :key="analysisId ?? undefined"
               :clock="clock"
               :chunk="overlay.currentChunk.value"
-              :layers="layers"
+              :layers="pictureLayers"
               :touches="touches"
               :sides="sides"
               :named="named"
               :colors="colors"
               :fps="fps"
             />
+            <MotionLayer
+              v-if="loadMotion"
+              v-show="motionVisible"
+              v-bind="motionProps"
+              :nearby="overlay.nearby?.value"
+            />
           </div>
+          <CoachPointResult
+            v-if="(highlight || reel.resultVisible.value) && match && activeRally"
+            :match="match"
+            :analytics="analytics.data.value"
+            :over="reel.resultVisible.value"
+            :rally="activeRally"
+            :style="picture"
+          />
           <UiState v-if="replay && !replay.clip" title="影片還在處理" line="好了就會出現在這裡。" />
           <UiState
             v-else-if="failed && !shown"
@@ -491,9 +534,13 @@ const touchDetail = (touch: ReplayTouch) =>
             @retry="reloadClip"
           />
           <template v-else>
-            <p v-if="overlayNote" class="replay__note" role="status">{{ overlayNote }}</p>
-            <span v-if="waiting || !shown" class="replay__wait" role="status">影片載入中</span>
-            <div v-else-if="ended" class="replay__end">
+            <p v-if="overlayNote && !motionVisible" class="replay__note" role="status">
+              {{ overlayNote }}
+            </p>
+            <span v-if="!shown || (waiting && !motionVisible)" class="replay__wait" role="status"
+              >影片載入中</span
+            >
+            <div v-else-if="ended && showCentrePlay" class="replay__end">
               <UiButton variant="secondary" size="lg" @click="play"
                 ><RotateCcw :size="20" />重播</UiButton
               >
@@ -506,7 +553,7 @@ const touchDetail = (touch: ReplayTouch) =>
               >
             </div>
             <button
-              v-else-if="!playing"
+              v-else-if="!playing && showCentrePlay"
               type="button"
               class="replay__play"
               aria-label="播放"
@@ -517,6 +564,9 @@ const touchDetail = (touch: ReplayTouch) =>
           </template>
         </div>
         <CourtPathView
+          :video="video"
+          :timeline="overlay.manifest.value?.frame_timing?.clip_time_us"
+          :motion-frames="motionFrames"
           class="replay__court"
           :clock="clock"
           :paths="replay?.analysis?.paths ?? []"
@@ -555,15 +605,36 @@ const touchDetail = (touch: ReplayTouch) =>
           <UiIconButton
             size="lg"
             variant="primary"
-            :label="playing ? '暫停' : '播放'"
+            :label="ended ? '重播' : playing ? '暫停' : '播放'"
             :disabled="!replay?.clip"
             @click="togglePlayback"
-            ><Pause v-if="playing" :size="22" fill="currentColor" /><Play
-              v-else
+            ><RotateCcw v-if="ended" :size="20" /><Pause
+              v-else-if="playing"
               :size="22"
-              fill="currentColor"
+              fill="currentColor" /><Play v-else :size="22" fill="currentColor"
           /></UiIconButton>
-          <UiIconButton size="lg" label="前進 5 秒" @click="seek(clock.seconds.value + STEP_S)"
+          <UiButton
+            v-if="highlight || available"
+            class="replay__highlight"
+            :variant="highlight ? 'secondary' : 'ghost'"
+            :aria-label="highlight ? '跳過精彩重播' : '精彩重播'"
+            @click="highlight ? reel.skip() : reel.replayHighlight()"
+          >
+            <template v-if="highlight">跳過</template>
+            <template v-else><span>精彩</span>重播</template>
+          </UiButton>
+          <UiIconButton
+            v-if="ended && motionVisible && neighbours.next"
+            size="lg"
+            label="下一球"
+            @click="openRally(neighbours.next)"
+            ><SkipForward :size="22"
+          /></UiIconButton>
+          <UiIconButton
+            v-else
+            size="lg"
+            label="前進 5 秒"
+            @click="seek(clock.seconds.value + STEP_S)"
             ><RotateCw :size="22"
           /></UiIconButton>
         </div>
@@ -577,37 +648,15 @@ const touchDetail = (touch: ReplayTouch) =>
         </p>
         <span v-else />
         <div class="replay__group">
-          <label class="replay__ai" :class="{ 'is-off': !replay?.analysis }"
-            ><span>AI 圖層</span
-            ><UiSwitch
-              :model-value="layers.on && Boolean(replay?.analysis)"
-              :disabled="!replay?.analysis"
-              aria-label="AI 圖層"
-              @update:model-value="switchLayers"
-          /></label>
-          <UiPopover v-model:open="layersOpen" side="top" align="end" aria-label="圖層內容">
-            <template #trigger
-              ><UiIconButton size="lg" label="圖層內容"><Layers :size="21" /></UiIconButton
-            ></template>
-            <div class="replay-layers">
-              <label v-for="[key, label] in layerOptions" :key="key"
-                ><span>{{ label }}</span
-                ><UiSwitch
-                  :model-value="layers[key]"
-                  :disabled="!layers.on"
-                  :aria-label="label"
-                  @update:model-value="setLayer(key, $event)"
-              /></label>
-              <label class="is-court"
-                ><span>球場上的其他球員</span
-                ><UiSwitch v-model="allPlayers" aria-label="球場上的其他球員"
-              /></label>
-            </div>
-          </UiPopover>
           <UiPopover v-model:open="rateOpen" side="top" align="end" aria-label="播放速度">
             <template #trigger
-              ><UiButton variant="ghost" size="lg" class="replay__rate" aria-label="播放速度"
-                ><Gauge :size="21" />{{ rate }}×</UiButton
+              ><UiButton
+                variant="ghost"
+                size="lg"
+                class="replay__rate"
+                :disabled="!!highlight"
+                aria-label="播放速度"
+                ><Gauge :size="21" />{{ highlight ? reel.highlightRate : rate }}×</UiButton
               ></template
             >
             <UiTabs v-model="rate" :options="RATES" aria-label="播放速度" />
@@ -621,6 +670,19 @@ const touchDetail = (touch: ReplayTouch) =>
         </div>
       </div>
 
+      <div
+        class="replay__picker"
+        @keydown.left.stop
+        @keydown.right.stop
+        @keydown.up.stop
+        @keydown.down.stop
+      >
+        <ReplayLayerPicker v-model:motion="motion" v-bind="pickerProps" @apply="updateLayers">
+          <label class="all-players"
+            >右側球場的其他球員<UiSwitch v-model="allPlayers" aria-label="球場上的其他球員"
+          /></label>
+        </ReplayLayerPicker>
+      </div>
       <UiSheet v-model:open="hitsOpen" title="擊球明細" description="點一球就從那裡播放">
         <UiRow
           v-for="touch in touches"
@@ -667,7 +729,7 @@ const touchDetail = (touch: ReplayTouch) =>
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: auto;
   background: var(--bg);
 }
 .replay.is-large {
@@ -679,7 +741,7 @@ const touchDetail = (touch: ReplayTouch) =>
     env(safe-area-inset-left);
 }
 .replay__top {
-  min-height: 0;
+  min-height: min(110px, 30%);
   display: grid;
   flex: 1;
   grid-template-columns: minmax(0, 1fr) clamp(248px, 22%, 330px);
@@ -817,19 +879,17 @@ const touchDetail = (touch: ReplayTouch) =>
   font-variant-numeric: tabular-nums;
   font-weight: var(--weight-figure);
 }
-.replay__ai {
-  min-height: var(--tap-lg);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 var(--s2);
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
-  white-space: nowrap;
-  cursor: pointer;
+.replay__picker {
+  flex: 0 1 auto;
+  min-height: 48px;
+  max-height: min(35dvh, 40%);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
-.replay__ai.is-off {
-  color: var(--text-2);
+.replay__highlight {
+  min-width: var(--tap);
+  padding-inline: var(--s1);
+  gap: 0;
 }
 .replay__rate {
   min-width: 84px;
@@ -837,24 +897,14 @@ const touchDetail = (touch: ReplayTouch) =>
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-.replay-layers {
-  min-width: 236px;
-  display: grid;
-}
-.replay-layers label {
-  min-height: var(--tap);
+.all-players {
   display: flex;
-  align-items: center;
+  gap: 8px;
   justify-content: space-between;
-  gap: var(--s4);
-  padding: 0 var(--s2);
-  font-size: var(--text-md);
+  align-items: center;
+  min-height: 42px;
   cursor: pointer;
-}
-.replay-layers .is-court {
-  margin-top: 5px;
-  border-top: 1px solid var(--line);
-  padding-top: 5px;
+  font-size: var(--text-sm);
 }
 .replay-hit {
   display: flex;
@@ -896,18 +946,34 @@ const touchDetail = (touch: ReplayTouch) =>
     display: none;
   }
 }
-@media (max-width: 1000px) {
-  .replay__ai span {
-    display: none;
-  }
-}
 @media (max-width: 760px) {
+  .replay__highlight span,
+  .replay__controls > span,
   .replay__result {
     display: none;
   }
   .replay__controls {
     grid-template-columns: auto auto;
     justify-content: space-between;
+  }
+}
+@media (max-width: 450px) {
+  .replay__controls {
+    gap: 0;
+    padding-inline: var(--s1);
+  }
+  .replay__group {
+    gap: 0;
+  }
+  .replay__controls :deep(.ui-button--icon-lg) {
+    width: 42px;
+  }
+  .replay__rate {
+    min-width: 44px;
+    padding-inline: var(--s1);
+  }
+  .replay__rate :deep(svg) {
+    display: none;
   }
 }
 </style>

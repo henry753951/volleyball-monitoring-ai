@@ -172,6 +172,11 @@ function onKey(event: KeyboardEvent) {
 }
 onMounted(() => document.addEventListener('keydown', onKey))
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
+/** Why this team got the point: the rule that decided it, and what happened. */
+const because = computed(() => {
+  const reason = shown.value && reasons.value.get(shown.value.rallyId)
+  return reason ? [reason.who, reason.how].filter(Boolean).join('。') : ''
+})
 </script>
 
 <template>
@@ -180,6 +185,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
     <template v-if="match && score">
       <div class="watch__main">
         <WatchRallyPlayer
+          :analytics="analytics.data.value"
           v-if="shown"
           ref="player"
           class="watch__picture"
@@ -237,19 +243,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
           <p>
             <b>第 {{ shown.setNumber }} 局 第 {{ shown.ordinal }} 球</b
             ><em>{{ shown.home }}:{{ shown.away }}</em
-            ><strong
-              >{{ storyTitle(shown, names)
-              }}<template v-if="shown.player">
-                · {{ shown.player.jersey }} {{ shown.player.name }}</template
-              ></strong
+            ><strong>{{ storyTitle(shown, names) }}</strong
+            ><span v-if="shown.player" class="watch__who"
+              ><b>{{ shown.player.jersey }}</b
+              >{{ shown.player.name }}</span
             >
           </p>
-          <p v-if="reasons.get(shown.rallyId)" class="watch__why">
-            為什麼：{{ reasons.get(shown.rallyId)!.who
-            }}<template v-if="reasons.get(shown.rallyId)!.how"
-              >。{{ reasons.get(shown.rallyId)!.how }}</template
-            >。
-          </p>
+          <p v-if="because" class="watch__why">{{ because }}</p>
         </div>
         <WatchSetFlow
           class="watch__flow"
@@ -272,6 +272,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
         <UiTabs
           v-model="filter"
           class="watch__filter"
+          fill
           as="filter"
           variant="line"
           :options="filters"
@@ -328,6 +329,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
   display: flex;
   flex-direction: column;
 }
+.watch__main:has(:deep(.layer-picker.expanded)) :is(.watch__flow, .watch__story) {
+  display: none;
+}
 .watch__picture {
   min-height: 0;
   flex: 1;
@@ -374,7 +378,15 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
   font-size: var(--text-base);
   font-weight: var(--weight-strong);
 }
-.watch__story .watch__why {
+.watch__story .watch__who {
+  color: var(--text-2);
+}
+.watch__who b {
+  margin-right: 6px;
+  color: var(--text);
+  font-family: var(--figures);
+}
+.watch__why {
   color: var(--text-2);
   font-size: var(--text-md);
 }
@@ -440,17 +452,20 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
     display: none;
   }
 }
-@media (max-width: 1240px) {
-  /* All five filters in the narrow column, without sliding the row. */
-  .watch__filter :deep(.ui-tabs__trigger) {
-    gap: 4px;
-    padding: 0 6px;
-    font-size: var(--text-md);
-  }
-  .watch__filter :deep(.ui-tabs__trigger)::after {
-    right: 6px;
-    left: 6px;
-  }
+.watch__filter :deep(.ui-tabs__list) {
+  gap: 0;
+}
+.watch__filter :deep(.ui-tabs__trigger) {
+  gap: 4px;
+  padding-inline: 3px;
+  font-size: var(--text-sm);
+  font-weight: var(--weight);
+}
+.watch__filter :deep(.ui-tabs__trigger[aria-pressed='true']) {
+  font-weight: var(--weight-strong);
+}
+.watch__filter :deep(.ui-tabs__trigger small) {
+  font-size: 11px;
 }
 @media (max-width: 900px) {
   .watch__on span {

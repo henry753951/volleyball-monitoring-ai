@@ -35,6 +35,12 @@ const clipPolicyError = preferences.clipPolicyError
 const overlayEnabled = preferences.overlayEnabled
 const overlayLayers = preferences.overlayLayers
 const model = workstation.annotation.model
+const marks = useMotionSettings('annotation')
+const look = useLook({
+  scope: 'annotation',
+  read: () => ({ motion: marks.value }),
+  write: value => (marks.value = value.motion),
+})
 const { bindings, rebind, restoreDefaults } = useAnnotationHotkeys()
 const { bufferPreset, setBufferPreset } = useMediaPlaybackPreferences()
 const page = ref<SettingsPage>(initialPage.value)
@@ -289,6 +295,10 @@ function savePresenceNickname() {
                       @update:model-value="value => preferences.setOverlayLayer(layer.key, value)"
                     />
                   </label>
+                </div>
+                <div class="settings-look" :inert="!overlayEnabled">
+                  <LookCards :state="look" />
+                  <LookDetails :state="look" />
                 </div>
               </section>
             </div>
@@ -709,6 +719,15 @@ function savePresenceNickname() {
 </style>
 
 <style scoped>
+.settings-look {
+  display: grid;
+  gap: var(--s3);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.settings-look[inert] {
+  opacity: 0.4;
+}
 @media (prefers-reduced-motion: reduce) {
   .settings-forward-enter-active,
   .settings-forward-leave-active,

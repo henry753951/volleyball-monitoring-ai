@@ -49,6 +49,12 @@ describe('what a person should look at', () => {
     })
     expect(doubtsOf([rally(1, { point_by_hand: true }), rally(2)], checks).size).toBe(0)
   })
+  it('answers in the words of the question', () => {
+    const ask = { question: '?', yes: '對，出界', no: '真的在場內' }
+    const doubt = { text: '可能是出界', yes: 'right' as const, ask }
+    const labels = doubtAnswers(rally(1), doubt, () => 'IRI').map(item => item.label)
+    expect(labels).toEqual(['對，出界', '真的在場內', '沒人得分', '不是比賽'])
+  })
   it('puts the answer that holds now first', () => {
     const pause = rally(1, { not_played: true })
     const answers = doubtAnswers(pause, doubtOf(pause)!, () => 'IRI')

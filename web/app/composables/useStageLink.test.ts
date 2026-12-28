@@ -2,7 +2,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, nextTick } from 'vue'
-import { stageChannelName } from '~/lib/stageLink'
+import { DEFAULT_LAYERS, stageChannelName } from '~/lib/stageLink'
 import { useAiLayers } from './useAiLayers'
 import { useStageLink } from './useStageLink'
 
@@ -50,6 +50,15 @@ describe('useStageLink', () => {
     vi.unstubAllGlobals()
   })
 
+  it('starts at the upper left and respects the director’s saved choice', () => {
+    const desk = open('director')
+    expect(desk.link.cue.value).toMatchObject({ scorebug: true, corner: 'left' })
+    desk.link.send({ ...desk.link.cue.value, scorebug: false, corner: 'right' })
+    const stage = open('stage')
+    expect(stage.link.cue.value).toMatchObject({ scorebug: false, corner: 'right' })
+    stage.view.unmount()
+    desk.view.unmount()
+  })
   it('carries every cue the director builds from the last one', () => {
     const director = open('director')
     const stage = open('stage')
@@ -117,7 +126,7 @@ describe('useStageLink', () => {
     const stage = open('stage')
     await nextTick()
     director.link.send({ ...director.link.cue.value, scene: rally, sceneId: 'a' })
-    useAiLayers().boxes.value = true
+    useAiLayers().apply({ ...DEFAULT_LAYERS, boxes: true })
     await nextTick()
     await nextTick()
     expect(stage.link.layers.value).toMatchObject({ on: true, boxes: true })

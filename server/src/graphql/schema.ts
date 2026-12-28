@@ -10,5 +10,6 @@ import './court-lines.js'
 import './coach-queries.js'
 import './coach-replay-query.js'
 import './coach-analytics.js'
+import './scouting.js'
 
 export const schema = builder.toSchema({ sortSchema: true })

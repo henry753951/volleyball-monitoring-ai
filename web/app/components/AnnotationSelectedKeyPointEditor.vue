@@ -549,8 +549,6 @@ watch(
   width: 100%;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-color: #343b43;
-  background: #15191d;
 }
 .actor-team-tabs :deep(.ui-tabs__trigger) {
   min-width: 0;
@@ -563,9 +561,7 @@ watch(
   color: #e8edf2;
 }
 .actor-team-tabs :deep(.ui-tabs__trigger[data-state='active']) {
-  background: #2b3945;
   color: #e8f2fb;
-  box-shadow: none;
 }
 .actor-team-tabs :deep(.ui-tabs__trigger small) {
   color: #7f9bb0;

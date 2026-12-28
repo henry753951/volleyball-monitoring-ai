@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import type { DirectorDesk } from '~/composables/useDirectorDesk'
+import { OWN, scenarioNames, toggleLook } from '~/utils/scenarios'
+import { scenarioNamesOnly, SHELF_MIN, shelfLimit, shelfUsual } from '~/utils/deskLayout'
 import { liveCaptureId } from '~/utils/stagePresentation'
-import { useMediaQuery } from '@vueuse/core'
+import { distributionScene, connectionsScene, attackersScene } from '~/utils/stageDistribution'
+import { useEventListener, useLocalStorage, useMediaQuery, useWindowSize } from '@vueuse/core'
 import { readState } from '~/lib/readState'
 import { openStageWindow, raiseStageWindow } from '~/lib/stageWindow'
 import { directorBoards, directorReturnPath, sceneLabel } from '~/utils/directorScenes'
@@ -14,12 +18,12 @@ const matchId = String(route.params.matchId)
 const state = useCoachMatchState(matchId)
 const analytics = useCoachAnalytics(matchId, { refreshIntervalMs: 15_000, profile: 'summary' })
 useCoachSocket()
-const desk = useDirectorDesk(matchId)
-const { link } = desk
 /** Known data can be here before the page from the server is taken over, which must look the same. */
 const ready = ref(!useNuxtApp().isHydrating)
 onMounted(() => (ready.value = true))
 const match = computed(() => (ready.value ? (state.data.value?.match ?? null) : null))
+const desk = useDirectorDesk(matchId, () => match.value)
+const { link } = desk
 const status = useDirectorStatus(desk, match)
 const title = useMatchTitle(match)
 useHead({ title: () => `導播台 · ${match.value ? title.value.label : 'VollyAI'}` })
@@ -37,6 +41,23 @@ const leaders = computed(() =>
     ? stageLeaders(match.value, analytics.data.value, moments.value)
     : null,
 )
+const scouting = useScouting(
+  () => match.value,
+  () => analytics.data.value,
+)
+useEventListener('focus', () => {
+  if (match.value && !scouting.loading.value) void scouting.refresh()
+})
+// Keep the already rehearsed scene frozen. New notes only change the next board selection.
+const analysisBoards = computed(() =>
+  match.value && !scouting.loading.value && !scouting.error.value
+    ? {
+        distribution: distributionScene(match.value, analytics.data.value, scouting.rows.value),
+        connections: connectionsScene(match.value, analytics.data.value, scouting.rows.value),
+        attackers: attackersScene(match.value, analytics.data.value, scouting.rows.value),
+      }
+    : null,
+)
 const boards = computed(() =>
   match.value
     ? directorBoards(
@@ -46,6 +67,9 @@ const boards = computed(() =>
         setNumber.value,
         leaders.value,
         namedPoints(moments.value),
+        analysisBoards.value?.distribution,
+        analysisBoards.value?.connections,
+        analysisBoards.value?.attackers,
       )
     : [],
 )
@@ -73,6 +97,11 @@ onMounted(() => {
 })
 
 const notice = ref<string | null>(null)
+watch(link.remote.status, (status, before) => {
+  if (status === 'error' && before === 'paired')
+    notice.value = '遙控已中斷。現在只會在本機預演，請重新連接螢幕。'
+  if (status === 'paired') notice.value = null
+})
 /** Without a login the desk keeps working with what it has, but no new rally arrives. */
 const sessionEnded = computed(() => readState.value === 'ended')
 async function openStage() {
@@ -86,11 +115,80 @@ function raiseStage() {
 /** A tablet cannot show the big screen on a second display. */
 const canOpen = useMediaQuery('(any-pointer: fine)', { ssrWidth: 1280 })
 
+const compact = useMediaQuery(
+  '(max-width: 740px), (max-width: 1000px) and (max-height: 560px), (orientation: portrait) and (max-width: 1100px)',
+  { ssrWidth: 1280 },
+)
+// A single preview stays in place as the director selects and takes a shot.
+const monitor = ref<'air' | 'next'>('air')
+/** On a phone the settings of the look take the place under the picture. */
+const settings = ref(false)
+const advanced = ref(false)
+/* The height of the pictures below; the monitors take the rest. It is kept on this computer. */
+const { width: windowWidth, height: windowHeight } = useWindowSize({
+  initialWidth: 1440,
+  initialHeight: 900,
+})
+const usualShelf = computed(() => shelfUsual(windowWidth.value, windowHeight.value))
+const shelfMax = computed(() => shelfLimit(windowWidth.value, windowHeight.value))
+const shelfOwn = useLocalStorage<number | null>('volley-desk-shelf', null, {
+  initOnMounted: true,
+  serializer: { read: value => Number(value) || null, write: value => String(value ?? '') },
+})
+const shelf = computed({
+  get: () => Math.max(SHELF_MIN, Math.min(shelfMax.value, shelfOwn.value ?? usualShelf.value)),
+  set: value => (shelfOwn.value = value === usualShelf.value ? null : value),
+})
+const namesOnly = computed(() =>
+  scenarioNamesOnly(windowWidth.value, windowHeight.value, shelf.value),
+)
+watch(compact, () => (settings.value = false))
+watch(settings, open => {
+  advanced.value = false
+  // A change is seen in the preview first.
+  if (open && selected.value) monitor.value = 'next'
+})
+const picking = ref(false)
+const selected = ref(false)
+const libraryOpen = computed(() => compact.value && picking.value)
+function previewChoice() {
+  selected.value = true
+  picking.value = false
+  monitor.value = 'next'
+}
+// A tap in the phone library only previews a scene, even when it was already selected.
+const libraryDesk: DirectorDesk = {
+  ...desk,
+  pick(scene) {
+    if (!compact.value) return desk.pick(scene)
+    desk.choose(scene)
+    previewChoice()
+  },
+}
+watch(compact, () => (picking.value = false))
+onMounted(() => {
+  selected.value = desk.next.value.kind !== 'card'
+})
+watch(desk.next, () => {
+  // Restoring the last choice on mount should leave the opening picture visible.
+  if (!desk.pickedAt.value) return
+  selected.value = true
+  if (compact.value && !desk.autoQueued.value) previewChoice()
+})
+watch(desk.taken, scene => {
+  if (scene && compact.value) monitor.value = 'air'
+})
+watch(link.remote.status, status => {
+  if (status === 'paired' && monitor.value) monitor.value = 'air'
+})
 function take() {
   // Without a big screen the monitor on the right plays it, with every move.
-  if (link.connected.value || asked.value) desk.take()
+  if (compact.value && (!selected.value || picking.value)) return
+  if (link.connected.value || asked.value) {
+    desk.take()
+    if (compact.value) monitor.value = 'air'
+  }
 }
-const layers = useAiLayers()
 const panelOpen = ref(false)
 const helpOpen = ref(false)
 function stepRally(step: -1 | 1) {
@@ -110,6 +208,7 @@ function chooseLatest() {
   if (!latest) return
   desk.setNumber.value = latest.display_set_number
   desk.choose({ kind: 'rally', rallyId: latest.id })
+  if (compact.value) previewChoice()
 }
 useDirectorKeys({
   take,
@@ -118,7 +217,18 @@ useDirectorKeys({
     const board = boards.value[index]
     if (board && !board.empty) desk.choose(board.scene)
   },
-  layer: key => layers.toggle(key),
+  layer: key => {
+    const { look, edit } = desk.look
+    const { layers } = look.value
+    edit(
+      key === 'on'
+        ? { ...look.value, layers: { ...layers, on: !layers.on } }
+        : toggleLook(look.value, key, 'stage'),
+    )
+  },
+  scenario: index => desk.look.pick(scenarioNames[index] ?? OWN),
+  applyLook: desk.look.apply,
+  undoLook: desk.look.undo,
   set: step => {
     const list = sheets.value.map(item => item.setNumber)
     const target = list[list.indexOf(setNumber.value) + step]
@@ -130,22 +240,42 @@ useDirectorKeys({
   restart: () => desk.control({ action: 'restart' }),
   help: () => (helpOpen.value = !helpOpen.value),
   close: () => {
-    const open = panelOpen.value || helpOpen.value
+    const open =
+      panelOpen.value || helpOpen.value || picking.value || settings.value || advanced.value
+    settings.value = advanced.value = false
+    picking.value = false
     panelOpen.value = helpOpen.value = false
     return open
   },
 })
+/** The colours are read from the shirts, and somebody here may know better. */
+const teamKits = computed(() => {
+  const colors = kitsOf(matchId, desk.link.cue.value.colors)
+  return (['home', 'away'] as const).flatMap((side, index) => {
+    const team = match.value?.teams[index]
+    return team ? [{ side, name: team.shortName || team.name, color: colors[side] }] : []
+  })
+})
 </script>
 
 <template>
-  <main class="director surface-dark" :style="kitStyle(kitsOf(matchId, link.cue.value.colors))">
+  <main
+    class="director surface-dark"
+    :class="{ compact }"
+    :style="[kitStyle(kitsOf(matchId, link.cue.value.colors)), { '--shelf': `${shelf}px` }]"
+  >
     <DirectorBar
+      v-if="compact || !match"
       v-model:help="helpOpen"
+      :picking="libraryOpen"
+      @back-to-preview="picking = false"
+      @status="panelOpen = true"
       :match-id="matchId"
       :title="match ? title.label : '導播台'"
       :back="back"
       :desk="desk"
-      :can-open="canOpen"
+      :can-open="canOpen && !compact"
+      :compact="compact"
       @open="openStage"
       @raise="raiseStage"
     />
@@ -164,19 +294,52 @@ useDirectorKeys({
 
     <template v-if="match">
       <div class="director__work">
-        <DirectorLibrary
-          :desk="desk"
-          :match="match"
-          :analytics="analytics.data.value"
-          :failed="Boolean(analytics.error.value)"
-          :sheets="sheets"
-          :playable="playable"
-          :moments="moments"
-          @latest="chooseLatest"
-          @retry="analytics.refresh()"
-        />
-        <div class="director__screens">
+        <div class="director__side">
+          <DirectorBar
+            v-if="!compact"
+            v-model:help="helpOpen"
+            part="title"
+            :match-id="matchId"
+            :title="title.label"
+            :back="back"
+            :desk="desk"
+            :can-open="canOpen"
+          />
+          <DirectorLibrary
+            v-show="!compact || libraryOpen"
+            :compact="compact"
+            :desk="libraryDesk"
+            :match="match"
+            :analytics="analytics.data.value"
+            :failed="Boolean(analytics.error.value)"
+            :sheets="sheets"
+            :playable="playable"
+            :moments="moments"
+            @latest="chooseLatest"
+            @retry="analytics.refresh()"
+          >
+            <DirectorBoards
+              v-if="compact"
+              compact
+              :desk="libraryDesk"
+              :match="match"
+              :analytics="analytics.data.value"
+              :boards="boards"
+            />
+          </DirectorLibrary>
+        </div>
+        <div
+          class="director__screens"
+          :inert="libraryOpen"
+          :class="{ obscured: libraryOpen, configuring: compact && settings, advanced }"
+        >
           <DirectorNext
+            v-model:settings="settings"
+            :trying="advanced"
+            :compact="compact"
+            :expanded="monitor === 'next'"
+            :selected="selected"
+            @browse="picking = true"
             :match="match"
             :analytics="analytics.data.value"
             :desk="desk"
@@ -187,25 +350,73 @@ useDirectorKeys({
             :sheets="sheets"
             :live="live"
             @take="take"
-          />
+          >
+            <template v-if="!compact" #look="{ folded }">
+              <DirectorLook
+                v-model:advanced="advanced"
+                :names-only="namesOnly"
+                :desk="desk"
+                :live="live"
+                :folded="folded"
+                :kits="teamKits"
+              />
+            </template>
+          </DirectorNext>
           <DirectorAir
+            v-model:settings="settings"
+            :monitor="monitor"
+            :next-title="selected ? nextLabel : ''"
+            @browse="picking = true"
+            @preview="monitor = $event"
             :match="match"
             :analytics="analytics.data.value"
             :desk="desk"
             :status="status"
             :asked="asked"
-            :can-open="canOpen"
+            :can-open="canOpen && !compact"
+            :compact="compact"
             :title="airLabel"
             :live="live"
             @open="openStage"
           />
-          <DirectorBoards
-            class="director__boards"
-            :desk="desk"
-            :match="match"
-            :analytics="analytics.data.value"
-            :boards="boards"
+          <Transition name="sheet">
+            <section v-if="compact" v-show="settings" id="director-options">
+              <DirectorLook
+                v-model:advanced="advanced"
+                compact
+                :desk="desk"
+                :live="live"
+                :kits="teamKits"
+              />
+            </section>
+          </Transition>
+          <DirectorShelfHandle
+            v-if="!compact"
+            v-model="shelf"
+            class="director__handle"
+            :min="SHELF_MIN"
+            :max="shelfMax"
+            :usual="usualShelf"
           />
+          <Transition name="shelf">
+            <DirectorResults
+              v-if="!compact && advanced"
+              class="director__results"
+              :state="desk.look"
+              @close="advanced = false"
+            />
+          </Transition>
+          <Transition name="shelf">
+            <DirectorBoards
+              v-if="!compact"
+              v-show="!advanced"
+              class="director__boards"
+              :desk="desk"
+              :match="match"
+              :analytics="analytics.data.value"
+              :boards="boards"
+            />
+          </Transition>
         </div>
         <Transition name="panel">
           <DirectorPanel
@@ -216,7 +427,19 @@ useDirectorKeys({
           />
         </Transition>
       </div>
-      <DirectorStatusBar v-model:open="panelOpen" :status="status" />
+      <DirectorStatusBar v-if="!compact" v-model:open="panelOpen" :status="status">
+        <DirectorBar
+          v-model:help="helpOpen"
+          part="tools"
+          :match-id="matchId"
+          :title="title.label"
+          :back="back"
+          :desk="desk"
+          :can-open="canOpen"
+          @open="openStage"
+          @raise="raiseStage"
+        />
+      </DirectorStatusBar>
     </template>
     <UiState
       v-else-if="state.error.value"
@@ -238,13 +461,18 @@ useDirectorKeys({
  */
 .director {
   --side: max(var(--s4), env(safe-area-inset-left), env(safe-area-inset-right));
-  --list: clamp(280px, 25vw, 360px);
-  /* What stands above and below the picture on air, the row of other pictures included. */
-  --around: 396px;
-  --air: min(
-    calc((100vw - var(--list) - var(--s4) * 4) * 0.66),
-    calc((100dvh - var(--around)) * 16 / 9)
+  /* The two bars, the title, the line of time and the handle; the pictures below have --shelf. */
+  --fixed: 176px;
+  --settings: 344px;
+  --edges: calc(var(--s4) * 2 + var(--s5));
+  --wanted: calc((100dvh - var(--fixed) - var(--shelf)) * 16 / 9);
+  /* The list gives some of its width to the picture on air when that has the height for it. */
+  --list: clamp(
+    280px,
+    calc(100vw - var(--wanted) - var(--settings) - var(--edges)),
+    clamp(280px, 25vw, 360px)
   );
+  --air: min(var(--wanted), calc(100vw - var(--list) - var(--settings) - var(--edges)));
   height: 100dvh;
   box-sizing: border-box;
   display: flex;
@@ -273,21 +501,130 @@ useDirectorKeys({
   display: grid;
   flex: 1;
   grid-template-columns: var(--list) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+/* The name of the match only takes the width of the list; both pictures reach the top. */
+.director__side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+.director__side > .library {
+  flex: 1;
+  border-right: 0;
+}
+.compact .director__side {
+  display: contents;
+}
+.compact .director__work {
   border-top: 1px solid var(--line);
 }
 .director__screens {
+  grid-column: 2;
   min-width: 0;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--air);
-  grid-template-rows: auto minmax(0, 1fr);
+  /* The other pictures get all the height that the two monitors and their settings leave. */
+  grid-template-rows: auto minmax(0, 1fr) auto var(--shelf);
   gap: 0 var(--s5);
   overflow: hidden;
-  padding: 0 var(--s4) var(--s2);
+  padding: 6px var(--s4) var(--s2);
+}
+/* Both places are fixed: whatever comes or goes on the shelf may not push them aside. */
+.director__screens > .next {
+  grid-area: 1 / 1 / 3 / 2;
+}
+.director__screens > .air {
+  grid-area: 1 / 2;
+}
+/* The details need the height; the other pictures make room, the two monitors do not. */
+.director__screens.advanced > .next {
+  z-index: 1;
+  grid-area: 1 / 1 / -1 / 2;
+}
+/* Both stand on the same shelf: one sinks while the other rises. */
+.shelf-enter-active {
+  transition:
+    opacity 300ms var(--ease-out),
+    transform 380ms var(--ease-out);
+}
+.shelf-leave-active {
+  pointer-events: none;
+  transition:
+    opacity 160ms var(--ease-in),
+    transform 200ms var(--ease-in);
+}
+.shelf-enter-from {
+  opacity: 0;
+  transform: translateY(36px);
+}
+.shelf-leave-to {
+  opacity: 0;
+  transform: translateY(28px);
+}
+.director__handle {
+  grid-area: 3 / 1 / auto / -1;
+}
+.director__screens.advanced > .director__handle {
+  grid-column: 2;
+}
+/* What the analysis knows takes the place of the other pictures while the look is worked on. */
+.director__results {
+  grid-area: 4 / 2;
+  height: 100%;
+}
+.sheet-enter-active,
+.sheet-leave-active {
+  transition:
+    transform var(--t-slow) var(--ease-out),
+    opacity var(--t-base) var(--ease-out);
+}
+.sheet-leave-active {
+  transition-duration: var(--t-base), var(--t-fast);
+  transition-timing-function: var(--ease-in);
+}
+.sheet-enter-from,
+.sheet-leave-to {
+  opacity: 0;
+  transform: translateY(24px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .shelf-enter-active,
+  .shelf-leave-active,
+  .sheet-enter-active,
+  .sheet-leave-active {
+    animation: none;
+    transition: none;
+  }
+}
+.compact #director-options {
+  flex: 1 0 168px;
+  order: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--line);
+  padding: 0 2px 6px;
+}
+.compact .director__screens.configuring {
+  gap: 8px;
+}
+.compact .configuring :deep(.air__line),
+.compact .configuring :deep(.air__bar),
+.compact .configuring :deep(.preview-controls) {
+  display: none;
+}
+
+@media (max-height: 700px) {
+  .compact .configuring > .next {
+    display: none;
+  }
 }
 .director__boards {
-  grid-column: 1 / -1;
-  align-self: end;
+  grid-area: 4 / 1 / auto / -1;
+  padding-top: 2px;
 }
 .director__wait {
   flex: 1;
@@ -308,28 +645,91 @@ useDirectorKeys({
 .panel-leave-to {
   opacity: 0;
 }
-@media (max-height: 759px) {
-  .director {
-    --around: 312px;
+.compact {
+  --side: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.compact .director__work {
+  display: flex;
+  flex-direction: column;
+}
+.compact .director__screens {
+  --monitor-width: 100%;
+  --transport-gap: clamp(0px, 16dvh - 92px, 52px);
+  display: flex;
+  flex: 1;
+  width: 100%;
+  max-width: 800px;
+  margin-inline: auto;
+  flex-direction: column;
+  gap: 20px;
+  padding: 16px var(--side) max(16px, 3dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.compact .director__screens.obscured {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+.compact .director__screens > .air {
+  order: -1;
+  flex: none;
+}
+.compact .director__screens > .next {
+  margin-top: auto;
+  flex: none;
+}
+.compact .library {
+  flex: 1;
+  min-width: 0;
+  border-right: 0;
+}
+.compact .director__work > .panel {
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: 20px;
+}
+@media (max-height: 650px) {
+  .compact .director__screens {
+    gap: 10px;
+    padding-block: 10px;
   }
 }
-@media (max-aspect-ratio: 1 / 1) {
-  .director {
-    --air: 100%;
-  }
-  .director__work {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
-  .director__work > .library {
-    grid-row: 2;
-  }
-  .director__screens {
-    grid-template-columns: minmax(0, 1fr);
-    overflow: visible;
-  }
-  .director__screens > .next {
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 568px) {
+  .compact .director__screens {
+    --monitor-width: min(100%, (100dvh - 94px) * 16 / 9);
     max-width: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(276px, 38vw, 364px);
+    grid-template-rows: auto auto 1fr auto;
+    gap: 8px 18px;
+    align-items: center;
+  }
+  .compact .director__screens > .air {
+    display: contents;
+  }
+  .compact .director__screens.configuring {
+    grid-template-rows: minmax(0, 1fr);
+    align-items: center;
+  }
+  .compact .configuring :deep(.monitor-tabs),
+  .compact .configuring > .next {
+    display: none;
+  }
+  .compact .configuring :deep(.air__picture),
+  .compact .configuring :deep(#director-next-slot) {
+    grid-row: 1;
+  }
+  .compact #director-options {
+    grid-row: 1;
+    grid-column: 2;
+    align-self: stretch;
+    padding: 0;
+    border: 0;
+  }
+  .compact .director__screens > .next {
+    grid-column: 2;
+    grid-row: 4;
   }
 }
 </style>

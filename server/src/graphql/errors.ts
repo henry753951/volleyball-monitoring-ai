@@ -3,6 +3,7 @@ import type { GraphQLContext } from './context.js'
 
 export type DomainErrorCode =
   | 'BAD_USER_INPUT'
+  | 'CONFLICT'
   | 'FORBIDDEN'
   | 'INTERNAL_SERVER_ERROR'
   | 'NOT_FOUND'

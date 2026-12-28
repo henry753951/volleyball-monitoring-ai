@@ -432,6 +432,7 @@ model Team {
   reidIdentityRepairs  ReidIdentityCorrection[]
   courtSideSwapLeft    CourtSideSwapMarker[]    @relation("CourtSideSwapLeftTeam")
   courtSideSwapRight   CourtSideSwapMarker[]    @relation("CourtSideSwapRightTeam")
+  scoutingNotes        RallyScouting[]
 }
 
 model MatchTeam {
@@ -879,10 +880,23 @@ model Rally {
   operations                AnnotationOperation[]
   submissions               RallySubmission[]     @relation("RallySubmissions")
   courtSideSwapMarker       CourtSideSwapMarker?  @relation("CourtSideSwapEffectiveRally")
+  scouting                  RallyScouting?
 
   @@unique([setId, ordinal])
   @@index([matchId, displaySetNumber, displayOrdinal])
   @@index([draftOwnerDeviceSessionId, annotationStatus])
+}
+
+/// Sparse coach observations. Unknown (null) and unedited (absent) have different meanings.
+model RallyScouting {
+  rallyId         String   @id @db.Uuid
+  teamId          String   @db.Uuid
+  note            Json
+  version         Int      @default(1)
+  updatedByUserId String   @db.Uuid
+  updatedAt       DateTime @default(now()) @updatedAt
+  rally           Rally    @relation(fields: [rallyId], references: [id], onDelete: Cascade)
+  team            Team     @relation(fields: [teamId], references: [id], onDelete: Restrict)
 }
 
 model RallyBoundary {

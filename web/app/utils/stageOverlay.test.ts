@@ -1,7 +1,16 @@
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { describe, expect, it } from 'vitest'
 import type { CoachRallyReplay } from '~/lib/coachDomain'
-import { boxesAt, coverRect, freePlace, overlayPlayers, steadyBoxes, trailAt } from './stageOverlay'
+import {
+  boxesAt,
+  coverRect,
+  projectBoxes,
+  freePlace,
+  playerTagPlace,
+  overlayPlayers,
+  steadyBoxes,
+  trailAt,
+} from './stageOverlay'
 
 const half = 32_767.5
 function chunk(start: number, balls: ([number, number] | null)[]) {
@@ -87,4 +96,40 @@ describe('stage overlay', () => {
       [2, { side: 'home', jersey: '9', name: 'Lin', id: 'p' }],
     ])
   })
+})
+
+it('projects players and the entire trail through the same pan, without adding camera lag', () => {
+  const cropped = { x: -960, y: -540, width: 3840, height: 2160 }
+  const boxes = new Map([
+    [7, { trackId: 7, x: 0.5, y: 0.5, width: 0.1, height: 0.2 }],
+    [8, { trackId: 8, x: 0, y: 0, width: 0.1, height: 0.2 }],
+  ])
+  expect([...projectBoxes(boxes, cropped).values()]).toEqual([
+    { trackId: 7, x: 960, y: 540, width: 384, height: 432 },
+  ])
+  expect(
+    trailAt(
+      [
+        chunk(0, [
+          [0.5, 0.5],
+          [0.55, 0.5],
+        ]),
+      ],
+      1,
+      cropped,
+    ),
+  ).toEqual([
+    [
+      { frame: 0, x: 960, y: 540 },
+      { frame: 1, x: 1152, y: 540 },
+    ],
+  ])
+})
+
+it('omits names detached by a crop or a tall obstruction', () => {
+  const box = { trackId: 4, x: 900, y: 421, width: 72, height: 154 }
+  expect(playerTagPlace(box, 244, [])).toMatchObject({ x: 814, y: 377 })
+  expect(playerTagPlace({ ...box, y: -20 }, 244, [])).toBeNull()
+  expect(playerTagPlace({ ...box, x: -66 }, 244, [])).toBeNull()
+  expect(playerTagPlace(box, 244, [{ x: 700, y: 48, width: 450, height: 380 }])).toBeNull()
 })

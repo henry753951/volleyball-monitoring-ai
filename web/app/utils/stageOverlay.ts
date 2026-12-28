@@ -1,3 +1,4 @@
+import { stableCourt } from '~/lib/twin/stableCourt'
 import { COURT_LINE_PATHS } from './volleyballOverlayRenderer'
 import {
   ANALYSIS_BALL_FLAG,
@@ -43,6 +44,20 @@ export function coverRect(videoWidth: number, videoHeight: number) {
   return { x: (STAGE_WIDTH - width) / 2, y: (STAGE_HEIGHT - height) / 2, width, height }
 }
 type Rect = ReturnType<typeof coverRect>
+
+/** Smooth in source space before projecting. Otherwise a pan adds a second delay to the boxes. */
+export function projectBoxes(source: ReadonlyMap<number, StageBox>, rect: Rect) {
+  const result = new Map<number, StageBox>()
+  for (const [trackId, box] of source) {
+    const x = rect.x + box.x * rect.width
+    const y = rect.y + box.y * rect.height
+    const width = box.width * rect.width
+    const height = box.height * rect.height
+    if (x + width < 0 || x > STAGE_WIDTH || y + height < 0 || y > STAGE_HEIGHT) continue
+    result.set(trackId, { trackId, x, y, width, height })
+  }
+  return result
+}
 
 /** The first points of the found court are the ends of its lines; the others lie between them. */
 const COURT_ANCHORS = 10
@@ -146,6 +161,7 @@ export function trailAt(
   rect: Rect,
 ): StageSpot[][] {
   const stretches: StageSpot[][] = []
+  const limit = LONGEST_STEP * Math.max(1, rect.width / STAGE_WIDTH, rect.height / STAGE_HEIGHT)
   for (let at = Math.max(0, frame - TRAIL_FRAMES); at <= frame; at += 1) {
     const chunk = chunks.find(item => localFrame(item, at) !== null)
     if (!chunk) continue
@@ -159,11 +175,53 @@ export function trailAt(
     }
     const last = stretches.at(-1)?.at(-1)
     const gap = last ? at - last.frame : 0
-    if (last && gap <= 2 && Math.hypot(spot.x - last.x, spot.y - last.y) <= LONGEST_STEP * gap)
+    if (last && gap <= 2 && Math.hypot(spot.x - last.x, spot.y - last.y) <= limit * gap)
       stretches.at(-1)!.push(spot)
     else stretches.push([spot])
   }
   return stretches
+}
+
+/**
+ * The stretch in which the speed was measured lights up on the line behind the ball. It has no
+ * ends: at both sides the light runs out into the line it lies on.
+ */
+export function drawMeasured(
+  context: CanvasRenderingContext2D,
+  stretches: readonly StageSpot[][],
+  from: number,
+  to: number,
+  heat: number,
+) {
+  if (heat <= 0) return
+  const middle = (from + to) / 2
+  const half = Math.max(1, (to - from) / 2 + 1.5)
+  const bright = (frame: number) => {
+    const share = 1 - Math.min(1, Math.abs(frame - middle) / half)
+    return share * share * (3 - 2 * share)
+  }
+  context.save()
+  context.lineCap = 'round'
+  for (const [color, width, alpha] of [
+    ['#ff7a1f', 26, 0.22],
+    ['#ffb02e', 15, 0.5],
+    ['#fffbe6', 6, 1],
+  ] as const) {
+    context.strokeStyle = color
+    for (const stretch of stretches)
+      for (let index = 1; index < stretch.length; index += 1) {
+        const [start, end] = [stretch[index - 1]!, stretch[index]!]
+        const light = bright((start.frame + end.frame) / 2) * heat
+        if (light < 0.02) continue
+        context.globalAlpha = light * alpha
+        context.lineWidth = width * (0.45 + 0.55 * light)
+        context.beginPath()
+        context.moveTo(start.x, start.y)
+        context.lineTo(end.x, end.y)
+        context.stroke()
+      }
+  }
+  context.restore()
 }
 
 export function drawTrail(
@@ -230,6 +288,7 @@ export function drawBox(context: CanvasRenderingContext2D, box: StageBox, color:
 const TAG_HEIGHT = 36
 const TAG_STEP = TAG_HEIGHT + 3
 interface Area {
+  height?: number
   x: number
   y: number
   width: number
@@ -237,17 +296,38 @@ interface Area {
 /** Moves a tag up until it no longer lies on another one. */
 export function freePlace(wanted: Area, taken: readonly Area[]): Area {
   const place = { ...wanted }
-  for (let tries = 0; tries < 4; tries += 1) {
+  for (let tries = 0; tries <= taken.length; tries += 1) {
     const hit = taken.find(
       other =>
         place.x < other.x + other.width &&
         other.x < place.x + place.width &&
-        Math.abs(place.y - other.y) < TAG_STEP,
+        place.y < other.y + (other.height ?? TAG_STEP) &&
+        other.y < place.y + TAG_STEP,
     )
     if (!hit) return place
     place.y = hit.y - TAG_STEP
   }
   return place
+}
+
+// A cropped head or a busy scoreboard must never pin an unrelated name to the picture edge.
+export function playerTagPlace(box: StageBox, width: number, taken: readonly Area[]) {
+  const center = box.x + box.width / 2
+  const y = box.y - TAG_HEIGHT - 8
+  const inset = 32
+  if (
+    center < inset ||
+    center > STAGE_WIDTH - inset ||
+    y < inset ||
+    box.y >= STAGE_HEIGHT ||
+    width > STAGE_WIDTH - 2 * inset ||
+    box.width <= 0 ||
+    box.height <= 0
+  )
+    return null
+  const x = Math.min(STAGE_WIDTH - width - inset, Math.max(inset, center - width / 2))
+  const place = freePlace({ x, y, width }, taken)
+  return place.y >= inset && y - place.y <= TAG_STEP ? place : null
 }
 
 const NUMBER_FONT = "720 26px 'Archivo Variable', 'Noto Sans TC Variable', sans-serif"
@@ -283,14 +363,8 @@ export function drawTag(
   const number = widthOf(context, NUMBER_FONT, first)
   const name = second ? widthOf(context, NAME_FONT, second) : 0
   const width = number + 24 + (name ? name + 22 : 0)
-  const place = freePlace(
-    {
-      x: Math.min(STAGE_WIDTH - width - 8, Math.max(8, box.x + (box.width - width) / 2)),
-      y: Math.max(8, box.y - TAG_HEIGHT - 8),
-      width,
-    },
-    taken,
-  )
+  const place = playerTagPlace(box, width, taken)
+  if (!place) return
   taken.push(place)
   const { x, y } = place
   context.fillStyle = color
@@ -307,48 +381,6 @@ export function drawTag(
   context.fillText(second, x + number + 34, y + TAG_HEIGHT / 2 + 1)
 }
 
-const HIT_FONT = "700 30px 'Archivo Variable', 'Noto Sans TC Variable', sans-serif"
-const WHO_FONT = "500 25px 'Archivo Variable', 'Noto Sans TC Variable', sans-serif"
-const LABEL_HEIGHT = 46
-
-/** What just happened, at the place where it happened. */
-export function drawHitLabel(
-  context: CanvasRenderingContext2D,
-  at: { x: number; y: number },
-  label: string,
-  who: string | null,
-  color: string,
-  strength: number,
-) {
-  const first = widthOf(context, HIT_FONT, label)
-  const second = who ? widthOf(context, WHO_FONT, who) : 0
-  const width = first + 36 + (second ? second + 32 : 0)
-  const x = Math.min(STAGE_WIDTH - width - 12, Math.max(12, at.x + 34))
-  const y = Math.max(12, at.y - LABEL_HEIGHT - 22)
-  context.globalAlpha = strength
-  context.strokeStyle = '#ffffffb0'
-  context.lineWidth = 2.5
-  context.beginPath()
-  context.moveTo(at.x + 14, at.y - 10)
-  context.lineTo(x, y + LABEL_HEIGHT)
-  context.stroke()
-  context.fillStyle = color
-  context.fillRect(x, y, first + 36, LABEL_HEIGHT)
-  context.textAlign = 'left'
-  context.textBaseline = 'middle'
-  context.fillStyle = inkOn(color)
-  context.font = HIT_FONT
-  context.fillText(label, x + 18, y + LABEL_HEIGHT / 2 + 1)
-  if (who) {
-    context.fillStyle = '#0b0d10e6'
-    context.fillRect(x + first + 36, y, second + 32, LABEL_HEIGHT)
-    context.fillStyle = '#ffffff'
-    context.font = WHO_FONT
-    context.fillText(who, x + first + 52, y + LABEL_HEIGHT / 2 + 1)
-  }
-  context.globalAlpha = 1
-}
-
 const SURE = 64
 /**
  * The court as it was found in this frame: its lines and the places that were measured. The marks
@@ -360,18 +392,20 @@ export function drawFoundCourt(
   frame: number,
   rect: Rect,
   colors: { left: string; right: string },
+  stabilize = false,
 ) {
   const chunk = chunks.find(item => localFrame(item, frame) !== null)
   if (!chunk) return
   const local = localFrame(chunk, frame)!
+  const fitted = stabilize ? stableCourt(chunk, local) : null
   const start = chunk.courtKeypointFrameOffsets[local] ?? 0
   const end = chunk.courtKeypointFrameOffsets[local + 1] ?? start
   const points = new Map<number, { x: number; y: number }>()
   for (let index = start; index < end; index += 1) {
-    const position = chunk.courtKeypointPositions[index]
     const id = chunk.courtKeypointIds[index]
-    if (!position || id === undefined || (chunk.courtKeypointConfidences[index] ?? 0) < SURE)
-      continue
+    if (id === undefined || (chunk.courtKeypointConfidences[index] ?? 0) < SURE) continue
+    const position = fitted ? fitted.get(id) : chunk.courtKeypointPositions[index]
+    if (!position) continue
     points.set(id, {
       x: rect.x + (position.x / MOST) * rect.width,
       y: rect.y + (position.y / MOST) * rect.height,

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useMediaQuery } from '@vueuse/core'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import type { StageReelKind } from '~/lib/stageLink'
@@ -8,6 +7,7 @@ import { pointReasons } from '~/utils/pointReason'
 import { doubtsOf } from '~/utils/rallyReview'
 import { fitsFilter, rallyStories, STORY_FILTERS, type StoryFilter } from '~/utils/rallyStory'
 import {
+  highlightedRallies,
   REEL_LABELS,
   reelSeconds,
   stageReel,
@@ -17,6 +17,7 @@ import {
 
 /** Where the director looks for footage: one list, in the order of the match, one kind at a time. */
 const props = defineProps<{
+  compact?: boolean
   desk: DirectorDesk
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
@@ -35,6 +36,14 @@ const TABS = [
 ]
 const tab = useState('desk-library', () => 'rallies')
 
+const tabs = computed(() => (props.compact ? [...TABS, { value: 'boards', label: '畫面' }] : TABS))
+watch(
+  () => props.compact,
+  value => {
+    if (!value && tab.value === 'boards') tab.value = 'rallies'
+  },
+  { immediate: true },
+)
 const stories = computed(() => rallyStories(props.match, props.analytics))
 const reasons = computed(() => pointReasons(props.match, props.analytics))
 const checks = usePointChecks(computed(() => props.match))
@@ -51,13 +60,12 @@ const teamName = (id: string) => {
   const team = props.match.teams.find(item => item.id === id)
   return team?.shortName || team?.name || '—'
 }
+const starred = computed(() => highlightedRallies(props.moments))
 const names = computed(() => ({
   home: props.match.teams[0]?.name ?? '',
   away: props.match.teams[1]?.name ?? '',
 }))
-const narrow = useMediaQuery('(max-width: 1180px)')
-const setLabel = (value: number) =>
-  props.sheets.length > 3 ? String(value) : narrow.value ? `第${value}局` : `第 ${value} 局`
+const setLabel = (value: number) => (props.sheets.length > 3 ? String(value) : `第${value}局`)
 const sets = computed(() =>
   props.sheets.map(sheet => ({
     value: String(sheet.setNumber),
@@ -93,8 +101,13 @@ const reels = computed(() =>
 </script>
 
 <template>
-  <section class="library" aria-label="可播出的影片">
-    <UiTabs v-model="tab" variant="line" :options="TABS" aria-label="影片種類" />
+  <section
+    class="library"
+    :data-own-enter="compact || undefined"
+    :class="{ compact }"
+    aria-label="可播出的影片"
+  >
+    <UiTabs v-model="tab" variant="line" :options="tabs" :fill="compact" aria-label="影片種類" />
     <template v-if="tab === 'rallies'">
       <div v-if="sheets.length" class="library__pick">
         <UiTabs v-model="set" as="filter" fill :options="sets" aria-label="哪一局" />
@@ -107,6 +120,7 @@ const reels = computed(() =>
           :names="names"
           :reasons="reasons"
           :doubts="doubts"
+          :starred="starred"
           :name-of="teamName"
           :current="nextRally"
           :state="id => cueState({ kind: 'rally', rallyId: id })"
@@ -154,6 +168,7 @@ const reels = computed(() =>
         </button>
       </div>
     </template>
+    <div v-else-if="tab === 'boards'" class="library__list"><slot /></div>
     <div v-else class="library__list">
       <DirectorPlayers
         v-if="analytics"
@@ -197,24 +212,20 @@ const reels = computed(() =>
   padding: var(--s3) var(--s4);
 }
 .library__pick :deep(.ui-tabs__list) {
-  height: 40px;
+  height: 32px;
   box-sizing: border-box;
 }
 .library__pick :deep(.ui-select__trigger),
 .library__pick > :deep(button) {
   width: 100%;
-  height: 40px;
-  min-height: 40px;
+  height: 32px;
+  min-height: 32px;
   box-sizing: border-box;
   border-radius: var(--r2);
   font-size: var(--text-sm);
 }
 .library__pick.one {
   grid-template-columns: 1fr;
-}
-.library__pick :deep(.ui-tabs__trigger) {
-  min-height: 34px;
-  font-size: var(--text-sm);
 }
 .library__list {
   position: relative;
@@ -226,33 +237,8 @@ const reels = computed(() =>
 .library__list :deep(.players) {
   padding: 0 var(--s4);
 }
-/*
- * The score starts where the tabs start. A long name takes a second line instead of being cut; the
- * height stays the same, so nothing jumps when the word under the mouse needs room.
- */
 .library__list :deep(.rallies button) {
-  height: 48px;
-  grid-template-columns: 60px minmax(0, 1fr) auto;
-  gap: var(--s2);
-}
-.library__list :deep(.rallies__score b) {
-  text-align: left;
-}
-.library__list :deep(.rallies__copy strong) {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-  text-wrap: balance;
-  word-break: keep-all;
-}
-@media (max-width: 1180px) {
-  .library__list :deep(.rallies button) {
-    grid-template-columns: 50px minmax(0, 1fr) auto;
-  }
-  .library__list :deep(.rallies__word) {
-    padding: 1px 3px;
-  }
+  min-height: 48px;
 }
 .library__latest {
   flex: none;
@@ -316,5 +302,28 @@ const reels = computed(() =>
 .reels button.air {
   --mark: var(--onair);
   background: color-mix(in srgb, var(--onair) 34%, transparent);
+}
+.compact.library > :first-child {
+  padding-inline: var(--side);
+}
+.compact .library__pick {
+  padding: 10px var(--side);
+}
+.compact .library__list :deep(.rallies button) {
+  min-height: 64px;
+}
+.compact .library__pick :deep(.ui-tabs__trigger) {
+  min-height: 44px;
+}
+.compact .library__pick :deep(.ui-select__trigger),
+.compact .library__pick :deep(.ui-tabs__list),
+.compact .library__latest {
+  min-height: 50px;
+}
+.compact .library__list :deep(.players__row button) {
+  min-height: 44px;
+}
+.compact .library__list {
+  scrollbar-width: thin;
 }
 </style>

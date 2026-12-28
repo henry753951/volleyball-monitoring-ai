@@ -1,0 +1,498 @@
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import type { ScoutRow } from './scouting'
+import { confirmedPass, scoutRoster } from './scoutDisplay'
+
+const positions = ['first', 'second', 'third', 'fourth'] as const
+interface Pass {
+  setter: string
+  target: string
+  count: number
+  choices: number
+  manual: number
+}
+type TeamPasses = Record<(typeof positions)[number], Pass | null> & {
+  team: string
+  total: number
+  known: number
+  manual: number
+}
+/** A frozen, bounded picture. Stage sockets accept settings objects, not arrays or free text. */
+export interface DistributionScene {
+  kind: 'distribution'
+  home: TeamPasses | null
+  away: TeamPasses | null
+}
+type Match = Pick<CoachMatchState['match'], 'id' | 'teams'>
+const identifier = (v: unknown): v is string =>
+  typeof v === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(v)
+const count = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= 9999
+
+function exact(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every(k => Object.hasOwn(value, k))
+  )
+}
+
+function validTeam(team: unknown): team is TeamPasses | null {
+  if (team === null) return true
+  if (
+    !exact(team, ['team', 'total', 'known', 'manual', ...positions]) ||
+    !identifier(team.team) ||
+    !count(team.total) ||
+    !team.total ||
+    !count(team.known) ||
+    team.known > team.total ||
+    !count(team.manual) ||
+    team.manual > team.known
+  )
+    return false
+  const perSetter = new Map<string, { choices: number; shown: number }>()
+  const seen = new Set<string>()
+  let previous = team.known
+  let known = 0
+  let manual = 0
+  for (const key of positions) {
+    const p = team[key]
+    if (p === null) {
+      previous = 0
+      continue
+    }
+    if (
+      !exact(p, ['setter', 'target', 'count', 'manual', 'choices']) ||
+      !identifier(p.setter) ||
+      !identifier(p.target) ||
+      p.setter === p.target ||
+      !count(p.count) ||
+      p.count < 1 ||
+      p.count > previous ||
+      !count(p.choices) ||
+      p.choices < p.count ||
+      p.choices > team.known ||
+      !count(p.manual) ||
+      p.manual > p.count
+    )
+      return false
+    const pair = p.setter + '/' + p.target
+    if (seen.has(pair)) return false
+    const totals = perSetter.get(p.setter) ?? { choices: p.choices, shown: 0 }
+    totals.shown += p.count
+    if (totals.choices !== p.choices || totals.shown > p.choices) return false
+    perSetter.set(p.setter, totals)
+    seen.add(pair)
+    known += p.count
+    manual += p.manual
+    previous = p.count
+  }
+  // Counts for pairs outside the four largest must fit both remaining subtotals.
+  return (
+    [...perSetter.values()].reduce((sum, s) => sum + s.choices, 0) <= team.known &&
+    (seen.size === positions.length || known === team.known) &&
+    manual <= team.manual &&
+    known - manual <= team.known - team.manual
+  )
+}
+
+export function validDistribution(scene: unknown): scene is DistributionScene {
+  return (
+    exact(scene, ['kind', 'home', 'away']) &&
+    scene.kind === 'distribution' &&
+    validTeam(scene.home) &&
+    validTeam(scene.away) &&
+    !!(scene.home?.known || scene.away?.known) &&
+    scene.home?.team !== scene.away?.team
+  )
+}
+
+export function distributionScene(
+  match: Match,
+  analytics: CoachMatchAnalytics | null,
+  rows: readonly ScoutRow[],
+): DistributionScene | null {
+  if (!analytics || analytics.match.id !== match.id) return null
+  const { players } = scoutRoster(analytics)
+  function group(team: string | undefined): TeamPasses | null {
+    if (!team) return null
+    function belongs(id: string) {
+      const player = players.get(id)
+      return player?.team_id === team && !!(player?.jersey_number || player?.name?.trim())
+    }
+    const pairs = new Map<string, Pass>()
+    const choices = new Map<string, number>()
+    let total = 0,
+      known = 0,
+      manual = 0
+    for (const row of rows) {
+      if (row.matchId !== match.id || row.teamId !== team || row.hasSet !== true) continue
+      total++
+      const { setterId: setter, targetId: target } = row
+      if (
+        !identifier(setter) ||
+        !identifier(target) ||
+        setter === target ||
+        !belongs(setter) ||
+        !belongs(target) ||
+        row.sources.setterId === 'unknown' ||
+        row.sources.targetId === 'unknown'
+      )
+        continue
+      const key = setter + '/' + target
+      const pass = pairs.get(key) ?? { setter, target, count: 0, manual: 0, choices: 0 }
+      choices.set(setter, (choices.get(setter) ?? 0) + 1)
+      pass.count++
+      known++
+      if (confirmedPass(row)) {
+        pass.manual++
+        manual++
+      }
+      pairs.set(key, pass)
+    }
+    if (!total) return null
+    for (const pair of pairs.values()) pair.choices = choices.get(pair.setter)!
+    const [first = null, second = null, third = null, fourth = null] = [...pairs.values()].sort(
+      (a, b) => b.count - a.count || b.manual - a.manual,
+    )
+    return { team, total, known, manual, first, second, third, fourth }
+  }
+  const scene: DistributionScene = {
+    kind: 'distribution',
+    home: group(match.teams[0]?.id),
+    away: group(match.teams[1]?.id),
+  }
+  return validDistribution(scene) ? scene : null
+}
+
+/** Resolve display names only against the stage's own roster, including after reconnect. */
+export function distributionView(
+  scene: DistributionScene,
+  match: Match,
+  analytics: CoachMatchAnalytics | null,
+) {
+  const { players } = scoutRoster(analytics?.match.id === match.id ? analytics : null)
+  const valid = validDistribution(scene)
+  return (['home', 'away'] as const).map((side, i) => {
+    const team = match.teams[i]
+    const stats = valid ? scene[side] : null
+    const name = team?.name || (side === 'home' ? '主隊' : '客隊')
+    const empty = { side, name, stats: null, rows: [] }
+    if (!stats || stats.team !== team?.id) return empty
+    function label(id: string) {
+      const p = players.get(id)
+      if (!p || p.team_id !== team?.id) return null
+      return (
+        [p.jersey_number && '#' + p.jersey_number, p.name].filter(Boolean).join(' ').trim() || null
+      )
+    }
+    const rows = []
+    for (const pos of positions) {
+      const pass = stats[pos]
+      if (!pass) continue
+      const setter = label(pass.setter),
+        target = label(pass.target)
+      if (!setter || !target) return empty
+      rows.push({
+        setter,
+        target,
+        ratio: pass.count / pass.choices,
+        count: pass.count,
+        choices: pass.choices,
+        manual: pass.manual,
+      })
+    }
+    return { side, name, stats, rows }
+  })
+}
+
+const podium = ['first', 'second', 'third'] as const
+type Tally = { count: number; manual: number }
+type Connection = Tally & { receiver: string; setter: string; attacker: string }
+type Attacker = Tally & { attacker: string; setter: string | null; setterCount: number | null }
+type Ranking<T> = Record<(typeof podium)[number], T | null> & {
+  team: string
+  total: number
+  known: number
+  manual: number
+}
+type RankedScene<K extends string, T> = {
+  kind: K
+  home: Ranking<T> | null
+  away: Ranking<T> | null
+}
+export type ConnectionsScene = RankedScene<'connections', Connection>
+export type AttackersScene = RankedScene<'attackers', Attacker>
+
+function validRanking(value: unknown, kind: 'connections' | 'attackers') {
+  if (value === null) return true
+  if (
+    !exact(value, ['team', 'total', 'known', 'manual', ...podium]) ||
+    !identifier(value.team) ||
+    !count(value.total) ||
+    value.total < 1 ||
+    !count(value.known) ||
+    value.known > value.total ||
+    !count(value.manual) ||
+    value.manual > value.known
+  )
+    return false
+
+  const seen = new Set<string>()
+  let previous = value.known
+  let manual = 0
+  let shown = 0
+  for (const key of podium) {
+    const row = value[key]
+    if (row === null) {
+      previous = 0
+      continue
+    }
+    if (
+      !exact(row, [
+        'attacker',
+        'setter',
+        'count',
+        'manual',
+        kind === 'connections' ? 'receiver' : 'setterCount',
+      ]) ||
+      !identifier(row.attacker) ||
+      !count(row.count) ||
+      row.count < 1 ||
+      row.count > previous ||
+      !count(row.manual) ||
+      row.manual > row.count ||
+      row.setter === row.attacker
+    )
+      return false
+    let id = row.attacker
+    if (kind === 'connections') {
+      if (!identifier(row.receiver) || !identifier(row.setter) || row.receiver === row.setter)
+        return false
+      id = [row.receiver, row.setter, row.attacker].join('/')
+    } else if (row.setter === null) {
+      if (row.setterCount !== null) return false
+    } else if (
+      !identifier(row.setter) ||
+      !count(row.setterCount) ||
+      row.setterCount < 1 ||
+      row.setterCount > row.count
+    ) {
+      return false
+    }
+    if (seen.has(id)) return false
+    seen.add(id)
+    shown += row.count
+    manual += row.manual
+    previous = row.count
+  }
+  return (
+    (seen.size === podium.length || shown === value.known) &&
+    manual <= value.manual &&
+    shown - manual <= value.known - value.manual
+  )
+}
+function validRankedScene(scene: unknown, kind: 'connections' | 'attackers') {
+  if (
+    !exact(scene, ['kind', 'home', 'away']) ||
+    scene.kind !== kind ||
+    !validRanking(scene.home, kind) ||
+    !validRanking(scene.away, kind)
+  )
+    return false
+  const { home, away } = scene as ConnectionsScene | AttackersScene
+  return !!(home?.known || away?.known) && home?.team !== away?.team
+}
+export function validConnections(scene: unknown): scene is ConnectionsScene {
+  return validRankedScene(scene, 'connections')
+}
+export function validAttackers(scene: unknown): scene is AttackersScene {
+  return validRankedScene(scene, 'attackers')
+}
+
+type Roster = ReturnType<typeof scoutRoster>['players']
+function rosterLabel(players: Roster, team: string, id: string) {
+  const p = players.get(id)
+  if (p?.team_id !== team) return null
+  return [p.jersey_number && '#' + p.jersey_number, p.name].filter(Boolean).join(' ').trim() || null
+}
+function actor(row: ScoutRow, key: 'receiverId' | 'setterId' | 'attackerId', players: Roster) {
+  const id = row[key]
+  const source = row.sources[key]
+  return (source === 'manual' || source === 'machine') &&
+    identifier(id) &&
+    row.teamId &&
+    rosterLabel(players, row.teamId, id)
+    ? id
+    : null
+}
+function rank<T extends Tally>(team: string, total: number, entries: T[]): Ranking<T> | null {
+  if (!total) return null
+  const [first = null, second = null, third = null] = entries.sort(
+    (a, b) => b.count - a.count || b.manual - a.manual,
+  )
+  return {
+    team,
+    total,
+    first,
+    second,
+    third,
+    known: entries.reduce((n, item) => n + item.count, 0),
+    manual: entries.reduce((n, item) => n + item.manual, 0),
+  }
+}
+
+/** Count only complete three-touch sequences. The receiver may also take the third touch. */
+export function connectionsScene(
+  match: Match,
+  analytics: CoachMatchAnalytics | null,
+  rows: readonly ScoutRow[],
+): ConnectionsScene | null {
+  if (analytics?.match.id !== match.id) return null
+  const { players } = scoutRoster(analytics)
+  function group(team?: string) {
+    if (!team) return null
+    const tally = new Map<string, Connection>()
+    let total = 0
+    for (const row of rows) {
+      if (
+        row.matchId !== match.id ||
+        row.teamId !== team ||
+        row.hasReception !== true ||
+        row.hasSet !== true ||
+        row.hasAttack !== true
+      )
+        continue
+      total++
+      const receiver = actor(row, 'receiverId', players)
+      const setter = actor(row, 'setterId', players)
+      const attacker = actor(row, 'attackerId', players)
+      if (!receiver || !setter || !attacker || receiver === setter || setter === attacker) continue
+      const id = [receiver, setter, attacker].join('/')
+      const entry = tally.get(id) ?? { receiver, setter, attacker, count: 0, manual: 0 }
+      entry.count++
+      if (
+        row.sources.receiverId === 'manual' &&
+        row.sources.setterId === 'manual' &&
+        row.sources.attackerId === 'manual'
+      )
+        entry.manual++
+      tally.set(id, entry)
+    }
+    return rank(team, total, [...tally.values()])
+  }
+  const scene: ConnectionsScene = {
+    kind: 'connections',
+    home: group(match.teams[0]?.id),
+    away: group(match.teams[1]?.id),
+  }
+  return validConnections(scene) ? scene : null
+}
+
+/** Direct attacks count even without a set. Never substitute the intended target for the actual hitter. */
+export function attackersScene(
+  match: Match,
+  analytics: CoachMatchAnalytics | null,
+  rows: readonly ScoutRow[],
+): AttackersScene | null {
+  if (analytics?.match.id !== match.id) return null
+  const { players } = scoutRoster(analytics)
+  function group(team?: string) {
+    if (!team) return null
+    const tally = new Map<string, Tally & { setters: Map<string, number> }>()
+    let total = 0
+    for (const row of rows) {
+      if (
+        row.matchId !== match.id ||
+        row.teamId !== team ||
+        row.hasAttack !== true ||
+        row.hasReception === false
+      )
+        continue
+      total++
+      const attacker = actor(row, 'attackerId', players)
+      if (!attacker) continue
+      const entry = tally.get(attacker) ?? {
+        count: 0,
+        manual: 0,
+        setters: new Map<string, number>(),
+      }
+      entry.count++
+      if (row.sources.attackerId === 'manual') entry.manual++
+      const setter = row.hasSet === true ? actor(row, 'setterId', players) : null
+      if (setter && setter !== attacker)
+        entry.setters.set(setter, (entry.setters.get(setter) ?? 0) + 1)
+      tally.set(attacker, entry)
+    }
+    const hits: Attacker[] = []
+    for (const [attacker, { count, manual, setters }] of tally) {
+      const [best, next] = [...setters].sort((a, b) => b[1] - a[1])
+      const top = best && best[1] !== next?.[1] ? best : null
+      hits.push({
+        attacker,
+        count,
+        manual,
+        setter: top?.[0] ?? null,
+        setterCount: top?.[1] ?? null,
+      })
+    }
+    return rank(team, total, hits)
+  }
+  const scene: AttackersScene = {
+    kind: 'attackers',
+    home: group(match.teams[0]?.id),
+    away: group(match.teams[1]?.id),
+  }
+  return validAttackers(scene) ? scene : null
+}
+
+function rankingView<T extends Tally, R>(
+  scene: RankedScene<string, T> | null,
+  match: Match,
+  analytics: CoachMatchAnalytics | null,
+  resolve: (row: T, label: (id: string) => string | null) => R | null,
+) {
+  const { players } = scoutRoster(analytics?.match.id === match.id ? analytics : null)
+  return (['home', 'away'] as const).map((side, i) => {
+    const team = match.teams[i]
+    const stats = scene?.[side]
+    const name = team?.name || (side === 'home' ? '主隊' : '客隊')
+    const empty = { side, name, stats: null, rows: [] }
+    if (!stats || stats.team !== team?.id) return empty
+    const rows = []
+    for (const key of podium) {
+      const row = stats[key]
+      if (!row) continue
+      const labels = resolve(row, id => rosterLabel(players, stats.team, id))
+      if (!labels) return empty
+      rows.push({ ...labels, count: row.count, manual: row.manual, ratio: row.count / stats.known })
+    }
+    return { side, name, stats, rows }
+  })
+}
+
+export function connectionsView(
+  scene: ConnectionsScene,
+  match: Match,
+  analytics: CoachMatchAnalytics | null,
+) {
+  return rankingView(validConnections(scene) ? scene : null, match, analytics, (row, label) => {
+    const receiver = label(row.receiver)
+    const setter = label(row.setter)
+    const attacker = label(row.attacker)
+    return receiver && setter && attacker ? { receiver, setter, attacker } : null
+  })
+}
+export function attackersView(
+  scene: AttackersScene,
+  match: Match,
+  analytics: CoachMatchAnalytics | null,
+) {
+  return rankingView(validAttackers(scene) ? scene : null, match, analytics, (row, label) => {
+    const attacker = label(row.attacker)
+    const setter = row.setter ? label(row.setter) : null
+    if (!attacker || (row.setter && !setter)) return null
+    return { attacker, setter, setterCount: row.setterCount }
+  })
+}

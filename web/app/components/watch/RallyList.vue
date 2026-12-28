@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { AudioLines } from 'lucide-vue-next'
+import { AudioLines, Play, Star } from 'lucide-vue-next'
 import { cueWord } from '~/utils/cueWord'
+import { STAR_WHY } from '~/utils/lookWhy'
 import type { CoachRally } from '~/lib/coachDomain'
 import type { Doubt } from '~/utils/rallyReview'
 import type { PointReason } from '~/utils/pointReason'
-import { storyTitle, type RallyStory } from '~/utils/rallyStory'
+import { storyHead, storyTitle, type RallyStory } from '~/utils/rallyStory'
 
-/** The rallies of a set, one line each: the score, how the point was made and by whom. */
+/** The rallies of a set: the score, how the point was made and, below it, by whom. */
 const props = defineProps<{
   stories: readonly RallyStory[]
   names: { home: string; away: string }
@@ -19,9 +20,22 @@ const props = defineProps<{
   /** What the system is not sure of, with the rally it is about. */
   doubts?: ReadonlyMap<string, { doubt: Doubt; rally: CoachRally }>
   nameOf?: (teamId: string) => string
+  /** Rallies that are part of the best-of reel. */
+  starred?: ReadonlySet<string>
 }>()
 const emit = defineEmits<{ pick: [rallyId: string]; answered: [] }>()
 const why = (story: RallyStory) => props.reasons?.get(story.rallyId)?.short ?? ''
+/** Below the head: a doubt first, then the person, else how long the exchange was. */
+const below = (story: RallyStory) => {
+  const doubt = props.doubts?.get(story.rallyId)?.doubt.text
+  if (doubt) return doubt
+  if (story.player) return shortName(story.player.name)
+  return story.contacts ? `${story.contacts} 次觸球` : ''
+}
+/** There is room for one name, so a long one is told by its family name. */
+const SHORT = 11
+const shortName = (name: string) =>
+  name.length > SHORT ? (name.trim().split(/\s+/).at(-1) ?? name) : name
 const what = (story: RallyStory) =>
   storyTitle(story, props.names) +
   (story.player ? ` · ${story.player.jersey} ${story.player.name}` : '')
@@ -50,9 +64,13 @@ onMounted(follow)
     <li v-for="story in stories" :key="story.rallyId">
       <button
         type="button"
-        :class="[story.side ?? 'open', state?.(story.rallyId)]"
+        :class="[
+          story.side ?? 'open',
+          state?.(story.rallyId),
+          { asks: nameOf && doubts?.get(story.rallyId)?.doubt.yes },
+        ]"
         :disabled="!story.playable"
-        :title="why(story)"
+        :title="state ? cueWord(state(story.rallyId)) : why(story)"
         :aria-current="current === story.rallyId || undefined"
         :aria-label="`第 ${story.ordinal} 球，${story.home} 比 ${story.away}，${what(story)}，${why(story)}`"
         @click="emit('pick', story.rallyId)"
@@ -61,25 +79,45 @@ onMounted(follow)
           ><b>{{ story.home }}</b
           ><b>{{ story.away }}</b></span
         >
-        <span class="rallies__copy"
-          ><strong>{{ what(story) }}</strong
-          ><small :class="{ doubted: doubts?.has(story.rallyId) }">{{
-            doubts?.get(story.rallyId)?.doubt.text || why(story) || `第 ${story.ordinal} 球`
-          }}</small></span
-        >
-        <AudioLines
-          v-if="current === story.rallyId && !state"
-          class="rallies__now"
-          :class="{ still: !playing }"
-          :size="18"
-          aria-hidden="true"
-        />
-        <span v-else class="rallies__more"
-          ><em v-if="story.long && !state">{{ story.contacts }} 次觸球</em
-          ><i v-if="state" class="rallies__word">{{ cueWord(state(story.rallyId)) }}</i
-          ><template v-if="story.playable">{{ Math.round(story.seconds ?? 0) }} 秒</template
-          ><template v-else>剪輯中</template></span
-        >
+        <span class="rallies__copy">
+          <strong
+            ><i class="rallies__kind" :class="story.kind" aria-hidden="true" />{{ storyHead(story)
+            }}<UiTooltip v-if="starred?.has(story.rallyId)" :content="STAR_WHY" :delay="500"
+              ><Star
+                class="rallies__star"
+                :size="14"
+                fill="currentColor"
+                role="img"
+                aria-label="在精彩回顧裡" /></UiTooltip
+          ></strong>
+          <small :class="{ doubted: doubts?.has(story.rallyId) }"
+            ><b v-if="story.player && !doubts?.has(story.rallyId)">{{ story.player.jersey }}</b
+            >{{ below(story) }}</small
+          >
+        </span>
+        <!-- Everything at the end shares one place, so that nothing moves when it changes. -->
+        <span class="rallies__end">
+          <span class="rallies__time"
+            ><template v-if="story.playable">{{ Math.round(story.seconds ?? 0) }} 秒</template
+            ><template v-else>剪輯中</template></span
+          >
+          <AudioLines
+            v-if="current === story.rallyId && !state"
+            class="rallies__now"
+            :class="{ still: !playing }"
+            :size="18"
+            aria-hidden="true"
+          />
+          <span v-else-if="state?.(story.rallyId).air" class="rallies__word">播出中</span>
+          <span v-else-if="state?.(story.rallyId).next" class="rallies__word">播出</span>
+          <Play
+            v-else-if="story.playable"
+            class="rallies__play"
+            :size="16"
+            fill="currentColor"
+            aria-hidden="true"
+          />
+        </span>
       </button>
       <WatchDoubtAnswer
         v-if="nameOf && doubts?.get(story.rallyId)?.doubt.yes"
@@ -106,7 +144,6 @@ onMounted(follow)
   contain-intrinsic-size: auto 54px;
 }
 .rallies button {
-  --kit: transparent;
   position: relative;
   width: 100%;
   min-height: 54px;
@@ -123,42 +160,37 @@ onMounted(follow)
   cursor: pointer;
   transition: background-color var(--t-fast) ease-out;
 }
-.rallies button::before {
-  position: absolute;
-  top: 11px;
-  bottom: 11px;
-  left: 0;
-  width: 3px;
-  background: var(--kit);
-  content: '';
-}
-.rallies .home {
-  --kit: var(--home);
-}
-.rallies .away {
-  --kit: var(--away);
-}
 .rallies__score {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  gap: 2px;
   font-family: var(--figures);
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
 }
 .rallies__score b {
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
   color: var(--text-2);
   font-weight: 500;
-  text-align: center;
 }
-.rallies .home b:first-child,
-.rallies .away b:last-child {
-  color: var(--text);
+.rallies .home .rallies__score b:first-child {
+  background: var(--home);
+  color: var(--home-ink, #fff);
+  font-weight: var(--weight-figure);
+}
+.rallies .away .rallies__score b:last-child {
+  background: var(--away);
+  color: var(--away-ink, #fff);
   font-weight: var(--weight-figure);
 }
 .rallies__copy {
   min-width: 0;
   display: grid;
-  line-height: 1.35;
+  gap: 1px;
+  line-height: 1.3;
 }
 .rallies__copy strong,
 .rallies__copy small {
@@ -167,27 +199,94 @@ onMounted(follow)
   white-space: nowrap;
 }
 .rallies__copy strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   font-size: var(--text-md);
   font-weight: var(--weight-strong);
 }
-.rallies .open strong {
+.rallies .open strong,
+.rallies strong:has(.point, .unknown) {
   color: var(--text-2);
   font-weight: var(--weight);
 }
-.rallies__copy small,
-.rallies__more {
+/* The colour of the hit, as on the line of time. A fault is hollow. */
+.rallies__kind {
+  --hit: var(--line-2);
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  flex: none;
+  border: 2px solid var(--hit);
+  border-radius: 50%;
+}
+.rallies__kind.spike,
+.rallies__kind.spike_error {
+  --hit: var(--hit-attack);
+}
+.rallies__kind.ace,
+.rallies__kind.serve_error {
+  --hit: var(--hit-serve);
+}
+.rallies__kind.block {
+  --hit: var(--hit-block);
+}
+.rallies__kind.block,
+.rallies__kind.spike,
+.rallies__kind.ace {
+  background: var(--hit);
+}
+/* In the best-of reel. */
+.rallies__star {
+  flex: none;
+  color: var(--ball);
+}
+.rallies__copy small {
+  padding-left: 15px;
   color: var(--text-2);
   font-size: var(--text-sm);
 }
-.rallies__more {
-  display: grid;
-  justify-items: end;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.35;
-}
-.rallies__more em {
+.rallies__copy small b {
+  margin-right: 6px;
   color: var(--text);
-  font-style: normal;
+  font-family: var(--figures);
+  font-weight: var(--weight-strong);
+}
+.rallies__copy small.doubted {
+  color: var(--warn);
+}
+.rallies .asks {
+  grid-template-columns: 64px minmax(0, 1fr);
+  padding-right: 0;
+}
+/* The question beside the line needs the room; how long the clip is can wait. */
+.rallies .asks .rallies__end {
+  display: none;
+}
+.rallies__end {
+  width: 52px;
+  display: grid;
+  align-items: center;
+  justify-items: end;
+}
+.rallies__end > * {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--t-fast) var(--ease-out),
+    transform var(--t-fast) var(--ease-out);
+}
+.rallies__time {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.rallies__time:not(:only-child):not(:has(+ .rallies__play)) {
+  opacity: 0;
+}
+.rallies__play {
+  margin-right: 4px;
+  opacity: 0;
+  transform: scale(0.7);
 }
 .rallies__now {
   color: var(--ball);
@@ -195,57 +294,44 @@ onMounted(follow)
 .rallies__now.still {
   color: var(--text-2);
 }
-.rallies button[aria-current]:not(.next, .air) {
-  background: var(--surface-2);
-}
 .rallies__word {
-  display: none;
-  padding: 1px 8px;
-  background: var(--text);
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--next);
   color: var(--ink);
   font-size: var(--text-xs);
-  font-style: normal;
   font-weight: var(--weight-strong);
-}
-.rallies .next .rallies__word {
-  display: block;
-  background: var(--next);
+  white-space: nowrap;
 }
 .rallies .air .rallies__word {
-  display: block;
   background: var(--onair);
   color: #fff;
+}
+.rallies button[aria-current]:not(.next, .air) {
+  background: var(--surface-2);
 }
 .rallies button:disabled {
   cursor: default;
 }
-.rallies.desk button {
-  min-height: 42px;
-  grid-template-columns: 58px minmax(0, 1fr) auto;
-  padding: 0 var(--s4);
-}
-/* Looking for a ball, the director reads the score and what happened; the reason is a tooltip. */
-.rallies.desk small {
-  display: none;
-}
 .rallies button.next {
-  background: color-mix(in srgb, var(--next) 24%, transparent);
+  background: color-mix(in srgb, var(--next) 18%, transparent);
 }
 .rallies button.air {
-  background: color-mix(in srgb, var(--onair) 34%, transparent);
+  background: color-mix(in srgb, var(--onair) 26%, transparent);
 }
 @media (hover: hover) {
-  .rallies.desk button:hover:not(:disabled) .rallies__word {
-    display: block;
-  }
   .rallies button:hover:not(:disabled, [aria-current], .next, .air) {
     background: #ffffff0d;
+  }
+  .rallies button:hover:not(:disabled) .rallies__time:has(+ .rallies__play) {
+    opacity: 0;
+  }
+  .rallies button:hover:not(:disabled) .rallies__play {
+    opacity: 1;
+    transform: none;
   }
 }
 .rallies button:focus-visible {
   outline-offset: -2px;
-}
-.doubted {
-  color: var(--warn);
 }
 </style>

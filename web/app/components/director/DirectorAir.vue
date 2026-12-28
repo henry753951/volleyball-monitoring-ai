@@ -1,20 +1,29 @@
 <script setup lang="ts">
 import { useIntervalFn } from '@vueuse/core'
-import { Pause, Play, RotateCcw, SkipBack, SkipForward, SlidersHorizontal } from 'lucide-vue-next'
+import {
+  MonitorUp,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  SlidersHorizontal,
+} from 'lucide-vue-next'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { DirectorStatusState } from '~/composables/useDirectorStatus'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import {
   DEFAULT_CUE,
-  type StageAfter,
+  STAGE_PREVIEW_HIDDEN,
   type StageCue,
   type StagePlayback,
   type StageScene,
   type StageTransport,
 } from '~/lib/stageLink'
+import { createStageFollower } from '~/utils/stageFollower'
 import { createReplayClock } from '~/utils/replayClock'
 import { replayTouches } from '~/utils/replayTouches'
-import { afterChoices, afterFor, doneText, rallyAfter } from '~/utils/stageAfter'
+import { doneText, rallyAfter } from '~/utils/stageAfter'
 import type StageProgram from '~/components/stage/StageProgram.vue'
 
 /**
@@ -24,6 +33,9 @@ import type StageProgram from '~/components/stage/StageProgram.vue'
 const props = defineProps<{
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
+  compact?: boolean
+  monitor?: 'air' | 'next'
+  nextTitle?: string
   desk: DirectorDesk
   status: DirectorStatusState
   asked: boolean
@@ -32,20 +44,8 @@ const props = defineProps<{
   /** A live source is on, not the match played back. */
   live: boolean
 }>()
-const emit = defineEmits<{ open: [] }>()
-const {
-  link,
-  next,
-  air,
-  done,
-  transport,
-  control,
-  choose,
-  take,
-  setPlayback,
-  setCorner,
-  setAutoReplay,
-} = props.desk
+const emit = defineEmits<{ open: []; preview: [value: 'air' | 'next']; browse: [] }>()
+const { link, next, air, done, transport, control, choose, take, setPlayback } = props.desk
 const { health } = props.status
 const colors = computed(() => kitsOf(props.match.id, link.cue.value.colors))
 
@@ -95,16 +95,24 @@ const followCue = computed<StageCue>(() => ({
       : null,
 }))
 const follower = useTemplateRef<InstanceType<typeof StageProgram>>('follower')
-const DRIFT_S = 0.8
-watch(now, (value, before) => {
-  const own = follower.value?.transport()
-  if (!own || !value || own.kind !== value.kind || own.rallyId !== value.rallyId) return
-  if (own.paused !== value.paused && !value.ended) follower.value?.control({ action: 'toggle' })
-  // A window that is covered may stand still; then its time says nothing.
-  const moves = value.paused || (before && value.at !== before.at)
-  if (moves && !value.ended && Math.abs(own.at - value.at) > DRIFT_S)
-    follower.value?.control({ action: 'seek', at: value.at })
+const monitorSync = createStageFollower()
+watch([follower, () => followCue.value.sceneId], monitorSync.reset, { flush: 'sync' })
+watch(now, value => {
+  if (!value || !follower.value) return monitorSync.reset()
+  monitorSync.follow(follower.value, value)
 })
+function seek(at: number) {
+  control({ action: 'seek', at })
+  // A deliberate scrub is also valid during a close-up. No media crosses the link.
+  const own = follower.value?.transport()
+  if (
+    own &&
+    own.kind === now.value?.kind &&
+    own.rallyId === now.value.rallyId &&
+    own.part === now.value.part
+  )
+    follower.value?.control({ action: 'seek', at })
+}
 const plays = computed(() => ['rally', 'reel', 'match'].includes(now.value?.kind ?? ''))
 /** An old big screen cannot be controlled; it has to be loaded again. */
 const old = computed(
@@ -133,79 +141,134 @@ const rate = computed({
   get: () => String(link.cue.value.playback.rate),
   set: value => setPlayback({ rate: Number(value) as StagePlayback['rate'] }),
 })
-const kind = computed(() => (now.value?.kind === 'reel' ? 'reel' : 'rally'))
-const choices = computed(() => afterChoices(kind.value, props.live))
-const after = computed({
-  get: () => afterFor(link.cue.value.playback.after, kind.value, props.live) as string,
-  set: value => setPlayback({ after: value as StageAfter }),
-})
-
 /* It has ended and the big screen went on by itself: what the director may want now. */
 const following = computed(() => done.value && rallyAfter(props.match, done.value))
-const afterTitle = computed(() => choices.value.find(item => item.value === after.value)?.title)
 const isOn = (kind: StageScene['kind']) => air.value?.kind === kind
 /** Also chosen, so that the list on the left goes along. */
 function play(scene: StageScene) {
   choose(scene)
   take(scene)
 }
-const CORNERS = [
-  { value: 'left', label: '左上' },
-  { value: 'right', label: '右上' },
-  { value: 'off', label: '不顯示' },
-]
-const corner = computed({
-  get: () => (link.cue.value.scorebug ? link.cue.value.corner : 'off') as string,
-  set: value => setCorner(value as 'left' | 'right' | 'off'),
-})
-const more = ref(false)
+const settings = defineModel<boolean>('settings', { required: true })
+const paired = computed(() => link.remote.status.value === 'paired')
+const showMonitor = computed(() => !props.compact || props.monitor === 'air')
+const queued = computed(() => !!props.compact && props.monitor === 'next')
+// The queued preview is teleported here from a sibling and keeps its own scope.
+provide(STAGE_PREVIEW_HIDDEN, queued)
+// Remote pairing carries controls only. The preview reads the same clip locally.
+// Keep the local player warm behind the queued preview, including its paused position.
+// The phone's queued rally already streams from the same URL. A second preparation
+// would compete with that stream and can block the follower from switching on take.
+const prepare = computed(() => (props.compact && next.value.kind === 'rally' ? null : next.value))
+const followingStage = computed(
+  () => (showMonitor.value || queued.value) && (covered.value || paired.value),
+)
+function cycleRate() {
+  const value = rate.value
+  rate.value = value === '1' ? '0.5' : value === '0.5' ? '0.25' : '1'
+}
 </script>
 
 <template>
-  <section class="air" :class="{ on: link.connected.value }" aria-label="播出中">
-    <header>
-      <b>{{ link.connected.value ? '播出中' : asked ? '預演' : '確認大螢幕中' }}</b>
+  <section class="air" :class="{ on: link.connected.value, compact }" aria-label="播出中">
+    <div v-if="compact" class="monitor-tabs" role="group" aria-label="預覽畫面" data-own-enter>
+      <button type="button" :aria-pressed="!queued" @click="emit('preview', 'air')">
+        <small>{{ link.connected.value ? '播出中' : asked ? '本機預演' : '連線中' }}</small>
+        <strong>{{ title || '目前畫面' }}</strong>
+      </button>
+      <button
+        type="button"
+        class="queued"
+        :aria-pressed="queued"
+        @click="nextTitle ? emit('preview', 'next') : emit('browse')"
+      >
+        <small>待播</small><strong>{{ nextTitle || '尚未選球' }}</strong>
+      </button>
+    </div>
+    <header v-else>
+      <b>{{ link.connected.value ? '播出中' : asked ? '預演' : '連線中' }}</b>
       <span>{{ title }}</span>
       <em
-        v-if="covered"
+        v-if="covered && !compact"
         title="大螢幕視窗被蓋住或縮小了，觀眾看到的可能會卡。這裡由導播台自己播，不受影響。"
         >大螢幕視窗被蓋住了</em
       >
-      <UiButton v-if="asked && !link.connected.value && canOpen" @click="emit('open')"
-        >開啟大螢幕</UiButton
+      <UiButton
+        v-if="asked && !link.connected.value && canOpen"
+        size="sm"
+        class="air__open"
+        @click="emit('open')"
+        ><MonitorUp :size="15" aria-hidden="true" />開啟大螢幕</UiButton
       >
     </header>
-    <div class="air__picture">
-      <StageProgram
-        v-if="covered"
-        ref="follower"
-        :match="match"
-        :analytics="analytics"
-        :cue="followCue"
-        :prepare="next"
-        :layers="link.layers.value"
-      />
-      <StageProgram
-        v-else-if="link.connected.value"
-        :match="match"
-        :analytics="analytics"
-        :cue="mirrorCue"
-        :picture="link.picture.value"
-        :delay-s="health?.liveDelayS"
-        mirror
-      />
-      <StageProgram
-        v-else-if="asked"
-        ref="rehearsal"
-        :match="match"
-        :analytics="analytics"
-        :cue="ownCue"
-        :prepare="next"
-        :layers="link.layers.value"
-        @scene="rehearse"
-      />
+    <div id="director-next-slot" v-show="queued"></div>
+    <div class="air__screen" :class="{ held: stopped }">
+      <div class="air__picture" :class="{ collapsed: !showMonitor }" :inert="!showMonitor">
+        <StageProgram
+          v-if="followingStage"
+          ref="follower"
+          :follower="paired"
+          :match="match"
+          :analytics="analytics"
+          :cue="followCue"
+          :prepare="prepare"
+          :layers="link.layers.value"
+        />
+        <StageProgram
+          v-else-if="link.connected.value && showMonitor"
+          :match="match"
+          :analytics="analytics"
+          :cue="mirrorCue"
+          :picture="link.picture.value"
+          :delay-s="health?.liveDelayS"
+          mirror
+        />
+        <StageProgram
+          v-else-if="asked && !link.connected.value"
+          ref="rehearsal"
+          :match="match"
+          :analytics="analytics"
+          :cue="ownCue"
+          :prepare="prepare"
+          :layers="link.layers.value"
+          @scene="rehearse"
+        />
+      </div>
+      <!-- On the picture, as in every player: they show under the mouse, by key and while it is held. -->
+      <div v-if="!compact && plays && now" class="air__over">
+        <UiIconButton
+          class="over__play"
+          :label="stopped ? '播放' : '暫停'"
+          aria-keyshortcuts="Space"
+          @click="control({ action: 'toggle' })"
+          ><Play v-if="stopped" :size="22" fill="currentColor" /><Pause
+            v-else
+            :size="22"
+            fill="currentColor"
+        /></UiIconButton>
+        <UiIconButton label="從頭播" aria-keyshortcuts="r" @click="control({ action: 'restart' })"
+          ><RotateCcw :size="18"
+        /></UiIconButton>
+        <template v-if="now.parts > 1">
+          <UiIconButton label="前一段" @click="control({ action: 'previous' })"
+            ><SkipBack :size="18"
+          /></UiIconButton>
+          <span class="air__part">{{ now.part + 1 }} / {{ now.parts }}</span>
+          <UiIconButton label="後一段" @click="control({ action: 'next' })"
+            ><SkipForward :size="18"
+          /></UiIconButton>
+        </template>
+        <UiTabs
+          v-if="now.kind === 'rally' || now.kind === 'match'"
+          v-model="rate"
+          class="over__rate"
+          as="filter"
+          :options="RATES"
+          aria-label="速度"
+        />
+      </div>
     </div>
-    <div class="air__line">
+    <div v-if="!queued && (old || done || (plays && now))" class="air__line">
       <p v-if="old">
         大螢幕還是舊版，重新載入才能控制播放。<UiButton variant="secondary" @click="emit('open')"
           >重新載入大螢幕</UiButton
@@ -227,28 +290,24 @@ const more = ref(false)
         :clock="clock"
         :duration="now.duration"
         :touches="touches"
-        @seek="control({ action: 'seek', at: $event })"
-        @pick="control({ action: 'seek', at: Math.max(0, $event.seconds - 1) })"
+        @seek="seek"
+        @pick="seek(Math.max(0, $event.seconds - 1))"
       />
-      <p v-else>
-        {{ now?.kind === 'live' ? '直播中，要回看就在左邊挑一球' : '這個畫面沒有播放中的影片' }}
-      </p>
     </div>
-    <div class="air__bar">
+    <div v-if="compact" v-show="!queued" class="air__bar" data-own-enter>
       <UiButton
+        v-if="plays && (!now || now.parts < 2)"
         variant="secondary"
         class="air__again"
-        :disabled="!plays"
         aria-label="從頭播"
         title="從頭播"
-        aria-keyshortcuts="r"
         @click="control({ action: 'restart' })"
-        ><RotateCcw :size="17" /><span>從頭播</span></UiButton
-      >
+        ><RotateCcw :size="17"
+      /></UiButton>
       <UiIconButton
+        v-if="plays"
+        class="air__play"
         :label="stopped ? '播放' : '暫停'"
-        :disabled="!plays"
-        aria-keyshortcuts="Space"
         @click="control({ action: 'toggle' })"
         ><Play v-if="stopped" :size="19" fill="currentColor" /><Pause
           v-else
@@ -256,51 +315,33 @@ const more = ref(false)
           fill="currentColor"
       /></UiIconButton>
       <template v-if="now && now.parts > 1">
-        <UiIconButton label="前一段" @click="control({ action: 'previous' })"
+        <UiIconButton class="air__previous" label="前一段" @click="control({ action: 'previous' })"
           ><SkipBack :size="18"
         /></UiIconButton>
-        <span class="air__part">{{ now.part + 1 }} / {{ now.parts }}</span>
-        <UiIconButton label="後一段" @click="control({ action: 'next' })"
+        <UiIconButton class="air__next" label="後一段" @click="control({ action: 'next' })"
           ><SkipForward :size="18"
         /></UiIconButton>
       </template>
-      <UiTabs
+      <button
         v-if="now?.kind === 'rally' || now?.kind === 'match'"
-        v-model="rate"
-        class="air__small"
-        as="filter"
-        :options="RATES"
-        aria-label="速度"
-      />
-      <span class="air__space" />
-      <div
-        v-if="now?.kind === 'rally' || now?.kind === 'reel'"
-        class="air__after"
-        :title="afterTitle"
+        class="rate"
+        type="button"
+        :aria-label="'播放速度 ' + rate + ' 倍'"
+        @click="cycleRate"
       >
-        <span>播完</span
-        ><UiTabs
-          v-model="after"
-          class="air__small"
-          as="filter"
-          :options="choices"
-          aria-label="播完後"
-        />
-      </div>
-      <UiPopover v-model:open="more" side="bottom" align="end" aria-label="疊在畫面上的東西">
-        <template #trigger
-          ><UiIconButton label="疊在畫面上的東西"><SlidersHorizontal :size="18" /></UiIconButton
-        ></template>
-        <DirectorOverlays v-model:corner="corner" :corners="CORNERS">
-          <label v-if="live"
-            ><span>新的一球分析好就自動回放</span
-            ><UiSwitch
-              :model-value="link.cue.value.autoReplay"
-              aria-label="自動回放"
-              @update:model-value="setAutoReplay($event)"
-          /></label>
-        </DirectorOverlays>
-      </UiPopover>
+        {{ rate }}×
+      </button>
+      <button
+        v-if="compact"
+        class="layers-toggle"
+        type="button"
+        aria-label="畫面設定"
+        aria-controls="director-options"
+        :aria-expanded="settings"
+        @click="settings = !settings"
+      >
+        <SlidersHorizontal :size="17" aria-hidden="true" />
+      </button>
     </div>
   </section>
 </template>
@@ -310,11 +351,30 @@ const more = ref(false)
   --tally: var(--line-2);
   min-width: 0;
 }
+.layers-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+  cursor: pointer;
+}
+.layers-toggle[aria-expanded='true'] {
+  background: var(--fill);
+  color: var(--on-fill);
+}
+.compact .layers-toggle {
+  min-height: 44px;
+  justify-content: center;
+  min-width: 44px;
+}
 .air.on {
   --tally: var(--onair);
 }
 .air header {
-  height: 40px;
+  height: 34px;
   display: flex;
   align-items: center;
   gap: var(--s3);
@@ -341,8 +401,12 @@ const more = ref(false)
   font-size: var(--text-sm);
   font-style: normal;
 }
-.air header :deep(.ui-button) {
-  min-height: 32px;
+.air__open {
+  height: 26px;
+  min-height: 26px;
+  margin-bottom: 6px;
+  padding: 0 11px;
+  font-size: var(--text-sm);
 }
 .air__picture {
   position: relative;
@@ -353,7 +417,7 @@ const more = ref(false)
   contain: strict;
 }
 .air__line {
-  height: 64px;
+  height: 60px;
   display: grid;
   align-items: center;
 }
@@ -390,37 +454,238 @@ const more = ref(false)
   font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
 }
-.air__bar > .air__space {
-  flex: 1;
+.air__screen {
+  position: relative;
 }
-.air__small :deep(.ui-tabs__trigger) {
-  min-height: 36px;
+.compact .air__screen {
+  display: contents;
+}
+.air__over {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 44px 10px 8px;
+  background: linear-gradient(transparent, #000000d1);
+  color: #fff;
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity var(--t-base) var(--ease-out),
+    transform var(--t-base) var(--ease-out);
+}
+/* The gradient lets the mouse through to the picture; only the buttons take it. */
+.air__over,
+.air__over > span {
+  pointer-events: none;
+}
+:is(.air__screen:hover, .air__screen:focus-within, .held) > .air__over {
+  opacity: 1;
+  transform: none;
+}
+:is(.air__screen:hover, .air__screen:focus-within, .held) > .air__over > :not(span) {
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .air__over {
+    opacity: 1;
+    transform: none;
+  }
+  .air__over > :not(span) {
+    pointer-events: auto;
+  }
+}
+.air__over :deep(.ui-button) {
+  color: #fff;
+}
+.air__over :deep(.ui-button:hover) {
+  background: #ffffff2b;
+}
+.air__over .over__rate {
+  margin-left: auto;
+}
+.over__rate :deep(.ui-tabs__trigger) {
+  min-height: 32px;
   padding: 0 11px;
   font-size: var(--text-sm);
 }
-.air__after {
-  white-space: nowrap;
+.compact.air {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.monitor-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--surface);
+  margin-bottom: 16px;
+}
+.monitor-tabs button {
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  min-height: 64px;
+  padding: 6px 12px;
+  font: inherit;
+  text-align: left;
+  background: none;
+  color: var(--text-2);
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.monitor-tabs small {
   display: flex;
   align-items: center;
-  gap: var(--s2);
-  color: var(--text-2);
-  font-size: var(--text-sm);
+  gap: 6px;
+  font-size: 13px;
 }
-/* The words go first when the monitor is small. */
-@media (max-width: 1180px) {
-  .air__bar {
-    gap: var(--s1);
+.monitor-tabs small::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.on .monitor-tabs button:first-child small::before {
+  background: var(--onair);
+}
+.monitor-tabs .queued small {
+  color: var(--next);
+}
+.monitor-tabs strong {
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.monitor-tabs button[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--surface-3);
+}
+.monitor-tabs .queued[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--next) 18%, var(--surface));
+}
+.compact .air__picture {
+  margin: auto;
+  border-radius: 12px;
+  width: var(--monitor-width);
+  outline: none;
+}
+.air__picture.collapsed {
+  position: absolute;
+  width: 2px;
+  height: 1px;
+  visibility: hidden;
+  pointer-events: none;
+}
+.compact .air__line {
+  height: auto;
+  min-height: 64px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 6px 4px;
+}
+.compact .air__line p {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.compact .air__done b {
+  flex-basis: 100%;
+}
+.compact .air__bar {
+  margin-top: var(--transport-gap);
+  display: grid;
+  grid-template-columns: 1fr 1fr auto 1fr 1fr;
+  align-items: center;
+  justify-items: center;
+  gap: 4px;
+}
+.compact .air__bar > * {
+  grid-row: 1;
+}
+.compact .air__bar :deep(.ui-button),
+.rate {
+  min-width: 46px;
+  min-height: 48px;
+  padding: 0;
+  border-radius: 50%;
+}
+.compact .air__bar :deep(.air__play) {
+  grid-column: 3;
+  width: 62px;
+  height: 62px;
+  background: var(--fill);
+  color: var(--on-fill);
+}
+.compact .air__bar :deep(.air__previous),
+.compact .air__bar :deep(.air__again) {
+  grid-column: 2;
+  background: none;
+}
+.compact .air__bar :deep(.air__next) {
+  grid-column: 4;
+}
+.compact .air__bar .layers-toggle {
+  grid-column: 5;
+}
+.compact .air__bar :deep(svg) {
+  width: 22px;
+  height: 22px;
+}
+.rate {
+  grid-column: 1;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 360px) {
+  .monitor-tabs button {
+    padding-inline: 8px;
   }
-  .air__after > span,
-  .air__again span {
-    display: none;
+  .monitor-tabs strong {
+    font-size: 14px;
   }
-  .air__again {
-    width: var(--tap);
-    padding: 0;
+}
+@media (max-height: 650px) {
+  .monitor-tabs {
+    margin-bottom: 10px;
   }
-  .air__small :deep(.ui-tabs__trigger) {
-    padding: 0 6px;
+  .monitor-tabs button {
+    min-height: 54px;
+  }
+  .compact .air__bar :deep(.air__play) {
+    width: 54px;
+    height: 54px;
+  }
+}
+@media (orientation: landscape) and (max-height: 560px) and (min-width: 568px) {
+  .compact .air__picture,
+  #director-next-slot {
+    grid-column: 1;
+    grid-row: 1/5;
+  }
+  .monitor-tabs {
+    grid-column: 2;
+    margin: 0;
+  }
+  .compact .air__line,
+  .compact .air__bar {
+    grid-column: 2;
+  }
+  .compact .air__line {
+    padding-block: 0;
+    min-height: 44px;
   }
 }
 </style>

@@ -33,12 +33,29 @@ describe('looking at the court', () => {
     const route: BallRoute = { kind: 'space', stops, track: [...stops, landing], landing }
     const base = orbitCamera(ORBITS.side, 560, 330, 60)
     let before = followCamera(route, -2, base)
+    expect(base.turn).toBe(0)
     for (let at = -2; at < 8; at += 1 / 30) {
       const now = followCamera(route, at, base)
-      expect(Math.abs(now.turn - before.turn)).toBeLessThan(1)
+      expect(now.turn).toBe(0)
       before = now
     }
     expect(before.distance).toBeLessThan(base.distance)
     expect(before.look!.x).toBeGreaterThan(2)
+  })
+  it('walks to the side of the ball only when asked, and never jumps', () => {
+    const track = [-8, 6, -5, 7].map((x, at) => ({ x, y: 0, z: 2, at }))
+    const route: BallRoute = { kind: 'space', stops: track, track, landing: null }
+    const base = orbitCamera(ORBITS.side, 560, 330, 60)
+    let before = followCamera(route, -2, base, true).turn
+    let widest = 0
+    for (let at = -2; at < 6; at += 1 / 60) {
+      const now = followCamera(route, at, base, true)
+      expect(followCamera(route, at, base).turn).toBe(base.turn)
+      expect(Math.abs(now.turn - before)).toBeLessThan(1)
+      widest = Math.max(widest, Math.abs(now.turn - base.turn))
+      before = now.turn
+    }
+    expect(widest).toBeGreaterThan(4)
+    expect(widest).toBeLessThanOrEqual(26)
   })
 })

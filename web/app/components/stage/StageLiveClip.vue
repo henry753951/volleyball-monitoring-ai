@@ -1,5 +1,9 @@
 <script setup lang="ts">
+import { computed, inject, provide } from 'vue'
+import { provideStageScope } from '~/composables/useStageLayout'
+import { useStagePlaying } from '~/composables/useStagePlaying'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import { STAGE_PREVIEW_HIDDEN } from '~/lib/stageLink'
 import type { StageLayers, TeamColors } from '~/lib/stageLink'
 import { setRate } from '~/utils/stageClipReady'
 
@@ -7,6 +11,7 @@ import { setRate } from '~/utils/stageClipReady'
 const props = defineProps<{
   url: string
   playing: boolean
+  standby?: boolean
   /** Another clip plays meanwhile, so this one is stored first. */
   early: boolean
   rate?: number
@@ -21,7 +26,16 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ ready: []; failed: []; decided: []; over: [] }>()
 
+// Keep the same warmed overlay through the swap. Off-air clips neither draw
+// nor occupy the layout and gate used by the picture currently on screen.
+provideStageScope()
+const hidden = inject(STAGE_PREVIEW_HIDDEN, null)
+provide(
+  STAGE_PREVIEW_HIDDEN,
+  computed(() => !!props.standby || !!hidden?.value),
+)
 const video = useTemplateRef<HTMLVideoElement>('video')
+const canRun = useStagePlaying(() => props.playing)
 const clip = useStageVideo(
   () => video.value,
   () => props.url,
@@ -32,9 +46,9 @@ watch(clip.state, state => {
   else if (state === 'failed') emit('failed')
 })
 watch(
-  [() => props.playing, video],
+  [canRun, video],
   ([playing, element]) => {
-    if (playing) void element?.play().catch(() => undefined)
+    if (playing && !paused.value && !done.value) void element?.play().catch(() => undefined)
     else element?.pause()
   },
   { flush: 'post' },
@@ -44,12 +58,12 @@ watch([() => props.rate, video, clip.state], () => setRate(video.value, props.ra
 })
 /** Stopped by the director. */
 const paused = ref(false)
-let done = false
+const done = ref(false)
 const gate = useStageGate()
 let round = 0
 async function over() {
-  if (done) return
-  done = true
+  if (done.value) return
+  done.value = true
   emit('decided')
   const mine = round
   if (!props.playing || (await gate.settled(() => mine === round))) emit('over')
@@ -63,7 +77,7 @@ function broken() {
   else over()
 }
 useStalledVideo(() => video.value, {
-  playing: () => props.playing && clip.state.value === 'ready' && !done && !paused.value,
+  playing: () => canRun.value && clip.state.value === 'ready' && !done.value && !paused.value,
   patienceMs: 10_000,
   onStalled: over,
 })
@@ -72,32 +86,32 @@ defineExpose({
   toggle: () => {
     paused.value = !paused.value
     if (paused.value) video.value?.pause()
-    else void video.value?.play().catch(() => undefined)
+    else if (canRun.value) void video.value?.play().catch(() => undefined)
   },
   seek: (at: number) => {
     if (!video.value) return
     calm()
-    done = false
+    done.value = false
     held.value?.hold(video.value)
     video.value.currentTime = Math.max(0, Math.min(video.value.duration || at, at))
-    if (!paused.value) void video.value.play().catch(() => undefined)
+    if (canRun.value && !paused.value) void video.value.play().catch(() => undefined)
   },
   times: () => ({
     at: video.value?.currentTime ?? 0,
     duration: video.value?.duration || 0,
     paused: paused.value,
-    ended: done,
+    ended: done.value,
   }),
   /** Says once more that it is over, when it has already ended. */
-  goOn: () => done && emit('over'),
+  goOn: () => done.value && emit('over'),
   /** The only clip of a match starts again. */
   restart: () => {
     calm()
-    done = false
+    done.value = false
     paused.value = false
     held.value?.hold(video.value)
     if (video.value) video.value.currentTime = 0
-    void video.value?.play().catch(() => undefined)
+    if (canRun.value) void video.value?.play().catch(() => undefined)
   },
 })
 </script>
@@ -119,7 +133,9 @@ defineExpose({
       v-if="overlay"
       v-bind="overlay"
       :video="video"
-      :wanted="clip.state.value === 'ready'"
+      :over="done"
+      :waiting="standby"
+      :wanted="clip.state.value !== 'failed'"
     />
   </div>
 </template>

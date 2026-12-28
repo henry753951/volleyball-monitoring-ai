@@ -20,6 +20,7 @@ const props = defineProps<{
 
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const paint = createReplayOverlay()
+const zones = usePictureZones()
 /** The block before stays, so the trail does not break where a new one begins. */
 let chunks: AnalysisFrameChunk[] = []
 let width = 0
@@ -33,6 +34,7 @@ function draw() {
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, width, height)
   paint(context, {
+    avoid: zones(),
     chunks,
     frame: props.clock.frame.value,
     fps: props.fps,
@@ -67,7 +69,7 @@ watch(
 // make the overlay trail the picture.
 watch(() => props.clock.frame.value, draw, { flush: 'sync' })
 watch(
-  () => [props.chunk, props.layers, props.touches, props.sides, props.named, props.colors],
+  () => [zones(), props.chunk, props.layers, props.touches, props.sides, props.named, props.colors],
   draw,
   { flush: 'post' },
 )

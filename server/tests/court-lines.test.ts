@@ -5,9 +5,11 @@ import {
   courtAt,
   parseCourtLines,
   parseCourtMatrix,
+  rerunCourtLines,
   setCourtLines,
   withLock,
 } from '../src/services/court-lines.js'
+import { providerRequestSha256 } from '../src/services/provider-jobs.js'
 
 const [match, one, two] = [1, 2, 3].map(n => `00000000-0000-4000-8000-00000000000${n}`) as [
   string,
@@ -65,5 +67,54 @@ describe('the court of a match', () => {
     await expect(
       setCourtLines(client, { ...actor, role: UserRole.VIEWER }, { matchId: match, mode: 'auto' }),
     ).rejects.toThrow('Insufficient role')
+  })
+
+  it('gives a rally that still waits the new court, and analyses only the others again', async () => {
+    const lines = withLock({ mode: 'auto', locks: [] }, court, null)
+    const row = (id: string, state: object) => ({
+      id,
+      captureSessionId: one,
+      startUs: 5n,
+      court: other,
+      working: false,
+      waiting: false,
+      jobId: `job-${id}`,
+      ...state,
+    })
+    const rows = [
+      row('done', {}),
+      row('waits', { working: true, waiting: true }),
+      row('runs', { working: true }),
+    ]
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 })
+    const request = { match_id: match, court: { court_to_image: other } }
+    const client = {
+      match: { findFirst: vi.fn().mockResolvedValue({ id: match }) },
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+        sql.join('').includes('"Rally"') ? rows : [{ courtLines: lines }],
+      ),
+      providerJob: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue([
+            { id: 'job-waits', requestPayload: request, requestPayloadHash: 'old' },
+          ]),
+        updateMany,
+      },
+    } as unknown as PrismaClient
+    const retry = vi.fn().mockResolvedValue(null)
+    const actor = { id: two, role: UserRole.OPERATOR }
+    const result = await rerunCourtLines(client, actor, match, retry)
+    expect(retry.mock.calls).toEqual([['done']])
+    const renewed = { match_id: match, court: { court_to_image: court } }
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: expect.objectContaining({
+        id: 'job-waits',
+        status: 'QUEUED',
+        requestPayloadHash: 'old',
+      }),
+      data: { requestPayload: renewed, requestPayloadHash: providerRequestSha256(renewed) },
+    })
+    expect(result.analysed).toHaveLength(3)
   })
 })

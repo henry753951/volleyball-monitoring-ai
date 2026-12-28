@@ -1,20 +1,21 @@
 <script setup lang="ts">
-import { useMediaQuery } from '@vueuse/core'
+import { nextTick, useTemplateRef, watch } from 'vue'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { DEFAULT_CUE, type StageCue } from '~/lib/stageLink'
 import { cueWord } from '~/utils/cueWord'
-import type { DirectorBoard } from '~/utils/directorScenes'
+import { BOARD_SHORTCUTS, type DirectorBoard } from '~/utils/directorScenes'
 
-/** The other pictures, as they look. On a low window only their names. */
+/** The other pictures, as they look: a strip that fills the height that is left and slides sideways. */
 const props = defineProps<{
+  compact?: boolean
   desk: DirectorDesk
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
   boards: readonly DirectorBoard[]
 }>()
 const { cueState, pick, link, next, air } = props.desk
-const tall = useMediaQuery('(min-height: 760px)')
+const tall = computed(() => !props.compact)
 const stateOf = (item: DirectorBoard) =>
   // The same picture, whatever team or kind of ball it shows.
   item.scene.kind === 'zones'
@@ -22,6 +23,29 @@ const stateOf = (item: DirectorBoard) =>
     : item.scene.kind === 'routes'
       ? { next: next.value.kind === 'routes', air: air.value?.kind === 'routes' }
       : cueState(item.scene)
+const strip = useTemplateRef<HTMLElement>('strip')
+/** A wheel only turns up and down; a track pad slides sideways by itself. */
+function wheel(event: WheelEvent) {
+  if (!strip.value || props.compact || event.deltaX || event.shiftKey || event.ctrlKey) return
+  strip.value.scrollLeft += event.deltaY
+  event.preventDefault()
+}
+/* What was chosen, also by a key, comes into sight. */
+watch(
+  () => props.boards.findIndex(item => stateOf(item).next),
+  async index => {
+    await nextTick()
+    const place = strip.value
+    const card = place?.children[index] as HTMLElement | undefined
+    if (!place || !card || props.compact) return
+    const [from, to] = [card.offsetLeft, card.offsetLeft + card.offsetWidth]
+    if (from < place.scrollLeft || to > place.scrollLeft + place.clientWidth)
+      place.scrollTo({
+        left: from - (place.clientWidth - card.offsetWidth) / 2,
+        behavior: 'smooth',
+      })
+  },
+)
 /** A board has nothing to play again. */
 const boardWord = (item: DirectorBoard) => {
   const state = stateOf(item)
@@ -41,51 +65,62 @@ const cueOf = (item: DirectorBoard): StageCue => {
 </script>
 
 <template>
-  <nav class="boards" aria-label="其他畫面">
-    <button
-      v-for="(item, index) in boards"
-      :key="item.label"
-      type="button"
-      :class="stateOf(item)"
-      :disabled="item.empty"
-      :title="item.detail"
-      :aria-keyshortcuts="String(index + 1)"
-      @click="pick(stateOf(item).next ? next : item.scene)"
-    >
-      <span v-if="tall && !item.empty" class="boards__look" aria-hidden="true">
-        <!-- The match has no picture of its own here; any of its rallies tells what it is. -->
-        <StageFootage
-          v-if="item.scene.kind === 'live'"
-          :match="match"
-          :analytics="analytics"
-          still
-        />
-        <StageProgram v-else :match="match" :analytics="analytics" :cue="cueOf(item)" still />
-      </span>
-      <span v-else-if="tall" class="boards__look none">{{ item.detail }}</span>
-      <em>{{ boardWord(item) }}</em>
-      <strong
-        ><small>{{ index + 1 }}</small
-        >{{ item.label }}</strong
+  <div class="boards-place">
+    <nav ref="strip" class="boards" :class="{ compact }" aria-label="其他畫面" @wheel="wheel">
+      <button
+        v-for="(item, index) in boards"
+        :key="item.label"
+        type="button"
+        :class="[stateOf(item), { distribution: item.scene.kind === 'distribution' }]"
+        :disabled="item.empty"
+        :title="item.detail"
+        :aria-keyshortcuts="BOARD_SHORTCUTS[index]"
+        @click="pick(stateOf(item).next ? next : item.scene)"
       >
-    </button>
-  </nav>
+        <span v-if="tall && !item.empty" class="boards__look" aria-hidden="true">
+          <!-- The match has no picture of its own here; any of its rallies tells what it is. -->
+          <StageFootage
+            v-if="item.scene.kind === 'live'"
+            :match="match"
+            :analytics="analytics"
+            still
+          />
+          <StageProgram v-else :match="match" :analytics="analytics" :cue="cueOf(item)" still />
+        </span>
+        <span v-else-if="tall" class="boards__look none">{{ item.detail }}</span>
+        <em>{{ boardWord(item) }}</em>
+        <strong
+          ><small>{{ BOARD_SHORTCUTS[index] }}</small
+          >{{ item.label }}</strong
+        >
+      </button>
+    </nav>
+  </div>
 </template>
 
 <style scoped>
-.boards {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  gap: var(--s3);
+.boards-place {
+  min-width: 0;
+  min-height: 0;
+}
+.boards-place:has(> .boards:not(.compact)) {
+  container-type: size;
+}
+.boards:not(.compact) {
+  --look: calc(100cqh - 34px);
+  position: relative;
+  height: 100%;
+  display: flex;
+  gap: 10px;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
 }
 .boards button {
   --mark: transparent;
   position: relative;
   min-width: 0;
-  display: grid;
-  gap: 4px;
-  align-content: end;
   padding: 0;
   border: 0;
   background: none;
@@ -94,13 +129,22 @@ const cueOf = (item: DirectorBoard): StageCue => {
   text-align: left;
   cursor: pointer;
 }
+.boards:not(.compact) button {
+  width: calc(var(--look) * 16 / 9);
+  flex: none;
+  padding-top: 2px;
+  scroll-snap-align: start;
+}
 .boards__look {
   position: relative;
-  aspect-ratio: 16 / 9;
+  height: var(--look);
   display: block;
   overflow: hidden;
+  border-radius: 8px;
   background: #000;
+  box-shadow: 0 0 0 1px var(--line);
   contain: strict;
+  transition: box-shadow var(--t-fast) var(--ease-out);
 }
 .boards__look.none {
   display: grid;
@@ -112,29 +156,34 @@ const cueOf = (item: DirectorBoard): StageCue => {
   text-align: center;
 }
 .boards strong {
-  min-height: 32px;
+  min-height: 30px;
   display: flex;
   align-items: center;
   gap: 6px;
   overflow: hidden;
-  border-top: 2px solid transparent;
   font-size: var(--text-sm);
   font-weight: var(--weight-strong);
   white-space: nowrap;
 }
 .boards small {
+  min-width: 17px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--surface-2);
   color: var(--text-2);
   font-family: var(--figures);
+  font-size: var(--text-xs);
   font-weight: var(--weight);
+  text-align: center;
 }
 /* Green is next and red is on air, also under the pointer; the word says what a press does. */
 .boards em {
   position: absolute;
   z-index: 1;
-  top: 0;
-  left: 0;
+  top: 8px;
+  left: 6px;
   padding: 1px 8px;
-  white-space: nowrap;
+  border-radius: 5px;
   background: var(--mark);
   color: var(--ink);
   font-size: var(--text-xs);
@@ -142,6 +191,8 @@ const cueOf = (item: DirectorBoard): StageCue => {
   font-weight: var(--weight-strong);
   opacity: 0;
   pointer-events: none;
+  white-space: nowrap;
+  transition: opacity var(--t-fast) var(--ease-out);
 }
 .boards button:hover:not(:disabled) {
   --mark: var(--text);
@@ -163,36 +214,48 @@ const cueOf = (item: DirectorBoard): StageCue => {
 .boards button:focus-visible em {
   opacity: 1;
 }
-.boards__look {
-  outline: 2px solid var(--mark);
-}
-.boards strong {
-  border-color: var(--mark);
-}
-@media (min-height: 760px) {
-  .boards strong {
-    border-color: transparent;
-  }
-}
-/* On a low window the names stand alone, so the word stands above them. */
-@media (max-height: 759px) {
-  .boards em {
-    top: -20px;
-  }
-}
-@media (max-width: 1180px) {
-  .boards {
-    gap: var(--s2);
-  }
-  .boards em {
-    padding: 1px 2px;
-  }
-  .boards strong {
-    gap: 4px;
-  }
+.boards :is(.next, .air, button:hover:not(:disabled)) .boards__look {
+  box-shadow: 0 0 0 2px var(--mark);
 }
 .boards button:disabled {
   color: var(--text-2);
   cursor: default;
+}
+.boards.compact {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px var(--side);
+}
+.boards.compact button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  min-height: 62px;
+  border-radius: 12px;
+  align-content: center;
+  justify-content: center;
+  text-align: center;
+}
+.boards.compact strong {
+  font-size: var(--text-base);
+  border: 0;
+  justify-content: center;
+}
+.boards.compact small,
+.boards.compact em {
+  display: none;
+}
+.boards.compact button.next,
+.boards.compact button.air {
+  border-color: var(--mark);
+  color: var(--mark);
+}
+.boards.compact button.next:after,
+.boards.compact button.air:after {
+  content: '下一個';
+  font-size: var(--text-xs);
+}
+.boards.compact button.air:after {
+  content: '目前畫面';
 }
 </style>

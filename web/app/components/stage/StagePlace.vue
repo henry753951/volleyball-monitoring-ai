@@ -31,12 +31,21 @@ watch(
   { immediate: true },
 )
 const at = computed(() => layout?.placed.value.get(id))
-/** It moves only when it has stood somewhere before. */
+// ResizeObserver supplies the coordinates after mount. Paint one frame *at*
+// those coordinates before enabling moves, even after a hidden layout returns.
 const stands = ref(false)
-watch(at, value => {
-  if (value && !stands.value) requestAnimationFrame(() => (stands.value = true))
-  else if (!value) stands.value = false
-})
+watch(
+  () => !!at.value,
+  (placed, _previous, cleanup) => {
+    stands.value = false
+    if (!placed) return
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => (stands.value = true))
+    })
+    cleanup(() => cancelAnimationFrame(frame))
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -64,6 +73,8 @@ watch(at, value => {
   transform-origin: 0 0;
 }
 .place.stands {
-  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    transform var(--board-in),
+    opacity var(--layer);
 }
 </style>

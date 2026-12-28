@@ -26,9 +26,16 @@ const holds = (rect: Rect, spot: Spot) =>
   spot.y > rect.y &&
   spot.y < rect.y + rect.height
 
+/** What it costs to hide a player, or one place the ball will fly through, in pixels of distance. */
+const HIDES_PLAYER = 900
+const HIDES_BALL = 60
+/** A word above or below its hit reads as somebody else's; one beside it does not. */
+const UPRIGHT = 1.5
+
 /**
  * Where a word can stand near a hit without hiding what people came to see: no player, not the ball
- * and not the way it is about to take. Of the free places the nearest one wins.
+ * and not the way it is about to take. It stays with its hit: a word far away from the hands says
+ * nothing, so in a crowd it rather covers a shoulder than leave.
  */
 export function quietPlace(
   size: { width: number; height: number },
@@ -40,12 +47,12 @@ export function quietPlace(
   blocked: readonly Rect[] = [],
 ): Rect | null {
   let best: { rect: Rect; cost: number } | null = null
-  for (let row = -6; row <= 2; row += 1)
-    for (let column = -5; column <= 5; column += 1) {
+  for (let row = -10; row <= 6; row += 1)
+    for (let column = -10; column <= 10; column += 1) {
       const rect = {
         ...size,
-        x: at.x - size.width / 2 + column * size.width * 0.45,
-        y: at.y - size.height / 2 + row * size.height * 0.9,
+        x: at.x - size.width / 2 + column * size.width * 0.2,
+        y: at.y - size.height / 2 + row * size.height * 0.4,
       }
       if (
         rect.x < room.x ||
@@ -59,10 +66,19 @@ export function quietPlace(
         (sum, player) => sum + shared(rect, grown(player, PLAYER_ROOM)),
         0,
       )
-      const crossed = [at, ...path].filter(spot => holds(grown(rect, BALL_ROOM), spot)).length
-      const far = Math.hypot(rect.x + rect.width / 2 - at.x, rect.y + rect.height / 2 - at.y)
-      const cost = far + crowd * 0.5 + crossed * 400
+      const crossed = path.filter(spot => holds(grown(rect, BALL_ROOM), spot)).length
+      // Never on the contact itself.
+      if (holds(grown(rect, BALL_ROOM), at)) continue
+      const far = Math.hypot(
+        rect.x + rect.width / 2 - at.x,
+        (rect.y + rect.height / 2 - at.y) * UPRIGHT,
+      )
+      const cost =
+        far +
+        (row > 0 ? 70 : 0) +
+        (crowd / (rect.width * rect.height)) * HIDES_PLAYER +
+        crossed * HIDES_BALL
       if (!best || cost < best.cost) best = { rect, cost }
     }
-  return best?.rect ?? (blocked.length ? null : { ...size, x: room.x, y: room.y })
+  return best?.rect ?? null
 }

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent } from 'vue'
+import { defineComponent, nextTick, shallowRef } from 'vue'
+import type { CoachMatchState } from '~/lib/coachDomain'
 import { useDirectorDesk, useDirectorKeys, type DirectorKeys } from './useDirectorDesk'
 
 class Channel extends EventTarget {
@@ -14,12 +15,12 @@ class Channel extends EventTarget {
 const rally = { kind: 'rally', rallyId: 'r1' } as const
 let unmount: () => void = () => undefined
 
-function openDesk() {
+function openDesk(match?: () => CoachMatchState['match'] | null) {
   let desk!: ReturnType<typeof useDirectorDesk>
   const view = mount(
     defineComponent({
       setup() {
-        desk = useDirectorDesk('match')
+        desk = useDirectorDesk('match', match)
         return () => null
       },
     }),
@@ -69,6 +70,48 @@ describe('useDirectorDesk', () => {
   })
 })
 
+describe('the look of the rallies', () => {
+  const onAir = () => ({
+    layers: JSON.parse(localStorage.getItem('vollyai-stage-layers') ?? '{}'),
+    motion: JSON.parse(localStorage.getItem('volley-motion-v1-stage') ?? '{}'),
+  })
+  const sent = () => Channel.sent.filter(message => message.type !== 'ask')
+
+  it('changes the preview and leaves the big screen alone until it is applied', async () => {
+    const desk = openDesk()
+    await nextTick()
+    const before = onAir()
+    Channel.sent = []
+    desk.look.pick('技術')
+    await nextTick()
+    expect(desk.look.look.value.motion).toMatchObject({ skeleton: true, everyone: true })
+    expect(desk.look.pending.value).toBe(true)
+    expect(onAir()).toEqual(before)
+    expect(desk.link.layers.value.speed).toBe(true)
+    expect(sent()).toEqual([])
+
+    desk.look.apply()
+    await nextTick()
+    await nextTick()
+    expect(desk.look.pending.value).toBe(false)
+    expect(onAir().motion).toMatchObject({ skeleton: true, everyone: true, rate: 0.25 })
+    expect(sent()).toMatchObject([{ type: 'layers', layers: { speed: true, lines: true } }])
+  })
+  it('goes on air with the preview, not with another scene', async () => {
+    const desk = openDesk()
+    desk.choose(rally)
+    desk.look.pick('教練')
+    desk.take({ kind: 'live' })
+    await nextTick()
+    expect(desk.look.pending.value).toBe(true)
+    expect(onAir().motion.skeleton).toBe(false)
+    desk.take()
+    await nextTick()
+    expect(desk.look.pending.value).toBe(false)
+    expect(onAir().motion.skeleton).toBe(true)
+  })
+})
+
 describe('what follows a replay', () => {
   it('is remembered for the next match', () => {
     const desk = openDesk()
@@ -86,6 +129,9 @@ describe('useDirectorKeys', () => {
       live: vi.fn(),
       board: vi.fn(),
       layer: vi.fn(),
+      scenario: vi.fn(),
+      applyLook: vi.fn(),
+      undoLook: vi.fn(),
       set: vi.fn(),
       rally: vi.fn(() => true),
       latest: vi.fn(),
@@ -116,6 +162,22 @@ describe('useDirectorKeys', () => {
     return { keys, press }
   }
 
+  it('uses zero for the tenth board without changing the first nine shortcuts', () => {
+    const { keys, press } = openKeys('<p></p>')
+    press('1')
+    press('9')
+    press('0')
+    expect(keys.board.mock.calls).toEqual([[0], [8], [9]])
+    expect(keys.take).not.toHaveBeenCalled()
+  })
+  it('chooses, applies and takes back a scenario', () => {
+    const { keys, press } = openKeys('<p></p>')
+    for (const key of ['q', 'w', 'e', 't', 's', 'z']) press(key)
+    expect(keys.scenario.mock.calls).toEqual([[0], [1], [2], [3]])
+    expect(keys.applyLook).toHaveBeenCalledOnce()
+    expect(keys.undoLook).toHaveBeenCalledOnce()
+    expect(keys.layer).not.toHaveBeenCalled()
+  })
   it('takes with Enter while a tab has the focus, and does not press the tab too', () => {
     const { keys, press } = openKeys('<button role="tab">回合</button>')
     expect(press('Enter')).toBe(false)
@@ -177,5 +239,78 @@ describe('useDirectorKeys', () => {
     expect(keys.live).not.toHaveBeenCalled()
     press('Escape')
     expect(keys.live).toHaveBeenCalledOnce()
+  })
+})
+
+function matchWith(...ids: string[]) {
+  return {
+    rallies: ids.map((id, index) => ({
+      id,
+      display_set_number: index + 1,
+      display_ordinal: 1,
+      submission: { clip: { status: 'completed' } },
+    })),
+  } as unknown as CoachMatchState['match']
+}
+
+describe('advance preparation on the director desk', () => {
+  const two = { kind: 'rally', rallyId: 'two' } as const
+  const three = { kind: 'rally', rallyId: 'three' } as const
+  it('prepares the following playable rally as soon as the first goes on air, never takes it', async () => {
+    const desk = openDesk(() => matchWith('r1', 'two', 'three'))
+    desk.setPlayback({ after: 'next' })
+    desk.choose(rally)
+    desk.take()
+    Channel.sent = []
+    desk.rehearsed.value = rally
+    await nextTick()
+    expect(desk.next.value).toEqual(two)
+    expect(desk.autoQueued.value).toBe(true)
+    expect(Channel.sent).toMatchObject([{ type: 'prepare', scene: two }])
+    vi.advanceTimersByTime(300)
+    expect(Channel.sent).toHaveLength(1)
+    desk.rehearsed.value = two
+    await nextTick()
+    expect(desk.next.value).toEqual(three)
+    expect(Channel.sent.at(-1)).toMatchObject({ type: 'prepare', scene: three })
+    desk.rehearsed.value = three
+    await nextTick()
+    expect(desk.next.value).toEqual(three)
+    expect(desk.autoQueued.value).toBe(false)
+  })
+  it('picks up new footage without replacing a manual choice or a pending take', async () => {
+    const match = shallowRef(matchWith('r1'))
+    const desk = openDesk(() => match.value)
+    desk.choose(rally)
+    desk.take()
+    desk.rehearsed.value = rally
+    await nextTick()
+    desk.setPlayback({ after: 'next' })
+    match.value = matchWith('r1', 'two')
+    await nextTick()
+    expect(desk.next.value).toEqual(two)
+    desk.choose({ kind: 'sets' })
+    match.value = matchWith('r1', 'two', 'three')
+    desk.rehearsed.value = two
+    await nextTick()
+    expect(desk.next.value).toEqual({ kind: 'sets' })
+    expect(desk.autoQueued.value).toBe(false)
+    desk.take()
+    match.value = matchWith('r1', 'two', 'three', 'four')
+    await nextTick()
+    expect(desk.next.value).toEqual({ kind: 'sets' })
+  })
+  it('does not queue rallies while looping or when replaying a live cut', async () => {
+    const desk = openDesk(() => matchWith('r1', 'two'))
+    desk.setPlayback({ after: 'next' })
+    desk.rehearsed.value = rally
+    await nextTick()
+    expect(desk.next.value).toEqual({ kind: 'card' })
+    desk.setPlayback({ after: 'repeat' })
+    desk.choose(two)
+    desk.take()
+    desk.rehearsed.value = two
+    await nextTick()
+    expect(desk.autoQueued.value).toBe(false)
   })
 })

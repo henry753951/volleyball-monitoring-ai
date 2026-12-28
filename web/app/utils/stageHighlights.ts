@@ -1,3 +1,4 @@
+import { isEarned, pointPlays, type PlayKind } from './pointPlay'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import type { StageReelKind } from '~/lib/stageLink'
 import { playableRallies, stageTeams } from './stagePresentation'
@@ -8,7 +9,7 @@ export type Side = 'home' | 'away'
 
 export interface StageMoment {
   rallyId: string
-  kind: 'spike' | 'ace' | 'long'
+  kind: Exclude<PlayKind, 'point' | 'unknown'> | 'long'
   setNumber: number
   ordinal: number
   /** The hit that decides the moment, in seconds from the start of the clip. */
@@ -23,6 +24,8 @@ export interface StageMoment {
   trackId: number | null
   /** The other team touched it, but could not keep it in play. */
   touched: boolean
+  /** The same scoring attack can also be watched from the serve that started the move. */
+  sideOut?: { from: number; receiverId: string | null }
 }
 export interface StagePoint {
   rallyId: string
@@ -42,6 +45,7 @@ export interface StageLeader {
   jersey: string
   name: string
   spikes: number
+  blocks: number
   aces: number
   points: number
 }
@@ -49,21 +53,90 @@ export interface StageLeader {
 export const REEL_LABELS: Record<StageReelKind, string> = {
   best: '精彩回顧',
   spikes: '殺球得分',
+  blocks: '攔網得分',
   aces: '發球得分',
+  sideout: '接發一攻',
+  faults: '失誤',
   long: '長回合',
 }
 export const MOMENT_LABELS: Record<StageMoment['kind'], string> = {
   spike: '殺球得分',
   ace: '發球得分',
+  block: '攔網得分',
+  serve_error: '發球失誤',
+  spike_error: '殺球失誤',
   long: '長回合',
 }
 
 const LONG_RALLY_CONTACTS = 10
-const REEL_LENGTH: Record<StageReelKind, number> = { best: 8, spikes: 10, aces: 10, long: 5 }
+const REEL_LENGTH: Record<StageReelKind, number> = {
+  best: 8,
+  spikes: 10,
+  blocks: 10,
+  aces: 10,
+  sideout: 10,
+  faults: 10,
+  long: 5,
+}
 const LATE_IN_SET = 20
+/** An attack is told from the first touch of the side that scored, but not longer than this. */
+const BUILD_UP_S = 5
+const BEFORE_TOUCH_S = 0.5
 const LEAD_S = 2.4
 const TAIL_S = 2.2
+/** Nobody is proud of an error: the hit, where the ball went, and who got the point. */
+const ERROR_LEAD_S = 1
+const ERROR_TAIL_S = 1.3
 const LONG_LEAD_S = 11
+
+/** What the point was worth in the set. */
+export type Stake = 'set' | 'level' | 'lead' | null
+export function stakeOf(points: Record<Side, number>, side: Side, setNumber: number): Stake {
+  const own = points[side]
+  const other = points[side === 'home' ? 'away' : 'home']
+  const target = setNumber === 5 ? 15 : 25
+  if (own >= target && own - other >= 2) return 'set'
+  // Early in a set the lead changes all the time and means nothing.
+  if (Math.max(own, other) < target - 10) return null
+  return own === other ? 'level' : own - other === 1 ? 'lead' : null
+}
+
+/** Seconds at which the last possession of the scoring side begins. */
+function possessionStart(events: readonly ActionEvent[], decisive: ActionEvent) {
+  let first = decisive
+  for (const event of events.slice(0, events.indexOf(decisive)).reverse()) {
+    if (event.team_id !== decisive.team_id) break
+    first = event
+  }
+  return Number(first.anchor_time_us) / 1_000_000
+}
+
+/** Only a successful first pass converted on the very first attack. The receiver sets up
+ * the point; the scorer and the deciding clock stay with the spike. */
+function sideOut(
+  hits: readonly ActionEvent[],
+  winning: ActionEvent | null,
+  winner: string,
+  opponent: string,
+) {
+  const [serve, pass, set, attack] = hits
+  if (
+    serve?.action_key !== 'serve' ||
+    serve.team_id !== opponent ||
+    pass?.action_key !== 'receive' ||
+    (pass.result_key !== 'success' && pass.outcome !== 'won') ||
+    set?.action_key !== 'set' ||
+    attack?.action_key !== 'spike' ||
+    attack !== winning ||
+    [pass, set, attack].some(hit => hit.team_id !== winner) ||
+    [serve, pass, set, attack].some(hit => hit.result_key === 'failure' || hit.outcome === 'lost')
+  )
+    return undefined
+  return {
+    from: Math.max(0, Number(serve.anchor_time_us) / 1_000_000 - BEFORE_TOUCH_S),
+    receiverId: pass.roster_entry_id,
+  }
+}
 
 function pointsAfter(rally: CoachRally, teamId: string) {
   return rally.submission.left_team_id === teamId ? rally.left_score_after : rally.right_score_after
@@ -108,12 +181,7 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
   const teams = stageTeams(match)
   if (!teams) return []
   const players = new Map(analytics.players.map(player => [player.roster_entry_id, player]))
-  const byRally = new Map<string, ActionEvent[]>()
-  for (const event of analytics.action_events ?? []) {
-    const events = byRally.get(event.rally_id)
-    if (events) events.push(event)
-    else byRally.set(event.rally_id, [event])
-  }
+  const plays = pointPlays(analytics)
   const seconds = (event: ActionEvent) => Number(event.anchor_time_us) / 1_000_000
   return playableRallies(match).flatMap(rally => {
     const side: Side | null =
@@ -122,7 +190,7 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
         : rally.scoring_team_id === teams.away.id
           ? 'away'
           : null
-    const events = (byRally.get(rally.id) ?? []).toSorted((a, b) => seconds(a) - seconds(b))
+    const { hits: events, decisive, winning, kind } = plays.resolve(rally)
     const last = events.at(-1)
     if (!side || !last) return []
     const base = {
@@ -137,25 +205,42 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
       },
     }
     const moments: StageMoment[] = []
-    const decisive = events.find(event => event.wins_rally)
-    const hitter = decisive?.roster_entry_id ? players.get(decisive.roster_entry_id) : undefined
-    if (decisive) {
+    const duration = Number(rally.submission.clip?.duration_us) / 1_000_000
+    const tail = seconds(last) + TAIL_S
+    const to = duration > seconds(last) ? Math.min(duration, tail) : tail
+    const hitter = winning?.roster_entry_id ? players.get(winning.roster_entry_id) : undefined
+    if (decisive && kind !== 'point' && kind !== 'unknown') {
       const at = seconds(decisive)
+      const earned = isEarned(kind)
       const touched = events.some(
         event =>
           seconds(event) > at && event.team_id !== null && event.team_id !== decisive.team_id,
       )
       moments.push({
         ...base,
-        kind: decisive.action_key === 'serve' ? 'ace' : 'spike',
+        kind,
         at,
-        from: Math.max(0, at - LEAD_S),
-        to: at + TAIL_S,
+        from: Math.max(
+          0,
+          earned
+            ? Math.min(
+                at - LEAD_S,
+                Math.max(at - BUILD_UP_S, possessionStart(events, decisive) - BEFORE_TOUCH_S),
+              )
+            : at - ERROR_LEAD_S,
+        ),
+        to: earned ? to : Math.min(to, at + ERROR_TAIL_S),
         player: hitter
           ? { id: hitter.roster_entry_id, jersey: hitter.jersey_number, name: hitter.name }
           : null,
         trackId: decisive.track_id ?? null,
         touched,
+        sideOut: sideOut(
+          events,
+          winning,
+          teams[side].id,
+          teams[side === 'home' ? 'away' : 'home'].id,
+        ),
       })
     }
     if (events.length >= LONG_RALLY_CONTACTS) {
@@ -165,7 +250,7 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
         kind: 'long',
         at,
         from: Math.max(0, at - LONG_LEAD_S),
-        to: at + TAIL_S,
+        to,
         player: null,
         trackId: null,
         touched: false,
@@ -175,9 +260,15 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
   })
 }
 
+/** A long exchange, a rare way to score and what the point was worth in the set. */
 function excitement(moment: StageMoment) {
-  const late = Math.max(moment.points.home, moment.points.away) >= LATE_IN_SET
-  return moment.contacts + (moment.kind === 'ace' ? 6 : 0) + (late ? 4 : 0)
+  const { points, side, setNumber, contacts } = moment
+  const rare = { ace: 6, block: 5 }[moment.kind as string] ?? 0
+  const late = Math.max(points.home, points.away) >= LATE_IN_SET
+  const close = Math.abs(points.home - points.away) <= 2
+  const stake = stakeOf(points, side, setNumber)
+  const worth = stake === 'set' ? 8 : stake ? 3 : 0
+  return contacts + rare + worth + (late ? (close ? 5 : 2) : 0)
 }
 
 export interface ReelChoice {
@@ -186,38 +277,66 @@ export interface ReelChoice {
   rosterEntryId: string | null
 }
 
-/** Picks the strongest moments of a reel and plays them in the order they happened. */
+/** Picks the strongest moments of a reel, in the order they happened, and ends on the best one. */
 export function stageReel(moments: readonly StageMoment[], choice: ReelChoice): StageMoment[] {
   const kinds: Record<StageReelKind, StageMoment['kind'][]> = {
-    best: ['spike', 'ace'],
+    best: ['spike', 'ace', 'block'],
     spikes: ['spike'],
+    blocks: ['block'],
     aces: ['ace'],
+    sideout: ['spike'],
+    faults: ['serve_error', 'spike_error'],
     long: ['long'],
   }
-  return moments
+  // Use the receiver for this filter without assigning the attacker's point to the receiver.
+  const candidates =
+    choice.reel === 'sideout'
+      ? moments.flatMap(moment =>
+          moment.sideOut ? [{ ...moment, from: moment.sideOut.from }] : [],
+        )
+      : moments
+  const picked = candidates
     .filter(
       moment =>
         kinds[choice.reel].includes(moment.kind) &&
         (choice.setNumber === null || moment.setNumber === choice.setNumber) &&
-        (choice.rosterEntryId === null || moment.player?.id === choice.rosterEntryId),
+        (choice.rosterEntryId === null ||
+          (choice.reel === 'sideout' ? moment.sideOut?.receiverId : moment.player?.id) ===
+            choice.rosterEntryId),
     )
     .toSorted((left, right) => excitement(right) - excitement(left))
     .slice(0, REEL_LENGTH[choice.reel])
-    .toSorted((left, right) => left.setNumber - right.setNumber || left.ordinal - right.ordinal)
+  const inOrder = (own: StageMoment[]) =>
+    own.toSorted((left, right) => left.setNumber - right.setNumber || left.ordinal - right.ordinal)
+  if (choice.reel === 'faults') return inOrder(picked)
+  const [best, ...others] = picked
+  return best ? [...inOrder(others), best] : []
+}
+
+/** The rallies that made it into a best-of reel, of the match or of their set. */
+export function highlightedRallies(moments: readonly StageMoment[]) {
+  const sets = [null, ...new Set(moments.map(moment => moment.setNumber))]
+  return new Set(
+    sets.flatMap(setNumber =>
+      stageReel(moments, { reel: 'best', setNumber, rosterEntryId: null }).map(
+        moment => moment.rallyId,
+      ),
+    ),
+  )
 }
 
 export function reelSeconds(reel: readonly StageMoment[]) {
   return Math.round(reel.reduce((sum, moment) => sum + moment.to - moment.from, 0))
 }
 
-/** Points scored by a player's own spike or serve. */
 /** Of how many winning hits the player is known. A ranking from half of them would be wrong. */
 export function namedPoints(moments: readonly StageMoment[]) {
-  const won = moments.filter(moment => moment.kind === 'spike' || moment.kind === 'ace')
+  const won = moments.filter(moment => moment.kind !== 'long' && isEarned(moment.kind))
   const named = won.filter(moment => moment.player).length
   return { named, total: won.length, enough: won.length > 0 && named / won.length >= 0.8 }
 }
 
+/** Points scored by a player's own spike, block or serve. */
 export function stageLeaders(
   match: Match,
   analytics: CoachMatchAnalytics,
@@ -228,6 +347,7 @@ export function stageLeaders(
   const leaders = analytics.players.map(player => {
     const own = moments.filter(moment => moment.player?.id === player.roster_entry_id)
     const spikes = own.filter(moment => moment.kind === 'spike').length
+    const blocks = own.filter(moment => moment.kind === 'block').length
     const aces = own.filter(moment => moment.kind === 'ace').length
     return {
       teamId: player.team_id,
@@ -235,8 +355,9 @@ export function stageLeaders(
       jersey: player.jersey_number,
       name: player.name,
       spikes,
+      blocks,
       aces,
-      points: spikes + aces,
+      points: spikes + blocks + aces,
     }
   })
   const of = (teamId: string) =>

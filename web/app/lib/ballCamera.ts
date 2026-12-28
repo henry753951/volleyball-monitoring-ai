@@ -10,7 +10,7 @@ export interface Orbit {
 export type OrbitName = 'back' | 'side'
 export const ORBITS: Record<OrbitName, Orbit> = {
   back: { turn: -83, height: 34, zoom: 1 },
-  side: { turn: -14, height: 26, zoom: 1 },
+  side: { turn: 0, height: 26, zoom: 1 },
 }
 const LOWEST = 4
 const HIGHEST = 89.9
@@ -63,6 +63,8 @@ export function fitDistance(orbit: Orbit, width: number, height: number) {
 }
 
 const LOOK_S = 1.3
+const WALK_DEG = 26
+const clampSide = (value: number) => Math.min(1, Math.max(-1, value))
 const SAMPLES = 13
 const PUSH_IN_S = 1.6
 /** Holes in the track do not matter here: the camera only needs to know roughly where to look. */
@@ -79,7 +81,13 @@ function placeAt(points: readonly { at: number; x: number; y: number }[], at: nu
  * before the ball gets there, and closes in on the place where it comes down. It depends on nothing
  * but the time of the picture, so slow motion, a pause and a jump all look right.
  */
-export function followCamera(route: BallRoute, at: number, base: CourtCamera): CourtCamera {
+export function followCamera(
+  route: BallRoute,
+  at: number,
+  base: CourtCamera,
+  /** The camera also walks around the court to the side that plays. */
+  walks = false,
+): CourtCamera {
   const points = route.track ?? route.stops
   if (!points.length) return base
   let x = 0
@@ -94,7 +102,7 @@ export function followCamera(route: BallRoute, at: number, base: CourtCamera): C
   const lean = 0.1 + close * 0.45
   return {
     ...base,
-    turn: base.turn - x * 1.8 + Math.sin(at * 0.4) * 2,
+    turn: base.turn + (walks ? WALK_DEG * Math.sin((clampSide(x / HALF_LENGTH) * Math.PI) / 2) : 0),
     height: base.height + close * 8,
     distance: base.distance * (1 - close * 0.24),
     look: { x: x * lean, y: y * lean },

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { STAGE_COVERED } from '~/composables/useStagePlaying'
 import { useElementSize } from '@vueuse/core'
 import '@fontsource-variable/noto-sans-tc/wght.css'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
@@ -19,7 +20,16 @@ import {
   type StageTransport,
 } from '~/lib/stageLink'
 import { BOARD, STAGE_HEIGHT, STAGE_TIMES, STAGE_WIDTH } from '~/lib/stageMotion'
-import { REEL_LABELS, stageLeaders, stageSheets, type StageMoment } from '~/utils/stageHighlights'
+import {
+  highlightedRallies,
+  REEL_LABELS,
+  stageLeaders,
+  stageMoments,
+  stageReel,
+  stageSheets,
+  type StageMoment,
+} from '~/utils/stageHighlights'
+import { pointHero } from '~/utils/pointPlay'
 import { scoreProgressText } from '~/utils/scoreProgress'
 import { afterFor, rallyAfter, restScene } from '~/utils/stageAfter'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
@@ -55,6 +65,8 @@ const props = defineProps<{
   still?: boolean
   /** The director's copy of what is on air: it plays no video and decides nothing. */
   mirror?: boolean
+  /** Plays its own video, but only the on-air stage chooses the next clip. */
+  follower?: boolean
   /** The picture on air, for `mirror` and `still`. */
   picture?: StagePictureMessage | null
   /** For `mirror`: what the big screen measured. */
@@ -105,12 +117,12 @@ type Curtain = InstanceType<typeof StageCurtain>
 const automatic = reactive(new Set<number>())
 const after = (scene: StageScene) => afterFor(props.cue.playback.after, scene.kind, holdLive.value)
 const repeats = (overlay: Overlay) =>
-  after(overlay.scene) === 'repeat' && !automatic.has(overlay.id)
+  !props.follower && after(overlay.scene) === 'repeat' && !automatic.has(overlay.id)
 const overlays = shallowRef<Overlay[]>([])
 const curtains = new Map<number, Curtain>()
 const liveCurtain = useTemplateRef<Curtain>('liveCurtain')
 const copy = useTemplateRef<InstanceType<typeof StagePicture>>('copy')
-const players = new Map<number, StagePlayer>()
+const players = new Map<number, StagePlayer & { followPart?: (part: number) => void }>()
 const matchPlayer = useTemplateRef<StagePlayer>('matchPlayer')
 function keepPlayer(id: number, node: StagePlayer | null) {
   if (node) players.set(id, node)
@@ -137,7 +149,12 @@ function control(value: StageControl) {
   void stinger.value.cover(faceOf(scene, rally), start, canPlay)
 }
 function transport(): StageTransport {
+  if (props.follower && shownId.value !== null && !played.has(shownId.value)) return NO_TRANSPORT
   return onAirPlayer()?.transport() ?? NO_TRANSPORT
+}
+function followPart(part: number) {
+  if (!props.follower || shownId.value === null || onAir.value.kind !== 'reel') return
+  players.get(shownId.value)?.followPart?.(part)
 }
 const loads = reactive(new Map<number, { state: StageClipState; progress: number }>())
 const played = reactive(new Set<number>())
@@ -148,11 +165,17 @@ let turn = 0
 
 const isOverlay = (scene: StageScene): scene is OverlayScene =>
   !props.mirror && (scene.kind === 'rally' || scene.kind === 'reel')
-const opening: StageScene =
-  !props.still && isOverlay(props.cue.scene) ? { kind: 'live' } : props.cue.scene
+const opening: StageScene = isOverlay(props.cue.scene) ? { kind: 'live' } : props.cue.scene
 
 /** What the audience reads: it changes when a new picture reaches the score in the corner. */
 const front = shallowRef<{ scene: StageScene; id: number | null }>({ scene: opening, id: null })
+// A hidden preview or departing curtain must not hide the captions of the picture on air.
+const closeUps = reactive(new Set<number>())
+const inCloseUp = computed(() => front.value.id !== null && closeUps.has(front.value.id))
+function onCloseUp(id: number, visible: boolean) {
+  if (visible) closeUps.add(id)
+  else closeUps.delete(id)
+}
 const scene = computed(() => front.value.scene)
 /** Where the player stands who the scene is about; they set off as soon as the move begins. */
 const place = shallowRef<StageScene>(opening)
@@ -160,6 +183,8 @@ const place = shallowRef<StageScene>(opening)
 const onAir = shallowRef<StageScene>(opening)
 /** What was played to its end just before this. */
 const done = shallowRef<StageScene | null>(null)
+const covered = ref(false)
+provide(STAGE_COVERED, covered)
 const moving = ref(false)
 /** The overlay on air. */
 const shownId = ref<number | null>(null)
@@ -201,6 +226,7 @@ function dropOverlays(gone: (overlay: Overlay) => boolean) {
       loads.delete(overlay.id)
       played.delete(overlay.id)
       automatic.delete(overlay.id)
+      closeUps.delete(overlay.id)
     }
   overlays.value = left
 }
@@ -217,7 +243,7 @@ function load(next: StageScene | null) {
   const needed = [overlay?.id, wanted.value?.id, shownId.value]
   dropOverlays(item => !played.has(item.id) && !needed.includes(item.id))
   if (next?.kind !== 'player' || !props.analytics) return
-  const id = stagePlayer(props.analytics, next.rosterEntryId)?.highlight?.rallyId
+  const id = stagePlayer(props.analytics, next.rosterEntryId, props.match)?.highlight?.rallyId
   const rally = props.match.rallies.find(item => item.id === id)
   const url = rally && rallyClipUrl(rally)
   if (url) prefetchClips([url], 'next')
@@ -299,7 +325,27 @@ function faceOf(next: StageScene, rally: CoachRally | null): StingerFace {
     ...item,
     points: value ? value[item.side].points : null,
   })
-  return { label: labelOf(next, rally), left: end(ends.left), right: end(ends.right) }
+  return {
+    label: labelOf(next, rally),
+    title: titleOf(next),
+    left: end(ends.left),
+    right: end(ends.right),
+  }
+}
+/** Highlights open with a title of their own: whose they are, or what kind, and how many. */
+function titleOf(next: StageScene): StingerFace['title'] {
+  if (next.kind !== 'reel' || !props.analytics) return undefined
+  const count = stageReel(stageMoments(props.match, props.analytics), next).length
+  const sub = `${next.setNumber === null ? '全場' : `第 ${next.setNumber} 局`} · ${count} 球`
+  const own = next.rosterEntryId ? stagePlayer(props.analytics, next.rosterEntryId) : null
+  return own
+    ? {
+        side: own.teamId === props.match.teams[1]?.id ? 'away' : 'home',
+        jersey: own.jersey,
+        name: own.name,
+        sub: `${REEL_LABELS[next.reel]} · ${count} 球`,
+      }
+    : { side: null, jersey: null, name: REEL_LABELS[next.reel], sub }
 }
 const BOARD_NAMES = {
   live: '比賽',
@@ -307,6 +353,9 @@ const BOARD_NAMES = {
   card: '對戰',
   sets: '局數比分',
   teams: '兩隊比較',
+  distribution: '舉球分配',
+  connections: '接發路徑',
+  attackers: '攻擊重心',
   flow: '本局走勢',
   leaders: '得分排行',
   zones: '落點',
@@ -330,13 +379,14 @@ function labelOf(next: StageScene, rally: CoachRally | null) {
   return next.kind === 'player' ? '球員介紹' : BOARD_NAMES[next.kind as keyof typeof BOARD_NAMES]
 }
 /** The match that is played back asks for the same doors between its rallies. */
-provide(STAGE_COVER, (rally: CoachRally, swap: () => void, label?: string): Promise<void> => {
+provide(STAGE_COVER, (rally, swap, label, begins): Promise<void> => {
   const { kind } = onAir.value
   if ((kind !== 'live' && kind !== 'reel') || !stinger.value) {
     swap()
     return Promise.resolve()
   }
   const face = faceOf({ kind: 'live' }, rally)
+  if (begins) face.title = titleOf(onAir.value)
   return stinger.value.cover(label ? { ...face, label } : face, swap, canPlay)
 })
 /** The doors open on a picture, not on a player that still loads. */
@@ -559,7 +609,7 @@ const { flights } = useBallFlights(
 )
 const player = computed(() =>
   scene.value.kind === 'player' && props.analytics
-    ? stagePlayer(props.analytics, scene.value.rosterEntryId)
+    ? stagePlayer(props.analytics, scene.value.rosterEntryId, props.match)
     : null,
 )
 /** The player that the scene is about, whatever it shows of them. */
@@ -587,6 +637,26 @@ const scoreAbout = computed(() =>
   scene.value.kind === 'live' && isLive.value ? 'live' : (shownRally.value?.id ?? null),
 )
 const showsScore = computed(() => isPictureScene(look.value) && props.cue.scorebug)
+const pointWinner = computed(() => {
+  if (props.still) return null
+  const kind = scene.value.kind
+  const recorded = kind === 'live' && !isLive.value && showsScore.value && isMatchDecided.value
+  if (!recorded && !((kind === 'reel' || kind === 'rally') && isDecided.value)) return null
+  const team = shownRally.value?.scoring_team_id
+  if (!team || !score.value) return null
+  return team === score.value.home.team.id
+    ? 'home'
+    : team === score.value.away.team.id
+      ? 'away'
+      : null
+})
+/** Said once, when the point is told; in a reel everybody knows. */
+const intoReel = computed(
+  () =>
+    Boolean(pointWinner.value && scoreAbout.value && props.analytics) &&
+    scene.value.kind !== 'reel' &&
+    highlightedRallies(stageMoments(props.match, props.analytics!)).has(scoreAbout.value!),
+)
 const caption = computed(() => {
   if (!score.value) return null
   const onLive = scene.value.kind === 'live' && isLive.value
@@ -611,9 +681,10 @@ const sides = computed(() => {
 })
 
 /** The names of the teams at the foot stand where they stand; everything else keeps clear. */
+const scoreboard = useTemplateRef<{ scored: 'home' | 'away' | null }>('scoreboard')
 const namesBar = useTemplateRef<{ $el: HTMLElement }>('namesBar')
 watch(
-  () => [sides.value?.left.name, sides.value?.right.name, namesBar.value],
+  () => [sides.value?.left.name, sides.value?.right.name, namesBar.value, scoreboard.value?.scored],
   async () => {
     await nextTick()
     const plates = [...(namesBar.value?.$el?.children ?? [])] as HTMLElement[]
@@ -667,7 +738,7 @@ function rest() {
 }
 /** Never leaves the last picture standing. Something that is still loading goes on air later. */
 function ended(id: number) {
-  if (props.still || shownId.value !== id) return
+  if (props.still || props.follower || shownId.value !== id) return
   if (automatic.has(id)) {
     void go({ kind: 'live' }, null)
     return
@@ -715,6 +786,9 @@ const label = computed(() => {
         card: '對戰卡',
         sets: '局數比分',
         teams: '兩隊比較',
+        distribution: '舉球分配',
+        connections: '接發路徑',
+        attackers: '攻擊重心',
         flow: '本局走勢',
         leaders: '得分排行',
         zones: '落點',
@@ -742,6 +816,7 @@ function videoOnScreen() {
 defineExpose({
   control,
   transport,
+  followPart,
   videoOnScreen,
   size: () => ({ width: Math.round(width.value), height: Math.round(height.value) }),
   /** Loading of the scene that was taken, or else of the one that is prepared. */
@@ -767,7 +842,7 @@ defineExpose({
   <div ref="frame" class="stage-frame">
     <div
       class="stage stage-type"
-      :class="{ still }"
+      :class="{ still, 'in-close-up': inCloseUp }"
       :style="{
         ...STAGE_TIMES,
         transform: `translate(-50%, -50%) scale(${scale})`,
@@ -847,9 +922,11 @@ defineExpose({
           :match="match"
           :analytics="analytics"
           :rally-id="overlay.scene.rallyId"
+          :allow-highlight="!automatic.has(overlay.id)"
           :rate="cue.playback.rate"
           :again="repeats(overlay)"
           @restarted="decided.delete(overlay.id)"
+          @close-up="onCloseUp(overlay.id, $event)"
           :playing="played.has(overlay.id) && !still"
           :stored="overlay.stored"
           :wait="wait"
@@ -864,10 +941,12 @@ defineExpose({
         />
         <StageReel
           v-else-if="analytics"
+          :follower="follower"
           :ref="node => keepPlayer(overlay.id, node as StagePlayer | null)"
           :match="match"
           :analytics="analytics"
           :scene="overlay.scene"
+          :rate="cue.playback.rate"
           :again="repeats(overlay)"
           :playing="played.has(overlay.id) && !still"
           :early="overlay.stored"
@@ -879,15 +958,26 @@ defineExpose({
           @state="onLoad(overlay.id, { state: $event })"
           @progress="onLoad(overlay.id, { progress: $event })"
           @moment="onMoment(overlay.id, $event)"
+          @close-up="onCloseUp(overlay.id, $event)"
           @decided="decided.add(overlay.id)"
           @ended="ended(overlay.id)"
         />
       </StageCurtain>
+      <StagePointResult
+        v-if="pointWinner && score && sides"
+        :key="scoreAbout ?? undefined"
+        class="above"
+        :score="score"
+        :winner="pointWinner"
+        :left="sides.left.side"
+        :hero="pointHero(analytics, shownRally)"
+        :kept="intoReel"
+      />
       <Transition name="who"
         ><StageWho
           v-if="who"
           :key="who.player.id"
-          class="above"
+          class="above subject"
           v-bind="who"
           :kind="place.kind"
           :corner="cue.scorebug ? cue.corner : 'left'"
@@ -901,15 +991,16 @@ defineExpose({
       />
       <StageTeams
         v-if="score"
-        class="above"
+        ref="scoreboard"
+        :announce-on-name="!!sides"
+        class="above scoreboard"
         :score="score"
         :shown="showsScore"
         :about="scoreAbout"
-        :plain="scene.kind === 'reel'"
         :corner="cue.corner"
         :note="caption"
       />
-      <StageStinger ref="stinger" :still="still" />
+      <StageStinger ref="stinger" @covered="covered = $event" :still="still" />
     </div>
   </div>
 </template>
@@ -930,12 +1021,35 @@ defineExpose({
   height: 100%;
   overflow: hidden;
   background: var(--ink);
+  /* Its own layers are counted in millions; nothing beside it may end up between or below them. */
+  isolation: isolate;
 }
 .live-curtain {
   z-index: 1;
 }
 .above {
   z-index: 1000000;
+}
+/* Keep the score legible and all layout reservations stable across a camera move. */
+.scoreboard :deep(.bug__score),
+.scoreboard :deep(p),
+.names,
+.subject :deep(b) {
+  transition: opacity 280ms ease-in-out;
+}
+.subject :deep(h1) {
+  transition:
+    transform var(--focus),
+    opacity 280ms ease-in-out;
+}
+.stage.in-close-up > .scoreboard :deep(.bug__score),
+.stage.in-close-up > .scoreboard :deep(p) {
+  opacity: 0.94;
+}
+.stage.in-close-up > .names,
+.stage.in-close-up > .subject :deep(h1),
+.stage.in-close-up > .subject :deep(b) {
+  opacity: 0.78;
 }
 .stage {
   position: absolute;

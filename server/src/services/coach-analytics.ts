@@ -139,6 +139,12 @@ type ScoredHit = {
   action_key: string
   team_id: string | null
   outcome: string
+  result_key?: string | null
+  roster_entry_id?: string | null
+  action_confidence?: number | null
+  ball_3d?: { height_m: number | null }
+  /** A provider guessed the kind of an unclassified CONTACT. Internal to scoring. */
+  inferredContact?: boolean
   /** Microseconds from the start of the clip. */
   anchor_time_us?: string
 }
@@ -146,27 +152,104 @@ type ScoredHit = {
 /** A dead ball ends the rally this soon after the last touch; later, touches were not seen. */
 const DEAD_BALL_US = 4_500_000
 
+/** A block-out can leave the last point on the attacker's side. Only discount a guessed contact
+ * close to the floor (about one ball diameter) with a weak association to a nearby track. */
+function isLikelyLanding(end: ScoredHit, attack: ScoredHit) {
+  const height = end.ball_3d?.height_m
+  const confidence = end.action_confidence
+  return (
+    end.inferredContact &&
+    (end.action_key === 'hit' || end.action_key === 'receive') &&
+    end.team_id === attack.team_id &&
+    (!end.roster_entry_id || end.roster_entry_id === attack.roster_entry_id) &&
+    !end.result_key &&
+    end.outcome === 'unknown' &&
+    height != null &&
+    height >= 0 &&
+    height <= 0.25 &&
+    confidence != null &&
+    confidence >= 0 &&
+    confidence < 0.25
+  )
+}
+
 /**
- * The attack or serve that won the rally, or -1. The other team may touch it once, or block it and
- * then touch it once. When it plays on, the point was won by something else, also if that was not
- * recognized. Checked against 78 rallies marked by hand: 23 of 25 right, before it was 29 of 41.
+ * A successful serve may only have started the rally. Credit the last serve or attack of the
+ * scoring team only when the recorded results and the following play are consistent with a point.
  */
 export function winningHit(
   hits: readonly ScoredHit[],
   winnerId: string | null,
   rallyEndUs: number | null = null,
 ) {
+  if (!winnerId) return -1
+  const last = Number(hits.at(-1)?.anchor_time_us ?? Number.NaN)
+  if (rallyEndUs !== null && rallyEndUs - last > DEAD_BALL_US) return -1
+  // A judged kill can end with a dig and a landing. Predictions for those CONTACTs are weaker
+  // evidence than the judgment. Never look past a later typed action, correction or same-team hit.
+  const judged = hits.findLastIndex(item => !item.inferredContact)
+  const attack = hits[judged]
+  if (
+    attack?.action_key === 'spike' &&
+    attack.result_key === 'success' &&
+    attack.outcome !== 'lost' &&
+    attack.team_id === winnerId &&
+    hits.length - judged <= 3 &&
+    hits
+      .slice(judged + 1)
+      .every(item => item.team_id !== winnerId && !item.result_key && item.outcome === 'unknown')
+  )
+    return judged
   const index = hits.findLastIndex(hit => hit.action_key === 'spike' || hit.action_key === 'serve')
   const hit = hits[index]
-  if (!hit || !winnerId || hit.team_id !== winnerId) return -1
-  const after = hits.slice(index + 1)
-  if (after.some(item => item.team_id === winnerId)) return -1
+  if (!hit || hit.team_id !== winnerId || hit.result_key === 'failure' || hit.outcome === 'lost')
+    return -1
+  let after = hits.slice(index + 1)
+  const [receive, end] = after
+  if (
+    hit.action_key === 'spike' &&
+    hit.result_key === 'success' &&
+    ((after.length === 1 && receive && isLikelyLanding(receive, hit)) ||
+      (after.length === 2 &&
+        receive?.action_key === 'block' &&
+        receive.team_id &&
+        receive.team_id !== winnerId &&
+        !receive.result_key &&
+        receive.outcome === 'unknown' &&
+        end &&
+        isLikelyLanding(end, hit)))
+  )
+    return index
+  // A failed reception may be followed by an unclassified landing (ADR 0046). The engine can
+  // associate it with a nearby track, even on the serving side. Keep any identified player.
+  if (
+    hit.action_key === 'serve' &&
+    after.length === 2 &&
+    receive?.action_key === 'receive' &&
+    receive.result_key === 'failure' &&
+    receive.team_id &&
+    receive.team_id !== winnerId &&
+    end?.action_key === 'hit' &&
+    !end.roster_entry_id &&
+    !end.result_key &&
+    end.outcome === 'unknown'
+  )
+    after = [receive]
+  if (
+    after.some(
+      item =>
+        item.team_id === winnerId ||
+        item.action_key === 'set' ||
+        item.result_key === 'success' ||
+        item.outcome === 'won',
+    )
+  )
+    return -1
   if (after.filter(item => item.action_key !== 'block').length > 1) return -1
   if (hit.action_key === 'serve') {
     if (index !== 0 || after.some(item => item.action_key === 'block')) return -1
   } else if (index > 0 && hits[index - 1]!.action_key === 'serve') return -1
-  const last = Number(hits.at(-1)!.anchor_time_us ?? Number.NaN)
-  return rallyEndUs !== null && rallyEndUs - last > DEAD_BALL_US ? -1 : index
+  return index
 }
 
 /**
@@ -458,7 +541,7 @@ export async function getCoachMatchAnalytics(
                 take: 1,
                 select: {
                   keyPointMappings: {
-                    select: { submissionKeyPointId: true, clipFrameIndex: true },
+                    select: { submissionKeyPointId: true, clipFrameIndex: true, clipTimeUs: true },
                   },
                 },
               },
@@ -752,6 +835,7 @@ export async function getCoachMatchAnalytics(
     event.actors.map(actor => ({ ...actor, runId: event.runId, rallyId: event.rallyId })),
   )
   const trackAssignments = new Map<string, string>()
+  const rosterTracks = new Map<string, number>()
   const unassignedTracks: Array<{
     analysis_run_id: string
     track_id: number
@@ -775,8 +859,12 @@ export async function getCoachMatchAnalytics(
         tracklet?.activeProjection?.assignmentRevision.rosterEntryId ??
         track.identityAssignments[0]?.rosterEntryId ??
         null
-      if (rosterEntryId) trackAssignments.set(`${entry.run.id}:${track.trackId}`, rosterEntryId)
-      else
+      if (rosterEntryId) {
+        trackAssignments.set(`${entry.run.id}:${track.trackId}`, rosterEntryId)
+        // coach-replay selects the last track in ascending ID order for an explicit owner.
+        const key = `${entry.run.id}:${rosterEntryId}`
+        rosterTracks.set(key, Math.max(track.trackId, rosterTracks.get(key) ?? track.trackId))
+      } else
         unassignedTracks.push({
           analysis_run_id: entry.run.id,
           track_id: track.trackId,
@@ -806,12 +894,19 @@ export async function getCoachMatchAnalytics(
     if (!sourceEvent?.actorCorrected) return event.actorRosterEntryId ?? trackPlayer
     return trackId === null ? null : (trackPlayer ?? event.actorRosterEntryId)
   }
+  const rosterById = new Map(match.rosterEntries.map(entry => [entry.id, entry]))
   const actionEvents = humanBallEvents.map(event => {
     const rally = rallyById.get(event.rallyId)
     const analysis = analyzedByRally.get(event.rallyId)
     const sourceEvent = eventAt(event.rallyId, event.ordinal)
     const rosterEntryId = hitterOf(event, sourceEvent, analysis?.run.id)
-    const trackId = sourceEvent?.actors[0]?.trackId ?? null
+    // The replay and the reel must use the same run-local track for a named contact.
+    const detected = sourceEvent?.actors[0]
+    const ownerTrack =
+      analysis && !sourceEvent?.actorCorrected && event.actorRosterEntryId
+        ? rosterTracks.get(`${analysis.run.id}:${event.actorRosterEntryId}`)
+        : undefined
+    const trackId = ownerTrack ?? detected?.trackId ?? null
     const providerSemantic = providerContactSemantic(sourceEvent?.detectionEvidence)
     const submissionKeyPointId = event.submissionKeyPointId ?? null
     const path = analysis?.run.segments.find(segment =>
@@ -829,10 +924,10 @@ export async function getCoachMatchAnalytics(
           trackId,
         )
       : null
+    const correctedKind =
+      analysis && sourceEvent ? kinds.get(analysis.run.id)?.get(sourceEvent.keyPointId) : undefined
     const actionKey =
-      (analysis && sourceEvent
-        ? kinds.get(analysis.run.id)?.get(sourceEvent.keyPointId)
-        : undefined) ??
+      correctedKind ??
       providerSemantic?.actionKey ??
       (event.kind === 'CONTACT'
         ? (hitterActionKey(sourceEvent?.actors[0]?.action) ?? 'hit')
@@ -841,24 +936,40 @@ export async function getCoachMatchAnalytics(
       analysis && trackId !== null
         ? analysis.run.tracks.find(track => track.trackId === trackId)?.courtSide.toLowerCase()
         : undefined
-    const courtSide =
-      trackSide === 'left' || trackSide === 'right'
-        ? trackSide
-        : (providerSemantic?.courtSide ?? sideOfPosition(sourceEvent?.actors[0]?.courtX))
-    const teamId =
-      courtSide === 'left'
-        ? rally
-          ? sidesForRally(rally).left
-          : null
-        : courtSide === 'right'
-          ? rally
-            ? sidesForRally(rally).right
+    const sides = rally && sidesForRally(rally)
+    // Use the same player as the replay, including corrections. A nearby track can be on the
+    // wrong side of the net, and a manually identified hitter need not have any track at all.
+    const rosterTeam = rosterEntryId && rosterById.get(rosterEntryId)?.teamId
+    const rosterSide =
+      rosterTeam && sides
+        ? rosterTeam === sides.left
+          ? 'left'
+          : rosterTeam === sides.right
+            ? 'right'
             : null
-          : null
+        : null
+    const courtSide =
+      rosterSide ??
+      (trackSide === 'left' || trackSide === 'right'
+        ? trackSide
+        : (providerSemantic?.courtSide ?? sideOfPosition(sourceEvent?.actors[0]?.courtX)))
+    const teamId = (courtSide && sides?.[courtSide]) ?? null
     const sourceAnchorTimeUs =
       sourceEvent && 'anchorTimeUs' in sourceEvent ? sourceEvent.anchorTimeUs : null
+    // A cut may already be playable while its analysis is still queued.
+    const anchor =
+      sourceAnchorTimeUs ??
+      rally?.submission.clipJobs?.[0]?.keyPointMappings.find(
+        mapping => mapping.submissionKeyPointId === submissionKeyPointId,
+      )?.clipTimeUs ??
+      event.submissionKeyPoint.captureTimeUs
     return {
       id: `ball:${event.rallyId}:${event.ordinal}`,
+      inferredContact:
+        event.kind === 'CONTACT' &&
+        !correctedKind &&
+        !event.actorRosterEntryId &&
+        !sourceEvent?.actorCorrected,
       rally_id: event.rallyId,
       set_number: setNumberForRally(event.rallyId),
       rally_ordinal: rally ? (displayRallyOrdinalById.get(rally.id) ?? rally.ordinal) : 0,
@@ -866,11 +977,11 @@ export async function getCoachMatchAnalytics(
       track_id: trackId,
       roster_entry_id: rosterEntryId,
       team_id: teamId,
-      anchor_time_us:
-        sourceAnchorTimeUs?.toString() ?? event.submissionKeyPoint.captureTimeUs.toString(),
+      anchor_time_us: anchor.toString(),
       action_key: actionKey,
       action_label: actionKey === 'hit' ? 'HIT' : actionKey.toUpperCase(),
-      action_confidence: sourceEvent?.actors[0]?.associationConfidence ?? null,
+      action_confidence:
+        detected?.trackId === trackId ? (detected.associationConfidence ?? null) : null,
       result_key: event.result?.toLowerCase() ?? null,
       ball_3d: contactBall3d(sourceEvent?.detectionEvidence),
       route_start: startPosition ? { x: startPosition.courtX, y: startPosition.courtY } : null,
@@ -889,24 +1000,16 @@ export async function getCoachMatchAnalytics(
             times.reduce((a, b) => (a > b ? a : b)) - times.reduce((a, b) => (a < b ? a : b)),
           ) + Number(rally.submission.clipPreRollUs ?? 0n)
         : null
-    const seen = winningHit(hits, winnerId, endUs)
-    // A person said that this attack was a point; nothing that was detected knows better.
-    const winning =
-      seen >= 0
-        ? seen
-        : hits.findLastIndex(
-            (hit, index) =>
-              hit.action_key === 'spike' &&
-              hit.result_key === 'success' &&
-              hit.team_id === winnerId &&
-              hits.slice(index + 1).every(later => later.team_id !== winnerId),
-          )
+    const winning = winningHit(hits, winnerId, endUs)
     return inferHitOutcomes(
       hits,
       // Hits a person judged keep their own statistics; only untouched rallies are filled in.
       rally.submission.ballEvents.some(event => event.result !== null) ? null : winnerId,
       endUs,
-    ).map((event, index) => ({ ...event, wins_rally: index === winning }))
+    ).map(({ inferredContact: _inferred, ...event }, index) => ({
+      ...event,
+      wins_rally: index === winning,
+    }))
   })
   const playerContacts = new Map<string, number>()
   const playerRallies = new Map<string, Set<string>>()
@@ -915,7 +1018,6 @@ export async function getCoachMatchAnalytics(
     string,
     Array<{ x: number; y: number; rally_id: string; set_number: number; action: string | null }>
   >()
-  const rosterById = new Map(match.rosterEntries.map(entry => [entry.id, entry]))
   for (const event of humanBallEvents) {
     const analysis = analyzedByRally.get(event.rallyId)
     const sourceEvent = eventAt(event.rallyId, event.ordinal)

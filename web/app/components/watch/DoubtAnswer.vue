@@ -41,12 +41,12 @@ async function answer(point: RallyPoint) {
       ><button type="button" class="ask" :title="doubt.text">確認</button></template
     >
     <div class="doubt">
-      <p>{{ doubt.text }}</p>
+      <p>{{ doubt.ask?.question ?? doubt.text }}</p>
       <button
         v-for="item in answers"
         :key="item.point"
         type="button"
-        :class="{ yes: item.yes }"
+        :class="[item.point, { yes: item.yes }]"
         :disabled="pending !== null"
         @click="answer(item.point)"
       >
@@ -72,18 +72,19 @@ async function answer(point: RallyPoint) {
   cursor: pointer;
 }
 .ask:hover {
-  background: var(--hover);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
 }
 .doubt {
   display: grid;
   gap: 4px;
-  width: 230px;
+  width: 272px;
   font-size: 14px;
 }
 .doubt p {
   margin: 0;
-  padding: 4px 8px;
-  color: var(--text-2);
+  padding: 6px 8px 8px;
+  color: var(--text);
+  line-height: 1.55;
 }
 .doubt button {
   display: flex;
@@ -98,13 +99,27 @@ async function answer(point: RallyPoint) {
   font: inherit;
   cursor: pointer;
 }
-.doubt button:hover {
-  background: var(--hover);
+.doubt button {
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
 }
-.doubt .yes {
+.doubt button:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+.doubt .yes,
+.doubt .yes:hover:not(:disabled) {
   background: var(--fill);
   color: var(--on-fill);
   font-weight: 650;
+}
+.doubt .yes:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fill) 88%, var(--on-fill));
+}
+/* Rare answers stand back. */
+.doubt :is(.none, .pause):not(.yes, :hover) {
+  background: none;
+  color: var(--text-2);
 }
 .doubt small {
   font-size: 12px;

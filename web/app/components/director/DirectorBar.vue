@@ -8,9 +8,14 @@ const props = defineProps<{
   back: string
   desk: DirectorDesk
   canOpen: boolean
+  /** On a desk the name stands over the list and the tools in the bar below. */
+  part?: 'title' | 'tools'
+  compact?: boolean
+  picking?: boolean
 }>()
-const emit = defineEmits<{ open: []; raise: [] }>()
+const emit = defineEmits<{ open: []; raise: []; status: []; backToPreview: [] }>()
 const help = defineModel<boolean>('help', { required: true })
+const explain = ref(false)
 const { link } = props.desk
 const menu = ref(false)
 /** Loading the big screen again is seen by the audience, so it is asked twice. */
@@ -29,13 +34,15 @@ const KEYS = [
   ['空白鍵', '暫停、繼續播出中的影片'],
   ['R', '播出中的影片從頭播'],
   ['Esc', '回到比賽畫面'],
-  ['1 – 9', '選其他畫面'],
+  ['1 – 9、0、-、=', '選其他畫面'],
   ['← →', '前一球、後一球'],
   ['L', '最新一球'],
+  ['Q W E T', '轉播、教練、技術、我的'],
+  ['S Z', '套用到播出、復原'],
   ['A', 'AI 圖層'],
   ['C B', '3D 小球場、球的軌跡'],
-  ['V F', '球速、場地追蹤線'],
-  ['P N', '全部球員框、名字'],
+  ['V F', '球速、場地線'],
+  ['P N', '球員框、姓名'],
 ] as const
 
 function reload() {
@@ -53,69 +60,87 @@ function raise() {
 </script>
 
 <template>
-  <header class="bar">
-    <UiIconButton label="返回" :to="back"><ChevronLeft :size="22" /></UiIconButton>
-    <h1>{{ title }}</h1>
-    <p v-if="link.unanswered.value" class="bar__air warn" role="status">大螢幕沒有回應</p>
-    <AiExplain />
-    <UiPopover
-      :open="help"
-      side="bottom"
-      align="end"
-      aria-label="快速鍵"
-      @update:open="help = $event"
-    >
-      <template #trigger
-        ><UiIconButton label="快速鍵" class="bar__keys"><CircleHelp :size="20" /></UiIconButton
-      ></template>
-      <dl class="keys">
-        <div v-for="[key, what] in KEYS" :key="key">
-          <dt>{{ what }}</dt>
-          <dd>
-            <UiKbd>{{ key }}</UiKbd>
-          </dd>
+  <component :is="part === 'tools' ? 'div' : 'header'" class="bar" :class="part">
+    <template v-if="part !== 'tools'">
+      <UiIconButton v-if="picking" label="返回預覽" data-own-enter @click="emit('backToPreview')"
+        ><ChevronLeft :size="22"
+      /></UiIconButton>
+      <UiIconButton v-else label="返回" :to="back"><ChevronLeft :size="22" /></UiIconButton>
+      <h1>{{ picking ? '選球與畫面' : title }}</h1>
+    </template>
+    <template v-if="part !== 'title'">
+      <p v-if="link.unanswered.value" class="bar__air warn" role="status">大螢幕沒有回應</p>
+      <DirectorPair v-if="compact || link.remote.status.value === 'paired'" :remote="link.remote" />
+      <UiPopover
+        :open="help"
+        :side="part ? 'top' : 'bottom'"
+        align="end"
+        aria-label="說明"
+        @update:open="help = $event"
+      >
+        <template #trigger
+          ><UiIconButton label="說明" v-if="!compact" class="bar__keys"
+            ><CircleHelp :size="20" /></UiIconButton
+        ></template>
+        <dl class="keys">
+          <div v-for="[key, what] in KEYS" :key="key">
+            <dt>{{ what }}</dt>
+            <dd>
+              <UiKbd>{{ key }}</UiKbd>
+            </dd>
+          </div>
+        </dl>
+        <div class="menu why">
+          <UiRow button title="AI 怎麼判斷" @click="((help = false), (explain = true))" />
         </div>
-      </dl>
-    </UiPopover>
-    <UiPopover
-      :open="menu"
-      side="bottom"
-      align="end"
-      aria-label="更多"
-      @update:open="menu = $event"
-    >
-      <template #trigger
-        ><UiIconButton label="更多"><Ellipsis :size="22" /></UiIconButton
-      ></template>
-      <nav class="menu" aria-label="開啟比賽頁面">
-        <small>在新分頁開啟</small>
-        <UiRow
-          v-for="page in pages"
-          :key="page.path"
-          :to="page.to"
-          :title="page.label"
-          target="_blank"
-          :chevron="false"
-          ><template #trail><ExternalLink :size="16" aria-hidden="true" /></template
-        ></UiRow>
-      </nav>
-      <div v-if="canOpen" class="menu">
-        <small>大螢幕</small>
-        <template v-if="link.connected.value">
-          <UiRow button title="叫到最前面" @click="raise" />
+      </UiPopover>
+      <AiExplain v-model:open="explain" bare />
+      <UiPopover
+        :open="menu"
+        :side="part ? 'top' : 'bottom'"
+        align="end"
+        aria-label="更多"
+        @update:open="menu = $event"
+      >
+        <template #trigger
+          ><UiIconButton label="更多"><Ellipsis :size="22" /></UiIconButton
+        ></template>
+        <nav class="menu" aria-label="開啟比賽頁面">
           <UiRow
+            v-if="compact"
             button
-            :title="sure ? '再按一次就重新載入' : '重新載入'"
-            sub="觀眾會看到畫面中斷"
-            @click="reload"
+            title="效能與網路"
+            @click="((menu = false), emit('status'))"
           />
-        </template>
-        <UiRow v-else button title="開啟大螢幕" @click="((menu = false), emit('open'))"
-          ><template #trail><MonitorUp :size="18" aria-hidden="true" /></template
-        ></UiRow>
-      </div>
-    </UiPopover>
-  </header>
+          <small>在新分頁開啟</small>
+          <UiRow
+            v-for="page in pages"
+            :key="page.path"
+            :to="page.to"
+            :title="page.label"
+            target="_blank"
+            :chevron="false"
+            ><template #trail><ExternalLink :size="16" aria-hidden="true" /></template
+          ></UiRow>
+        </nav>
+        <div v-if="canOpen" class="menu">
+          <small>大螢幕</small>
+          <template v-if="link.connected.value">
+            <UiRow button title="叫到最前面" @click="raise" />
+            <UiRow
+              button
+              :title="sure ? '再按一次就重新載入' : '重新載入'"
+              sub="觀眾會看到畫面中斷"
+              @click="reload"
+            />
+          </template>
+          <UiRow v-else button title="開啟大螢幕" @click="((menu = false), emit('open'))"
+            ><template #trail><MonitorUp :size="18" aria-hidden="true" /></template
+          ></UiRow>
+        </div>
+      </UiPopover>
+    </template>
+  </component>
 </template>
 
 <style scoped>
@@ -136,6 +161,13 @@ function raise() {
   font-weight: var(--weight-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.bar.title {
+  height: 48px;
+}
+.bar.tools {
+  height: auto;
+  padding: 0 var(--s2) 0 0;
 }
 .bar__air {
   min-width: 0;

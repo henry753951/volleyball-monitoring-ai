@@ -1,10 +1,9 @@
+import { POINT_WORDS, pointPlays, type PlayKind } from './pointPlay'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { stageTeams } from './stagePresentation'
 import type { Side } from './stageHighlights'
 
-/** How a point was made. `point` is a point whose last hit says nothing certain. */
-export type PointKind = 'spike' | 'ace' | 'serve_error' | 'spike_error' | 'point' | 'unknown'
-
+export type PointKind = PlayKind
 export interface RallyStory {
   rallyId: string
   setNumber: number
@@ -28,14 +27,6 @@ export interface RallyStory {
 }
 
 export const LONG_RALLY = 10
-export const POINT_WORDS: Record<PointKind, string> = {
-  spike: '殺球得分',
-  ace: '發球得分',
-  serve_error: '對方發球失誤',
-  spike_error: '對方殺球失誤',
-  point: '得分',
-  unknown: '不知道誰得分',
-}
 const OTHER = { home: 'away', away: 'home' } as const
 /** 「Iran 殺球得分」, or 「Algeria 發球失誤」 when the other side gave it away. */
 export function storyTitle(story: RallyStory, names: Record<Side, string>) {
@@ -45,10 +36,13 @@ export function storyTitle(story: RallyStory, names: Record<Side, string>) {
   if (kind === 'spike_error') return `${names[OTHER[side]]} 殺球失誤`
   return `${names[side]} ${POINT_WORDS[kind]}`
 }
-/** The scorers made it themselves; otherwise the other side gave it away or nobody can tell. */
-export const isEarned = (kind: PointKind) => kind === 'spike' || kind === 'ace'
-
-type Hit = NonNullable<CoachMatchAnalytics['action_events']>[number]
+/** How the rally ended, without the teams: their colour says who got the point. */
+export function storyHead(story: Pick<RallyStory, 'side' | 'working' | 'kind'>) {
+  if (!story.side) return story.working ? '分析中' : POINT_WORDS.unknown
+  if (story.kind === 'serve_error') return '發球失誤'
+  if (story.kind === 'spike_error') return '殺球失誤'
+  return POINT_WORDS[story.kind]
+}
 
 /** Every rally in playing order with what a coach wants to read about it. */
 export function rallyStories(
@@ -57,12 +51,7 @@ export function rallyStories(
 ): RallyStory[] {
   const teams = stageTeams(match)
   if (!teams) return []
-  const hits = new Map<string, Hit[]>()
-  for (const hit of analytics?.action_events ?? []) {
-    const list = hits.get(hit.rally_id)
-    if (list) list.push(hit)
-    else hits.set(hit.rally_id, [hit])
-  }
+  const plays = pointPlays(analytics)
   const players = new Map(
     (analytics?.players ?? []).map(player => [
       player.roster_entry_id,
@@ -83,21 +72,7 @@ export function rallyStories(
           : rally.scoring_team_id === teams.away.id
             ? 'away'
             : null
-      const own = hits.get(rally.id) ?? []
-      const winning = own.find(hit => hit.wins_rally)
-      // A person also marks where the ball landed; that hit belongs to nobody.
-      const last = own.findLast(hit => hit.team_id)
-      const kind: PointKind = !side
-        ? 'unknown'
-        : winning
-          ? winning.action_key === 'serve'
-            ? 'ace'
-            : 'spike'
-          : last?.outcome === 'lost' && last.action_key === 'serve'
-            ? 'serve_error'
-            : last?.outcome === 'lost' && last.action_key === 'spike'
-              ? 'spike_error'
-              : 'point'
+      const { hits: own, kind, winning } = plays.resolve(rally)
       const after = (teamId: string) =>
         submission.left_team_id === teamId ? rally.left_score_after : rally.right_score_after
       const contacts =
@@ -124,10 +99,11 @@ export function rallyStories(
     })
 }
 
-export type StoryFilter = 'all' | 'spike' | 'ace' | 'error' | 'long'
+export type StoryFilter = 'all' | 'spike' | 'block' | 'ace' | 'error' | 'long'
 export const STORY_FILTERS: { value: StoryFilter; label: string }[] = [
   { value: 'all', label: '全部' },
   { value: 'spike', label: '殺球' },
+  { value: 'block', label: '攔網' },
   { value: 'ace', label: '發球' },
   { value: 'error', label: '失誤' },
   { value: 'long', label: '長回合' },

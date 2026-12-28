@@ -770,6 +770,34 @@ export async function materializeProviderAnalysis(
     })
     return analysisRun.id
   })
+  // The run ID only exists after commit. A missing optional layer must never retry
+  // the transaction or create another analysis run for this submission.
+  const root = process.env.VOLLYAI_MOTION_SPOOL
+  if (root) {
+    try {
+      const adapter = '/opt/volley-motion/publish.mjs'
+      const { publish } = (await import(adapter)) as {
+        publish: (input: {
+          storage: WorkflowMinio
+          domain: typeof domain
+          analysisData: AnalysisData
+          runId: string
+          aiJobId: string
+          root: string
+        }) => Promise<void>
+      }
+      await publish({
+        storage,
+        domain,
+        analysisData,
+        runId: result,
+        aiJobId,
+        root,
+      })
+    } catch (error) {
+      console.error('Motion layers unavailable for analysis run', result, error)
+    }
+  }
   return result
 }
 

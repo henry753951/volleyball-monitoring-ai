@@ -13,7 +13,7 @@ import {
   type OutcomeRally,
 } from '../src/domain/rally-outcome.js'
 import { lastChosenOutcome } from '../src/services/match-automation.js'
-import { inferHitOutcomes, sideOfPosition } from '../src/services/coach-analytics.js'
+import { inferHitOutcomes, sideOfPosition, winningHit } from '../src/services/coach-analytics.js'
 
 const SECOND = 1_000_000n
 const serve = (courtX: number) => ({ courtX, isServe: true })
@@ -199,6 +199,71 @@ describe('hits nobody judged', () => {
   it('keeps human results and unknown rallies', () => {
     expect(inferHitOutcomes([hit('spike', 'a', 'lost')], 'a')[0]!.outcome).toBe('lost')
     expect(inferHitOutcomes([hit('spike', 'a')], null)[0]!.outcome).toBe('unknown')
+  })
+  it('does not turn a failed hit into a point even if its team won the rally', () => {
+    for (const action of ['serve', 'spike']) {
+      expect(winningHit([hit(action, 'a', 'lost')], 'a')).toBe(-1)
+      expect(winningHit([{ ...hit(action, 'a'), result_key: 'failure' }], 'a')).toBe(-1)
+    }
+    const attack = { ...hit('spike', 'a', 'won'), result_key: 'success' }
+    expect(winningHit([{ ...attack, team_id: null }], null)).toBe(-1)
+    expect(winningHit([attack], 'b')).toBe(-1)
+    expect(winningHit([attack, hit('spike', 'b', 'lost')], 'a')).toBe(-1)
+    const dig = { ...hit('spike', 'b'), inferredContact: true }
+    const landing = { ...hit('hit', null), inferredContact: true }
+    expect(winningHit([attack, dig, landing], 'a')).toBe(0)
+    expect(winningHit([attack, { ...dig, inferredContact: false }, landing], 'a')).toBe(-1)
+    expect(winningHit([attack, { ...landing, team_id: 'a' }, landing], 'a')).toBe(-1)
+    expect(winningHit([attack, { ...landing, anchor_time_us: '1000000' }], 'a', 6_000_000)).toBe(-1)
+  })
+  it('allows a weak track association at ground level after a judged kill or a block-out', () => {
+    const attack = { ...hit('spike', 'a', 'won'), result_key: 'success', roster_entry_id: 'spiker' }
+    const block = hit('block', 'b')
+    const floor = {
+      ...hit('hit', 'a'),
+      inferredContact: true,
+      ball_3d: { height_m: 0.16 },
+      action_confidence: 0.02,
+    }
+    expect(winningHit([attack, floor], 'a')).toBe(0)
+    expect(
+      winningHit(
+        [attack, block, { ...floor, action_key: 'receive', roster_entry_id: 'spiker' }],
+        'a',
+      ),
+    ).toBe(0)
+    for (const evidence of [
+      { inferredContact: false },
+      { roster_entry_id: 'teammate' },
+      { result_key: 'failure' },
+      { action_key: 'set' },
+      { ball_3d: { height_m: 1.2 } },
+      { ball_3d: { height_m: null } },
+      { action_confidence: null },
+      { action_confidence: 0.8 },
+    ]) {
+      expect(winningHit([attack, block, { ...floor, ...evidence }], 'a')).toBe(-1)
+    }
+    expect(winningHit([attack, hit('receive', 'b'), floor], 'a')).toBe(-1)
+    expect(winningHit([attack, hit('block', 'a'), floor], 'a')).toBe(-1)
+    expect(winningHit([attack, block, floor], 'b')).toBe(-1)
+    expect(winningHit([hit('spike', 'a'), block, floor], 'a')).toBe(-1)
+    expect(winningHit([{ ...attack, result_key: 'failure' }, block, floor], 'a')).toBe(-1)
+  })
+  it('separates an ace from a successful serve followed by play', () => {
+    const serve = { ...hit('serve', 'a', 'won'), result_key: 'success' }
+    const failed = { ...hit('receive', 'b', 'lost'), result_key: 'failure' }
+    const landing = { ...hit('hit', 'a'), roster_entry_id: null }
+    expect(winningHit([serve, failed], 'a')).toBe(0)
+    expect(winningHit([serve, failed, landing], 'a')).toBe(0)
+    expect(winningHit([serve, failed, hit('hit', null)], 'a')).toBe(0)
+    expect(winningHit([serve, failed, { ...landing, roster_entry_id: 'player' }], 'a')).toBe(-1)
+    expect(winningHit([serve, failed, landing], 'b')).toBe(-1)
+    expect(winningHit([serve, hit('receive', 'b', 'won')], 'a')).toBe(-1)
+    expect(winningHit([serve, hit('set', 'b')], 'a')).toBe(-1)
+    expect(winningHit([serve, failed, hit('set', 'b')], 'a')).toBe(-1)
+    expect(winningHit([serve, hit('receive', 'b'), hit('hit', null)], 'a')).toBe(-1)
+    expect(winningHit([serve, failed, landing, hit('hit', 'b')], 'a')).toBe(-1)
   })
   it('reads the side from the position only away from the net', () => {
     expect(sideOfPosition(0.3)).toBe('left')

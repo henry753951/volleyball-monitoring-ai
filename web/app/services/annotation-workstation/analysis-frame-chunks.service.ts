@@ -326,6 +326,9 @@ export function createAnalysisFrameChunksService(
   return {
     actionLabels: computed(() => manifest.value?.action_taxonomy?.labels ?? []),
     currentChunk,
+    // Reuse the bounded playback cache when a single camera move crosses
+    // a chunk boundary. No additional media or analysis is fetched.
+    nearby: computed(() => Array.from(chunks.value.values())),
     error: readonly(error),
     manifest: readonly(manifest),
     pending: readonly(pending),

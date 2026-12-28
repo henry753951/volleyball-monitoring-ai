@@ -9,34 +9,44 @@ const { active: saving } = useDataSaver()
 </script>
 
 <template>
-  <button
-    type="button"
-    class="status"
-    data-own-enter
-    :aria-expanded="open"
-    aria-label="效能與網路"
-    @click="open = !open"
-  >
-    <span v-for="item in items" :key="item.id" :class="[item.id, { warn: item.warn }]"
-      ><small>{{ item.label }}</small
-      ><b>{{ item.text }}</b></span
+  <div class="foot">
+    <button
+      type="button"
+      class="status"
+      data-own-enter
+      :aria-expanded="open"
+      aria-label="效能與網路"
+      @click="open = !open"
     >
-    <span v-if="saving"><b>省流量中</b></span>
-    <ChevronUp :size="18" :class="{ open }" aria-hidden="true" />
-  </button>
+      <span v-for="item in items" :key="item.id" :class="[item.id, { warn: item.warn }]"
+        ><small>{{ item.label }}</small
+        ><b>{{ item.text }}</b></span
+      >
+      <span v-if="saving"><b>省流量中</b></span>
+      <ChevronUp :size="18" :class="{ open }" aria-hidden="true" />
+    </button>
+    <slot />
+  </div>
 </template>
 
 <style scoped>
-.status {
-  height: calc(var(--tap) + env(safe-area-inset-bottom));
+.foot {
   flex: none;
+  display: flex;
+  align-items: stretch;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid var(--line);
+}
+.status {
+  min-width: 0;
+  height: var(--tap);
+  flex: 1;
   display: flex;
   align-items: center;
   gap: var(--s5);
   overflow: hidden;
-  padding: 0 var(--side) env(safe-area-inset-bottom);
+  padding: 0 var(--s4) 0 var(--side);
   border: 0;
-  border-top: 1px solid var(--line);
   background: var(--bg);
   color: var(--text);
   font: inherit;
