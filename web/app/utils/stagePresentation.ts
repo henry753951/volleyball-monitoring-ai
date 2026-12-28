@@ -149,9 +149,6 @@ export function liveCaptureId(match: Match): string | null {
   )
 }
 
-export const recordedBroadcast = (match?: Match | null) =>
-  !!match?.captures?.some(c => c.source_kind === 'youtube_vod')
-
 export function playableRallies(match: Match): CoachRally[] {
   return match.rallies
     .filter(rally => rally.submission.clip?.status === 'completed')

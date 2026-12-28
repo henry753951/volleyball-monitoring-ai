@@ -24,12 +24,12 @@ class Channel extends EventTarget {
   }
 }
 
-function open(role: 'director' | 'stage', recorded?: () => boolean) {
+function open(role: 'director' | 'stage') {
   let link!: ReturnType<typeof useStageLink>
   const view = mount(
     defineComponent({
       setup() {
-        link = useStageLink('match', role, recorded)
+        link = useStageLink('match', role)
         return () => null
       },
     }),
@@ -50,12 +50,12 @@ describe('useStageLink', () => {
     vi.unstubAllGlobals()
   })
 
-  it('avoids a second scoreboard on broadcast recordings until the operator asks for it', () => {
-    const desk = open('director', () => true)
-    expect(desk.link.cue.value.scorebug).toBe(false)
-    desk.link.send({ ...desk.link.cue.value, scorebug: true })
-    const stage = open('stage', () => true)
-    expect(stage.link.cue.value.scorebug).toBe(true)
+  it('starts at the upper left and respects the director’s saved choice', () => {
+    const desk = open('director')
+    expect(desk.link.cue.value).toMatchObject({ scorebug: true, corner: 'left' })
+    desk.link.send({ ...desk.link.cue.value, scorebug: false, corner: 'right' })
+    const stage = open('stage')
+    expect(stage.link.cue.value).toMatchObject({ scorebug: false, corner: 'right' })
     stage.view.unmount()
     desk.view.unmount()
   })

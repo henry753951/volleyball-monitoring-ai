@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { recordedBroadcast } from '~/utils/stagePresentation'
 import { useFullscreen, useIdle, useIntervalFn, useWakeLock } from '@vueuse/core'
 import { Maximize } from 'lucide-vue-next'
 import type { StageCue, StageScene } from '~/lib/stageLink'
@@ -14,7 +13,7 @@ const matchId = String(useRoute().params.matchId)
 const state = useCoachMatchState(matchId)
 const analytics = useCoachAnalytics(matchId, { refreshIntervalMs: 15_000, profile: 'summary' })
 useCoachSocket()
-const link = useStageLink(matchId, 'stage', () => recordedBroadcast(state.data.value?.match))
+const link = useStageLink(matchId, 'stage')
 /** Known data can be here before the page from the server is taken over, which must look the same. */
 const ready = ref(!useNuxtApp().isHydrating)
 onMounted(() => (ready.value = true))
