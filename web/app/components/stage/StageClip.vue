@@ -266,7 +266,7 @@ onBeforeUnmount(() => {
       :highlight="highlight"
       @orbit-ready="orbitReady"
       @candidate="candidate = $event"
-      :wanted="clip.state.value === 'ready'"
+      :wanted="clip.state.value !== 'failed' && (!!clip.src.value || (active && !wait))"
     />
   </div>
 </template>

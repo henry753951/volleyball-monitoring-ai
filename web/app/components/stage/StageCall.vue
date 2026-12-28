@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { BOARD } from '~/lib/stageMotion'
 import type { Side } from '~/utils/stageHighlights'
 
 /** Calls a hit where it happens: a short reveal beside the contact and a shock ring. */
@@ -105,9 +106,13 @@ defineProps<{
           />
         </svg>
         <strong data-copy>{{ what }}</strong>
-        <span v-if="who" data-copy>{{ who }}</span>
       </div>
-      <b v-if="kmh">{{ kmh }}<small>km/h</small></b>
+      <b v-if="kmh"
+        ><span class="digits" :style="{ minWidth: String(kmh).length + 'ch' }"
+          ><BitsCountUp :to="kmh" trigger="load" :duration="BOARD.in" /></span
+        ><small>km/h</small></b
+      >
+      <span v-if="who" class="credit" data-copy>{{ who }}</span>
     </div>
   </div>
 </template>
@@ -210,7 +215,7 @@ defineProps<{
   transform-origin: center bottom;
   animation: bounce var(--board-in) both;
 }
-.call__block span {
+.credit {
   position: relative;
   font-size: 23px;
   font-style: italic;
@@ -255,7 +260,22 @@ defineProps<{
   transform: skewX(-11deg);
 }
 .call__block.stacked {
-  flex-direction: column;
+  padding-bottom: 31px;
+}
+.stacked .credit {
+  position: absolute;
+  bottom: 4px;
+  max-width: 100%;
+  text-align: center;
+}
+.credit {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 4px 6px 6px;
+  line-height: 1.15;
+}
+.digits {
+  text-align: right;
 }
 .call__block b {
   position: relative;
@@ -270,7 +290,7 @@ defineProps<{
   color: #ffdf59;
   font-weight: 950;
   transform: skewX(-10deg) rotate(-4deg);
-  animation: trail var(--board-in) var(--board-delay) both;
+  animation: trail var(--board-in) both;
 }
 .call__block small {
   font-size: 22px;

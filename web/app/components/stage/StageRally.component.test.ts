@@ -9,7 +9,7 @@ import StageRally from './StageRally.vue'
 
 const { defineComponent, h, nextTick, ref } = vue
 const Overlay = defineComponent({
-  props: ['highlight', 'allowHighlight'],
+  props: ['highlight', 'allowHighlight', 'wanted', 'waiting'],
   emits: ['candidate', 'orbitReady'],
   setup: () => () => h('div'),
 })
@@ -320,5 +320,35 @@ it('loads and rewinds behind the doors without spending the serve, respecting a 
   covered.value = false
   await nextTick()
   expect(video.play).toHaveBeenCalledOnce()
+  view.unmount()
+})
+
+it('prepares the overlay while the rally video is loading and releases it on failure', async () => {
+  const state = ref('loading')
+  const src = ref<string | null>(null)
+  vi.stubGlobal('useStageVideo', () => ({ src, state, progress: ref(0) }))
+  const view = mount(StageRally as never, {
+    props: {
+      match: { rallies: [] },
+      analytics: null,
+      rallyId: 'one',
+      playing: false,
+      colors: {},
+      level: 0,
+      layers: { on: true },
+    } as never,
+    global: { components: { StageHeld: Held, StageOverlay: Overlay } },
+  })
+  const overlay = view.getComponent(Overlay)
+  expect(overlay.props()).toMatchObject({ wanted: true, waiting: true })
+  await view.setProps({ wait: true } as never)
+  expect(overlay.props('wanted')).toBe(false)
+  src.value = '/clip'
+  await nextTick()
+  expect(overlay.props('wanted')).toBe(true)
+  expect(view.get('video').element.play).not.toHaveBeenCalled()
+  state.value = 'failed'
+  await nextTick()
+  expect(overlay.props('wanted')).toBe(false)
   view.unmount()
 })

@@ -1,6 +1,6 @@
 import { replayContacts } from './replayFlight'
 import type { CoachRallyReplay, ReplayContactEvent } from '~/lib/coachDomain'
-import { courtSpot } from '~/lib/courtCamera'
+import { HALF_LENGTH, HALF_WIDTH, courtSpot } from '~/lib/courtCamera'
 import { replayBallEventKindKey } from './replayBallEventPresentation'
 import { ballRoute } from './stageBallRoute'
 import { eventSpeedKmh } from './stagePresentation'
@@ -34,58 +34,118 @@ export function flightKmh(from: Place, to: Place & { z: number }, seconds: numbe
 const LAUNCH_S = 0.12
 type Sample = [number, number, number, number]
 
-/** The replay carries a decimated track with millisecond timestamps. Keep only a continuous
- * outgoing arc with at least three observations, never the next player's contact or rebound. */
-function outgoingMps(track: readonly Sample[], at: number, nextAt: number) {
-  const points: Sample[] = []
-  for (const point of track) {
-    const [t] = point
-    if (t <= at + 0.001) continue
-    if (t > at + LAUNCH_S || t >= nextAt - 0.001) break
-    if (t - (points.at(-1)?.[0] ?? at) > 0.05) break
-    points.push(point)
-  }
-  if (points.length < 3) return null
-  const [t0, x0, y0, z0] = points[0]!
-  const [t1, x1, y1, z1] = points.at(-1)!
-  const seconds = t1 - t0
-  if (seconds < 0.06) return null
-  const vx = (x1 - x0) / seconds,
-    vy = (y1 - y0) / seconds,
-    vz = (z1 - z0) / seconds
-  // A sharp change of direction or a track jump is not a single flight.
-  for (const [t, x, y, z] of points) {
-    const dt = t - t0
-    if (Math.hypot(x - x0 - vx * dt, y - y0 - vy * dt, z - z0 - vz * dt) > 0.2) return null
-  }
-  return Math.hypot(vx, vy, vz)
+export interface SpeedReading {
+  kmh: number
+  /** Actual measured points used for the fit. An endpoint estimate has no sampled arc. */
+  samples: Sample[]
 }
 
-function launchKmh(
+const toKmh = (speed: number) => eventSpeedKmh({ ball_3d: { height_m: null, speed_mps: speed } })
+
+/** Fit a velocity vector, not the sum of noisy frame-to-frame distances. */
+function velocity(points: Sample[]) {
+  if (points.length < 3 || points.at(-1)![0] - points[0]![0] < 0.032) return null
+  const mean = points.reduce((sum, p) => sum + p[0], 0) / points.length
+  const variance = points.reduce((sum, p) => sum + (p[0] - mean) ** 2, 0)
+  const v = ([1, 2, 3] as const).map(
+    axis => points.reduce((sum, p) => sum + (p[0] - mean) * p[axis], 0) / variance,
+  )
+  const speed = Math.hypot(...v)
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!,
+      b = points[i]!
+    const dt = b[0] - a[0]
+    if (dt < 0.005 || dt > 0.05) return null
+    const error = Math.hypot(...v.map((value, j) => b[j + 1]! - a[j + 1]! - value * dt))
+    if (error > 0.045 + 0.22 * speed * dt) return null
+  }
+  return toKmh(speed)
+}
+
+function launch(
   event: ReplayContactEvent,
   at: number,
   nextAt: number,
   track: readonly Sample[],
-) {
-  const evidence = event.detection_evidence as { ball_3d?: { speed_after_mps?: number } } | null
-  const measured = evidence?.ball_3d?.speed_after_mps
-  const kmh = (speed: number | null) =>
-    eventSpeedKmh({
-      ball_3d: { height_m: null, speed_mps: speed },
-    })
-  if (nextAt > at + LAUNCH_S && typeof measured === 'number') {
-    const speed = kmh(measured)
-    if (speed) return speed
+  attack: boolean,
+): SpeedReading | null {
+  const evidence = event.detection_evidence as {
+    ball_3d?: {
+      speed_after_mps?: number
+      height_m?: number
+      court_pos?: { x: number; y: number }
+    }
+  } | null
+  const ball = evidence?.ball_3d
+  const measured =
+    typeof ball?.speed_after_mps === 'number' && nextAt > at + LAUNCH_S
+      ? toKmh(ball.speed_after_mps)
+      : null
+  const points: Sample[] = []
+  // Only look for a delayed hand contact within the first 100 ms. Never cross another touch.
+  for (const point of track) {
+    const t = point[0]
+    if (t < at - 0.001) continue
+    if (t > at + 0.22 || t >= nextAt - 0.001 || t - (points.at(-1)?.[0] ?? at) > 0.05) break
+    points.push(point)
   }
-  return kmh(outgoingMps(track, at, nextAt))
+  // When the track has been thinned, the contact itself can supply the third observation.
+  const first = points[0]
+  if (
+    points.length < 3 &&
+    first &&
+    first[0] - at >= 0.012 &&
+    ball?.court_pos &&
+    ball.height_m != null
+  ) {
+    points.unshift([
+      at,
+      ball.court_pos.x * 2 * HALF_LENGTH,
+      ball.court_pos.y * 2 * HALF_WIDTH,
+      ball.height_m,
+    ])
+  }
+  const initial = points.filter(p => p[0] <= at + LAUNCH_S)
+  if (attack) {
+    // A set may still be in the measurement window. Accept a later launch only after
+    // a sustained change toward the net, starting on the hitter's own half.
+    for (let i = 1; i + 3 < points.length; i++) {
+      const start = points[i]!,
+        previous = points[i - 1]!
+      if (start[0] - at > 0.101) break
+      const samples = points.slice(i, i + 4)
+      const end = samples[3]!
+      if ((start[1] - HALF_LENGTH) * (end[1] - start[1]) >= 0 || Math.abs(end[1] - start[1]) < 0.65)
+        continue
+      const incoming =
+        Math.hypot(start[1] - previous[1], start[2] - previous[2], start[3] - previous[3]) /
+        (start[0] - previous[0])
+      const kmh = velocity(samples)
+      if (kmh && kmh >= 30 && kmh > incoming * 3.6 * 1.23 && (!measured || kmh > measured * 1.12))
+        return { kmh, samples }
+    }
+  }
+  // Respect a deflection: stop at the end of the first consistent stretch.
+  for (let n = initial.length; n >= 3; n--) {
+    const samples = initial.slice(0, n)
+    const kmh = velocity(samples)
+    if (kmh && (!measured || n === initial.length || kmh >= measured * 0.9))
+      return { kmh: !attack && measured ? measured : kmh, samples }
+  }
+  if (initial.length > 3) {
+    const samples = initial.slice(1)
+    const kmh = velocity(samples)
+    if (kmh) return { kmh, samples }
+  }
+  return measured ? { kmh: measured, samples: [] } : null
 }
 
 /** The speed of every serve and attack that can be told, by its key point. */
-export function hitSpeeds(
+export function hitReadings(
   replay: CoachRallyReplay | null,
   contacts?: ReplayContactEvent[],
-): Map<string, number> {
-  const speeds = new Map<string, number>()
+): Map<string, SpeedReading> {
+  const speeds = new Map<string, SpeedReading>()
   const analysis = replay?.analysis
   if (!analysis) return speeds
   const events = (contacts ?? replayContacts(analysis)).toSorted(
@@ -97,9 +157,9 @@ export function hitSpeeds(
     const at = Number(event.anchor_time_us) / 1_000_000
     const next = events[index + 1]
     const nextAt = next ? Number(next.anchor_time_us) / 1_000_000 : Infinity
-    const launch = launchKmh(event, at, nextAt, analysis.ball_track ?? [])
-    if (launch) speeds.set(event.key_point_id, launch)
-    if (launch || kind === 'serve' || (next && replayBallEventKindKey(events, next) === 'block'))
+    const reading = launch(event, at, nextAt, analysis.ball_track ?? [], kind === 'spike')
+    if (reading) speeds.set(event.key_point_id, reading)
+    if (reading || kind === 'serve' || (next && replayBallEventKindKey(events, next) === 'block'))
       return
     const stood = event.actors[0]?.court_pos
     if (!stood) return
@@ -109,7 +169,11 @@ export function hitSpeeds(
       ? { ...courtSpot(reached), z: DIG_M, at: nextAt }
       : landing && { x: landing.x, y: landing.y, z: 0.1, at: landing.at }
     const kmh = end && flightKmh(courtSpot(stood), end, end.at - at)
-    if (kmh) speeds.set(event.key_point_id, kmh)
+    if (kmh) speeds.set(event.key_point_id, { kmh, samples: [] })
   })
   return speeds
+}
+
+export function hitSpeeds(replay: CoachRallyReplay | null, contacts?: ReplayContactEvent[]) {
+  return new Map(Array.from(hitReadings(replay, contacts), ([id, reading]) => [id, reading.kmh]))
 }

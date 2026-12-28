@@ -5,7 +5,7 @@ import { planHighlight } from '~/utils/highlightScript'
 import StageClip from './StageClip.vue'
 
 const Overlay = vue.defineComponent({
-  props: ['highlight', 'allowHighlight', 'wide'],
+  props: ['highlight', 'allowHighlight', 'wide', 'wanted', 'waiting', 'clipFrom'],
   emits: ['candidate', 'orbitReady'],
   setup: () => () => vue.h('div'),
 })
@@ -225,5 +225,18 @@ it('tells a winning hit by its highlight alone when the figures are there in tim
   expect(await at(6.25)).toBeNull()
   expect(view.emitted('decided')).toHaveLength(1)
   expect(view.emitted('done')).toHaveLength(1)
+  view.unmount()
+})
+
+it('warms the requested reel window when its source arrives without starting video', async () => {
+  const state = vue.ref('loading')
+  vi.stubGlobal('useStageVideo', () => ({ src: vue.ref('/clip'), state, progress: vue.ref(0) }))
+  const { view, video, overlay } = setup()
+  await view.setProps({ active: false } as never)
+  expect(overlay.props()).toMatchObject({ wanted: true, waiting: true, clipFrom: 2 })
+  expect(video.play).not.toHaveBeenCalled()
+  state.value = 'failed'
+  await vue.nextTick()
+  expect(overlay.props('wanted')).toBe(false)
   view.unmount()
 })

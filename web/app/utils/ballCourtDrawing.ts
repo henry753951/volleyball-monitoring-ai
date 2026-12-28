@@ -1,3 +1,4 @@
+import type { SpeedReading } from './hitSpeed'
 import { inkOn } from '~/lib/shirtColors'
 import {
   HALF_LENGTH,
@@ -221,6 +222,7 @@ export function drawBallCourt(
   context: CanvasRenderingContext2D,
   {
     route: path,
+    speedArc,
     at,
     camera,
     left,
@@ -233,6 +235,7 @@ export function drawBallCourt(
     glass = false,
   }: {
     route: BallRoute
+    speedArc?: SpeedReading['samples']
     at: number
     camera: CourtCamera
     /** Colours of the teams on the two halves. */
@@ -317,6 +320,35 @@ export function drawBallCourt(
     context.fill()
     context.globalAlpha = 1
   })
+  if (speedArc?.length && space) {
+    const section = speedArc
+      .filter(p => p[0] <= at)
+      .map(([, along, across, z]) => ({
+        x: along - HALF_LENGTH,
+        y: HALF_WIDTH - across,
+        z,
+      }))
+    if (section.length > 1) {
+      context.save()
+      context.lineCap = context.lineJoin = 'round'
+      line(section)
+      context.strokeStyle = '#101829'
+      context.lineWidth = 10 * size
+      context.stroke()
+      context.strokeStyle = '#54f6ed'
+      context.lineWidth = 6 * size
+      context.stroke()
+      for (const spot of [section[0]!, section.at(-1)!]) {
+        const point = project(spot)
+        if (!point) continue
+        context.beginPath()
+        context.arc(point.x, point.y, 4 * size, 0, Math.PI * 2)
+        context.fillStyle = '#fff'
+        context.fill()
+      }
+      context.restore()
+    }
+  }
   if (live) context.restore()
   const down = path.landing && at >= path.landing.at ? project({ ...path.landing, z: 0 }) : null
   if (down) {

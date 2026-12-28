@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CoachRallyReplay } from '~/lib/coachDomain'
-import { flightKmh, hitSpeeds } from './hitSpeed'
+import { flightKmh, hitSpeeds, hitReadings } from './hitSpeed'
 
 describe('the speed of an attack', () => {
   it('comes from the way and the time', () => {
@@ -64,4 +64,63 @@ describe('Mono launch speeds', () => {
     expect(speeds([spike, hit('receive', 1.4, undefined, 0.75)]).get('spike')).toBe(83)
     expect(speeds([spike, hit('block', 1.4, undefined, 0.75)]).size).toBe(0)
   })
+})
+
+it('uses a continuous departure after an early tag, not the incoming set or the later dig', () => {
+  const replay = {
+    analysis: {
+      contact_events: [
+        {
+          key_point_id: 'a',
+          anchor_time_us: '1000000',
+          ball_event: { kind: 'spike' },
+          actors: [],
+          detection_evidence: { ball_3d: { speed_after_mps: 10.3 } },
+        },
+        {
+          key_point_id: 'b',
+          anchor_time_us: '1200000',
+          ball_event: { kind: 'receive' },
+          actors: [],
+        },
+      ],
+      ball_track: [
+        [1, 10.1, 2.18, 3.49],
+        [1.033, 9.97, 2.27, 3.37],
+        [1.066, 9.84, 2.36, 3.24],
+        [1.1, 9.29, 2.27, 3.24],
+        [1.133, 8.76, 2.19, 3.23],
+        [1.166, 8.22, 2.11, 3.21],
+        [1.2, 9, 4, 3],
+      ],
+    },
+  } as unknown as CoachRallyReplay
+  const reading = hitReadings(replay).get('a')!
+  expect(reading.kmh).toBe(59)
+  expect(reading.samples.map(p => p[0])).toEqual([1.066, 1.1, 1.133, 1.166])
+})
+
+it('uses the contact and two later samples before a block, never the rebound', () => {
+  const replay = {
+    analysis: {
+      contact_events: [
+        {
+          key_point_id: 'a',
+          anchor_time_us: '1000000',
+          ball_event: { kind: 'spike' },
+          actors: [],
+          detection_evidence: {
+            ball_3d: { speed_after_mps: 3, height_m: 3, court_pos: { x: 0.45, y: 0.5 } },
+          },
+        },
+        { key_point_id: 'b', anchor_time_us: '1067000', ball_event: { kind: 'block' }, actors: [] },
+      ],
+      ball_track: [
+        [1.017, 8.44, 4.5, 3],
+        [1.05, 9.1, 4.5, 3],
+        [1.067, 8.9, 4.5, 3],
+      ],
+    },
+  } as unknown as CoachRallyReplay
+  expect(hitSpeeds(replay).get('a')).toBe(72)
 })

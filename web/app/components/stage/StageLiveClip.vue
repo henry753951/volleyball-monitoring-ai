@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { computed, inject, provide } from 'vue'
+import { provideStageScope } from '~/composables/useStageLayout'
 import { useStagePlaying } from '~/composables/useStagePlaying'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import { STAGE_PREVIEW_HIDDEN } from '~/lib/stageLink'
 import type { StageLayers, TeamColors } from '~/lib/stageLink'
 import { setRate } from '~/utils/stageClipReady'
 
@@ -8,6 +11,7 @@ import { setRate } from '~/utils/stageClipReady'
 const props = defineProps<{
   url: string
   playing: boolean
+  standby?: boolean
   /** Another clip plays meanwhile, so this one is stored first. */
   early: boolean
   rate?: number
@@ -22,6 +26,14 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ ready: []; failed: []; decided: []; over: [] }>()
 
+// Keep the same warmed overlay through the swap. Off-air clips neither draw
+// nor occupy the layout and gate used by the picture currently on screen.
+provideStageScope()
+const hidden = inject(STAGE_PREVIEW_HIDDEN, null)
+provide(
+  STAGE_PREVIEW_HIDDEN,
+  computed(() => !!props.standby || !!hidden?.value),
+)
 const video = useTemplateRef<HTMLVideoElement>('video')
 const canRun = useStagePlaying(() => props.playing)
 const clip = useStageVideo(
@@ -122,7 +134,8 @@ defineExpose({
       v-bind="overlay"
       :video="video"
       :over="done"
-      :wanted="clip.state.value === 'ready'"
+      :waiting="standby"
+      :wanted="clip.state.value !== 'failed'"
     />
   </div>
 </template>

@@ -1,7 +1,7 @@
 import { replayContacts } from './replayFlight'
 import type { CoachRallyReplay } from '~/lib/coachDomain'
 import { replayBallEventKindLabel } from './replayBallEventPresentation'
-import { hitSpeeds } from './hitSpeed'
+import { hitReadings, type SpeedReading } from './hitSpeed'
 
 export interface RallyHit {
   id: string
@@ -15,6 +15,7 @@ export interface RallyHit {
   /** Who hit it, as the analysis followed them through the picture. */
   trackId: number | null
   kmh: number | null
+  samples: SpeedReading['samples']
   /** Where the ball was in the picture, in shares of it. */
   ball: { x: number; y: number } | null
 }
@@ -27,10 +28,12 @@ export function rallyHits(
   const analysis = replay?.analysis
   if (!analysis) return []
   const events = replayContacts(analysis)
-  const speeds = hitSpeeds(replay, events)
+  const speeds = hitReadings(replay, events)
   return events
     .map(event => {
-      const track = analysis.tracks.find(item => item.track_id === event.actors[0]?.track_id)
+      const trackId = event.ball_event?.actor?.track_id ?? event.actors[0]?.track_id ?? null
+      const track = analysis.tracks.find(item => item.track_id === trackId)
+      const speed = speeds.get(event.key_point_id)
       const identity = event.ball_event?.actor ?? track?.identity ?? null
       const kind = replayBallEventKindLabel(events, event)
       const label = kind === 'HIT' ? '擊球' : kind
@@ -42,7 +45,7 @@ export function rallyHits(
         jersey: identity?.jersey_number ?? null,
         name: identity?.name ?? null,
         playerId: identity?.roster_entry_id ?? null,
-        trackId: event.actors[0]?.track_id ?? event.ball_event?.actor?.track_id ?? null,
+        trackId,
         // Without a name the side of the court still tells the team.
         teamId:
           (identity && teamOfPlayer.get(identity.roster_entry_id)) ??
@@ -51,7 +54,8 @@ export function rallyHits(
             : track?.court_side?.toLowerCase() === 'right'
               ? replay.rally.right_team.id
               : null),
-        kmh: speeds.get(event.key_point_id) ?? null,
+        kmh: speed?.kmh ?? null,
+        samples: speed?.samples ?? [],
       }
     })
     .toSorted((left, right) => left.at - right.at)

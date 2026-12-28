@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { shallowReactive } from 'vue'
 import { pointFocus, pointHero } from '~/utils/pointPlay'
 import { replayTouches } from '~/utils/replayTouches'
 import {
@@ -29,7 +30,7 @@ import {
 } from '~/utils/stageOverlay'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
 import type { Anchor } from '~/utils/stageLayout'
-import { callLifetime, pendingCalls, stageCallLayout } from '~/utils/stageCallLayout'
+import { callLifetime, pendingCalls, stageCallLayout, playerCredit } from '~/utils/stageCallLayout'
 import { useStagePlaying } from '~/composables/useStagePlaying'
 import { rallyHits } from '~/utils/stageRally'
 import { stageTeams } from '~/utils/stagePresentation'
@@ -120,13 +121,21 @@ const replay = useStageReplay(() => (props.wanted && props.layers.on ? props.ral
 /** Only the start of a block, so nothing is worked out again on every frame. */
 const motionHits = computed(() => replayTouches(replay.value))
 const block = ref(0)
-const runId = computed(() => replay.value?.analysis?.id ?? null)
+const rally = computed(() => props.match.rallies.find(r => r.id === props.rallyId) ?? null)
+const runId = computed(() => {
+  if (!props.wanted || !props.layers.on) return null
+  const known = rally.value?.submission?.analysis
+  return replay.value
+    ? (replay.value.analysis?.id ?? null)
+    : known?.status === 'completed'
+      ? known.id
+      : null
+})
 const data = useAnalysisFrameChunks(() => runId.value, block, needsData)
 const frames = shallowRef<MotionFrame[]>([])
 watch([runId, motionActive, () => props.wanted], () => {
   frames.value = []
 })
-const rally = computed(() => props.match.rallies.find(r => r.id === props.rallyId) ?? null)
 const focusHit = computed(() => pointFocus(props.analytics, rally.value))
 const hero = computed(() => pointHero(props.analytics, rally.value))
 const heroSide = computed(() =>
@@ -229,8 +238,8 @@ const miniReady = ref(false)
 const motion = useTemplateRef<{ refresh?: () => void }>('motion')
 let lastFrame = -1
 let drawn = false
-/** Not reactive: it changes with every frame of the video. */
-const clock = { at: 0 }
+/** The strip and the court read this directly without making the stage render on each frame. */
+const clock = shallowReactive({ at: 0, duration: 0 })
 
 function frameAt(seconds: number) {
   const timing = data.manifest.value?.frame_timing
@@ -277,6 +286,11 @@ const virtual = computed(
 const showCalls = useStagePlaying(() => !props.highlight && props.layers.on && !props.waiting)
 const showMini = computed(() => showCourt.value && !(ready.value && firstView.value === 'window'))
 const virtualHit = shallowRef<(typeof hits.value)[number] | null>(null)
+const speedArc = computed(() => {
+  if (!showCalls.value || !props.layers.speed) return
+  const id = calls.value.findLast(c => c.kmh)?.id ?? speed.value?.id
+  return (virtualHit.value ?? (id ? hits.value[id - 1] : null))?.samples
+})
 useStageGate().busy(() => (calls.value.length > 0 || speed.value !== null) && showCalls.value)
 let called = 0
 const timers = new Set<ReturnType<typeof setTimeout>>()
@@ -312,7 +326,7 @@ function announce(
   rect: ReturnType<typeof picture>,
 ) {
   const side = hitSide(hit)
-  const who = props.layers.names ? [hit.jersey, hit.name].filter(Boolean).join(' ') || null : null
+  const who = props.layers.names ? playerCredit(hit.name, hit.jersey, false) : null
   const serve = hit.label === '發球'
   const accent = BIG.has(hit.label)
   const kmh = props.layers.speed && accent ? hit.kmh : null
@@ -439,8 +453,10 @@ function clear(context: CanvasRenderingContext2D) {
 function draw() {
   // Keep the hit and its camera data available to the local player. A hidden
   // monitor does not need any canvas work, labels or a second miniature court.
+  clock.duration = props.video?.duration || 0
   const size = data.manifest.value?.chunk_frame_count
-  const frame = size && props.video ? frameAt(clock.at) : -1
+  const seconds = props.waiting ? (props.clipFrom ?? clock.at) : clock.at
+  const frame = size ? frameAt(seconds) : -1
   if (size && frame >= 0 && props.layers.on) block.value = Math.floor(frame / size) * size
   if (hidden.value) return
   const touches = hits.value.filter(hit => hit.at <= clock.at + 0.001).length
@@ -645,6 +661,8 @@ watch(
     firstView,
     ready,
     () => !!props.highlight,
+    () => props.waiting,
+    () => props.clipFrom,
     () => props.wide,
     data.manifest,
     showBoxes,
@@ -718,6 +736,13 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     @ready="frames = $event"
   />
   <template v-if="!hidden">
+    <Transition name="model">
+      <StageTouchStrip
+        v-if="showCalls && !quiet && !only && !over && clipFrom == null && clipTo == null"
+        :clock="clock"
+        :hits="motionHits"
+      />
+    </Transition>
     <Transition name="call">
       <StagePlace
         v-if="highlight && hero?.action && teams"
@@ -743,7 +768,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
           inline
           :what="virtualHit.label"
           :side="hitSide(virtualHit)"
-          :who="null"
+          :who="layers.names ? playerCredit(virtualHit.name, virtualHit.jersey) : null"
           :at="{ x: 0, y: 0 }"
           :place="null"
           :hard="BIG.has(virtualHit.label) && virtualHit.label !== '發球'"
@@ -757,6 +782,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         v-for="call in showCalls ? calls : []"
         v-bind="call"
         :kmh="layers.speed ? call.kmh : null"
+        :who="layers.names ? call.who : null"
         :key="call.id"
         :data-call="call.id"
       />
@@ -768,7 +794,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         :places="speedPlaces"
         :order="4"
         :smallest="0.52"
-        ><StageSpeed v-bind="speed" /></StagePlace
+        ><StageSpeed v-bind="speed" :who="layers.names ? speed.who : null" /></StagePlace
     ></Transition>
     <Transition name="model"
       ><StagePlace v-if="showMini && replay" :places="courtPlaces" :order="3" :smallest="0.52"
@@ -776,6 +802,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
           :replay="replay"
           :highlight="highlight"
           :sample="stableBallSample(frames, motionFrame)"
+          :speed-arc="speedArc"
           :over="over"
           :settings="motionSettings"
           :show-ball="layers.ball"

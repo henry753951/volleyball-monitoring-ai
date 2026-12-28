@@ -2,7 +2,9 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
 import type { CoachRally } from '~/lib/coachDomain'
-import { STAGE_COVER, type StageTransport } from '~/lib/stageLink'
+import { STAGE_COVER, STAGE_PREVIEW_HIDDEN, type StageTransport } from '~/lib/stageLink'
+import { provideStageLayout, provideStageScope, useStageLayout } from '~/composables/useStageLayout'
+import StageLiveClip from './StageLiveClip.vue'
 import StageLive from './StageLive.vue'
 
 const { defineComponent, h, nextTick, ref } = vue
@@ -25,7 +27,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 /** Like the real one, a player says once that it is ready, and it stays over when it has ended. */
 const Clip = defineComponent({
-  props: ['url', 'playing', 'early', 'rate', 'overlay'],
+  props: ['url', 'playing', 'early', 'rate', 'overlay', 'standby'],
   emits: ['ready', 'failed', 'decided', 'over'],
   setup(props, { emit, expose }) {
     const ended = ref(false)
@@ -42,6 +44,8 @@ const Clip = defineComponent({
         'data-url': props.url,
         'data-playing': String(props.playing),
         'data-ended': String(ended.value),
+        'data-overlay': props.overlay?.rallyId,
+        'data-standby': String(props.standby),
         onClick: () => {
           ended.value = true
           emit('over')
@@ -56,12 +60,14 @@ const rally = (index: number) => ({
   display_ordinal: index < 3 ? index + 1 : index - 2,
   submission: { clip: { id: `c${index + 1}`, status: 'completed' } },
 })
-function play(count: number, position: number) {
+function play(count: number, position: number, stops = false) {
   const doors: (() => void)[] = []
   const view = mount(StageLive as never, {
     props: {
       match: { captures: [], rallies: Array.from({ length: count }, (_, index) => rally(index)) },
       position,
+      stops,
+      overlay: { layers: { on: true } },
       'onUpdate:position': (value: number) => view.setProps({ position: value } as never),
     } as never,
     global: {
@@ -89,6 +95,7 @@ function play(count: number, position: number) {
     await settle()
   }
   return {
+    view,
     settle,
     shut,
     /** The rally on screen, and whether it plays from its start. */
@@ -136,4 +143,100 @@ it('starts a rally again that is called back before the doors have closed on it'
   press('previous')
   await shut()
   expect(seen()).toBe('r3')
+})
+
+it('keeps one overlay ready, prioritises a manual jump, and keeps the old one until the doors close', async () => {
+  const { view, shut, press, settle } = play(8, 1)
+  const overlays = () =>
+    view
+      .findAll('[data-overlay]')
+      .map(clip => [clip.attributes('data-overlay'), clip.attributes('data-standby')])
+  await shut()
+  expect(overlays()).toEqual([
+    ['r2', 'false'],
+    ['r3', 'true'],
+  ])
+  press('previous')
+  await settle()
+  expect(overlays()).toEqual([
+    ['r2', 'false'],
+    ['r1', 'true'],
+  ])
+  await shut()
+  expect(overlays()).toEqual([
+    ['r1', 'false'],
+    ['r2', 'true'],
+  ])
+  await view.setProps({ paused: true } as never)
+  expect(overlays()).toEqual([['r1', 'false']])
+  view.unmount()
+})
+
+it('does not prepare the first overlay again when the match stops after the last point', async () => {
+  const { view, shut } = play(8, 7, true)
+  await shut()
+  expect(view.findAll('[data-overlay]').map(el => el.attributes('data-overlay'))).toEqual(['r8'])
+  view.unmount()
+})
+
+it('warms the live overlay without painting it, preserving parent scope and hidden state on take', async () => {
+  const state = ref('loading')
+  const hidden = ref(false)
+  const standby = ref(true)
+  const setup = vi.fn()
+  vi.stubGlobal('useTemplateRef', vue.useTemplateRef)
+  vi.stubGlobal('useStalledVideo', () => undefined)
+  vi.stubGlobal('useStageGate', () => ({ settled: async () => true }))
+  vi.stubGlobal('useStageVideo', () => ({ src: ref(null), state }))
+  const Overlay = defineComponent({
+    props: ['wanted', 'waiting'],
+    setup() {
+      setup()
+      const suspended = vue.inject(STAGE_PREVIEW_HIDDEN)!
+      const { scope, layout } = useStageLayout()
+      expect(scope).toHaveLength(2)
+      expect(layout).not.toBeNull()
+      return () => h('div', { 'data-suspended': String(suspended.value) })
+    },
+  })
+  const defineScope = defineComponent({
+    setup() {
+      provideStageScope()
+      return () =>
+        h(StageLiveClip, {
+          url: '/clip',
+          early: true,
+          playing: !standby.value,
+          standby: standby.value,
+          overlay: { rallyId: 'r1' } as never,
+        })
+    },
+  })
+  const view = mount(
+    defineComponent({
+      setup() {
+        provideStageLayout()
+        vue.provide(STAGE_PREVIEW_HIDDEN, hidden)
+        return () => h(defineScope)
+      },
+    }),
+    { global: { components: { StageOverlay: Overlay }, stubs: { StageHeld: true } } },
+  )
+  await nextTick()
+  const layer = view.getComponent(Overlay)
+  expect(layer.props()).toMatchObject({ wanted: true, waiting: true })
+  expect(layer.attributes('data-suspended')).toBe('true')
+  state.value = 'ready'
+  standby.value = false
+  await nextTick()
+  expect(setup).toHaveBeenCalledOnce()
+  expect(layer.props('waiting')).toBe(false)
+  expect(layer.attributes('data-suspended')).toBe('false')
+  hidden.value = true
+  await nextTick()
+  expect(layer.attributes('data-suspended')).toBe('true')
+  state.value = 'failed'
+  await nextTick()
+  expect(layer.props('wanted')).toBe(false)
+  view.unmount()
 })

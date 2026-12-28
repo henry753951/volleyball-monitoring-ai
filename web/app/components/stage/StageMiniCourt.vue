@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { CoachRallyReplay } from '~/lib/coachDomain'
 import { followCamera } from '~/lib/ballCamera'
-import type { CourtCamera } from '~/lib/courtCamera'
+import { projector, HALF_LENGTH, HALF_WIDTH, type CourtCamera } from '~/lib/courtCamera'
+import type { SpeedReading } from '~/utils/hitSpeed'
 import type { TeamColors } from '~/lib/stageLink'
 import { drawBallCourt } from '~/utils/ballCourtDrawing'
 import {
@@ -25,6 +26,7 @@ const props = defineProps<{
   /** The home team is on the right side in this rally. */
   turned: boolean
   sample?: MotionFrame
+  speedArc?: SpeedReading['samples']
   settings: MotionOptions
   showBall: boolean
   highlight?: StageCloseUp | null
@@ -142,10 +144,22 @@ function draw() {
   const [left, right] = props.turned
     ? [props.colors.away, props.colors.home]
     : [props.colors.home, props.colors.away]
+  const camera = followCamera(path, at, SIDE)
+  const project = projector(camera)
+  // The canvas includes space for camera motion below the court. Anchor the status
+  // to the projected near baseline, in canvas proportions for all three sizes.
+  const edge = Math.max(
+    ...[-HALF_LENGTH, HALF_LENGTH].map(x => project({ x, y: -HALF_WIDTH })?.y ?? 0),
+  )
+  const picture = canvas.value?.parentElement
+  const offset = Math.min(100, (Math.round(edge + 9) / HEIGHT) * 100).toFixed(1) + '%'
+  if (picture && picture.style.getPropertyValue('--edge') !== offset)
+    picture.style.setProperty('--edge', offset)
   drawBallCourt(context, {
     route: path,
     at,
-    camera: followCamera(path, at, SIDE),
+    camera,
+    speedArc: props.speedArc,
     glass: true,
     size: 1.25,
     left,
@@ -156,7 +170,9 @@ function tick() {
   if (visible.value && props.clock.at !== drawnAt) draw()
   frame = requestAnimationFrame(tick)
 }
-watch([route, () => props.colors, () => props.turned, canvas], draw, { flush: 'post' })
+watch([route, () => props.speedArc, () => props.colors, () => props.turned, canvas], draw, {
+  flush: 'post',
+})
 onMounted(tick)
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
@@ -167,15 +183,17 @@ onBeforeUnmount(() => {
 <template>
   <figure v-if="route" class="mini">
     <div class="picture" :style="{ transformOrigin: corner + ' ' + edge, '--scale': scale }">
-      <canvas ref="canvas" :width="WIDTH" :height="HEIGHT" aria-hidden="true" />
-      <Transition name="readout">
-        <div v-if="visible && readout.length" class="readout" data-copy="text">
-          <span v-for="([label, value], i) in readout" :key="i">
-            <span v-if="label" class="label">{{ label }}</span>
-            <b>{{ value }}</b>
-          </span>
-        </div>
-      </Transition>
+      <div class="court-image">
+        <canvas ref="canvas" :width="WIDTH" :height="HEIGHT" aria-hidden="true" />
+        <Transition name="readout">
+          <div v-if="visible && readout.length" class="readout" data-copy="text">
+            <span v-for="([label, value], i) in readout" :key="i">
+              <span v-if="label" class="label">{{ label }}</span>
+              <b>{{ value }}</b>
+            </span>
+          </div>
+        </Transition>
+      </div>
     </div>
   </figure>
 </template>
@@ -197,6 +215,9 @@ onBeforeUnmount(() => {
   transform: scale(var(--scale));
   padding-bottom: 44px;
 }
+.court-image {
+  position: relative;
+}
 .mini canvas {
   width: 100%;
   display: block;
@@ -212,7 +233,7 @@ onBeforeUnmount(() => {
 }
 .readout {
   position: absolute;
-  bottom: 0;
+  top: var(--edge, 82%);
   left: 50%;
   transform: translateX(-50%);
   display: flex;

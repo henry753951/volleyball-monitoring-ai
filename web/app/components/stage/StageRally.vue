@@ -226,7 +226,7 @@ useStalledVideo(() => video.value, {
       :layers="layers"
       :colors="colors"
       :level="level"
-      :wanted="clip.state.value === 'ready'"
+      :wanted="clip.state.value !== 'failed' && (!wait || !!clip.src.value)"
       :waiting="!playing"
       :over="finished"
       :wide="finished && consumed"

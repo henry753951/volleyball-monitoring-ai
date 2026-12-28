@@ -20,7 +20,7 @@ describe('adjacent attack and block captions', () => {
       wing: 'right',
       blocked: [attack.place!],
     })
-    expect(attack).toMatchObject({ size: 58, who: '#55' })
+    expect(attack).toMatchObject({ size: 58, who: '#55 Salehi' })
     expect(attack.place!.x + attack.place!.width).toBeLessThan(block.place!.x)
     expect(stageCallLayout({ ...input, emphasis: 'strong' })).toMatchObject({ size: 48 })
     expect(stageCallLayout(input)).toMatchObject({ size: 32 })
@@ -82,11 +82,11 @@ it('pairs short labels around the actual contact when the net is off centre', ()
     wing: 'right',
     blocked: [attack.place!],
   })
-  expect(attack.who).toBe('#55')
+  expect(attack.who).toBe('#55 Salehi')
   expect(attack.place!.x + attack.place!.width).toBeLessThan(765)
   expect(block.place!.x).toBeGreaterThan(765)
   expect(block.place!.x).toBeLessThan(900)
-  expect(attack.place!.width).toBeLessThan(180)
+  expect(attack.place!.width).toBeLessThan(260)
   expect(attack.place!.height).toBe(block.place!.height)
 })
 
@@ -101,12 +101,12 @@ it('places the speed in the same free space as its attack and keeps the block se
     at: { x: 940, y: 420 },
     players: [],
     path: [],
-    who: 'Iran',
+    who: '55 Radan Salehi',
     number: '55',
     emphasis: 'featured' as const,
   }
   const attack = stageCallLayout({ ...common, kmh: 106, wing: 'left', blocked: [] })
-  expect(attack).toMatchObject({ kmh: 106 })
+  expect(attack).toMatchObject({ kmh: 106, who: '#55 Salehi', stacked: true })
   const block = stageCallLayout({ ...common, wing: 'right', blocked: [attack.place!] })
   expect(attack.place!.x + attack.place!.width).toBeLessThan(block.place!.x)
   expect(attack.place!.width).toBeGreaterThanOrEqual(166)
