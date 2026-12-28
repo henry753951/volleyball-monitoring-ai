@@ -72,6 +72,12 @@ export function stablePose(frames: MotionFrame[], index: number, p: MotionPerson
   const prior = cache.get(p)
   if (prior) return prior
   const raw = smoothedPerson(frames, index, p)
+  // The engine saw the whole track: feet, bones and jumps are right already.
+  if (p.steady && p.ground) {
+    const result = { ...raw, ground: p.ground, xyz: p.xyz }
+    cache.set(p, result)
+    return result
+  }
   if (!p.xyz || p.xyz.length < 17 || !p.ground) return raw
   const rows = [{ t: 0, q: p }]
   for (const step of [-1, 1]) {

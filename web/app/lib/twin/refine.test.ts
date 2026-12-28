@@ -165,3 +165,24 @@ it('interpolates a common depth error at a block only when the torso and correct
   q.uv[5]![0]! += 80
   expect(samplePose(frames, 7, p, 7.5, hit)).toBe(start)
 })
+
+it('leaves a pose alone that the engine steadied over the whole track', () => {
+  const person = (shift: number) =>
+    ({
+      id: 1,
+      sourceId: 1,
+      steady: true,
+      box: [0, 0, 10, 20],
+      uv: [],
+      foot: null,
+      ground: [4 + shift, 3, 0],
+      height: 0,
+      xyz: Array.from({ length: 17 }, () => [4 + shift, 3, 1]),
+    }) as never
+  const frames = [0, 0.5, 0].map(shift => ({ people: [person(shift)] })) as never as Parameters<
+    typeof stablePose
+  >[0]
+  const pose = stablePose(frames, 1, frames[1]!.people[0]!)
+  expect(pose.ground).toEqual([4.5, 3, 0])
+  expect(pose.xyz![0]).toEqual([4.5, 3, 1])
+})

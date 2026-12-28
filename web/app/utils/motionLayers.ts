@@ -9,6 +9,8 @@ export interface MotionPerson {
   ground: number[] | null
   height: number | null
   airborne: boolean
+  /** Place, joints and height went through the engine's pass over the whole track. */
+  steady?: boolean
   action: string
   body: string
   detail: string
