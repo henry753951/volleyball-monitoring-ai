@@ -1,13 +1,17 @@
 import type { MotionFrame, MotionMedia } from '../../utils/motionLayers'
 import { motionPerson } from '../../utils/motionLayers'
-import { ease, type Contact } from './refine'
+import { ease, IN_REACH, type Contact } from './refine'
 
 /** In heights of the player: closer than this the hand is at the ball in the picture. */
 const AT_BALL = 0.35
+/** Farther off, the arm was hidden or measured badly: then the ball is within reach. Along the floor and up from the shoulder. */
+const ASIDE_M = 0.35
+const UP_M = [0.35, 0.78] as const
+const SAVE_M = [-0.8, 0.78] as const
 /** From the wrist to the middle of the ball. */
 const HAND_M = 0.24
 /** Farther off it is another ball, or another player. */
-const MOST_M = 5
+const MOST_M = 7
 /** After the last touch the ball finds back to its own way. */
 const FREE_FRAMES = 45
 
@@ -28,12 +32,28 @@ function atHand(media: MotionMedia, hit: Contact) {
       : Infinity
   })
   const side = far[0]! <= far[1]! ? 0 : 1
-  if (far[side]! > AT_BALL) return null
+  if (far[side]! > IN_REACH) return null
   const wrist = person.xyz[9 + side]!
-  const elbow = person.xyz[7 + side]
-  const arm = complete(elbow) ? wrist.map((value, axis) => value - elbow[axis]!) : [0, 0, 1]
-  const size = Math.hypot(...arm) || 1
-  return wrist.map((value, axis) => value + (arm[axis]! / size) * HAND_M)
+  if (far[side]! <= AT_BALL) {
+    const elbow = person.xyz[7 + side]
+    const arm = complete(elbow) ? wrist.map((value, axis) => value - elbow[axis]!) : [0, 0, 1]
+    const size = Math.hypot(...arm) || 1
+    return wrist.map((value, axis) => value + (arm[axis]! / size) * HAND_M)
+  }
+  const shoulder = person.xyz[5 + side]
+  const ball = media.frames[hit.frame]?.ball
+  if (!complete(shoulder)) return null
+  const [x, y, z] = complete(ball)
+    ? ball.map((value, axis) => value - shoulder[axis]!)
+    : [0, 0, 0.7]
+  const near = Math.min(1, ASIDE_M / (Math.hypot(x!, y!) || 1))
+  const [low, high] =
+    hit.group === 'attack' || hit.group === 'serve' || hit.group === 'block' ? UP_M : SAVE_M
+  return [
+    shoulder[0]! + x! * near,
+    shoulder[1]! + y! * near,
+    shoulder[2]! + Math.max(low, Math.min(high, z!)),
+  ]
 }
 
 const saved = new WeakMap<MotionMedia, { key: string; media: MotionMedia }>()

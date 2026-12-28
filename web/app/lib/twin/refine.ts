@@ -167,6 +167,11 @@ export function stablePose(frames: MotionFrame[], index: number, p: MotionPerson
   return result
 }
 
+/** The arm with the hand around the ball. */
+const REACH_M = 0.875
+/** In heights of the player, in the picture. */
+export const IN_REACH = 0.8
+
 interface Lock {
   side: number
   offset: number[]
@@ -197,11 +202,13 @@ function contactLock(
   const target = [hit.ball.x * width, hit.ball.y * height]
   const dist = [9, 10].map(i => length(p.uv[i]!, target))
   const side = dist[0]! < dist[1]! ? 0 : 1
-  if (dist[side]! > Math.max(18, (p.box[3]! - p.box[1]!) * 0.29)) return null
+  if (dist[side]! > Math.max(18, (p.box[3]! - p.box[1]!) * IN_REACH)) return null
   const wrist = pose.xyz![9 + side]!,
     shoulder = pose.xyz![5 + side]!
   const deltaZ = ball[2]! - shoulder[2]!
-  const offset = delta(ball, wrist)
+  // Within reach the arm alone does it, and the player stays where they were seen.
+  const reached = length(ball, shoulder) <= REACH_M
+  const offset = reached ? [0, 0, 0] : delta(ball, wrist)
   // Reliable image alignment limits longitudinal adjustment. Depth is weak
   // in the monocular fit. Reject implausible associations instead of snapping.
   if (Math.abs(offset[0]!) > 0.93 || Math.abs(offset[1]!) > 4.35 || deltaZ > 1.4 || deltaZ < -0.68)
@@ -210,7 +217,7 @@ function contactLock(
   offset[1] = offset[1]! * 0.97
   offset[2] = 0
   const lift = p.airborne
-    ? Math.min(0.24, Math.max(0, length(plus(shoulder, offset), ball) - 0.875))
+    ? Math.min(0.24, Math.max(0, length(plus(shoulder, offset), ball) - REACH_M))
     : 0
   const lock = { side, offset, lift, target: ball }
   return lock
@@ -238,7 +245,9 @@ function align(
   shift[2] = lock.lift * ease(1 - dt / 9) * ease((pose.height ?? 0) / 0.18)
   const xyz = pose.xyz.map(j => plus(j, shift))
   const { side, target } = lock
-  if (dt < 4) {
+  // An arm that has a long way to go gets more time, or it would jump.
+  const span = 4 + Math.min(8, 8 * length(xyz[9 + side]!, target))
+  if (dt < span) {
     const shoulder = xyz[5 + side]!,
       elbow = xyz[7 + side]!,
       wrist = xyz[9 + side]!
@@ -253,7 +262,7 @@ function align(
       perp,
       Math.sqrt(Math.max(0, 0.34 ** 2 - (reach * 0.515) ** 2)),
     )
-    const weight = ease(1 - dt / 4)
+    const weight = ease(1 - dt / span)
     xyz[7 + side] = between(elbow, mid, weight)
     xyz[9 + side] = between(wrist, end, weight)
   }
