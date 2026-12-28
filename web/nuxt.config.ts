@@ -12,7 +12,9 @@ if (process.env.NODE_ENV !== 'production' && typeof process.loadEnvFile === 'fun
 
 const developmentBackendOrigin = process.env.NUXT_DEV_BACKEND_ORIGIN ?? 'https://localhost'
 
-const comparisonDir = fileURLToPath(new URL('./.data/comparison/', import.meta.url))
+const comparisonDir =
+  process.env.VOLLEY_COMPARISON_DIR ||
+  fileURLToPath(new URL('./.data/comparison/', import.meta.url))
 const comparisonEnabled = existsSync(join(comparisonDir, 'review.json'))
 
 export default defineNuxtConfig({

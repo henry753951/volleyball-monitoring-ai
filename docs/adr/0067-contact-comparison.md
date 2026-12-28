@@ -23,6 +23,8 @@ An operator supplies the private snapshot at `web/.data/comparison/review.json` 
 build. Its shape is `Comparison` in `web/app/utils/contactComparison.ts` excluding the two file
 availability flags. Optional `report.pdf` and `report.xlsx` belong beside it. Keep this directory out
 of Git, public assets and release images. A build without a snapshot omits the launcher.
+On the development host, `VOLLEY_COMPARISON_DIR` can point all web builds at the same
+private snapshot directory. Leave this build-time variable unset in published images.
 
 Nitro serves the three files only after checking the signed-in viewer's access to both match IDs
 via the domain API. `NUXT_COMPARISON_GRAPHQL` selects the internal GraphQL endpoint. The route
