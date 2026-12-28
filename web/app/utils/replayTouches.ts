@@ -32,6 +32,7 @@ export interface ReplayTouch {
 }
 
 const FLOOR_M = 0.8
+const GROUND_M = 0.25
 
 function ballHeight(event: ReplayContactEvent) {
   const evidence = event.detection_evidence as { ball_3d?: { height_m?: unknown } } | null
@@ -105,7 +106,9 @@ export function replayTouches(replay: CoachRallyReplay | null): ReplayTouch[] {
   })
   const end = touches.at(-1)
   const after = last && landsAfter(last)
-  if (end && !end.landing && after != null && end.seconds > 0)
+  // So low it is the floor already, and what follows is a bounce.
+  const low = last ? ballHeight(last) : null
+  if (end && !end.landing && after != null && end.seconds > 0 && (low === null || low > GROUND_M))
     touches.push({
       ...end,
       id: `${end.id}:floor`,

@@ -172,6 +172,7 @@ export const POINT_WORDS: Record<PlayKind, string> = {
 }
 /** Lower than this nobody plays the ball: it has come down. */
 const DOWN_M = 0.8
+const GROUND_M = 0.25
 /** Shares of the court. The place of the ball is not exact enough to call a line. */
 const CLEARLY_OUT = { x: 0.03, y: 0.06 }
 const TOUCHED_S = 0.35
@@ -181,9 +182,11 @@ export function pointWords(play: { kind: PlayKind; hits: readonly Hit[]; decisiv
   const { kind, hits, decisive } = play
   const last = hits.at(-1)
   const at = last?.ball_3d
-  // Older analyses keep the ball on the floor as a last touch.
-  const onFloor = last !== decisive && at?.height_m != null && at.height_m < DOWN_M
-  const spot = at?.lands ?? (onFloor ? at.court : null)
+  // Marked as a touch, but it is the ball on the floor. What it does after that is a bounce.
+  const down = last !== decisive && at?.height_m != null && at.height_m < GROUND_M
+  const onFloor =
+    down || (last !== decisive && !at?.lands && at?.height_m != null && at.height_m < DOWN_M)
+  const spot = onFloor ? at?.court : at?.lands
   const out =
     !!spot &&
     (spot.x < -CLEARLY_OUT.x ||

@@ -119,6 +119,16 @@ it('says what happened when the ball was seen to come down', () => {
   expect(words(own, ['block', 'them', 5.1, lands(0.7, -0.2)])).toBe('打手出界得分')
   expect(words(['spike', 'them', 5, { outcome: 'lost', ...lands(1.2, 0.4) }])).toBe('對手殺球出界')
   expect(words(own, ['receive', 'them', 5.6, lands(1.2, 0.4)])).toBe('殺球得分')
+  // It fell inside and only bounced out.
+  const bounce = {
+    ball_3d: {
+      height_m: 0.1,
+      speed_mps: null,
+      court: { x: 0.3, y: 0.7 },
+      lands: { x: 0.25, y: 1.2 },
+    },
+  }
+  expect(words(own, ['block', 'them', 5.1], ['hit', 'them', 5.5, bounce])).toBe('打穿攔網得分')
   // Close to the line nobody can tell from this.
   expect(words(attack, ['hit', null, 6, down(1.01, 0.4)])).toBe('對手殺球失誤')
 })
