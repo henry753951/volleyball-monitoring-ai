@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { MotionFrame, MotionPerson } from '~/utils/motionLayers'
 import type { ReplayTouch } from '~/utils/replayTouches'
-import { pickRallyHighlight } from '~/utils/rallyHighlight'
+import { pickRallyHighlight, withHitters } from '~/utils/rallyHighlight'
 
 const player: MotionPerson = {
   id: 0,
@@ -162,9 +162,26 @@ describe('a spike and its block', () => {
   })
 })
 
-it('never puts the light on somebody whose hands are far from the ball', () => {
-  const near = Array.from({ length: 200 }, () => ({ ...frame(), ball: [1, 2, 3.4] }))
-  const far = Array.from({ length: 200 }, () => ({ ...frame(), ball: [5, 2, 3.4] }))
-  expect(pickRallyHighlight([hit(60)], near)).toMatchObject({ trackId: 0, twin: true })
-  expect(pickRallyHighlight([hit(60)], far)).toMatchObject({ trackId: null, twin: false })
+it('finds whoever had a hand at the ball, also when nobody was named or the wrong one was', () => {
+  const at = (id: number, x: number) => ({
+    ...player,
+    id,
+    box: [x - 40, 300, x + 40, 500],
+    uv: Array.from({ length: 17 }, () => [x, 320]),
+  })
+  const frames = Array.from({ length: 100 }, () => ({
+    ...frame(),
+    people: [at(1, 400), at(2, 900)],
+  }))
+  const touch = { ...hit(50), ball: { x: 0.2, y: 0.3 } }
+  const picture = { width: 1920, height: 1080 }
+  const found = (value: typeof touch) => withHitters([value], frames, picture)[0]!.trackId
+  expect(found({ ...touch, trackId: null })).toBe(1)
+  expect(found({ ...touch, trackId: 2 })).toBe(1)
+  expect(found({ ...touch, trackId: 1 })).toBe(1)
+  // Nobody near the ball: what the analysis said stays.
+  expect(found({ ...touch, trackId: 2, ball: { x: 0.9, y: 0.9 } })).toBe(2)
+  expect(
+    withHitters([{ ...touch, trackId: null, ball: null }], frames, picture)[0]!.trackId,
+  ).toBeNull()
 })

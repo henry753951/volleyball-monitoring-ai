@@ -10,7 +10,12 @@ import {
   showsOriginalView,
   type MotionFrame,
 } from '~/utils/motionLayers'
-import { pickRallyHighlight, isAttackBlock, type RallyHighlight } from '~/utils/rallyHighlight'
+import {
+  pickRallyHighlight,
+  isAttackBlock,
+  withHitters,
+  type RallyHighlight,
+} from '~/utils/rallyHighlight'
 import type { StageCloseUp } from '~/utils/stageCloseUp'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
@@ -121,8 +126,15 @@ const needsData = computed(
 /** The model of the court is there for the whole rally, or not at all: that is a switch. */
 const showCourt = computed(() => props.layers.on && props.layers.court)
 const replay = useStageReplay(() => (props.wanted && props.layers.on ? props.rallyId : null))
-/** Only the start of a block, so nothing is worked out again on every frame. */
 const motionHits = computed(() => replayTouches(replay.value))
+/** The same touches with whoever is seen at the ball; the light and the camera go by these. */
+const seenHits = computed(() =>
+  withHitters(motionHits.value, frames.value, {
+    width: props.video?.videoWidth || STAGE_WIDTH,
+    height: props.video?.videoHeight || STAGE_HEIGHT,
+  }),
+)
+/** Only the start of a block, so nothing is worked out again on every frame. */
 const block = ref(0)
 const rally = computed(() => props.match.rallies.find(r => r.id === props.rallyId) ?? null)
 const runId = computed(() => {
@@ -154,7 +166,11 @@ const heroKmh = computed(() => {
 /** The key player on the film itself: who it is has to be seen before the ball is hit. */
 const heroMark = computed(() => {
   const color = props.colors[heroSide.value] ?? '#ffffff'
-  const own = hero.value?.player
+  // Somebody else at the ball than the analysis named: then the light alone, without a name.
+  const at = props.highlight?.hitFrame
+  const named = motionHits.value.find(item => item.frame === at && !item.landing)?.trackId
+  const seen = seenHits.value.find(item => item.frame === at && !item.landing)?.trackId
+  const own = named == null || named === seen ? hero.value?.player : null
   return {
     color,
     ink: inkOn(color),
@@ -166,14 +182,15 @@ const candidate = computed(() => {
   if (!auto.value || !props.wanted || !data.manifest.value || !frames.value.length) return null
   const fps = data.manifest.value.video.fps
   return pickRallyHighlight(
-    motionHits.value,
+    seenHits.value,
     frames.value,
     fps.num / fps.den,
     data.manifest.value.frame_timing?.clip_time_us,
     touch =>
       touch.seconds >= (props.clipFrom ?? 0) &&
       touch.seconds <= (props.clipTo ?? Infinity) &&
-      !!focusHit.value?.(touch),
+      // Which touch it was is a matter of the analysis, not of who is seen there.
+      motionHits.value.some(item => item.id === touch.id && !!focusHit.value?.(item)),
   )
 })
 watch(candidate, value => emit('candidate', value))
@@ -786,7 +803,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         : undefined
     "
     :timeline="data.manifest.value?.frame_timing?.clip_time_us"
-    :hits="motionHits"
+    :hits="seenHits"
     :score-corner="corner === 'right' ? 'right' : 'left'"
     :kits="kits"
     :focus="only?.trackId"

@@ -47,26 +47,39 @@ function playable(frames: readonly MotionFrame[], index: number, id: number) {
   )
 }
 const WRISTS = [9, 10] as const
-/** A hand and the ball are never exactly together in the figures; this much is a different player. */
-const REACH_M = 1.3
+/** In heights of the player: as far as this a hand still belongs to the ball. */
+const REACH = 0.35
 const REACH_FRAMES = 4
-/** False only when figure and ball are both known around the hit and never come near each other. */
-export function reachesBall(frames: readonly MotionFrame[], hit: number, id: number | null) {
-  let nearest = Infinity
-  for (let index = hit - REACH_FRAMES; index <= hit + REACH_FRAMES; index++) {
-    const ball = frames[index]?.ball
-    const joints = motionPerson(frames, index, id)?.xyz
-    if (!ball || !point3d(ball) || !joints) continue
-    for (const wrist of WRISTS) {
-      const hand = joints[wrist]
-      if (hand && point3d(hand))
-        nearest = Math.min(
-          nearest,
-          Math.hypot(hand[0]! - ball[0]!, hand[1]! - ball[1]!, hand[2]! - ball[2]!),
-        )
-    }
-  }
-  return nearest === Infinity || nearest <= REACH_M
+
+/**
+ * Who hit it, seen in the picture: the hand that was at the ball. The analysis often knows the
+ * place but not the person, and now and then names somebody who only stands by. Whose name it is
+ * does not matter here; everybody who has a frame can be shown.
+ */
+export function withHitters<Touch extends ReplayTouch>(
+  touches: readonly Touch[],
+  frames: readonly MotionFrame[],
+  picture: { width: number; height: number },
+): Touch[] {
+  return touches.map(touch => {
+    if (touch.landing || !touch.ball || !frames.length) return touch
+    const spot = { x: touch.ball.x * picture.width, y: touch.ball.y * picture.height }
+    let own = Infinity
+    let nearest = { far: Infinity, id: null as number | null }
+    for (let index = touch.frame - REACH_FRAMES; index <= touch.frame + REACH_FRAMES; index++)
+      for (const person of frames[index]?.people ?? []) {
+        const tall = Math.max(1, (person.box[3] ?? 0) - (person.box[1] ?? 0))
+        for (const wrist of WRISTS) {
+          const hand = person.uv[wrist]
+          if (!hand) continue
+          const far = Math.hypot(hand[0]! - spot.x, hand[1]! - spot.y) / tall
+          if (person.id === touch.trackId) own = Math.min(own, far)
+          if (far < nearest.far) nearest = { far, id: person.id }
+        }
+      }
+    if (own <= REACH || nearest.far > REACH) return touch
+    return { ...touch, trackId: nearest.id }
+  })
 }
 /** The figure is there from the first to the last frame, but for short gaps. */
 export function figureLasts(
@@ -182,9 +195,7 @@ export function pickRallyHighlight(
     const frameNear = (time: number) =>
       Math.max(0, Math.min(frames.length - 1, hit.frame + Math.round((time - seconds) * fps)))
     const gap = Math.ceil(TRACK_GAP_S * fps)
-    const own = reachesBall(frames, hit.frame, hit.trackId)
     const twin =
-      own &&
       playable(frames, hit.frame, hit.trackId ?? -1) &&
       figureLasts(frames, frameNear(script.twin), frameNear(script.back), hit.trackId, gap)
     const rank = (hit.group === 'attack' ? 4 : 0) + (twin ? 2 : 0) + (block ? 1 : 0)
@@ -193,8 +204,7 @@ export function pickRallyHighlight(
     const held = blockWins ? release : hit.frame
     const flightEndFrame = floor?.frame ?? landing?.frame
     best = {
-      // Without a figure the picture stays with the ball, instead of with somebody who stands by.
-      trackId: own ? hit.trackId : null,
+      trackId: hit.trackId,
       hitFrame: hit.frame,
       ball: hit.ball,
       seconds,
