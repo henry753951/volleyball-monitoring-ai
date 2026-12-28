@@ -160,7 +160,7 @@ i.on {
   }
 }
 /* On a low desk the pictures leave their place to what is played next. */
-@media (max-height: 880px) and (min-width: 901px) {
+@media (max-height: 740px) and (min-width: 901px) {
   .look-cards:not(.dense) button {
     height: 34px;
     align-items: center;
