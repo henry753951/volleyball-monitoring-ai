@@ -15,6 +15,7 @@ defineProps<{
   hard: boolean
   /** A decisive attack or the two sides of a spike against a block. */
   featured?: boolean
+  size?: number
   /** How fast an attack was; a serve has its own large figure. */
   kmh?: number | null
 }>()
@@ -61,6 +62,7 @@ defineProps<{
         top: `${place.y}px`,
         width: `${place.width}px`,
         height: `${place.height}px`,
+        '--word-size': `${size ?? 30}px`,
       }"
     >
       <svg
@@ -193,7 +195,7 @@ defineProps<{
 .call__block strong {
   flex: none;
   font-weight: 820;
-  font-size: 30px;
+  font-size: var(--word-size);
   animation: push var(--board-in) both;
 }
 .call__block > span {
@@ -228,9 +230,9 @@ defineProps<{
 }
 .ink {
   position: absolute;
-  inset: 0;
+  inset: 11% 0;
   width: 100%;
-  height: 100%;
+  height: 78%;
   animation: cut var(--board-in) both;
 }
 .wall .ink {
@@ -245,14 +247,10 @@ defineProps<{
   position: relative;
   font-weight: 950;
   letter-spacing: -1px;
-  font-size: 32px;
   -webkit-text-stroke: 0.6px currentColor;
   text-shadow:
     2px 3px #080b14,
     3px 4px var(--kit);
-}
-.featured .call__block strong {
-  font-size: 36px;
 }
 .attack .call__block strong {
   animation: strike var(--focus) both;

@@ -364,6 +364,11 @@ function announce(
       })
   }
   const what = crowded || detail.length > 9 ? hit.label : detail
+  const decisive =
+    hit.label === '殺球' &&
+    motionHits.value.some(touch => touch.id === hit.id && focusHit.value?.(touch))
+  const featured = paired || decisive
+  const hard = accent && !serve
   const layout =
     kmh && serve
       ? { place: null, who: null, kmh: null }
@@ -375,24 +380,14 @@ function announce(
           wing,
           path,
           compact: crowded || !accent,
+          emphasis: featured ? 'featured' : hard ? 'strong' : 'normal',
           divider,
           letters: what.length,
           players: nearbyPlayers,
           blocked: [...stage.taken(), ...callAreas()],
         })
   // Each caption owns its own lifetime. An incoming block must not cancel the attack.
-  const decisive =
-    hit.label === '殺球' &&
-    motionHits.value.some(touch => touch.id === hit.id && focusHit.value?.(touch))
-  const entry: Call = {
-    id,
-    what,
-    side,
-    at,
-    hard: accent && !serve,
-    featured: paired || decisive,
-    ...layout,
-  }
+  const entry: Call = { id, what, side, at, hard, featured, ...layout }
   calls.value = [...calls.value, entry]
   const timer = setTimeout(
     () => {

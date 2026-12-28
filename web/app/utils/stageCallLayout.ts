@@ -34,6 +34,7 @@ export function stageCallLayout(input: {
   blocked: Rect[]
   wing: 'left' | 'right' | null
   compact?: boolean
+  emphasis?: 'normal' | 'strong' | 'featured'
   divider?: number
   letters?: number
 }) {
@@ -45,16 +46,19 @@ export function stageCallLayout(input: {
       ? { ...ROOM, width: divider - ROOM.x - 14 }
       : { ...ROOM, x: divider + 14, width: ROOM.x + ROOM.width - divider - 14 }
   const compact = number ? '#' + number : null
-  const short = wing || input.compact
+  const size = input.emphasis === 'featured' ? 46 : input.emphasis === 'strong' ? 40 : 30
+  const short = wing || input.compact || size > 30
   const choices = [
-    { who: short ? compact : who, kmh: wing ? null : kmh },
-    { who: compact, kmh: null },
-    { who: null, kmh: null },
+    { who: short ? compact : who, kmh: wing ? null : kmh, size },
+    { who: compact, kmh: null, size },
+    { who: null, kmh: null, size },
   ]
-  const height = short ? 44 : 48
-  const word = 32 * Math.max(2, input.letters ?? 2) + 26
+  // Lose the extra detail before shrinking the verb in a crowded play.
+  if (size > 30) choices.push({ who: null, kmh: null, size: 34 })
   for (const room of wing ? [side, ROOM] : [ROOM]) {
     for (const option of choices) {
+      const height = option.size > 30 ? option.size + 16 : short ? 44 : 48
+      const word = (option.size + 2) * Math.max(2, input.letters ?? 2) + 26
       const width = word + (option.who ? textRoom(option.who) : 0) + (option.kmh ? 134 : 0)
       if (width > Math.min(room.width, 360)) continue
       const place = quietPlace({ width, height }, at, players, path, room, blocked)

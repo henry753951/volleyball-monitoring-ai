@@ -3,6 +3,30 @@ import { pendingCalls, stageCallLayout } from './stageCallLayout'
 import type { RallyHit } from './stageRally'
 
 describe('adjacent attack and block captions', () => {
+  it('reserves space for larger verbs without expanding the player name', () => {
+    const input = {
+      at: { x: 924, y: 420 },
+      players: [],
+      path: [],
+      blocked: [],
+      wing: null,
+      who: '55 Radan Salehi',
+      number: '55',
+      kmh: null,
+    }
+    const attack = stageCallLayout({ ...input, emphasis: 'featured', wing: 'left' })
+    const block = stageCallLayout({
+      ...input,
+      emphasis: 'featured',
+      wing: 'right',
+      blocked: [attack.place!],
+    })
+    expect(attack.size).toBe(46)
+    expect(attack.who).toBe('#55')
+    expect(attack.place!.x + attack.place!.width).toBeLessThan(block.place!.x)
+    expect(stageCallLayout({ ...input, emphasis: 'strong' }).size).toBe(40)
+    expect(stageCallLayout(input).size).toBe(30)
+  })
   it('keeps the attack even when both contacts cross one presentation callback', () => {
     const hits = [
       { at: 0, label: '發球' },
