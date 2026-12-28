@@ -717,7 +717,7 @@ fe9c2d42c59f6163ca8d14888946d91cf410576fc4e7275589e66d7d7e755c15  ./web/app/comp
 021c9b8ad3a53b3317203aeb87941498e7ffcbfc6dd8b84639b16b9b7a03da7a  ./web/app/components/setup/SourceChoice.vue
 8e0fb3e21c119b1ab58ac2955faa4c4814708cd395e11804512ace9a1a2c2d01  ./web/app/components/setup/YoutubeLogin.vue
 7e88ff6054524bae1c951208519c98c872f71e7a02d15240849fb1a8dd25a5e2  ./web/app/components/stage/StageBoards.vue
-dd4d6f69221cd0d50def03c5360d014bd6c6515e57f94b2986c6eec57a81a4bd  ./web/app/components/stage/StageCall.vue
+b2a94d6ce73e5f4b69758a868a1c1b4a2be9e077ea350db4723b8132f90a6aa0  ./web/app/components/stage/StageCall.vue
 ca7952ff5442834db84d7b8760a515d5824e11f0e4148bd37e163043130e3eca  ./web/app/components/stage/StageClip.component.test.ts
 1e3a0f24dbf5c55ebd7056d77ca166efcd94f49deea8c8b9b999a3c3f38695de  ./web/app/components/stage/StageClip.vue
 d53bb8de147d3e8a361f004a07c64e743bd411576f4465ea4950a0b560c9ba14  ./web/app/components/stage/StageCurtain.vue
