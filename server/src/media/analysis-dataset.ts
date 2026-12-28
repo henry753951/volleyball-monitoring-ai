@@ -397,14 +397,13 @@ export function buildAnalysisDataDatasetFiles(
     const rawBall = analysisData.ballFramePositions[frameIndex]!
     const ballFlags = analysisData.ballFlags[frameIndex] ?? 0
     const ballConfidence = analysisData.ballConfidences[frameIndex] ?? ANALYSIS_MISSING_CONFIDENCE
+    // A place with the confidence 0 was worked out for drawing where nobody saw the ball.
+    const seen = Boolean(ballFlags & ANALYSIS_BALL_FLAG.framePosition) && ballConfidence !== 0
     balls.push({
       ...frameTiming,
-      state: ballFlags & ANALYSIS_BALL_FLAG.framePosition ? 'observed' : 'missing',
-      frame_pos:
-        ballFlags & ANALYSIS_BALL_FLAG.framePosition
-          ? { x: frameCoordinate(rawBall.x), y: frameCoordinate(rawBall.y) }
-          : null,
-      frame_pos_quantized_u16: ballFlags & ANALYSIS_BALL_FLAG.framePosition ? rawBall : null,
+      state: seen ? 'observed' : 'missing',
+      frame_pos: seen ? { x: frameCoordinate(rawBall.x), y: frameCoordinate(rawBall.y) } : null,
+      frame_pos_quantized_u16: seen ? rawBall : null,
       confidence: confidence(ballConfidence),
       confidence_quantized_u8: ballConfidence,
       flags: ballFlags,

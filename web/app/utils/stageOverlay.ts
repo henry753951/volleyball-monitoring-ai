@@ -31,8 +31,9 @@ export interface StageSpot {
 
 const MOST = 65_535
 const TRAIL_FRAMES = 40
-/** Farther than this in one frame is another ball, or a wrong one. */
-const LONGEST_STEP = 0.07 * Math.hypot(STAGE_WIDTH, STAGE_HEIGHT)
+/** Farther than this in one frame is another ball, or a wrong one. A broadcast that leaves pictures
+ * out at a hard hit shows the ball as far away as that in the next one. */
+const LONGEST_STEP = 0.16 * Math.hypot(STAGE_WIDTH, STAGE_HEIGHT)
 const BALL = '#f7cf47'
 
 /** Where a video lies that fills the stage and is cut at its edges, like `object-fit: cover`. */
