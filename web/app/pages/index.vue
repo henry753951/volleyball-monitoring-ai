@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { Plus } from 'lucide-vue-next'
+import { Plus, Columns2 } from 'lucide-vue-next'
 import { SET_COLUMNS, matchListRows } from '~/utils/matchList'
 
 definePageMeta({ layout: 'coach' })
 useHead({ title: '場次 · VollyAI' })
 
+const compare = useRuntimeConfig().public.comparisonEnabled
 const viewerState = useViewerState()
 const list = useMatches()
 list.keepFresh()
@@ -68,8 +69,11 @@ useKeptScroll('home', scroller)
             >重試</UiButton
           >
         </div>
-        <div v-if="mayAdd" class="home__add">
-          <UiButton to="/matches/new"><Plus :size="18" />新增場次</UiButton>
+        <div v-if="mayAdd || compare" class="home__add">
+          <UiButton v-if="compare" variant="secondary" to="/experiments/compare"
+            ><Columns2 :size="16" />實驗 · 擊球對照</UiButton
+          >
+          <UiButton v-if="mayAdd" to="/matches/new"><Plus :size="18" />新增場次</UiButton>
         </div>
         <div class="home__head" aria-hidden="true">
           <span>狀態</span><span class="teams">對戰</span><span class="won">局數</span
@@ -108,6 +112,8 @@ useKeptScroll('home', scroller)
 }
 .home__add {
   display: flex;
+  gap: var(--s2);
+  flex-wrap: wrap;
   justify-content: flex-end;
   padding-bottom: var(--s2);
 }
