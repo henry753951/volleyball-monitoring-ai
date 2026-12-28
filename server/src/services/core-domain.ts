@@ -1,6 +1,7 @@
 import { db } from '@volleyball-monitoring/db'
 import { RosterPosition, UserRole } from '@volleyball-monitoring/db/client'
 import type { Match, MatchSet, Prisma, Team, MatchStatus } from '@volleyball-monitoring/db/client'
+import { DEFAULT_CLIP_POST_ROLL_US } from '../config/clip-policy.js'
 import type { AuthenticatedUser } from '../graphql/context.js'
 import { domainError } from '../graphql/errors.js'
 import { segmentStartCaptureTimeUs } from '../domain/rally-display-order.js'
@@ -209,6 +210,7 @@ export async function createMatchSetup(
         scheduledAt: setup.scheduledAt,
         title: setup.title,
         venue: setup.venue,
+        clipPostRollUs: DEFAULT_CLIP_POST_ROLL_US,
       },
     })
     const firstTeam = await createTeamWithRoster(tx, match.id, setup.teams[0])

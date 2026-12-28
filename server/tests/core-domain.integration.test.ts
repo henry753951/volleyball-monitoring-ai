@@ -812,7 +812,7 @@ describe('match setup, visibility, and court-side history', () => {
     expect(match).toMatchObject({
       scheduledAt: '2026-08-08T02:30:00.000Z',
       clipPreRollUs: '0',
-      clipPostRollUs: '0',
+      clipPostRollUs: '2000000',
       status: 'PLANNED',
       title: 'Phase 1B Match',
       venue: 'Main Court',
