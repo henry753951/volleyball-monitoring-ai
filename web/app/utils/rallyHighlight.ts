@@ -46,6 +46,28 @@ function playable(frames: readonly MotionFrame[], index: number, id: number) {
     person.xyz.slice(0, 17).every(point3d)
   )
 }
+const WRISTS = [9, 10] as const
+/** A hand and the ball are never exactly together in the figures; this much is a different player. */
+const REACH_M = 1.3
+const REACH_FRAMES = 4
+/** False only when figure and ball are both known around the hit and never come near each other. */
+export function reachesBall(frames: readonly MotionFrame[], hit: number, id: number | null) {
+  let nearest = Infinity
+  for (let index = hit - REACH_FRAMES; index <= hit + REACH_FRAMES; index++) {
+    const ball = frames[index]?.ball
+    const joints = motionPerson(frames, index, id)?.xyz
+    if (!ball || !point3d(ball) || !joints) continue
+    for (const wrist of WRISTS) {
+      const hand = joints[wrist]
+      if (hand && point3d(hand))
+        nearest = Math.min(
+          nearest,
+          Math.hypot(hand[0]! - ball[0]!, hand[1]! - ball[1]!, hand[2]! - ball[2]!),
+        )
+    }
+  }
+  return nearest === Infinity || nearest <= REACH_M
+}
 /** The figure is there from the first to the last frame, but for short gaps. */
 export function figureLasts(
   frames: readonly MotionFrame[],
@@ -160,7 +182,9 @@ export function pickRallyHighlight(
     const frameNear = (time: number) =>
       Math.max(0, Math.min(frames.length - 1, hit.frame + Math.round((time - seconds) * fps)))
     const gap = Math.ceil(TRACK_GAP_S * fps)
+    const own = reachesBall(frames, hit.frame, hit.trackId)
     const twin =
+      own &&
       playable(frames, hit.frame, hit.trackId ?? -1) &&
       figureLasts(frames, frameNear(script.twin), frameNear(script.back), hit.trackId, gap)
     const rank = (hit.group === 'attack' ? 4 : 0) + (twin ? 2 : 0) + (block ? 1 : 0)
@@ -169,7 +193,8 @@ export function pickRallyHighlight(
     const held = blockWins ? release : hit.frame
     const flightEndFrame = floor?.frame ?? landing?.frame
     best = {
-      trackId: hit.trackId,
+      // Without a figure the picture stays with the ball, instead of with somebody who stands by.
+      trackId: own ? hit.trackId : null,
       hitFrame: hit.frame,
       ball: hit.ball,
       seconds,

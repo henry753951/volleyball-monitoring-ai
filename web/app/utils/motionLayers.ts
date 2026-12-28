@@ -355,9 +355,13 @@ export function motionPanels(
 export function programmeBall(panels: MotionPanel[]) {
   const ball = panels.find(p => p.kind === 'ball')
   const rows = ball?.rows.filter(([, value]) => value !== '死球' && !value.includes('得分')) ?? []
-  // A team prediction can add context, but never contradict the ball phase.
+  // The state of the ball is measured, what a team does is a guess: the guess only adds whose it is.
   const group = panels.find(p => p.kind === 'group')?.rows[0]
-  if (group && !/得分|死球/.test(group[1]) && !rows.some(([label]) => !label)) rows.unshift(group)
+  if (!group || /得分|死球/.test(group[1])) return rows
+  const state = rows.findIndex(([label]) => !label)
+  const side = /^[左右]隊/.exec(group[1])?.[0]
+  if (state < 0) rows.unshift(group)
+  else if (side) rows[state] = ['', side + rows[state]![1]]
   return rows
 }
 export function programmePanels(

@@ -8,6 +8,8 @@ import type { Side } from '~/utils/stageHighlights'
  */
 export interface StingerFace {
   label: string
+  /** Highlights open with a title instead of the two teams. */
+  title?: { side: Side | null; jersey: string | null; name: string; sub: string }
   left: { side: Side; name: string; points: number | null }
   right: { side: Side; name: string; points: number | null }
 }
@@ -16,6 +18,7 @@ const emit = defineEmits<{ covered: [value: boolean] }>()
 const root = useTemplateRef<HTMLDivElement>('root')
 const IN_MS = 420
 const READ_MS = 520
+const TITLE_MS = 1_500
 const OUT_MS = 460
 const LONGEST_WAIT_MS = 8_000
 const CHECK_MS = 80
@@ -54,7 +57,7 @@ async function run() {
       now.swap()
       await nextTick()
       const since = Date.now()
-      await wait(READ_MS)
+      await wait(now.face.title ? TITLE_MS : READ_MS)
       while (!now.ready() && !next && !gone && Date.now() - since < LONGEST_WAIT_MS)
         await wait(CHECK_MS)
     }
@@ -86,12 +89,25 @@ defineExpose({ cover })
       v-for="end in ['left', 'right'] as const"
       :key="end"
       class="stinger__door"
-      :class="[end, face[end].side]"
+      :class="[end, face.title?.side ?? face[end].side]"
     >
-      <StageFit :text="face[end].name" :size="104" :width="560" :weight="780" :widest="104" />
-      <b v-if="face[end].points !== null">{{ face[end].points }}</b>
+      <Transition name="turn" mode="out-in">
+        <div v-if="!face.title" :key="face[end].name + face[end].points" class="stinger__team">
+          <StageFit :text="face[end].name" :size="104" :width="560" :weight="780" :widest="104" />
+          <b v-if="face[end].points !== null">{{ face[end].points }}</b>
+        </div>
+      </Transition>
     </div>
-    <p>{{ face.label }}</p>
+    <Transition name="turn" mode="out-in">
+      <div v-if="face.title" key="title" class="stinger__title" :class="face.title.side ?? 'both'">
+        <b v-if="face.title.jersey">{{ face.title.jersey }}</b>
+        <div>
+          <StageFit :text="face.title.name" :size="150" :width="1080" :weight="840" />
+          <span>{{ face.title.sub }}</span>
+        </div>
+      </div>
+      <p v-else :key="face.label">{{ face.label }}</p>
+    </Transition>
   </div>
 </template>
 
@@ -113,10 +129,58 @@ defineExpose({ cover })
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 20px;
   background: var(--kit);
   color: var(--kit-ink);
+  transition: background-color 0.3s;
   will-change: transform;
+}
+.stinger__team {
+  display: grid;
+  gap: 20px;
+}
+.left .stinger__team {
+  justify-items: end;
+}
+.stinger__title {
+  --kit: #0b0d10;
+  --kit-ink: #fff;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 64px;
+  color: var(--kit-ink);
+  transform: translate(-50%, -50%);
+}
+.stinger__title.home {
+  --kit-ink: var(--home-ink, #fff);
+}
+.stinger__title.away {
+  --kit-ink: var(--away-ink, #fff);
+}
+.stinger__title.both {
+  padding: 56px 90px;
+  background: var(--kit);
+}
+.stinger__title b {
+  font-size: 380px;
+  font-stretch: 90%;
+  font-weight: 860;
+  line-height: 0.8;
+}
+.stinger__title div {
+  display: grid;
+  gap: 30px;
+}
+.stinger__title span {
+  font-size: 58px;
+  font-weight: 640;
+  line-height: 1;
+  white-space: nowrap;
+}
+.stinger__title.both div {
+  justify-items: center;
 }
 .stinger__door.away {
   --kit: var(--away);
@@ -164,8 +228,8 @@ defineExpose({ cover })
 .in p {
   animation: word 0.32s 0.26s cubic-bezier(0.16, 1.4, 0.4, 1) both;
 }
-.in b,
-.in .fit {
+.in .stinger__team > *,
+.in .stinger__title > * {
   animation: rise 0.4s 0.16s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .out .left {
@@ -174,8 +238,16 @@ defineExpose({ cover })
 .out .right {
   animation: open-right 0.46s cubic-bezier(0.7, 0, 0.4, 1) both;
 }
-.out p {
+.out p,
+.out .stinger__title {
   animation: gone 0.16s both;
+}
+/* While the doors are shut one text gives way to the next. */
+.turn-leave-active {
+  transition: opacity 0.16s linear;
+}
+.turn-leave-to {
+  opacity: 0;
 }
 @keyframes shut-left {
   from {

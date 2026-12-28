@@ -270,6 +270,11 @@ function picture() {
   return coverRect(video?.videoWidth ?? 0, video?.videoHeight ?? 0)
 }
 const SPEED_MS = 3_200
+const SPEED_ARC_S = 1.6
+/** A tip, or a ball that met the block at once: the figure would only look like a mistake. */
+const SLOWEST_ATTACK_KMH = 45
+const readable = (hit: { label: string; kmh?: number | null }) =>
+  hit.kmh != null && (hit.label !== '殺球' || hit.kmh >= SLOWEST_ATTACK_KMH)
 type Call = InstanceType<typeof StageCall>['$props'] & { id: number }
 type Speed = InstanceType<typeof StageSpeed>['$props'] & { id: number }
 const calls = shallowRef<Call[]>([])
@@ -312,10 +317,12 @@ const speed = computed<Speed | null>(() => {
     right: hit.ball ? hit.ball.x > 0.5 : hit.teamId === replay.value?.rally.right_team.id,
   }
 })
+/** The stretch that was measured. It goes with the film, not with a word that may leave early. */
 const speedArc = computed(() => {
-  if (!showCalls.value || !props.layers.speed) return
-  const id = calls.value.findLast(c => c.kmh)?.id ?? speed.value?.id
-  return (virtualHit.value ?? (id ? hits.value[id - 1] : null))?.samples
+  if (!props.layers.speed || props.waiting) return
+  const t = clock.at
+  const hit = hits.value.findLast(item => item.at <= t + 0.001)
+  return hit && t - hit.at < SPEED_ARC_S && readable(hit) ? hit.samples : undefined
 })
 useStageGate().busy(() => calls.value.length > 0 && showCalls.value)
 let called = 0
@@ -353,7 +360,7 @@ function announce(
   const who = props.layers.names ? playerCredit(hit.name, hit.jersey, false) : null
   const serve = hit.label === '發球'
   const accent = BIG.has(hit.label)
-  const kmh = props.layers.speed && accent ? hit.kmh : null
+  const kmh = props.layers.speed && accent && readable(hit) ? hit.kmh : null
   const available = frame < 0 ? [] : (data.nearby?.value ?? chunks)
   const path = trailAt(available, frame + AHEAD_FRAMES, rect).flat()
   const other =
@@ -771,16 +778,11 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     </Transition>
     <Transition name="call">
       <StagePlace
-        v-if="highlight && hero?.action && teams"
+        v-if="highlight && hero?.action && teams && !titled"
         :places="['bottom-left', 'middle-left']"
         :order="1"
       >
-        <HighlightPlate
-          :hero="hero"
-          :side="heroSide"
-          :team="teams[heroSide].name"
-          :known="titled"
-        />
+        <HighlightPlate :hero="hero" :side="heroSide" :team="teams[heroSide].name" />
       </StagePlace>
     </Transition>
     <Transition name="call">
@@ -799,7 +801,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
           :place="null"
           :hard="BIG.has(virtualHit.label) && virtualHit.label !== '發球'"
           :size="BIG.has(virtualHit.label) ? 58 : 36"
-          :kmh="layers.speed ? virtualHit.kmh : null"
+          :kmh="layers.speed && readable(virtualHit) ? virtualHit.kmh : null"
         />
       </StagePlace>
     </Transition>
@@ -830,6 +832,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
           :sample="stableBallSample(frames, motionFrame)"
           :speed-arc="speedArc"
           :over="over"
+          :turning="layers.courtTurn"
           :settings="motionSettings"
           :show-ball="layers.ball"
           :corner="away"

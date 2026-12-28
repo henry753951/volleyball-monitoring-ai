@@ -111,6 +111,8 @@ export interface StageLayers {
   /** The model of the court in the corner. */
   court: boolean
   courtSize: 'small' | 'medium' | 'large'
+  /** Its camera walks around it with the ball. */
+  courtTurn: boolean
   /** Across from the score, or at the foot on that side. */
   courtPlace: 'top' | 'bottom'
   /** How fast serves and attacks were. */
@@ -133,6 +135,7 @@ export const DEFAULT_LAYERS: StageLayers = {
   names: true,
   court: true,
   courtSize: 'medium',
+  courtTurn: true,
   courtPlace: 'top',
   speed: true,
   speedPlace: 'bottom',
@@ -310,6 +313,7 @@ export function parseStageLayers(value: unknown): StageLayers {
     names: pick('names'),
     court: pick('court'),
     courtSize: one('courtSize', ['small', 'medium', 'large']),
+    courtTurn: pick('courtTurn'),
     courtPlace: one('courtPlace', ['top', 'bottom']),
     speed: pick('speed'),
     speedPlace: one('speedPlace', ['bottom', 'middle']),

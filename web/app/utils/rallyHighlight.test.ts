@@ -161,3 +161,10 @@ describe('a spike and its block', () => {
     }
   })
 })
+
+it('never puts the light on somebody whose hands are far from the ball', () => {
+  const near = Array.from({ length: 200 }, () => ({ ...frame(), ball: [1, 2, 3.4] }))
+  const far = Array.from({ length: 200 }, () => ({ ...frame(), ball: [5, 2, 3.4] }))
+  expect(pickRallyHighlight([hit(60)], near)).toMatchObject({ trackId: 0, twin: true })
+  expect(pickRallyHighlight([hit(60)], far)).toMatchObject({ trackId: null, twin: false })
+})

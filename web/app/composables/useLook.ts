@@ -11,8 +11,10 @@ import {
   savedLook,
   scenarioLook,
   scenarioNames,
+  soloLook,
   type Look,
   type LookChange,
+  type LookKey,
   type LookName,
   type ScenarioName,
 } from '~/utils/scenarios'
@@ -90,9 +92,15 @@ export function useLook(options: {
       : { name: name ?? nearestScenario(look.value, scope), adapted: true }
   })
 
+  /** The switch under the finger: the preview shows its result alone, so that it can be found. */
+  const solo = shallowRef<LookKey | null>(null)
+  const seen = computed(() => (solo.value ? soloLook(look.value, solo.value, scope) : look.value))
+
   return {
     scope,
     look,
+    solo,
+    seen,
     own,
     active,
     pending,

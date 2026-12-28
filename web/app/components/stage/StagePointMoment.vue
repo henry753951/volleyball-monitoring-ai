@@ -14,6 +14,8 @@ const props = defineProps<{
   /** The end of the court from which the winner comes. */
   fromLeft: boolean
   hero: PointHero | null
+  /** This rally is part of the best-of reel. */
+  kept?: boolean
 }>()
 const other = computed<Side>(() => (props.winner === 'home' ? 'away' : 'home'))
 const WORTH = { set: '拿下這一局', level: '追平', lead: '超前' } as const
@@ -33,16 +35,22 @@ onBeforeUnmount(() => clearTimeout(timer))
     <i class="moment__flash" />
     <div class="moment__band"><i /></div>
     <div class="moment__text">
+      <em v-if="worth" class="moment__worth">{{ worth }}</em>
       <div class="moment__who">
-        <StageFit :text="score[winner].team.name" :size="124" :width="760" :weight="860" />
+        <StageFit :text="score[winner].team.name" :size="112" :width="1000" :weight="860" />
         <p>
           <strong>{{ hero?.words ?? '得分' }}</strong>
-          <span v-if="hero?.player"
-            ><b>{{ hero.player.jersey }}</b
-            >{{ hero.player.name }}</span
-          >
-          <em v-if="worth">{{ worth }}</em>
+          <template v-if="hero?.player">
+            <b>{{ hero.player.jersey }}</b>
+            <StageFit :text="hero.player.name" :size="44" :width="560" :weight="640" />
+          </template>
         </p>
+      </div>
+      <!-- Like a camera that was running: the light blinks, and the clip is put away. -->
+      <div v-if="kept" class="moment__kept">
+        <i /><svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 2.2l3 6.3 6.9.9-5 4.8 1.2 6.8L12 17.7 5.9 21l1.2-6.8-5-4.8 6.9-.9z" /></svg
+        ><span>收進精彩回顧</span>
       </div>
       <div class="moment__score">
         <b class="own"
@@ -84,10 +92,10 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 .moment__band {
   position: absolute;
-  top: 372px;
+  top: 420px;
   right: -160px;
   left: -160px;
-  height: 300px;
+  height: 240px;
   animation: moment-band var(--hold) both;
 }
 .moment__band::before,
@@ -105,48 +113,116 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 .moment__text {
   position: absolute;
-  top: 372px;
-  right: 150px;
-  left: 150px;
-  height: 300px;
-  display: flex;
+  top: 420px;
+  right: 130px;
+  left: 130px;
+  height: 240px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 60px;
   animation: moment-text var(--hold) both;
 }
 .moment__who {
   min-width: 0;
   display: grid;
-  gap: 22px;
+  gap: 20px;
 }
 .moment p {
   display: flex;
   align-items: center;
-  gap: 24px;
   margin: 0;
-  font-size: 46px;
+  font-size: 44px;
+  line-height: 1;
   white-space: nowrap;
 }
 .moment strong {
-  font-size: 58px;
-  font-weight: 840;
-}
-.moment p span {
-  font-weight: 620;
+  margin-right: 26px;
+  font-weight: 820;
 }
 .moment p b {
-  margin-right: 12px;
+  margin-right: 14px;
   font-weight: 860;
 }
-.moment em {
-  padding: 5px 18px;
-  background: var(--ink);
-  color: var(--kit);
-  font-size: 38px;
+/* What the point was worth sits on the band like a tab, where neither name nor score can reach. */
+.moment__worth {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  padding: 10px 30px 8px;
+  background: #fff;
+  color: #0b0d10;
+  font-size: 46px;
   font-style: normal;
-  font-weight: 840;
-  transform: skewX(-8deg);
+  font-weight: 860;
+  line-height: 1.2;
+  white-space: nowrap;
+  transform: skewX(-12deg);
+}
+.moment__kept {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  height: 70px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 30px 0 24px;
+  background: #0b0d10;
+  color: #fff;
+  font-size: 38px;
+  font-weight: 720;
+  line-height: 1;
+  white-space: nowrap;
+  animation: kept-in 0.46s 0.62s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+/* First the red light of a camera, then the star of the reel in its place. */
+.moment__kept i,
+.moment__kept svg {
+  width: 40px;
+  height: 40px;
+}
+.moment__kept i {
+  position: absolute;
+  box-sizing: border-box;
+  border: 9px solid #0b0d10;
+  border-radius: 50%;
+  background: #ff3b4e;
+  animation: kept-light 0.62s 0.62s linear both;
+}
+.moment__kept svg {
+  fill: #f7cf47;
+  animation: kept-star 0.5s 1.2s cubic-bezier(0.18, 1.6, 0.4, 1) backwards;
+}
+@keyframes kept-in {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(-30px);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@keyframes kept-light {
+  0%,
+  45%,
+  90% {
+    opacity: 1;
+  }
+  25%,
+  70%,
+  100% {
+    opacity: 0.1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes kept-star {
+  from {
+    opacity: 0;
+    transform: scale(0.2) rotate(-140deg);
+  }
 }
 .moment__score {
   display: flex;
@@ -158,17 +234,17 @@ onBeforeUnmount(() => clearTimeout(timer))
 .moment__score > b {
   position: relative;
   min-width: 150px;
-  height: 230px;
+  height: 200px;
   display: grid;
   overflow: hidden;
   place-items: center;
-  font-size: 150px;
+  font-size: 128px;
   font-weight: 700;
   opacity: 0.66;
 }
 .moment__score > .own {
-  min-width: 220px;
-  font-size: 232px;
+  min-width: 250px;
+  font-size: 200px;
   font-weight: 880;
   opacity: 1;
 }

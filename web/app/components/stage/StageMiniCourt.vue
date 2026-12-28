@@ -25,6 +25,8 @@ const props = defineProps<{
   colors: TeamColors
   /** The home team is on the right side in this rally. */
   turned: boolean
+  /** The camera walks around the court with the ball. */
+  turning?: boolean
   sample?: MotionFrame
   speedArc?: SpeedReading['samples']
   settings: MotionOptions
@@ -151,7 +153,7 @@ function draw() {
   const [left, right] = props.turned
     ? [props.colors.away, props.colors.home]
     : [props.colors.home, props.colors.away]
-  const camera = followCamera(path, at, SIDE)
+  const camera = followCamera(path, at, SIDE, props.turning)
   const project = projector(camera)
   // The canvas includes space for camera motion below the court. Anchor the status
   // to the projected near baseline, in canvas proportions for all three sizes.
@@ -179,9 +181,20 @@ function tick() {
   if (visible.value && courtTime() !== drawnAt) draw()
   frame = requestAnimationFrame(tick)
 }
-watch([route, () => props.speedArc, () => props.colors, () => props.turned, canvas], draw, {
-  flush: 'post',
-})
+watch(
+  [
+    route,
+    () => props.speedArc,
+    () => props.colors,
+    () => props.turned,
+    () => props.turning,
+    canvas,
+  ],
+  draw,
+  {
+    flush: 'post',
+  },
+)
 onMounted(tick)
 onBeforeUnmount(() => {
   cancelAnimationFrame(frame)

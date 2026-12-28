@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AudioLines, Play } from 'lucide-vue-next'
+import { AudioLines, Play, Star } from 'lucide-vue-next'
 import { cueWord } from '~/utils/cueWord'
 import type { CoachRally } from '~/lib/coachDomain'
 import type { Doubt } from '~/utils/rallyReview'
@@ -19,6 +19,8 @@ const props = defineProps<{
   /** What the system is not sure of, with the rally it is about. */
   doubts?: ReadonlyMap<string, { doubt: Doubt; rally: CoachRally }>
   nameOf?: (teamId: string) => string
+  /** Rallies that are part of the best-of reel. */
+  starred?: ReadonlySet<string>
 }>()
 const emit = defineEmits<{ pick: [rallyId: string]; answered: [] }>()
 const why = (story: RallyStory) => props.reasons?.get(story.rallyId)?.short ?? ''
@@ -70,10 +72,15 @@ onMounted(follow)
         >
         <span class="rallies__copy">
           <strong
-            ><i class="rallies__kind" :class="story.kind" aria-hidden="true" />{{
-              storyHead(story)
-            }}</strong
-          >
+            ><i class="rallies__kind" :class="story.kind" aria-hidden="true" />{{ storyHead(story)
+            }}<Star
+              v-if="starred?.has(story.rallyId)"
+              class="rallies__star"
+              :size="14"
+              fill="currentColor"
+              role="img"
+              aria-label="在精彩回顧裡"
+          /></strong>
           <small :class="{ doubted: doubts?.has(story.rallyId) }"
             ><b v-if="story.player && !doubts?.has(story.rallyId)">{{ story.player.jersey }}</b
             >{{ below(story) }}</small
@@ -219,6 +226,11 @@ onMounted(follow)
 .rallies__kind.spike,
 .rallies__kind.ace {
   background: var(--hit);
+}
+/* In the best-of reel. */
+.rallies__star {
+  flex: none;
+  color: var(--ball);
 }
 .rallies__copy small {
   padding-left: 15px;

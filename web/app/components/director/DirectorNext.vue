@@ -16,7 +16,7 @@ import {
 } from '~/lib/stageLink'
 import { PREVIEW_MOTION } from '~/composables/useMotionSettings'
 import { directorHighlight } from '~/utils/directorPlayback'
-import { lookReplay } from '~/utils/scenarios'
+import { lookParts, lookReplay } from '~/utils/scenarios'
 import { motionEnabled } from '~/utils/motionLayers'
 import { cueWord } from '~/utils/cueWord'
 import { ENOUGH_BALLS, isIn, sceneSpots, type ZonesScene } from '~/utils/courtZones'
@@ -90,12 +90,12 @@ watch(
   { immediate: true },
 )
 const settings = defineModel<boolean>('settings', { required: true })
-const { look, active, changed, pending } = props.desk.look
+const { look, seen, solo, active, changed, pending } = props.desk.look
 const saver = useDataSaver()
 // Everything drawn in here shows the look that is tried out, not the one on air.
 provide(
   PREVIEW_MOTION,
-  computed(() => look.value.motion),
+  computed(() => seen.value.motion),
 )
 const second = computed(() => {
   const scene = next.value
@@ -363,7 +363,7 @@ const few = computed(() => {
         v-if="!compact || expanded"
         ref="frame"
         class="next__picture"
-        :class="{ mobile: compact }"
+        :class="{ mobile: compact, alone: solo && film }"
       >
         <StageProgram
           v-if="!compact || !film"
@@ -387,7 +387,7 @@ const few = computed(() => {
             :match="match"
             :analytics="analytics"
             :colors="cue.colors"
-            :layers="look.layers"
+            :layers="seen.layers"
             :level="0"
             :stored="compact && desk.autoQueued.value"
             :wait="!compact && stageLoads"
@@ -397,7 +397,12 @@ const few = computed(() => {
             @state="failed = $event === 'failed'"
           />
         </div>
-        <LookChanges class="preview-changes" :changes="changed" />
+        <LookChanges v-if="!solo" class="preview-changes" :changes="changed" />
+        <Transition name="solo"
+          ><span v-if="solo && film" class="preview-solo"
+            >只看 {{ lookParts('stage').find(part => part.key === solo)?.label }}</span
+          ></Transition
+        >
         <span v-if="film && !duration" class="preview-loading" role="status">
           {{ failed ? '這段預覽讀不到' : '載入預覽中…' }}
         </span>
@@ -865,6 +870,46 @@ const few = computed(() => {
   right: 8px;
   bottom: 8px;
   left: 8px;
+}
+/* A switch is under the mouse: only its result is on this picture. */
+.next__picture::after {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  box-shadow: inset 0 0 0 3px var(--next);
+  content: '';
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-base) var(--ease-out);
+}
+.next__picture.alone::after {
+  opacity: 1;
+}
+.preview-solo {
+  position: absolute;
+  z-index: 3;
+  bottom: 10px;
+  left: 50%;
+  padding: 3px 12px;
+  border-radius: var(--r-round);
+  background: var(--next);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.solo-enter-active,
+.solo-leave-active {
+  transition:
+    opacity var(--t-base) var(--ease-out),
+    transform var(--t-base) var(--ease-out);
+}
+.solo-enter-from,
+.solo-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 8px);
 }
 .preview-loading {
   position: absolute;

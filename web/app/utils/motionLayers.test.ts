@@ -181,11 +181,11 @@ it('keeps predictions, anonymous motion and duplicate court readouts off the pro
   expect(programmePanels(named, true, true)).toEqual([])
 })
 
-it('shows one ball description even when the team prediction conflicts', () => {
+it('keeps the measured state of the ball and only takes the side from the team prediction', () => {
   const fr = { ...frame(), group: 'left spike', phase: 'set', ball: [0, 1, 2.2] }
   const opts = { ...motionDefaults, info: true }
   expect(programmeBall(motionPanels(fr, null, opts, true))).toEqual([
-    ['', '舉球'],
+    ['', '左隊舉球'],
     ['球高', '2.2 m'],
   ])
   expect(programmeBall(motionPanels({ ...fr, phase: 'spike' }, null, opts, true))[0]).toEqual([

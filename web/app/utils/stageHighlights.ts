@@ -313,6 +313,18 @@ export function stageReel(moments: readonly StageMoment[], choice: ReelChoice): 
   return best ? [...inOrder(others), best] : []
 }
 
+/** The rallies that made it into a best-of reel, of the match or of their set. */
+export function highlightedRallies(moments: readonly StageMoment[]) {
+  const sets = [null, ...new Set(moments.map(moment => moment.setNumber))]
+  return new Set(
+    sets.flatMap(setNumber =>
+      stageReel(moments, { reel: 'best', setNumber, rosterEntryId: null }).map(
+        moment => moment.rallyId,
+      ),
+    ),
+  )
+}
+
 export function reelSeconds(reel: readonly StageMoment[]) {
   return Math.round(reel.reduce((sum, moment) => sum + moment.to - moment.from, 0))
 }

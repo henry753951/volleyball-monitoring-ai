@@ -112,6 +112,7 @@ it('reads damaged layer settings as the defaults', () => {
     names: true,
     court: true,
     courtSize: 'medium',
+    courtTurn: true,
     courtPlace: 'top',
     speed: true,
     speedPlace: 'bottom',

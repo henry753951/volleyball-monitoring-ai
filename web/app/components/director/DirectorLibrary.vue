@@ -7,6 +7,7 @@ import { pointReasons } from '~/utils/pointReason'
 import { doubtsOf } from '~/utils/rallyReview'
 import { fitsFilter, rallyStories, STORY_FILTERS, type StoryFilter } from '~/utils/rallyStory'
 import {
+  highlightedRallies,
   REEL_LABELS,
   reelSeconds,
   stageReel,
@@ -59,6 +60,7 @@ const teamName = (id: string) => {
   const team = props.match.teams.find(item => item.id === id)
   return team?.shortName || team?.name || '—'
 }
+const starred = computed(() => highlightedRallies(props.moments))
 const names = computed(() => ({
   home: props.match.teams[0]?.name ?? '',
   away: props.match.teams[1]?.name ?? '',
@@ -118,6 +120,7 @@ const reels = computed(() =>
           :names="names"
           :reasons="reasons"
           :doubts="doubts"
+          :starred="starred"
           :name-of="teamName"
           :current="nextRally"
           :state="id => cueState({ kind: 'rally', rallyId: id })"

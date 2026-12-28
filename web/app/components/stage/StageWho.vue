@@ -23,8 +23,11 @@ const position = computed(() =>
     ? ''
     : (rosterPositionLabel(props.player.position as RosterPosition).split(' · ')[1] ?? ''),
 )
-/** Western names take a line each; a Chinese name stays in one piece. */
-const nameLines = computed(() => props.player.name.trim().split(/\s+/).slice(0, 3))
+/** Two lines at most: the family name has its own, a Chinese name stays in one piece. */
+const nameLines = computed(() => {
+  const words = props.player.name.trim().split(/\s+/)
+  return words.length > 1 ? [words.slice(0, -1).join(' '), words.at(-1)!] : words
+})
 
 const EDGE = { x: 48, y: 44 }
 const SMALL = 104 / 190
@@ -35,7 +38,7 @@ useStageSize(root, () => {
   size.value = { width: root.value?.offsetWidth ?? 0, height: root.value?.offsetHeight ?? 0 }
 })
 const at = computed(() => {
-  if (props.kind === 'player') return { x: 110, y: 630, scale: 1 }
+  if (props.kind === 'player') return { x: 110, y: 588, scale: 1 }
   if (props.kind !== 'reel') return { x: 110, y: 84, scale: SMALL }
   const width = size.value.width * OVER_PICTURE
   const x = props.corner === 'right' ? EDGE.x : STAGE_WIDTH - EDGE.x - width
@@ -82,7 +85,7 @@ watch(
           v-for="line in nameLines"
           :key="line"
           :text="line"
-          :size="nameLines.length > 1 ? 74 : 108"
+          :size="nameLines.length > 1 ? 68 : 108"
           :width="720"
           :weight="720"
           :widest="104"
@@ -131,7 +134,7 @@ watch(
   position: relative;
   display: grid;
   align-content: center;
-  gap: 14px;
+  gap: 12px;
   padding: 0 46px 0 40px;
 }
 /* Over a bright picture the name needs its own ground; it is there before the name arrives. */
@@ -155,7 +158,8 @@ watch(
 .who p {
   margin: 0;
   color: #d5dbe2;
-  font-size: 32px;
+  font-size: 30px;
+  line-height: 1;
   font-weight: 550;
   white-space: nowrap;
   transition: opacity var(--focus);
@@ -168,7 +172,7 @@ watch(
   transition: transform var(--focus);
 }
 .who.small h1 {
-  transform: translateY(26px);
+  transform: translateY(21px);
 }
 .who-enter-active {
   transition: opacity var(--board-in) var(--board-delay);

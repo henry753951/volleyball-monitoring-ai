@@ -20,7 +20,15 @@ import {
   type StageTransport,
 } from '~/lib/stageLink'
 import { BOARD, STAGE_HEIGHT, STAGE_TIMES, STAGE_WIDTH } from '~/lib/stageMotion'
-import { REEL_LABELS, stageLeaders, stageSheets, type StageMoment } from '~/utils/stageHighlights'
+import {
+  highlightedRallies,
+  REEL_LABELS,
+  stageLeaders,
+  stageMoments,
+  stageReel,
+  stageSheets,
+  type StageMoment,
+} from '~/utils/stageHighlights'
 import { pointHero } from '~/utils/pointPlay'
 import { scoreProgressText } from '~/utils/scoreProgress'
 import { afterFor, rallyAfter, restScene } from '~/utils/stageAfter'
@@ -317,7 +325,27 @@ function faceOf(next: StageScene, rally: CoachRally | null): StingerFace {
     ...item,
     points: value ? value[item.side].points : null,
   })
-  return { label: labelOf(next, rally), left: end(ends.left), right: end(ends.right) }
+  return {
+    label: labelOf(next, rally),
+    title: titleOf(next),
+    left: end(ends.left),
+    right: end(ends.right),
+  }
+}
+/** Highlights open with a title of their own: whose they are, or what kind, and how many. */
+function titleOf(next: StageScene): StingerFace['title'] {
+  if (next.kind !== 'reel' || !props.analytics) return undefined
+  const count = stageReel(stageMoments(props.match, props.analytics), next).length
+  const sub = `${next.setNumber === null ? '全場' : `第 ${next.setNumber} 局`} · ${count} 球`
+  const own = next.rosterEntryId ? stagePlayer(props.analytics, next.rosterEntryId) : null
+  return own
+    ? {
+        side: own.teamId === props.match.teams[1]?.id ? 'away' : 'home',
+        jersey: own.jersey,
+        name: own.name,
+        sub: `${REEL_LABELS[next.reel]} · ${count} 球`,
+      }
+    : { side: null, jersey: null, name: REEL_LABELS[next.reel], sub }
 }
 const BOARD_NAMES = {
   live: '比賽',
@@ -621,6 +649,13 @@ const pointWinner = computed(() => {
       ? 'away'
       : null
 })
+/** Said once, when the point is told; in a reel everybody knows. */
+const intoReel = computed(
+  () =>
+    Boolean(pointWinner.value && scoreAbout.value && props.analytics) &&
+    scene.value.kind !== 'reel' &&
+    highlightedRallies(stageMoments(props.match, props.analytics!)).has(scoreAbout.value!),
+)
 const caption = computed(() => {
   if (!score.value) return null
   const onLive = scene.value.kind === 'live' && isLive.value
@@ -935,6 +970,7 @@ defineExpose({
         :winner="pointWinner"
         :left="sides.left.side"
         :hero="pointHero(analytics, shownRally)"
+        :kept="intoReel"
       />
       <Transition name="who"
         ><StageWho
@@ -949,7 +985,6 @@ defineExpose({
         v-if="sides"
         ref="namesBar"
         class="above names"
-        :scored="scoreboard?.scored"
         :left="sides.left"
         :right="sides.right"
       />

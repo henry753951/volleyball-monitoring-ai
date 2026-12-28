@@ -18,6 +18,9 @@ import {
 } from './stageBallRoute'
 
 const TRAIL_S = 0.5
+/** How long the measured stretch of a fast ball glows, and how long it takes to go out. */
+const ARC_HOT_S = 0.3
+const ARC_COOLS_S = 0.7
 const BALL = '#f7cf47'
 
 export interface CourtFigure extends Spot {
@@ -328,24 +331,22 @@ export function drawBallCourt(
         y: HALF_WIDTH - across,
         z,
       }))
-    if (section.length > 1) {
+    // The way of the ball itself lights up where it was measured, and cools down again.
+    const since = at - speedArc.at(-1)![0]
+    const cooled = Math.min(1, Math.max(0, (since - ARC_HOT_S) / ARC_COOLS_S))
+    const heat = 1 - cooled * cooled * (3 - 2 * cooled)
+    if (section.length > 1 && heat > 0) {
       context.save()
       context.lineCap = context.lineJoin = 'round'
       line(section)
-      context.strokeStyle = '#101829'
-      context.lineWidth = 10 * size
+      context.globalAlpha = 0.35 * heat
+      context.strokeStyle = BALL
+      context.lineWidth = (4 + 7 * heat) * size
       context.stroke()
-      context.strokeStyle = '#54f6ed'
-      context.lineWidth = 6 * size
+      context.globalAlpha = heat
+      context.strokeStyle = '#fffbe6'
+      context.lineWidth = (2 + 2 * heat) * size
       context.stroke()
-      for (const spot of [section[0]!, section.at(-1)!]) {
-        const point = project(spot)
-        if (!point) continue
-        context.beginPath()
-        context.arc(point.x, point.y, 4 * size, 0, Math.PI * 2)
-        context.fillStyle = '#fff'
-        context.fill()
-      }
       context.restore()
     }
   }

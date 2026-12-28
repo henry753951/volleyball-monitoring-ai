@@ -41,6 +41,7 @@ interface LookPart {
 /** Every switch once, with the pages that can draw it. */
 const layerParts: readonly { key: Exclude<LayerKey, 'on'>; label: string; on: MotionScope[] }[] = [
   { key: 'court', label: '3D 小球場', on: ['stage'] },
+  { key: 'courtTurn', label: '小球場跟著球轉', on: ['stage'] },
   { key: 'map', label: '小球場', on: ['coach'] },
   { key: 'names', label: '姓名', on: ['stage', 'coach'] },
   { key: 'speed', label: '球速', on: ['stage', 'coach'] },
@@ -68,6 +69,57 @@ const partsOf: Record<MotionScope, readonly LookPart[]> = {
   annotation: partsFor('annotation'),
 }
 export const lookParts = (scope: MotionScope) => partsOf[scope]
+
+/** Where to look for a result, in a few words, for whoever has a finger on its switch. */
+export const lookHints: Record<LookKey, string> = {
+  court: '角落的立體球場，球照實際路線飛',
+  courtTurn: '小球場的鏡頭跟著球繞到那一側',
+  map: '角落的平面球場',
+  names: '擊球和得分時寫出背號姓名',
+  speed: '發球寫在下方角落，殺球寫在字旁邊',
+  ball: '球後面的黃線',
+  actions: '擊球時在球旁邊寫是什麼球',
+  lines: 'AI 找到的場地線，疊在地板上',
+  boxes: '每個人外面的隊色框',
+  allNames: '每個人頭上的名字',
+  skeleton: '擊球的人身上的骨架',
+  projection: '擊球的人腳下的圈',
+  everyone: '骨架和腳下的圈畫在每個人身上',
+  action: '擊球的字改成更細的動作',
+  body: '擊球的字加上身體姿勢',
+  lift: '擊球的字加上跳多高',
+  motionBoxes: '骨架外面的框',
+  smooth: '骨架和框不抖動',
+  ballHeight: '小球場下方寫球離地幾公尺',
+  phase: '小球場下方寫舉球、殺球、落地',
+  group: '小球場下方寫是哪一隊在做',
+  masks: '沿著每個人的身體描邊',
+  parts: '身體每一段一個顏色',
+  maskBall: '沿著球描邊',
+  maskNet: '沿著球網描邊',
+  maskCourt: '沿著球場描邊',
+}
+/** What a result is drawn on, so that it can be seen without all the others. */
+const drawnOn: Partial<Record<LookKey, readonly LookKey[]>> = {
+  courtTurn: ['court', 'ball'],
+  ballHeight: ['court', 'ball'],
+  phase: ['court', 'ball'],
+  group: ['court', 'ball'],
+  smooth: ['skeleton', 'everyone'],
+  everyone: ['skeleton', 'projection'],
+  parts: ['masks'],
+}
+/** The look with one result alone. */
+export function soloLook(look: Look, key: LookKey, scope: MotionScope): Look {
+  const kept = [key, ...(drawnOn[key] ?? [])]
+  const solo: Look = {
+    layers: { ...look.layers, on: true },
+    motion: { ...look.motion, individualMasks: true },
+  }
+  for (const part of partsOf[scope])
+    Object.assign(part.layer ? solo.layers : solo.motion, { [part.key]: kept.includes(part.key) })
+  return solo
+}
 
 /** Where things stand on the big screen. A scenario leaves them as they are. */
 export const lookPlaces = [
@@ -123,7 +175,17 @@ const scenarios: Record<
   { shows: readonly LookKey[]; replay: Replay; rate: (typeof replayRates)[number] }
 > = {
   轉播: {
-    shows: ['ball', 'names', 'speed', 'court', 'map', 'actions', 'smooth'],
+    shows: [
+      'ball',
+      'names',
+      'speed',
+      'court',
+      'courtTurn',
+      'map',
+      'actions',
+      'ballHeight',
+      'smooth',
+    ],
     replay: 'orbit',
     rate: 0.4,
   },
@@ -133,8 +195,10 @@ const scenarios: Record<
       'names',
       'speed',
       'court',
+      'courtTurn',
       'map',
       'actions',
+      'ballHeight',
       'skeleton',
       'projection',
       'smooth',

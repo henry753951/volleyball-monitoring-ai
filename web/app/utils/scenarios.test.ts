@@ -15,6 +15,8 @@ import {
   readLook,
   savedLook,
   scenarioLook,
+  soloLook,
+  lookHints,
   scenarioNames,
   toggleLook,
   withReplay,
@@ -61,19 +63,29 @@ describe('one definition of the scenarios', () => {
     }
     start.layers = { ...start.layers, on: false, boxes: true, courtSize: 'large' }
     const audience = scenarioLook('轉播', 'stage', start)
-    expect(shown(audience, 'stage')).toEqual(['court', 'names', 'speed', 'ball', 'smooth'])
+    expect(shown(audience, 'stage')).toEqual([
+      'court',
+      'courtTurn',
+      'names',
+      'speed',
+      'ball',
+      'smooth',
+      'ballHeight',
+    ])
     expect(audience.motion).toMatchObject({ view: 'video', zoom: false, rate: 0.4 })
     expect(audience.layers).toMatchObject({ on: true, courtSize: 'large' })
     expect(lookReplay(audience, 'stage')).toBe('orbit')
     const coach = scenarioLook('教練', 'stage', audience)
     expect(shown(coach, 'stage')).toEqual([
       'court',
+      'courtTurn',
       'names',
       'speed',
       'ball',
       'skeleton',
       'projection',
       'smooth',
+      'ballHeight',
     ])
     expect(lookReplay(coach, 'stage')).toBe('slow')
     expect(lookChanges(audience, coach, 'stage')).toEqual([
@@ -176,3 +188,10 @@ it.each(['coach', 'stage'] as const)(
     expect(scenarioLook('教練', scope, changed).layers.speed).toBe(true)
   },
 )
+
+it('shows one result alone, with what it is drawn on', () => {
+  const look = soloLook(scenarioLook('技術', 'stage', plain('stage')), 'ballHeight', 'stage')
+  expect(shown(look, 'stage')).toEqual(['court', 'ball', 'ballHeight'])
+  expect(shown(soloLook(look, 'skeleton', 'stage'), 'stage')).toEqual(['skeleton'])
+  expect(lookParts('stage').every(part => lookHints[part.key])).toBe(true)
+})

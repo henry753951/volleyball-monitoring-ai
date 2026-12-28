@@ -7,17 +7,13 @@ defineProps<{
   hero: PointHero
   side: Side
   team: string
-  /** The name stands on the picture already. */
-  known?: boolean
 }>()
 </script>
 
 <template>
   <div class="plate" :class="side">
-    <template v-if="!known">
-      <b v-if="hero.player?.jersey">{{ hero.player.jersey }}</b>
-      <StageFit :text="hero.player?.name || team" :width="430" :size="42" :weight="700" />
-    </template>
+    <b v-if="hero.player?.jersey">{{ hero.player.jersey }}</b>
+    <StageFit :text="hero.player?.name || team" :width="430" :size="42" :weight="700" />
     <strong>{{ hero.action }}</strong>
   </div>
 </template>
