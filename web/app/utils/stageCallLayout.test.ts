@@ -21,11 +21,10 @@ describe('adjacent attack and block captions', () => {
       wing: 'right',
       blocked: [attack.place!],
     })
-    expect(attack.size).toBe(46)
-    expect(attack.who).toBe('#55')
+    expect(attack).toMatchObject({ size: 46, who: '#55' })
     expect(attack.place!.x + attack.place!.width).toBeLessThan(block.place!.x)
-    expect(stageCallLayout({ ...input, emphasis: 'strong' }).size).toBe(40)
-    expect(stageCallLayout(input).size).toBe(30)
+    expect(stageCallLayout({ ...input, emphasis: 'strong' })).toMatchObject({ size: 40 })
+    expect(stageCallLayout(input)).toMatchObject({ size: 30 })
   })
   it('keeps the attack even when both contacts cross one presentation callback', () => {
     const hits = [
