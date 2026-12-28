@@ -28,7 +28,7 @@ const master = computed({
         v-for="(group, index) in groups"
         :key="group.name"
         class="results__group"
-        :class="{ wide: group.parts.length > 6 }"
+        :class="{ wide: group.parts.length > 5 }"
         :style="{ '--i': index }"
       >
         <h3>{{ group.name }}</h3>
@@ -55,7 +55,7 @@ const master = computed({
   border-top: 1px solid var(--line);
 }
 header {
-  height: 38px;
+  height: 36px;
   display: flex;
   flex: none;
   align-items: center;
@@ -80,8 +80,8 @@ header :deep(.ui-button) {
   display: grid;
   flex: 1;
   align-content: start;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0 10px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0 8px;
   overflow: hidden auto;
   scrollbar-width: thin;
 }
@@ -89,7 +89,7 @@ header :deep(.ui-button) {
   min-width: 0;
   display: grid;
   align-content: start;
-  animation: group-in var(--t-slow) var(--ease-out) backwards;
+  animation: group-in 420ms var(--ease-out) backwards;
   animation-delay: calc(var(--i) * 40ms);
 }
 /* The longest kind takes two columns, so that nothing has to be scrolled. */
@@ -103,7 +103,7 @@ header :deep(.ui-button) {
 }
 h3 {
   margin: 0;
-  padding: 0 8px 4px;
+  padding: 0 8px 2px;
   color: var(--text-2);
   font-size: var(--text-xs);
   font-weight: var(--weight-strong);

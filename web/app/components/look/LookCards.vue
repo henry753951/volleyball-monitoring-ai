@@ -10,6 +10,8 @@ const props = defineProps<{
   state: LookState
   /** In one row with other controls. */
   dense?: boolean
+  /** Names only: the pictures are folded away. */
+  folded?: boolean
   disabled?: boolean
   /** One key for each card. */
   shortcuts?: string
@@ -37,7 +39,7 @@ const cards = computed(() => {
 </script>
 
 <template>
-  <div class="look-cards" :class="{ dense }" role="group" aria-label="情境">
+  <div class="look-cards" :class="{ dense, folded }" role="group" aria-label="情境">
     <button
       v-for="card in cards"
       :key="card.name"
@@ -159,15 +161,41 @@ i.on {
     display: none;
   }
 }
-/* On a low desk the pictures leave their place to what is played next. */
+/* The pictures fold away and come back; the cards keep their places and only change their height. */
+.look-cards:not(.dense) .look-cards__picture {
+  max-height: 90px;
+  overflow: hidden;
+  transition:
+    max-height 320ms var(--ease-move),
+    opacity 220ms var(--ease-out),
+    transform 320ms var(--ease-move);
+}
+.look-cards:not(.dense) button {
+  min-height: 34px;
+  align-content: center;
+  transition:
+    gap 320ms var(--ease-move),
+    padding 320ms var(--ease-move),
+    background-color var(--t-fast) ease-out,
+    box-shadow var(--t-fast) ease-out,
+    color var(--t-fast) ease-out;
+}
+.look-cards.folded:not(.dense) .look-cards__picture {
+  max-height: 0;
+  opacity: 0;
+  transform: scale(0.86);
+}
+.look-cards.folded:not(.dense) button {
+  gap: 0;
+  padding-block: 3px;
+}
 @media (max-height: 740px) and (min-width: 901px) {
-  .look-cards:not(.dense) button {
-    height: 34px;
-    align-items: center;
-    padding: 0 4px;
-  }
   .look-cards:not(.dense) .look-cards__picture {
-    display: none;
+    max-height: 0;
+    opacity: 0;
+  }
+  .look-cards:not(.dense) button {
+    gap: 0;
   }
 }
 @media (pointer: coarse) {
@@ -176,6 +204,8 @@ i.on {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .look-cards:not(.dense) .look-cards__picture,
+  .look-cards:not(.dense) button,
   button,
   i {
     transition: none;

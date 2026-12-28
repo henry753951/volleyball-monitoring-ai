@@ -593,7 +593,7 @@ const few = computed(() => {
   display: flex;
   flex-direction: column;
   /* In a low, wide window what is next must not become larger than what is on air. */
-  max-width: calc(var(--air) * 0.66);
+  max-width: max(calc(var(--air) * 0.66), var(--settings, 0px));
 }
 .next > * {
   flex: none;

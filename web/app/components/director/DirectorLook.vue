@@ -86,7 +86,12 @@ const after = computed({
       </button>
     </header>
 
-    <LookCards v-if="!folded" :state="state" :shortcuts="SCENARIO_KEYS" />
+    <LookCards
+      v-if="!folded"
+      :folded="advanced && !compact"
+      :state="state"
+      :shortcuts="SCENARIO_KEYS"
+    />
     <div v-if="compact && !folded" class="replay" :inert="off">
       <span>得分重播</span
       ><UiTabs v-model="replay" as="filter" :options="replayChoices" aria-label="得分重播" />
@@ -269,32 +274,44 @@ button.title:not(.warn):hover {
 .more[aria-expanded='true'] svg:last-child {
   transform: rotate(180deg);
 }
-/* The settings need the height of the small pictures. */
-@media (max-height: 860px) and (min-width: 901px) {
-  .advanced :deep(.look-cards__picture) {
-    display: none;
-  }
-  .advanced :deep(.look-cards button) {
-    height: 34px;
-    align-items: center;
-    padding: 0 4px;
-  }
+/* One leaves quickly, the other opens downwards while its rows follow each other. */
+.swap-enter-active {
+  transition: opacity 260ms var(--ease-out);
 }
-.swap-enter-active,
 .swap-leave-active {
   transition:
-    opacity var(--t-base) var(--ease-out),
-    transform var(--t-base) var(--ease-out);
-}
-.swap-leave-active {
-  transition-duration: 90ms;
+    opacity 110ms var(--ease-in),
+    transform 110ms var(--ease-in);
 }
 .swap-enter-from {
   opacity: 0;
-  transform: translateY(-8px);
 }
 .swap-leave-to {
   opacity: 0;
+  transform: translateY(-4px);
+}
+.swap-enter-active :deep(:is(.row, .look-toggle)) {
+  animation: row-down 340ms var(--ease-out) backwards;
+}
+.swap-enter-active :deep(:nth-child(2)) {
+  animation-delay: 35ms;
+}
+.swap-enter-active :deep(:nth-child(3)) {
+  animation-delay: 70ms;
+}
+.swap-enter-active :deep(:nth-child(n + 4)) {
+  animation-delay: 105ms;
+}
+@keyframes row-down {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .swap-enter-active :deep(:is(.row, .look-toggle)) {
+    animation: none;
+  }
 }
 .compact header {
   height: 48px;

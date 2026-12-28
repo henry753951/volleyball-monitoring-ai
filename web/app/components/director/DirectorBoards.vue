@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nextTick, useTemplateRef, watch } from 'vue'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { DEFAULT_CUE, type StageCue } from '~/lib/stageLink'

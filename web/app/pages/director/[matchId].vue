@@ -3,7 +3,7 @@ import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import { OWN, scenarioNames, toggleLook } from '~/utils/scenarios'
 import { liveCaptureId } from '~/utils/stagePresentation'
 import { distributionScene, connectionsScene, attackersScene } from '~/utils/stageDistribution'
-import { useEventListener, useMediaQuery } from '@vueuse/core'
+import { useEventListener, useLocalStorage, useMediaQuery, useWindowSize } from '@vueuse/core'
 import { readState } from '~/lib/readState'
 import { openStageWindow, raiseStageWindow } from '~/lib/stageWindow'
 import { directorBoards, directorReturnPath, sceneLabel } from '~/utils/directorScenes'
@@ -123,6 +123,21 @@ const monitor = ref<'air' | 'next'>('air')
 /** On a phone the settings of the look take the place under the picture. */
 const settings = ref(false)
 const advanced = ref(false)
+/* The height of the pictures below; the monitors take the rest. It is kept on this computer. */
+const SHELF_MIN = 92
+const windowHeight = useWindowSize({ initialHeight: 900 }).height
+const shelfUsual = computed(() =>
+  Math.round(Math.max(130, Math.min(260, windowHeight.value * 0.23))),
+)
+const shelfMax = computed(() => Math.round(windowHeight.value * 0.42))
+const shelfOwn = useLocalStorage<number | null>('volley-desk-shelf', null, {
+  initOnMounted: true,
+  serializer: { read: value => Number(value) || null, write: value => String(value ?? '') },
+})
+const shelf = computed({
+  get: () => Math.max(SHELF_MIN, Math.min(shelfMax.value, shelfOwn.value ?? shelfUsual.value)),
+  set: value => (shelfOwn.value = value === shelfUsual.value ? null : value),
+})
 watch(compact, () => (settings.value = false))
 watch(settings, open => {
   advanced.value = false
@@ -235,7 +250,7 @@ useDirectorKeys({
   <main
     class="director surface-dark"
     :class="{ compact }"
-    :style="kitStyle(kitsOf(matchId, link.cue.value.colors))"
+    :style="[kitStyle(kitsOf(matchId, link.cue.value.colors)), { '--shelf': `${shelf}px` }]"
   >
     <DirectorBar
       v-if="compact || !match"
@@ -355,21 +370,33 @@ useDirectorKeys({
               <DirectorLook v-model:advanced="advanced" compact :desk="desk" :live="live" />
             </section>
           </Transition>
-          <DirectorResults
-            v-if="!compact && advanced"
-            class="director__results"
-            :state="desk.look"
-            @close="advanced = false"
-          />
-          <DirectorBoards
+          <DirectorShelfHandle
             v-if="!compact"
-            v-show="!advanced"
-            class="director__boards"
-            :desk="desk"
-            :match="match"
-            :analytics="analytics.data.value"
-            :boards="boards"
+            v-model="shelf"
+            class="director__handle"
+            :min="SHELF_MIN"
+            :max="shelfMax"
+            :usual="shelfUsual"
           />
+          <Transition name="shelf">
+            <DirectorResults
+              v-if="!compact && advanced"
+              class="director__results"
+              :state="desk.look"
+              @close="advanced = false"
+            />
+          </Transition>
+          <Transition name="shelf">
+            <DirectorBoards
+              v-if="!compact"
+              v-show="!advanced"
+              class="director__boards"
+              :desk="desk"
+              :match="match"
+              :analytics="analytics.data.value"
+              :boards="boards"
+            />
+          </Transition>
         </div>
         <Transition name="panel">
           <DirectorPanel
@@ -414,13 +441,18 @@ useDirectorKeys({
  */
 .director {
   --side: max(var(--s4), env(safe-area-inset-left), env(safe-area-inset-right));
-  --list: clamp(280px, 25vw, 360px);
-  /* What stands above and below the picture on air, the row of other pictures included. */
-  --around: 288px;
-  --air: min(
-    calc((100vw - var(--list) - var(--s4) * 4) * 0.66),
-    calc((100dvh - var(--around)) * 16 / 9)
+  /* The two bars, the title, the line of time and the handle; the pictures below have --shelf. */
+  --fixed: 176px;
+  --settings: 344px;
+  --edges: calc(var(--s4) * 2 + var(--s5));
+  --wanted: calc((100dvh - var(--fixed) - var(--shelf)) * 16 / 9);
+  /* The list gives some of its width to the picture on air when that has the height for it. */
+  --list: clamp(
+    280px,
+    calc(100vw - var(--wanted) - var(--settings) - var(--edges)),
+    clamp(280px, 25vw, 360px)
   );
+  --air: min(var(--wanted), calc(100vw - var(--list) - var(--settings) - var(--edges)));
   height: 100dvh;
   box-sizing: border-box;
   display: flex;
@@ -475,7 +507,7 @@ useDirectorKeys({
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--air);
   /* The other pictures get all the height that the two monitors and their settings leave. */
-  grid-template-rows: auto minmax(0, max-content) minmax(104px, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto var(--shelf);
   gap: 0 var(--s5);
   overflow: hidden;
   padding: 6px var(--s4) var(--s2);
@@ -490,15 +522,37 @@ useDirectorKeys({
 .director__screens.advanced > .next {
   grid-row: 1 / -1;
 }
+/* Both stand on the same shelf: one sinks while the other rises. */
+.shelf-enter-active {
+  transition:
+    opacity 300ms var(--ease-out),
+    transform 380ms var(--ease-out);
+}
+.shelf-leave-active {
+  pointer-events: none;
+  transition:
+    opacity 160ms var(--ease-in),
+    transform 200ms var(--ease-in);
+}
+.shelf-enter-from {
+  opacity: 0;
+  transform: translateY(36px);
+}
+.shelf-leave-to {
+  opacity: 0;
+  transform: translateY(28px);
+}
+.director__handle {
+  grid-area: 3 / 1 / auto / -1;
+}
+.director__screens.advanced > .director__handle {
+  grid-column: 2;
+}
 /* What the analysis knows takes the place of the other pictures while the look is worked on. */
 .director__results {
   grid-area: 2 / 2 / -1 / 3;
-}
-@keyframes boards-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
+  align-self: end;
+  height: max(var(--shelf), min(210px, 100%));
 }
 .sheet-enter-active,
 .sheet-leave-active {
@@ -516,7 +570,8 @@ useDirectorKeys({
   transform: translateY(24px);
 }
 @media (prefers-reduced-motion: reduce) {
-  .director__screens > .director__boards,
+  .shelf-enter-active,
+  .shelf-leave-active,
   .sheet-enter-active,
   .sheet-leave-active {
     animation: none;
@@ -547,10 +602,8 @@ useDirectorKeys({
   }
 }
 .director__boards {
-  grid-area: 3 / 1 / auto / -1;
-  max-height: 300px;
-  padding-top: 8px;
-  animation: boards-in var(--t-slow) var(--ease-out);
+  grid-area: 4 / 1 / auto / -1;
+  padding-top: 2px;
 }
 .director__wait {
   flex: 1;
@@ -570,11 +623,6 @@ useDirectorKeys({
 }
 .panel-leave-to {
   opacity: 0;
-}
-@media (max-height: 759px) {
-  .director {
-    --around: 240px;
-  }
 }
 .compact {
   --side: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));

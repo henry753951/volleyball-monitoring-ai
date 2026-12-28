@@ -21,7 +21,7 @@ defineProps<{ label: string; on: boolean; lit?: boolean; disabled?: boolean }>()
 <style scoped>
 .look-switch {
   min-width: 0;
-  height: 28px;
+  height: 26px;
   display: flex;
   align-items: center;
   justify-content: space-between;
