@@ -427,6 +427,7 @@ export const parseMediaApiError = (input: unknown): MediaApiError =>
 
 export * from './annotation.js'
 export * from './ball-event.js'
+export * from './ball-path.js'
 export * from './ai-provider-realtime.js'
 export * from './analysis-data-flatbuffers.js'
 export * from './analysis-review.js'

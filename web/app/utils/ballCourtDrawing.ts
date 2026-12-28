@@ -282,7 +282,8 @@ export function drawBallCourt(
   if (live) {
     context.save()
     context.beginPath()
-    context.rect(0, 0, context.canvas.width, context.canvas.height)
+    // Everything but the ball. The picture may be drawn in a scale of its own.
+    context.rect(-10_000, -10_000, 20_000, 20_000)
     const radius = Math.max(3.5, 0.105 * live.scale) + 0.75
     context.moveTo(live.x + radius, live.y)
     context.arc(live.x, live.y, radius, 0, Math.PI * 2)

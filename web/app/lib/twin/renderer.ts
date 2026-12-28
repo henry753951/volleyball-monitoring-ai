@@ -644,6 +644,13 @@ function duplicate(a: MotionPerson, b: MotionPerson, threshold = 0.8) {
   return intersection > threshold * (area(x) + area(y) - intersection)
 }
 
+/** From where the picture was taken, for lines that are drawn over it. */
+export interface BroadcastView {
+  camera: CourtCamera
+  width: number
+  height: number
+}
+
 /** The same virtual court can fill the player or run in a draggable inset.
  * The projection uses a fixed 1080p reference even in the small window. */
 export function broadcast(
@@ -660,10 +667,10 @@ export function broadcast(
   zoom: boolean,
   showBall: boolean,
   fps = 60,
-) {
+): BroadcastView | null {
   const frames = media.frames
   const frame = frames[index]
-  if (!frame) return false
+  if (!frame) return null
   const players: Player[] = []
   // Prefer linked roster tracks. An unlinked observation is still a real
   // pose, but must not inherit a jersey or touch from another player.
@@ -700,7 +707,7 @@ export function broadcast(
       })
     }
   }
-  if (!players.length) return false
+  if (!players.length) return null
   const width = 1920,
     height = (width * h) / w
   const camera =
@@ -724,5 +731,5 @@ export function broadcast(
     w,
   )
   ctx.restore()
-  return rendered
+  return rendered ? { camera, width, height } : null
 }

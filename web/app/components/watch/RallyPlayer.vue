@@ -6,6 +6,7 @@ import { requestMediaPause } from '~/utils/mediaPlaybackIntent'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import { createReplayClock } from '~/utils/replayClock'
 import { namedTracks, replayTouches, trackSides, type ReplayTouch } from '~/utils/replayTouches'
+import { ballRoute } from '~/utils/stageBallRoute'
 import { rallyClipUrl, sidesOf } from '~/utils/stagePresentation'
 import { resolveVideoContentRect } from '~/utils/volleyballOverlayRenderer'
 
@@ -63,6 +64,7 @@ const frames = useAnalysisFrameChunks(
   computed(() => Boolean(analysisId.value) && layers.value.on),
 )
 const touches = computed(() => replayTouches(replay.value))
+const route3d = computed(() => ballRoute(replay.value))
 const sides = computed(() => trackSides(replay.value))
 const named = computed(() => {
   const all = namedTracks(replay.value)
@@ -154,6 +156,7 @@ const {
   fps,
   clipTimeUs: () => frames.manifest.value?.frame_timing?.clip_time_us,
   chunk: frames.currentChunk,
+  route: route3d,
   kits: colors,
   layers,
   motion,

@@ -13,12 +13,10 @@ import type { HeroMark } from '~/lib/twin/aura'
 import { film } from '~/lib/twin/graphics'
 import { chunkAt, videoBall } from '~/lib/twin/tracks'
 import { useElementSize, useEventListener, usePreferredReducedMotion } from '@vueuse/core'
-import { drawMotionFigure } from '~/utils/motionFigure'
 import {
   motionEnabled,
   motionFocus,
   motionPerson,
-  monoTrail,
   motionPanels,
   programmePanels,
   needsSegments,
@@ -26,6 +24,13 @@ import {
   type MotionFrame,
   type MotionMedia,
 } from '~/utils/motionLayers'
+import { drawBallCourt } from '~/utils/ballCourtDrawing'
+import type { SpeedReading } from '~/utils/hitSpeed'
+import type { BallRoute } from '~/utils/stageBallRoute'
+
+/** How long a measured stretch can be seen, and how strong lines are on a picture 1920 wide. */
+const SPEED_ARC_S = 1.4
+const LINE_SIZE = 1.7
 const props = defineProps<{
   scope: MotionScope
   runId: string | null
@@ -39,8 +44,11 @@ const props = defineProps<{
     group?: string
     label?: string
     ball?: { x: number; y: number } | null
+    samples?: SpeedReading['samples']
   }[]
   focus?: number | null
+  /** The way of the ball, the same as on every court. */
+  route?: BallRoute | null
   /** Whom a replay is about, for the light and the name on the film. */
   hero?: HeroMark
   color?: string
@@ -209,6 +217,34 @@ const sampleShot = (shot: StageCloseUp, time: number, frameTime: number): Edit =
   at: props.video ? time : shot.at,
   frameTime,
 })
+/** The virtual court with the way of the ball in it. */
+function drawWide(
+  ...[context, width, height, media_, index, at, hits, kits, ...rest]: Parameters<
+    typeof import('~/lib/twin/renderer').broadcast
+  >
+) {
+  const view = wideRenderer.value?.(context, width, height, media_, index, at, hits, kits, ...rest)
+  if (!view) return false
+  const { route } = props
+  if (route?.kind !== 'space' || props.showBall === false) return true
+  const seconds = at / (props.fps ?? 60)
+  const hit = props.hits.findLast(item => item.frame <= at)
+  const samples = hit && at - hit.frame < SPEED_ARC_S * (props.fps ?? 60) ? hit.samples : undefined
+  context.save()
+  context.scale(width / view.width, height / view.height)
+  drawBallCourt(context, {
+    route,
+    speedArc: samples,
+    at: seconds,
+    camera: view.camera,
+    rendered: true,
+    size: LINE_SIZE,
+    left: kits?.left ?? '',
+    right: kits?.right ?? '',
+  })
+  context.restore()
+  return true
+}
 function paint() {
   if (props.suspended) return
   const c = canvas.value,
@@ -311,7 +347,7 @@ function paint() {
       if (miniCanvas.height !== height) miniCanvas.height = height
       context.clearRect(0, 0, width, height)
       if (width && height)
-        insetReady.value = !!wideRenderer.value?.(
+        insetReady.value = drawWide(
           context,
           width,
           height,
@@ -330,7 +366,7 @@ function paint() {
   }
   if (!props.highlight && virtualView.value) {
     if (
-      !wideRenderer.value?.(
+      !drawWide(
         ctx,
         w,
         h,
@@ -509,6 +545,7 @@ watch(
     () => props.cameraShot,
     () => props.focus,
     () => props.hits,
+    () => props.route,
     () => props.color,
     () => props.kits,
     () => props.scoreCorner,

@@ -243,6 +243,7 @@ const {
   fps,
   clipTimeUs: () => overlay.manifest.value?.frame_timing?.clip_time_us,
   chunk: overlay.currentChunk,
+  route: route3d,
   kits: colors,
   layers,
   motion,

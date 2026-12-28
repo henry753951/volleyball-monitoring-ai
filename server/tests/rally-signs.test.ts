@@ -88,7 +88,10 @@ describe('one analysis', () => {
           ...play('left winpoint', 200, 30),
         ],
       },
-      ball_trajectory_3d: { frames: fly(0, 15, 60, 60) },
+      ball_trajectory_3d: {
+        axes: ['frame_index', 'along_court_m', 'across_court_m', 'height_m'],
+        frames: fly(0, 15, 60, 60),
+      },
     },
   }
   it('is read into the few signs that count', () => {

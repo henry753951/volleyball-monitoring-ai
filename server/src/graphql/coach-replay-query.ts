@@ -73,8 +73,16 @@ builder.queryField('coachRallyReplay', t =>
       })
       if (!replay?.analysis) return replay
       // The replay is complete without it, so a storage that does not answer is no error.
-      const track = await ballTrack(replay.analysis.id).catch(() => null)
-      return { ...replay, analysis: { ...replay.analysis, ball_track: track } }
+      const path = await ballTrack(replay.analysis.id).catch(() => null)
+      return {
+        ...replay,
+        analysis: {
+          ...replay.analysis,
+          ball_track: path?.points ?? null,
+          ball_whole: path?.whole ?? false,
+          ball_landing: path?.landing ?? null,
+        },
+      }
     },
   }),
 )

@@ -1,5 +1,5 @@
 import { replayContacts } from './replayFlight'
-import { hitReadings } from './hitSpeed'
+import { hitReadings, type SpeedReading } from './hitSpeed'
 import type { CoachRallyReplay, ReplayContactEvent } from '~/lib/coachDomain'
 import { coachBallType } from './coachPlayerActions'
 import { hitGroup, type HitGroup } from './hitColors'
@@ -29,6 +29,8 @@ export interface ReplayTouch {
   /** Of a serve or an attack, when it can be told. */
   kmh: number | null
   flightStart?: number
+  /** The stretch that told the speed. */
+  samples?: SpeedReading['samples']
 }
 
 const FLOOR_M = 0.8
@@ -101,6 +103,7 @@ export function replayTouches(replay: CoachRallyReplay | null): ReplayTouch[] {
       side: courtSide(track?.court_side),
       ball: event.ball.frame_pos,
       kmh: reading?.kmh ?? null,
+      ...(reading?.samples.length ? { samples: reading.samples } : {}),
       ...(reading?.inFlight ? { flightStart: reading.samples[0]?.[0] } : {}),
     }
   })

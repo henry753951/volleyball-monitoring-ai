@@ -353,6 +353,7 @@ export function contactBall3d(evidence: unknown) {
   return {
     height_m: number(ball.height_m),
     speed_mps: number(ball.speed_after_mps),
+    speed_measured: ball.speed_method === 'sight_lines_v1',
     court: place(ball.court_pos),
     /** Where it came down after the last touch. */
     lands: place((ball.lands as { court_pos?: unknown } | null | undefined)?.court_pos),

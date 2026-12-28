@@ -120,7 +120,9 @@ it('does not resize backbuffers when the programme and tactical rail alternate',
   ])
   const camera = { turn: 0, height: 18, distance: 24, screenX: 180, screenY: 125, light: 1 }
   for (let i = 0; i < 5; i++) {
-    expect(broadcast(ctx, 1920, 1080, input, 0, 0, [], undefined, 0, true, false, false)).toBe(true)
+    expect(
+      broadcast(ctx, 1920, 1080, input, 0, 0, [], undefined, 0, true, false, false),
+    ).toBeTruthy()
     expect(gpu.team.mock.lastCall?.[0]).toMatchObject([
       { trackId: 5 },
       { trackId: null, observed: { sourceId: 3 } },
@@ -159,7 +161,7 @@ it('renders a floating window at display resolution and interpolates the squad b
   } as unknown as CanvasRenderingContext2D
   const input = media()
   input.frames.push(media([player(5, 7.2, 1)]).frames[0]!)
-  expect(broadcast(ctx, 360, 203, input, 0, 0.5, [], undefined, 0, true, false, true)).toBe(true)
+  expect(broadcast(ctx, 360, 203, input, 0, 0.5, [], undefined, 0, true, false, true)).toBeTruthy()
   expect(gpu.resize).toHaveBeenLastCalledWith(360, 203)
   const p = gpu.team.mock.lastCall?.[0][0]
   expect(p.x).toBeCloseTo(-1.9)

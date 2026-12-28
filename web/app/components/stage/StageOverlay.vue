@@ -40,6 +40,7 @@ import type { Anchor } from '~/utils/stageLayout'
 import { callLifetime, pendingCalls, stageCallLayout, playerCredit } from '~/utils/stageCallLayout'
 import { useStagePlaying } from '~/composables/useStagePlaying'
 import { arcHeat } from '~/utils/hitSpeed'
+import { ballRoute } from '~/utils/stageBallRoute'
 import { rallyHits } from '~/utils/stageRally'
 import { stageTeams } from '~/utils/stagePresentation'
 import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN } from '~/lib/stageLink'
@@ -127,6 +128,7 @@ const needsData = computed(
 const showCourt = computed(() => props.layers.on && props.layers.court)
 const replay = useStageReplay(() => (props.wanted && props.layers.on ? props.rallyId : null))
 const motionHits = computed(() => replayTouches(replay.value))
+const route3d = computed(() => ballRoute(replay.value))
 /** The same touches with whoever is seen at the ball; the light and the camera go by these. */
 const seenHits = computed(() =>
   withHitters(
@@ -815,6 +817,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     "
     :timeline="data.manifest.value?.frame_timing?.clip_time_us"
     :hits="seenHits"
+    :route="route3d"
     :score-corner="corner === 'right' ? 'right' : 'left'"
     :kits="kits"
     :focus="only?.trackId"

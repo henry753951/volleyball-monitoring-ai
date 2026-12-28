@@ -1,3 +1,4 @@
+import type { BallPathLanding, BallPathPoint } from '@volleyball-monitoring/contracts'
 import { CLIP_EDITION } from './clipEdition'
 import type {
   AnnotationRallyProcessingUpdate,
@@ -370,8 +371,10 @@ export interface CoachRallyReplay {
     }>
     contact_events: ReplayContactEvent[]
     paths: ReplayPath[]
-    /** Seconds, then metres along, across and above the court. */
-    ball_track?: Array<[number, number, number, number]> | null
+    /** The one way of the ball, see `BallPath` of the contracts. */
+    ball_track?: BallPathPoint[] | null
+    ball_whole?: boolean
+    ball_landing?: BallPathLanding | null
   } | null
 }
 
@@ -478,6 +481,8 @@ export interface CoachMatchAnalytics {
     ball_3d?: {
       height_m: number | null
       speed_mps: number | null
+      /** From the pictures right after the hit, not from the smoothed way. */
+      speed_measured?: boolean
       court?: { x: number; y: number } | null
       lands?: { x: number; y: number } | null
     }

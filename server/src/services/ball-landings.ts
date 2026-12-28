@@ -1,4 +1,4 @@
-import type { BallTrackPoint } from './ball-track.js'
+import { judgePlace, type BallPath } from '@volleyball-monitoring/contracts'
 
 /** Where a rally ended by the ball itself: a second opinion on who got the point. */
 export interface BallLanding {
@@ -16,32 +16,33 @@ interface Hit {
   court_side: string | null
 }
 const LONG = 18
-const WIDE = 9
 /** The middle of a ball that lies on the floor. */
 const DOWN_M = 0.3
-/** Nearer to a line than this it could be either; on the test match 31 of 34 others were right. */
-const UNSURE_M = 0.6
+
+/** Where the ball came down after the last touch, if it was seen there. */
+function floorOf(path: BallPath, from: number) {
+  if (path.landing) return path.landing.seen ? path.landing : null
+  if (path.whole) return null
+  const down = path.points.find(
+    ([at, , , height, guessed]) => at > from + 0.1 && height <= DOWN_M && !guessed,
+  )
+  return down ? { along: down[1], across: down[2] } : null
+}
 
 export function landingOf(
   last: Pick<Hit, 'anchor_time_us' | 'court_side'>,
-  track: readonly BallTrackPoint[],
+  path: BallPath,
   teams: { left: string; right: string },
 ): Omit<BallLanding, 'rally_id'> | null {
-  const from = Number(last.anchor_time_us) / 1_000_000 + 0.1
-  const down = track.find(([at, , , height]) => at > from && height <= DOWN_M)
-  if (!down) return null
-  const [, x, y] = down
-  if (x > UNSURE_M && x < LONG - UNSURE_M && y > UNSURE_M && y < WIDE - UNSURE_M)
-    return { x, y, place: 'in', winner_team_id: x < LONG / 2 ? teams.right : teams.left }
-  const far = x < -UNSURE_M || x > LONG + UNSURE_M || y < -UNSURE_M || y > WIDE + UNSURE_M
+  const down = floorOf(path, Number(last.anchor_time_us) / 1_000_000)
+  const place = down && judgePlace(down.along, down.across)
+  if (!down || !place) return null
+  const { along: x, across: y } = down
+  if (place === 'in')
+    return { x, y, place, winner_team_id: x < LONG / 2 ? teams.right : teams.left }
   // Out counts against the team that touched it last.
-  if (!far || (last.court_side !== 'left' && last.court_side !== 'right')) return null
-  return {
-    x,
-    y,
-    place: 'out',
-    winner_team_id: last.court_side === 'left' ? teams.right : teams.left,
-  }
+  if (last.court_side !== 'left' && last.court_side !== 'right') return null
+  return { x, y, place, winner_team_id: last.court_side === 'left' ? teams.right : teams.left }
 }
 
 const AT_ONCE = 3
@@ -49,7 +50,7 @@ const AT_ONCE = 3
 export async function matchLandings(
   hits: readonly Hit[],
   sidesOf: (rallyId: string) => { left: string; right: string } | null,
-  read: (analysisRunId: string) => Promise<BallTrackPoint[] | null>,
+  read: (analysisRunId: string) => Promise<BallPath | null>,
 ): Promise<BallLanding[]> {
   const last = new Map<string, Hit>()
   for (const hit of hits) {
@@ -63,9 +64,9 @@ export async function matchLandings(
     Array.from({ length: AT_ONCE }, async () => {
       for (let hit = waiting.shift(); hit; hit = waiting.shift()) {
         const sides = sidesOf(hit.rally_id)
-        const track =
+        const path =
           sides && hit.analysis_run_id ? await read(hit.analysis_run_id).catch(() => null) : null
-        const landing = track && landingOf(hit, track, sides!)
+        const landing = path && landingOf(hit, path, sides!)
         if (landing) found.push({ rally_id: hit.rally_id, ...landing })
       }
     }),

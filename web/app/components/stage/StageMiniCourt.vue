@@ -101,7 +101,7 @@ const SIDE: CourtCamera = {
 }
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const route = computed(() => {
-  const path = ballRoute(props.replay, { estimate: true })
+  const path = ballRoute(props.replay)
   return path?.kind === 'space' ? path : null
 })
 // The fallback HUD owns the readout when the layout cannot place the mini court.

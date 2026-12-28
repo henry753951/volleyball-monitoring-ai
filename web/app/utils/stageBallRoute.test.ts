@@ -60,21 +60,19 @@ describe('ballRoute', () => {
   it('knows the landing from the bounce when no picture shows the ball on the floor', () => {
     const { landing } = ballRoute(spike('spiking'))!
     expect(landing?.at).toBeCloseTo(1.53, 1)
-    expect(landing?.guessed).toBeUndefined()
+    expect(landing?.guessed).toBe(true)
     const after = ballSpot(ballRoute(spike('spiking'))!, landing!.at + 0.2)
     expect(after).toMatchObject({ x: landing!.x, y: landing!.y, z: 0 })
   })
   it('follows an attack that is lost just above the floor, and says that it is calculated', () => {
     const lost = spike('spiking', 1.45)
-    expect(ballRoute(lost)?.landing).toBeNull()
-    const route = ballRoute(lost, { estimate: true })!
+    const route = ballRoute(lost)!
     expect(route.landing).toMatchObject({ guessed: true })
     expect(route.landing!.x).toBeCloseTo(5 + 12 * 0.6 - 9, 0)
     expect(ballSpot(route, 1.5)).toMatchObject({ guessed: true, strength: 1 })
   })
   it('shows no landing when nobody knows: after a dig, high up, or on the own side', () => {
-    const landing = (label: string, until: number) =>
-      ballRoute(spike(label, until), { estimate: true })!.landing
+    const landing = (label: string, until: number) => ballRoute(spike(label, until))!.landing
     expect(landing('digging', 1.45)).toBeNull()
     expect(landing('spiking', 1.2)).toBeNull()
     expect(landing('spiking', 1.3)).toBeNull()
@@ -121,6 +119,38 @@ describe('ballRoute', () => {
   })
 })
 
+describe('the way that the engine has worked out to the end', () => {
+  const whole = (landing: object | null) => {
+    const base = replay([hit(0.5, 0)], [])
+    const points = serve.map(([at, along, across, z]) =>
+      at! > 1.15 && at! < 1.65 ? [at, along, across, z, 1] : [at, along, across, z],
+    )
+    return {
+      analysis: { ...base.analysis, ball_track: points, ball_whole: true, ball_landing: landing },
+    } as unknown as CoachRallyReplay
+  }
+  it('is taken as it is, with the same landing for every page', () => {
+    const route = ballRoute(whole({ at: 2, along: 18, across: 4.5, seen: true }))!
+    expect(route.landing).toEqual({ at: 2, x: 9, y: 0, z: 0 })
+    expect(route.track!.at(-1)!.at).toBeCloseTo(2)
+    expect(ballSpot(route, 1.4)).toMatchObject({ guessed: true, strength: 1 })
+    expect(ballSpot(route, 0.9)).toMatchObject({ guessed: false })
+    const [flight] = flownUntil(route, 2)
+    expect(stretches(flight!).map(item => item.guessed)).toEqual([false, true, false])
+  })
+  it('lets the ball bounce on after the landing instead of vanishing', () => {
+    const route = ballRoute(whole({ at: 2, along: 18, across: 4.5, seen: false }))!
+    expect(route.landing).toMatchObject({ guessed: true })
+    const later = ballSpot(route, 2.6)!
+    expect(later.strength).toBe(1)
+    expect(later.z).toBeGreaterThan(0.4)
+    expect(later.x).toBeGreaterThan(9)
+  })
+  it('invents no landing that the engine does not know', () => {
+    expect(ballRoute(whole(null))!.landing).toBeNull()
+  })
+})
+
 describe('final contacts in the mini court', () => {
   const attack = { ...hit(1, 0.2), ball_event: { kind: 'spike' } }
   const final = { ...hit(1.52, 0.85), actors: [], ball_event: { kind: 'contact', actor: null } }
@@ -130,7 +160,7 @@ describe('final contacts in the mini court', () => {
       return [1.5 + dt, x + dt * 8, 4.5, min + (dt < 0 ? -7 : 3) * dt]
     })
   const show = (track: number[][], mark: unknown = final) =>
-    ballRoute(replay([attack, mark], track), { estimate: true })?.landing
+    ballRoute(replay([attack, mark], track))?.landing
   it('takes the descending floor sample even when the last contact is one frame late', () => {
     const track = bounce(0.15)
     expect(show(track)).toMatchObject({ at: 1.5, x: 6, z: 0.15 })

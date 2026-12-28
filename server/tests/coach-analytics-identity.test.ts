@@ -36,16 +36,24 @@ describe('coach identity projections', () => {
       contactBall3d({
         ball_3d: { height_m: 2.9, speed_after_mps: 15.6, court_pos: { x: 0.4, y: -0.1 } },
       }),
-    ).toEqual({ height_m: 2.9, speed_mps: 15.6, court: { x: 0.4, y: -0.1 }, lands: null })
+    ).toEqual({
+      height_m: 2.9,
+      speed_mps: 15.6,
+      speed_measured: false,
+      court: { x: 0.4, y: -0.1 },
+      lands: null,
+    })
     expect(contactBall3d({ ball_3d: { height_m: '2' } })).toEqual({
       height_m: null,
       speed_mps: null,
+      speed_measured: false,
       court: null,
       lands: null,
     })
     expect(contactBall3d(null)).toEqual({
       height_m: null,
       speed_mps: null,
+      speed_measured: false,
       court: null,
       lands: null,
     })

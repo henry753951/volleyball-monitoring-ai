@@ -2,10 +2,10 @@
  * What one analysis shows about its rally: who served it, who seems to have won it, and whether it
  * was a rally at all. Pure reading of the engine's own JSON, without database access.
  */
+import { judgePlace, readBallPath, type BallPath } from '@volleyball-monitoring/contracts'
 import type { Side } from './rally-outcome.js'
 
 const COURT_M = 18
-const WIDTH_M = 9
 const NET_M = COURT_M / 2
 /** A serve is hit behind the end line or lands just inside it after the jump. */
 const SERVE_BEHIND_M = 5
@@ -19,8 +19,6 @@ const BREAK_FRAMES = 3
 const ON_FLOOR_M = 0.4
 /** The hand lets go of a low ball first; only later it can have landed. */
 const LEAVES_HAND_S = 0.07
-/** Closer to a line than this the place says nothing: one camera is not a line judge. */
-const LINE_M = 0.5
 /** A ball this close to the net fell from it and says nothing about the side. */
 const UNDER_NET_M = 0.4
 /** The serve is over this long after its touch; what follows is named after the reception. */
@@ -104,14 +102,9 @@ export function serveFlight(ball: readonly Ball[], fps: number): Side | null {
   return null
 }
 
-/** Who gained from the end of the ball after the last touch. */
-export function landingWinner(
-  ball: readonly Ball[],
-  last: Touch | undefined,
-  fps: number,
-): Side | null {
-  if (!last) return null
-  const floor = ball.findIndex(
+/** The place on the floor in an analysis of the time before the engine followed the ball there. */
+function floorOf(ball: readonly Ball[], last: Touch, fps: number) {
+  const down = ball.find(
     ([frame, , , height], index) =>
       frame > last.frame + fps * LEAVES_HAND_S &&
       height <= ON_FLOOR_M &&
@@ -120,10 +113,20 @@ export function landingWinner(
       height <= ball[index - 1]![3] &&
       height <= ball[index + 1]![3],
   )
-  const [, x, y] = ball[floor] ?? [0, Number.NaN, Number.NaN]
-  const inside = x > LINE_M && x < COURT_M - LINE_M && y > LINE_M && y < WIDTH_M - LINE_M
-  if (floor >= 0 && inside)
-    return Math.abs(x - NET_M) < UNDER_NET_M ? null : x < NET_M ? 'RIGHT' : 'LEFT'
+  return down ? { along: down[1], across: down[2], seen: true } : null
+}
+
+/** Who gained from the end of the ball after the last touch. */
+export function landingWinner(
+  ball: readonly Ball[],
+  last: Touch | undefined,
+  fps: number,
+  path?: Pick<BallPath, 'whole' | 'landing'> | null,
+): Side | null {
+  if (!last) return null
+  const down = path?.landing ?? (path?.whole ? null : floorOf(ball, last, fps))
+  if (down?.seen && judgePlace(down.along, down.across) === 'in')
+    return Math.abs(down.along - NET_M) < UNDER_NET_M ? null : down.along < NET_M ? 'RIGHT' : 'LEFT'
   // Nobody of theirs could keep it up. An attack that was not seen to land may be either.
   return last.side && last.action === 'digging' ? other(last.side) : null
 }
@@ -177,18 +180,10 @@ export function readRallySigns(value: unknown, durationS: number): RallySigns | 
   const fps = frames / durationS
   const activities = readActivities(record(extensions.group_activity).frames)
   const touches = readTouches(domain)
-  const trajectory = record(extensions.ball_trajectory_3d)
-  // Where nobody saw the ball its way was worked out. That is for drawing and proves nothing.
-  const calculated = list(trajectory.calculated).flatMap(value => {
-    const [from, to] = list(value).map(Number)
-    return from !== undefined && to !== undefined ? [[from, to] as const] : []
-  })
-  const ball = list(trajectory.frames).filter(
-    (row): row is Ball =>
-      Array.isArray(row) &&
-      row.length === 4 &&
-      row.every(Number.isFinite) &&
-      !calculated.some(([from, to]) => row[0] >= from && row[0] <= to),
+  // Every picture counts here, but only those that show the ball: the rest proves nothing.
+  const path = readBallPath(domain, fps, 0)
+  const ball: Ball[] = (path?.points ?? []).flatMap(([at, along, across, height, guessed]) =>
+    guessed ? [] : [[Math.round(at * fps), along, across, height]],
   )
   const [first] = touches
   const last = touches.at(-1)
@@ -205,7 +200,7 @@ export function readRallySigns(value: unknown, durationS: number): RallySigns | 
       Math.max(last?.frame ?? 0, frames - CELEBRATION_S * fps),
       fps,
     ),
-    landing: landingWinner(ball, last, fps),
+    landing: landingWinner(ball, last, fps, path),
   }
 }
 
