@@ -130,6 +130,8 @@ function loadRallies(database: PrismaClient, matchId: string) {
 const automationRunSelect = {
   id: true,
   rawAnalysisDataAsset: { select: { bucket: true, objectKey: true, byteLength: true } },
+  _count: { select: { contactEvents: true } },
+  // Only the first touch is read in full: it tells who served.
   contactEvents: {
     orderBy: { sequenceIndex: 'asc' },
     take: 1,
@@ -484,14 +486,14 @@ export async function automateMatch(
         startUs: rally.startUs,
         endUs: rally.endUs,
         startsSet: layout[index]!.startsSet,
-        ...(analysis ? { touches: analysis.contactEvents.length } : {}),
+        ...(analysis ? { touches: analysis._count.contactEvents } : {}),
         // What a person decided is a rally, whatever the analysis saw.
         touched:
           !isOpen(rally) || !analysis || unread.has(rally.id)
             ? null
             : wasPlayed(
                 rally.signs,
-                analysis.contactEvents.length,
+                analysis._count.contactEvents,
                 rally.firstContact?.isServe ?? false,
               ),
       }
