@@ -92,6 +92,8 @@ watch(
 const settings = defineModel<boolean>('settings', { required: true })
 const { look, seen, solo, active, changed, pending } = props.desk.look
 const saver = useDataSaver()
+// The film plays outside a programme; what is drawn on it still needs a screen to be placed on.
+provideStageLayout()
 // Everything drawn in here shows the look that is tried out, not the one on air.
 provide(
   PREVIEW_MOTION,

@@ -22,6 +22,7 @@ import {
   coverRect,
   drawBox,
   drawFoundCourt,
+  drawMeasured,
   drawTrail,
   overlayPlayers,
   projectBoxes,
@@ -33,6 +34,7 @@ import { STAGE_LEVEL } from '~/utils/stageLevel'
 import type { Anchor } from '~/utils/stageLayout'
 import { callLifetime, pendingCalls, stageCallLayout, playerCredit } from '~/utils/stageCallLayout'
 import { useStagePlaying } from '~/composables/useStagePlaying'
+import { arcHeat } from '~/utils/hitSpeed'
 import { rallyHits } from '~/utils/stageRally'
 import { stageTeams } from '~/utils/stagePresentation'
 import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN } from '~/lib/stageLink'
@@ -616,7 +618,16 @@ function paintSource(
       }
     context.globalAlpha = 1
   }
-  if (showTrail.value) drawTrail(context, trail, frame)
+  if (showTrail.value) {
+    drawTrail(context, trail, frame)
+    const arc = speedArc.value
+    if (arc?.length) {
+      const [from, to] = [frameAt(arc[0]![0]), frameAt(arc.at(-1)![0])]
+      // The line behind the ball is short; the light stays where the ball was measured.
+      const measured = trailAt(chunks, Math.min(frame, to), rect)
+      drawMeasured(context, measured, from, to, arcHeat(arc, clock.at))
+    }
+  }
   announceDue(rect, frame)
   lastFrame = frame
 }

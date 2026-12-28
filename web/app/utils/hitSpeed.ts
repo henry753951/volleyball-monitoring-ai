@@ -43,6 +43,17 @@ export interface SpeedReading {
 
 const toKmh = (speed: number) => eventSpeedKmh({ ball_3d: { height_m: null, speed_mps: speed } })
 
+/** How long the measured stretch of a fast ball glows, and how long it takes to go out. */
+const ARC_HOT_S = 0.3
+const ARC_COOLS_S = 0.7
+/** How bright the measured stretch is, from 1 down to 0, at one moment of the film. */
+export function arcHeat(samples: readonly Sample[] | undefined, at: number) {
+  const last = samples?.at(-1)
+  if (!last || at < samples![0]![0]) return 0
+  const cooled = Math.min(1, Math.max(0, (at - last[0] - ARC_HOT_S) / ARC_COOLS_S))
+  return 1 - cooled * cooled * (3 - 2 * cooled)
+}
+
 /** Fit a velocity vector, not the sum of noisy frame-to-frame distances. */
 function velocity(points: Sample[]) {
   if (points.length < 3 || points.at(-1)![0] - points[0]![0] < 0.032) return null
@@ -72,12 +83,26 @@ function launch(
 ): SpeedReading | null {
   const evidence = event.detection_evidence as {
     ball_3d?: {
-      speed_after_mps?: number
+      speed_after_mps?: number | null
+      speed_method?: string
+      /** Seconds after the hit, metres along and across the court, height. */
+      speed_path?: Sample[]
       height_m?: number
       court_pos?: { x: number; y: number }
     }
   } | null
   const ball = evidence?.ball_3d
+  // Measured on the film, frame by frame. The smooth 3D path below is only for older analyses.
+  if (ball?.speed_method === 'sight_lines_v1') {
+    const kmh = typeof ball.speed_after_mps === 'number' ? toKmh(ball.speed_after_mps) : null
+    if (attack || kmh)
+      return kmh
+        ? {
+            kmh,
+            samples: (ball.speed_path ?? []).map(([after, x, y, z]) => [at + after, x, y, z]),
+          }
+        : null
+  }
   const measured =
     typeof ball?.speed_after_mps === 'number' && nextAt > at + LAUNCH_S
       ? toKmh(ball.speed_after_mps)

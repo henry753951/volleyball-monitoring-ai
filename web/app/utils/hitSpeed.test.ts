@@ -15,6 +15,43 @@ describe('the speed of an attack', () => {
   })
 })
 
+it('takes what was measured on the film, and nothing where the block came at once', () => {
+  const event = (id: string, at: number, kind: string, speed: number | null) => ({
+    key_point_id: id,
+    anchor_time_us: String(at * 1e6),
+    ball_event: { kind },
+    actors: [],
+    detection_evidence: {
+      ball_3d: {
+        speed_after_mps: speed,
+        speed_method: 'sight_lines_v1',
+        speed_path: [
+          [0, 8, 4, 2.8],
+          [0.1, 6, 4, 2.4],
+        ],
+      },
+    },
+  })
+  const events = [
+    event('a', 1, 'serve', 20),
+    event('b', 3, 'spike', 22),
+    event('c', 4, 'spike', null),
+  ]
+  const track = [0, 0.03, 0.07, 0.1].map(t => [4 + t, 8 - t * 9, 4, 2.8])
+  const found = hitReadings({
+    analysis: { contact_events: [...events, event('d', 4.2, 'block', null)], ball_track: track },
+  } as unknown as CoachRallyReplay)
+  expect(found.get('b')).toMatchObject({
+    kmh: 79,
+    samples: [
+      [3, 8, 4, 2.8],
+      [3.1, 6, 4, 2.4],
+    ],
+  })
+  expect(found.get('a')?.kmh).toBe(72)
+  expect(found.has('c')).toBe(false)
+})
+
 describe('Mono launch speeds', () => {
   const hit = (kind: string, at: number, speed?: number, x?: number) => ({
     key_point_id: kind,

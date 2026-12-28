@@ -113,7 +113,8 @@ const drawnOn: Partial<Record<LookKey, readonly LookKey[]>> = {
 export function soloLook(look: Look, key: LookKey, scope: MotionScope): Look {
   const kept = [key, ...(drawnOn[key] ?? [])]
   const solo: Look = {
-    layers: { ...look.layers, on: true },
+    // The preview is small, so the court is as large as it gets.
+    layers: { ...look.layers, on: true, courtSize: 'large' },
     motion: { ...look.motion, individualMasks: true },
   }
   for (const part of partsOf[scope])

@@ -182,6 +182,48 @@ export function trailAt(
   return stretches
 }
 
+/**
+ * The stretch in which the speed was measured lights up on the line behind the ball. It has no
+ * ends: at both sides the light runs out into the line it lies on.
+ */
+export function drawMeasured(
+  context: CanvasRenderingContext2D,
+  stretches: readonly StageSpot[][],
+  from: number,
+  to: number,
+  heat: number,
+) {
+  if (heat <= 0) return
+  const middle = (from + to) / 2
+  const half = Math.max(1, (to - from) / 2 + 1.5)
+  const bright = (frame: number) => {
+    const share = 1 - Math.min(1, Math.abs(frame - middle) / half)
+    return share * share * (3 - 2 * share)
+  }
+  context.save()
+  context.lineCap = 'round'
+  for (const [color, width, alpha] of [
+    ['#ff7a1f', 26, 0.22],
+    ['#ffb02e', 15, 0.5],
+    ['#fffbe6', 6, 1],
+  ] as const) {
+    context.strokeStyle = color
+    for (const stretch of stretches)
+      for (let index = 1; index < stretch.length; index += 1) {
+        const [start, end] = [stretch[index - 1]!, stretch[index]!]
+        const light = bright((start.frame + end.frame) / 2) * heat
+        if (light < 0.02) continue
+        context.globalAlpha = light * alpha
+        context.lineWidth = width * (0.45 + 0.55 * light)
+        context.beginPath()
+        context.moveTo(start.x, start.y)
+        context.lineTo(end.x, end.y)
+        context.stroke()
+      }
+  }
+  context.restore()
+}
+
 export function drawTrail(
   context: CanvasRenderingContext2D,
   stretches: readonly StageSpot[][],
