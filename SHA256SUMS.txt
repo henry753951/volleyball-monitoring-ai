@@ -501,7 +501,7 @@ fbbd2ac7bfafb273246e3d4633e910162bf4713a023ffa72da477e8f280b5337  ./server/src/s
 dcafb2d2233278950fda9f716f1ca9e4363dd4342be57331da637ccb9c2ef1fc  ./server/src/services/ball-track.ts
 b0454a0043838570823b04c53afff6b5520d6d32264bc383bcd1e65b305a1bbb  ./server/src/services/canonical-match-projection.ts
 3c1995163354bdc94a0210b42066f6ff3c27b203e638e4fbaba9d0e5cf83fff4  ./server/src/services/capture-processing.ts
-3cd69b249ce03ca29ccd2cb5f79622aaf701672a979731a6c3e7f20641f22c2c  ./server/src/services/coach-analytics.ts
+f3947937e2ad714a5a365cd819896d73dc89b76a279ba1de7b6a0a885a0952e7  ./server/src/services/coach-analytics.ts
 1e40ede117772570db3fee6182f3a23ec64765c9cc6bbb158ccd1bcca6fadc09  ./server/src/services/coach-dashboard.ts
 05759dea675b9e5f9c4c3e1b8304ccc28e61350a40188de12035d708fc6c2831  ./server/src/services/coach-read-cache.ts
 7cd1afe374436e87b1cf221e90969b7a2ecefff189dfe7638c04c94f3db1a3b5  ./server/src/services/coach-replay.ts
@@ -552,7 +552,7 @@ d1200dd557e08188c87a867980ead67bc85f7866c5b014ff08dd820027ddb5ea  ./server/tests
 7f961f4f607d3d3091c0ffc386347b3e5afaf91f314465ae27d3ded386be5a5a  ./server/tests/canonical-match-projection.test.ts
 3eabcf91c695e93e67dc70f093d5355d81aa19f04461985df8a151c76746257a  ./server/tests/capture-processing.integration.test.ts
 e1eecdd39240ae7680aa875e8376c86ce2e54c51691cc9b475f1fd7468482cd7  ./server/tests/clip-timing-coverage.test.ts
-b1980ce0a16739609175cf385552a6c206a053923489b224c78489618c3dbdd1  ./server/tests/coach-analytics-identity.test.ts
+532c53529f40059350fe1f6275479ef80d10792d49ce26d11c3742114ddfccbc  ./server/tests/coach-analytics-identity.test.ts
 ed1330fd0e1aaa1923a97e3999e5704f955d3d7813cdeae45cd27ae1f5db2604  ./server/tests/coach-change-watcher.test.ts
 00cc5098ae56f3ffb4987a12c83bacc32fa8b61677a21d835755bba813a4e385  ./server/tests/coach-dashboard.test.ts
 a50eeabe64edf2063515d6fbe234b07d1358ac5ba50dad7473d66629868f6d42  ./server/tests/coach-read-cache.test.ts
