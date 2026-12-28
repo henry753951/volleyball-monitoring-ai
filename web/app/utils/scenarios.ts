@@ -128,7 +128,17 @@ const scenarios: Record<
     rate: 0.4,
   },
   教練: {
-    shows: ['ball', 'names', 'court', 'map', 'actions', 'skeleton', 'projection', 'smooth'],
+    shows: [
+      'ball',
+      'names',
+      'speed',
+      'court',
+      'map',
+      'actions',
+      'skeleton',
+      'projection',
+      'smooth',
+    ],
     replay: 'slow',
     rate: 0.4,
   },

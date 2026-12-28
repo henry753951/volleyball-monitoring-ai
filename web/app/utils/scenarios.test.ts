@@ -69,6 +69,7 @@ describe('one definition of the scenarios', () => {
     expect(shown(coach, 'stage')).toEqual([
       'court',
       'names',
+      'speed',
       'ball',
       'skeleton',
       'projection',
@@ -76,7 +77,6 @@ describe('one definition of the scenarios', () => {
     ])
     expect(lookReplay(coach, 'stage')).toBe('slow')
     expect(lookChanges(audience, coach, 'stage')).toEqual([
-      { key: 'speed', label: '球速', on: false },
       { key: 'skeleton', label: '骨架', on: true },
       { key: 'projection', label: '腳下位置', on: true },
       { key: 'replay', label: '慢動作重播', on: true },
@@ -165,3 +165,14 @@ it('says when a replay cannot come', () => {
   expect(directorHighlight(scene, 'orbit', 'failed', false)?.label).toBe('無分析')
   expect(directorHighlight({ kind: 'live' }, 'orbit', undefined, false)).toBeNull()
 })
+
+it.each(['coach', 'stage'] as const)(
+  'shows serve and attack speed in the coach preset on %s and honours manual changes',
+  scope => {
+    const coach = scenarioLook('教練', scope, plain(scope))
+    expect(coach.layers.speed).toBe(true)
+    const changed = toggleLook(coach, 'speed', scope)
+    expect(changed.layers.speed).toBe(false)
+    expect(scenarioLook('教練', scope, changed).layers.speed).toBe(true)
+  },
+)
