@@ -6,6 +6,7 @@ import {
   stageLeaders,
   stageMoments,
   stageReel,
+  stakeOf,
   type StageMoment,
   stageSheets,
 } from './stageHighlights'
@@ -236,4 +237,13 @@ it('never puts an error into the highlights of a player, and keeps it short', ()
   expect(stageReel(moments, { reel: 'faults', setNumber: null, rosterEntryId: null })).toEqual(
     moments,
   )
+})
+
+it('knows what a point was worth in the set', () => {
+  expect(stakeOf({ home: 25, away: 23 }, 'home', 1)).toBe('set')
+  expect(stakeOf({ home: 25, away: 24 }, 'home', 1)).toBe('lead')
+  expect(stakeOf({ home: 13, away: 15 }, 'away', 5)).toBe('set')
+  expect(stakeOf({ home: 20, away: 20 }, 'away', 2)).toBe('level')
+  expect(stakeOf({ home: 3, away: 3 }, 'away', 2)).toBeNull()
+  expect(stakeOf({ home: 20, away: 12 }, 'home', 2)).toBeNull()
 })

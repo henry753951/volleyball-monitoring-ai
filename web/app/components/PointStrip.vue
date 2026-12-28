@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { POINT_RESULT_MS, type PointHero } from '~/utils/pointPlay'
-import type { Side } from '~/utils/stageHighlights'
+import { stakeOf, type Side } from '~/utils/stageHighlights'
 import type { StageScore } from '~/utils/stagePresentation'
 
 /** The end of a point: who got it and how, between the two scores. */
@@ -15,6 +15,13 @@ const who = computed(() => {
   const player = props.hero?.player
   return player ? [player.jersey, player.name].filter(Boolean).join(' ') : null
 })
+/** What the point was worth, when it was worth more than one. */
+const WORTH = { set: '拿下這一局', level: '追平', lead: '超前' } as const
+const worth = computed(() => {
+  const { home, away, setNumber } = props.score
+  const stake = stakeOf({ home: home.points, away: away.points }, props.winner, setNumber)
+  return stake && WORTH[stake]
+})
 /** The old score is read first, then the new one takes its place. */
 const COUNT_MS = 320
 const counted = ref(false)
@@ -27,7 +34,9 @@ const points = (side: Side) =>
   <div class="point-result" :class="winner" :style="{ animationDuration: POINT_RESULT_MS + 'ms' }">
     <template v-for="(side, index) in order" :key="side">
       <div v-if="index" class="point-result__why">
-        <strong>{{ hero?.words ?? '得分' }}</strong>
+        <strong
+          >{{ hero?.words ?? '得分' }}<i v-if="worth">{{ worth }}</i></strong
+        >
         <StageFit v-if="who" :text="who" :width="380" :size="32" :weight="640" />
       </div>
       <div class="point-result__side" :class="[side, { won: side === winner, last: index }]">
@@ -70,6 +79,16 @@ const points = (side: Side) =>
   font-size: 48px;
   font-weight: 840;
   line-height: 1;
+}
+.point-result__why i {
+  margin-left: 14px;
+  padding: 3px 12px;
+  border-radius: 6px;
+  background: var(--kit-ink);
+  color: var(--kit);
+  font-size: 28px;
+  font-style: normal;
+  vertical-align: 7px;
 }
 .point-result__side {
   width: 330px;

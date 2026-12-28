@@ -75,12 +75,37 @@ const REEL_LENGTH: Record<StageReelKind, number> = {
   long: 5,
 }
 const LATE_IN_SET = 20
+/** An attack is told from the first touch of the side that scored, but not longer than this. */
+const BUILD_UP_S = 5
+const BEFORE_TOUCH_S = 0.5
 const LEAD_S = 2.4
 const TAIL_S = 2.2
 /** Nobody is proud of an error: the hit, where the ball went, and who got the point. */
 const ERROR_LEAD_S = 1
 const ERROR_TAIL_S = 1.3
 const LONG_LEAD_S = 11
+
+/** What the point was worth in the set. */
+export type Stake = 'set' | 'level' | 'lead' | null
+export function stakeOf(points: Record<Side, number>, side: Side, setNumber: number): Stake {
+  const own = points[side]
+  const other = points[side === 'home' ? 'away' : 'home']
+  const target = setNumber === 5 ? 15 : 25
+  if (own >= target && own - other >= 2) return 'set'
+  // Early in a set the lead changes all the time and means nothing.
+  if (Math.max(own, other) < target - 10) return null
+  return own === other ? 'level' : own - other === 1 ? 'lead' : null
+}
+
+/** Seconds at which the last possession of the scoring side begins. */
+function possessionStart(events: readonly ActionEvent[], decisive: ActionEvent) {
+  let first = decisive
+  for (const event of events.slice(0, events.indexOf(decisive)).reverse()) {
+    if (event.team_id !== decisive.team_id) break
+    first = event
+  }
+  return Number(first.anchor_time_us) / 1_000_000
+}
 
 function pointsAfter(rally: CoachRally, teamId: string) {
   return rally.submission.left_team_id === teamId ? rally.left_score_after : rally.right_score_after
@@ -164,7 +189,15 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
         ...base,
         kind,
         at,
-        from: Math.max(0, at - (earned ? LEAD_S : ERROR_LEAD_S)),
+        from: Math.max(
+          0,
+          earned
+            ? Math.min(
+                at - LEAD_S,
+                Math.max(at - BUILD_UP_S, possessionStart(events, decisive) - BEFORE_TOUCH_S),
+              )
+            : at - ERROR_LEAD_S,
+        ),
         to: earned ? to : Math.min(to, at + ERROR_TAIL_S),
         player: hitter
           ? { id: hitter.roster_entry_id, jersey: hitter.jersey_number, name: hitter.name }
@@ -190,10 +223,15 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
   })
 }
 
+/** A long exchange, a rare way to score and what the point was worth in the set. */
 function excitement(moment: StageMoment) {
-  const late = Math.max(moment.points.home, moment.points.away) >= LATE_IN_SET
+  const { points, side, setNumber, contacts } = moment
   const rare = { ace: 6, block: 5 }[moment.kind as string] ?? 0
-  return moment.contacts + rare + (late ? 4 : 0)
+  const late = Math.max(points.home, points.away) >= LATE_IN_SET
+  const close = Math.abs(points.home - points.away) <= 2
+  const stake = stakeOf(points, side, setNumber)
+  const worth = stake === 'set' ? 8 : stake ? 3 : 0
+  return contacts + rare + worth + (late ? (close ? 5 : 2) : 0)
 }
 
 export interface ReelChoice {
