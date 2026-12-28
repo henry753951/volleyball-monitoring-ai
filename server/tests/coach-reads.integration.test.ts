@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { GraphQLContext } from '../src/graphql/context.js'
 import { schema } from '../src/graphql/schema.js'
 import { createCoachChangeWatcher } from '../src/realtime/coach-change-watcher.js'
+import { isLegacyMatch } from '../src/services/analysis-generation.js'
 import { coachReadCache } from '../src/services/coach-read-cache.js'
 
 const id = Object.fromEntries(
@@ -180,7 +181,7 @@ beforeAll(async () => {
       analysisDataSchemaVersion: '1.0.0',
       inputClipSha256: 'd'.repeat(64),
       producerName: 'test',
-      producerBuildId: 'test',
+      producerBuildId: 'perframe-v2-contact-0.9.0',
       status: 'COMPLETED',
       activatedAt: new Date(),
       tracks: {
@@ -231,6 +232,9 @@ afterAll(async () => {
 })
 
 describe('coach reads on a real database', () => {
+  it('recognises a match analysed with PerFrame on the match list', async () => {
+    expect(await isLegacyMatch(db, id.match!)).toBe(false)
+  })
   it('gives coach pages the same rally as the full state, without the rest', async () => {
     const full = await ask('coachMatchState')
     const coach = await ask('coachMatchState', { profile: 'coach' })
