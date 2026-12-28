@@ -1,187 +1,135 @@
-import { highlightWindow, IMPACT_MS, type HighlightFlight } from './rallyHighlight'
+import { HOLD_MS, tempoAt, type HighlightRates, type HighlightScript } from './highlightScript'
+import type { HighlightFlight, RallyHighlight } from './rallyHighlight'
 
-export interface StageHit extends HighlightFlight {
-  seconds: number
-  freezeAt?: number
-  bounds?: { start: number; end: number }
-}
 export interface StageCloseUp extends HighlightFlight {
-  /** Film time, with contact always at the midpoint. */
-  progress: number
-  flightPortion?: number
-  timing?: { start: number; hit: number; end: number }
-  /** Camera time while the film is held at contact. */
+  script: HighlightScript
+  /** Seconds of the film. */
+  at: number
+  /** How far the hold at the deciding contact has come, while it lasts. */
   impact?: number
-  /** Keep the camera on the real footage, by choice or when the orbit is unavailable. */
+  /** The hold is over. */
+  struck?: boolean
+  /** Keep the camera on the real footage, by choice or when the twin is unavailable. */
   slow?: boolean
 }
 
-export function highlightAt(hit: HighlightFlight, progress: number, impact?: number): StageCloseUp {
-  const { trackId, hitFrame, flightEndFrame, landed } = hit
-  return {
-    trackId,
-    hitFrame,
-    flightEndFrame,
-    landed,
-    progress,
-    impact,
-    ...(hit.block ? { block: hit.block } : {}),
-  }
-}
-
 export function closeUpAt(
-  hit: StageHit,
+  hit: RallyHighlight,
   at: number,
-  from: number,
-  to: number,
-): StageCloseUp | null {
-  const start = Math.max(from, hit.bounds?.start ?? from)
-  const end = Math.min(to, hit.bounds?.end ?? to)
-  if (at < start || at > end || hit.seconds < start || hit.seconds > end) return null
-  const shot = highlightAt(hit, closeUpProgress(at, start, hit.seconds, end))
-  if (hit.flightSeconds != null && hit.flightSeconds > hit.seconds && end > hit.seconds) {
-    shot.flightPortion = (hit.flightSeconds - hit.seconds) / (end - hit.seconds)
-  }
-  return shot
+  state: Pick<StageCloseUp, 'impact' | 'struck' | 'slow'> = {},
+): StageCloseUp {
+  const { trackId, hitFrame, ball, block, flightEndFrame, landed, script } = hit
+  return { trackId, hitFrame, ball, block, flightEndFrame, landed, script, at, ...state }
 }
 
-/** The transport owns entry/exit and contact. The camera can sample between pictures. */
-export function closeUpProgress(seconds: number, start: number, hit: number, end: number) {
-  const at = Math.max(start, Math.min(end, seconds))
-  if (at === hit) return 0.5
-  return at < hit ? (0.5 * (at - start)) / (hit - start) : 0.5 + (0.5 * (at - hit)) / (end - hit)
+/** A player that reached the very end would start over with the next `play`. */
+const LAST_PICTURE_S = 0.05
+/** The script inside the film that there really is. */
+export function replayWindow(hit: RallyHighlight | null, duration: number): RallyHighlight | null {
+  if (!hit || !(hit.seconds >= 0) || !(hit.script.last < duration - LAST_PICTURE_S)) return null
+  const { script } = hit
+  const end = duration - LAST_PICTURE_S
+  if (script.end <= end) return hit
+  const back = Math.min(script.back, (script.last + end) / 2)
+  return { ...hit, script: { ...script, end, back, dead: Math.min(script.dead, end) } }
 }
 
-/** The reel has its own edit. A single rally can instead replay a short passage once. */
-export function replayWindow(hit: StageHit | null, duration: number) {
-  if (
-    !hit ||
-    !Number.isFinite(hit.seconds) ||
-    !Number.isFinite(duration) ||
-    hit.seconds < 0 ||
-    hit.seconds >= duration
-  )
-    return null
-  const { start, end } = highlightWindow(hit.seconds, duration, hit.bounds)
-  if (start > hit.seconds || end < hit.seconds || start >= end) return null
-  return { ...hit, start, end }
+/** Small steps in speed cannot be seen, but every one of them makes the player work. */
+const TEMPO_STEP = 0.02
+/** Sets the speed that the script wants at this moment of the film. */
+export function followTempo(
+  video: HTMLVideoElement,
+  script: HighlightScript,
+  rates: HighlightRates,
+) {
+  const rate = tempoAt(script, video.currentTime, rates)
+  const arrived = rate === rates.slow || rate === Math.min(1, rates.real)
+  if (Math.abs(video.playbackRate - rate) < (arrived ? 0.001 : TEMPO_STEP)) return
+  try {
+    video.playbackRate = rate
+  } catch {
+    /* A device with a narrower range keeps the speed it has. */
+  }
 }
 
-// For very close contacts reserve about a third of a second to see the hands at the net.
-// The media clock remains authoritative. Only the short transfer changes speed.
-export function startBlockTempo(video: HTMLVideoElement, hit: StageHit) {
-  const block = hit.block
-  if (!block || block.seconds <= hit.seconds || block.seconds >= (hit.bounds?.end ?? Infinity))
-    return
-  const base = video.playbackRate
-  const span = block.seconds - (hit.freezeAt ?? hit.seconds)
-  const slow = Math.max(0.065, span / 0.32)
-  if (!Number.isFinite(base) || !Number.isFinite(slow) || slow >= base || span <= 0) return
-  let own = base
-  let raf = 0
-  function set(rate: number) {
-    if (rate === own) return
-    try {
-      video.playbackRate = rate
-      own = video.playbackRate
-    } catch {
-      /* The selected speed remains usable on devices with a narrower media range. */
-    }
-  }
-  function stop() {
-    cancelAnimationFrame(raf)
-    if (video.playbackRate === own) set(base)
-  }
-  function tick() {
-    if (video.playbackRate !== own) return
-    const at = video.currentTime
-    if (video.ended || at < hit.seconds - 0.05 || at >= block!.seconds + 0.055) return stop()
-    const t = Math.max(0, (at - block!.seconds) / 0.055)
-    set(slow + (base - slow) * t * t * (3 - 2 * t))
-    raf = requestAnimationFrame(tick)
-  }
-  tick()
-  return stop
+/** A throttled page can run past the contact; then the film goes back to it. */
+const MISSED_S = 0.05
+/** Stops the film on the contact that decides. */
+export function holdFilm(video: HTMLVideoElement, hit: RallyHighlight) {
+  if (video.currentTime - hit.script.decide > MISSED_S)
+    video.currentTime = Math.min(hit.freezeAt, hit.script.end)
 }
 
 export function playCloseUp(
   video: HTMLVideoElement,
-  hit: NonNullable<ReturnType<typeof replayWindow>>,
+  hit: RallyHighlight,
   options: {
-    inPlace?: boolean
     paused: () => boolean
+    rates: () => HighlightRates
     allowOrbit: () => boolean
     canOrbit: () => boolean
     show: (frame: StageCloseUp) => void
     done: () => void
   },
 ) {
+  const { script } = hit
   let frame = 0
   let elapsed = 0
   let previous: number | null = null
-  let struck = false
-  let releaseTempo: (() => void) | undefined
+  let held = false
   // Once the director chooses real footage, stay with it until the next highlight.
-  let slow = !options.allowOrbit()
+  let slow = !hit.twin || !options.allowOrbit()
   let cancelled = false
   const play = () =>
     void video.play().catch(error => {
       if (!cancelled && !options.paused() && error?.name !== 'AbortError') options.done()
     })
+  const show = () =>
+    options.show(
+      closeUpAt(hit, video.currentTime, {
+        ...(held && elapsed < HOLD_MS ? { impact: elapsed / HOLD_MS } : {}),
+        ...(elapsed >= HOLD_MS ? { struck: true } : {}),
+        ...(slow ? { slow } : {}),
+      }),
+    )
   function tick(now: number) {
     if (cancelled) return
+    frame = requestAnimationFrame(tick)
     if (options.paused() || video.seeking) {
       previous = null
-    } else if (
-      !slow &&
-      (!options.allowOrbit() ||
-        (elapsed < IMPACT_MS &&
-          (struck || video.currentTime >= hit.seconds) &&
-          !options.canOrbit()))
-    ) {
-      // Decide once, at contact. Never rewind for a renderer that came up late.
-      // If it failed during the hold, release the media clock as well.
-      releaseTempo?.()
+      return
+    }
+    const at = video.currentTime
+    // Decide once, where the twin takes over. One that comes up later must not cut in, and one
+    // that is lost leaves the same picture of the film behind.
+    if (!options.allowOrbit() || (at >= script.twin && at < script.back && !options.canOrbit()))
       slow = true
-      if (struck && elapsed < IMPACT_MS) play()
-      const view = closeUpAt(hit, video.currentTime, hit.start, hit.end)
-      if (view) options.show({ ...view, slow: true })
-    } else if (!slow && !struck && video.currentTime >= hit.seconds) {
-      struck = true
-      video.pause()
-      // The playback clock can cross contact while the preceding frame is still displayed.
-      // Seek inside the resolved sample, including when the clock only just crossed it.
-      video.currentTime = Math.min(hit.freezeAt ?? hit.seconds, hit.end)
-      previous = now
-      options.show(highlightAt(hit, 0.5, 0))
-    } else if (!slow && struck && elapsed < IMPACT_MS) {
-      if (previous !== null) elapsed += now - previous
-      previous = now
-      options.show(highlightAt(hit, 0.5, Math.min(1, elapsed / IMPACT_MS)))
-      if (elapsed >= IMPACT_MS) {
-        releaseTempo = startBlockTempo(video, hit)
-        play()
-      }
-    } else if (video.currentTime >= hit.end) {
-      releaseTempo?.()
+    // A page that was asleep can find the film at its end, or even started over.
+    if (at >= script.end || video.ended || at < script.start - MISSED_S) {
+      cancelAnimationFrame(frame)
       options.done()
       return
-    } else {
-      const view = closeUpAt(hit, video.currentTime, hit.start, hit.end)
-      if (view) options.show(slow ? { ...view, slow: true } : view)
     }
-    frame = requestAnimationFrame(tick)
+    if (!held && at >= script.decide) {
+      held = true
+      video.pause()
+      holdFilm(video, hit)
+      previous = now
+    } else if (held && elapsed < HOLD_MS) {
+      if (previous !== null) elapsed = Math.min(HOLD_MS, elapsed + now - previous)
+      previous = now
+      if (elapsed >= HOLD_MS) play()
+    }
+    followTempo(video, script, options.rates())
+    show()
   }
-  const first = highlightAt(hit, 0)
-  options.show(slow ? { ...first, slow: true } : first)
-  if (!options.inPlace) {
-    video.currentTime = hit.start
-    play()
-  }
+  video.currentTime = script.start
+  followTempo(video, script, options.rates())
+  options.show(closeUpAt(hit, script.start, slow ? { slow } : {}))
+  play()
   frame = requestAnimationFrame(tick)
   return () => {
     cancelled = true
-    releaseTempo?.()
     cancelAnimationFrame(frame)
   }
 }

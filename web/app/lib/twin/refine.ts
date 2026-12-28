@@ -1,3 +1,4 @@
+import type { HighlightScript } from '../../utils/highlightScript'
 import type { HighlightFlight } from '../../utils/rallyHighlight'
 import {
   motionPerson,
@@ -13,10 +14,14 @@ export interface Contact {
   ball?: { x: number; y: number } | null
 }
 export interface Edit extends HighlightFlight {
+  script: HighlightScript
+  /** Seconds of the film. */
+  at: number
   frameTime?: number
-  progress: number
+  /** How far the hold at the deciding contact has come. */
   impact?: number
-  flightPortion?: number
+  /** The hold is over. */
+  struck?: boolean
 }
 
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t

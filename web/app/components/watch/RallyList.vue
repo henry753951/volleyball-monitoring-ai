@@ -212,6 +212,10 @@ onMounted(follow)
 .rallies__kind.serve_error {
   --hit: var(--hit-serve);
 }
+.rallies__kind.block {
+  --hit: var(--hit-block);
+}
+.rallies__kind.block,
 .rallies__kind.spike,
 .rallies__kind.ace {
   background: var(--hit);

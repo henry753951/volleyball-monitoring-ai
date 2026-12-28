@@ -11,7 +11,7 @@ import type { CoachRally } from './coachDomain'
 
 /** What the big screen shows, and how the director's window tells it. */
 
-export type StageReelKind = 'best' | 'spikes' | 'aces' | 'faults' | 'long'
+export type StageReelKind = 'best' | 'spikes' | 'blocks' | 'aces' | 'faults' | 'long'
 
 /** After a single rally or a reel: the live picture, the score, the next rally, or the same again. */
 export type StageAfter = 'match' | 'score' | 'next' | 'repeat'
@@ -283,7 +283,7 @@ const SCENE_KINDS = new Set([
   'rally',
   'reel',
 ])
-const REEL_KINDS = new Set(['best', 'spikes', 'aces', 'faults', 'long'])
+const REEL_KINDS = new Set(['best', 'spikes', 'blocks', 'aces', 'faults', 'long'])
 const isNumberOrNull = (value: unknown) => value === null || typeof value === 'number'
 
 export function stageChannelName(matchId: string) {

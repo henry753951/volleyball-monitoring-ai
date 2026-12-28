@@ -21,6 +21,7 @@ import {
 } from '~/lib/stageLink'
 import { BOARD, STAGE_HEIGHT, STAGE_TIMES, STAGE_WIDTH } from '~/lib/stageMotion'
 import { REEL_LABELS, stageLeaders, stageSheets, type StageMoment } from '~/utils/stageHighlights'
+import { pointHero } from '~/utils/pointPlay'
 import { scoreProgressText } from '~/utils/scoreProgress'
 import { afterFor, rallyAfter, restScene } from '~/utils/stageAfter'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
@@ -955,6 +956,7 @@ defineExpose({
         :score="score"
         :winner="pointWinner"
         :left="sides.left.side"
+        :hero="pointHero(analytics, shownRally)"
       />
       <StageStinger ref="stinger" @covered="covered = $event" :still="still" />
     </div>

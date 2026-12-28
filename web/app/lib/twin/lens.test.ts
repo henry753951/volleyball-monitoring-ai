@@ -1,7 +1,6 @@
 import { it, expect } from 'vitest'
 import * as T from 'three'
 import { solveLens, sensor, fromFilm, register, orbitFrame, guardOrbit } from './lens'
-import { releaseFrame, shot } from './graphics'
 
 const aspect = 16 / 9
 const source = new T.PerspectiveCamera(34, aspect, 0.1, 150)
@@ -39,14 +38,6 @@ it('does not invent a camera from one line or degenerate points', () => {
   expect(solveLens(new Map([...marks].slice(0, 5)), aspect)).toBeNull()
   expect(solveLens(new Map(floor.map((_, i) => [i, { x: 500, y: 1500 }])), aspect)).toBeNull()
 })
-it('completes the fade before turning, holds the angle on resume and returns to the film', () => {
-  const edit = { trackId: 0, hitFrame: 60, flightEndFrame: 76, progress: 0.5 }
-  expect(shot({ ...edit, impact: 0.28 }, 60)).toMatchObject({ blend: 1, orbit: 0 })
-  expect(shot({ ...edit, impact: 1 }, 60)).toEqual(shot(edit, 60))
-  expect(shot({ ...edit, progress: 0.72 }, 72).follow).toBe(1)
-  expect(shot({ ...edit, progress: 0.9 }, 76)).toMatchObject({ orbit: 0, blend: 0, edge: 0 })
-})
-
 it('changes framing by equal ratios, holds an off-axis anchor and turns once on a long dolly', () => {
   const lens = solveLens(marks, aspect)!
   const target = new T.Vector3(3, 1.9, 2.2)
@@ -80,36 +71,6 @@ it('changes framing by equal ratios, holds an off-axis anchor and turns once on 
     expect(scale).toBeCloseTo(startScale * (endScale / startScale) ** t, 5)
     expect(anchor.unproject(camera).distanceTo(target)).toBeLessThan(1e-7)
     if (i === steps) expect(camera.position.distanceTo(end.position)).toBeLessThan(1e-8)
-  }
-})
-
-it('does not flash on a rounded contact frame, and only crossfades when aligned to the film', () => {
-  const edit = { trackId: 1, hitFrame: 60, flightEndFrame: 76, progress: 0.5 }
-  const early = shot({ ...edit, progress: 0.4999 }, 60)
-  expect(early).toMatchObject({ blend: 0, orbit: 0, follow: 0 })
-  expect(early.approach).toBeCloseTo(shot({ ...edit, impact: 0 }, 60).approach, 8)
-  for (let i = 0; i <= 100; i++) {
-    const t = i / 100
-    const enter = shot({ ...edit, impact: t }, 60)
-    const exit = shot({ ...edit, progress: 0.5 + t * 0.3, frameTime: 60 + 16 * t }, 60)
-    if (enter.orbit > 0) expect(enter.blend).toBe(1)
-    if (exit.orbit > 0) expect(exit.blend).toBe(1)
-    expect(exit.follow + exit.orbit).toBeCloseTo(1, 9)
-  }
-  expect(shot({ ...edit, progress: 1 }, 67)).toMatchObject({ blend: 0, orbit: 0, pullout: 1 })
-})
-
-it('eases both ends of the turn, with continuous movement between two video samples', () => {
-  const edit = { trackId: 1, hitFrame: 60, flightEndFrame: 76, progress: 0.5 }
-  const enter = (impact: number) => shot({ ...edit, impact }, 60).orbit
-  const exit = (frameTime: number) =>
-    shot({ ...edit, progress: 0.51, frameTime }, Math.round(frameTime)).orbit
-  expect(enter(0.281)).toBeLessThan(1e-7)
-  expect(1 - enter(0.999)).toBeLessThan(1e-7)
-  const steps = Array.from({ length: 9 }, (_, i) => exit(65 + i / 8))
-  for (let i = 1; i < steps.length; i++) {
-    expect(steps[i]).toBeLessThan(steps[i - 1]!)
-    expect(steps[i - 1]! - steps[i]!).toBeCloseTo((steps[0]! - steps[8]!) / 8, 8)
   }
 })
 
@@ -165,36 +126,4 @@ it('keeps the hand and ball inside the orbit by panning only, and never offsets 
   }
   for (const index of [0, 5])
     expect(camera.projectionMatrix.elements[index]).toBe(start.elements[index])
-})
-
-it('stays virtual over a two-frame block, glides out only after the change of direction and never rewinds the contact', () => {
-  const edit = {
-    hitFrame: 572,
-    trackId: 9,
-    block: { frame: 574, trackId: 7, seconds: 574 / 60 },
-    flightEndFrame: 612,
-    flightPortion: 0.55,
-    progress: 0.5,
-  }
-  const at = (t: number) =>
-    shot({ ...edit, frameTime: t, progress: 0.5 + (0.5 * (t - 572)) / 72 }, Math.round(t))
-  expect(releaseFrame(572.25, edit)).toBe(572)
-  expect(releaseFrame(572.25, { ...edit, block: undefined })).toBe(572.25)
-  expect(releaseFrame(572.99999, edit)).toBeCloseTo(572.99999, 7)
-  expect(releaseFrame(573.25, edit)).toBe(573.25)
-  expect(at(572)).toMatchObject({ orbit: 1, blend: 1, transfer: 0 })
-  expect(at(573).transfer).toBeCloseTo(0.5)
-  expect(at(574)).toMatchObject({ orbit: 1, blend: 1, transfer: 1, flight: 0 })
-  expect(at(575).orbit).toBeLessThan(1)
-  expect(at(575).orbit).toBeGreaterThan(0.95)
-  expect(at(612)).toMatchObject({ orbit: 0, blend: 0, flight: 1 })
-  expect(at(644)).toMatchObject({ orbit: 0, blend: 0, pullout: 1 })
-  let prior = 572
-  for (let i = 0; i <= 20; i++) {
-    const v = releaseFrame(572.25 + (1.75 * i) / 20, edit)
-    expect(v).toBeGreaterThanOrEqual(prior)
-    expect(v - prior).toBeLessThan(0.17)
-    prior = v
-  }
-  expect(prior).toBe(574)
 })

@@ -15,6 +15,8 @@ export interface Player {
   observed?: MotionPerson
   sampled?: MotionPerson
   jersey?: string | null
+  /** `draw` gives back the figure of this one. */
+  marked?: boolean
 }
 
 type Touch = Contact & { person?: { jersey: string | null } | null }
@@ -128,6 +130,7 @@ export function squad() {
     shade.reset()
     const people = frames[at]?.people
     let count = 0
+    let marked: T.SkinnedMesh | null = null
     for (const p of players) {
       if (p.trackId === except) continue
       rig ??= createAthlete('#009d77')
@@ -150,6 +153,7 @@ export function squad() {
       figure.mesh.geometry = geometry
       figure.mesh.material = material
       figure.group.visible = true
+      if (p.marked) marked = figure.mesh
       const x = p.x + 9,
         z = 4.5 - p.y
       // Only the authoritative court track translates the player. The pose
@@ -169,6 +173,7 @@ export function squad() {
       }
     }
     for (let i = count; i < playersOnCourt.length; i++) playersOnCourt[i]!.group.visible = false
+    return marked
   }
   return { group, draw }
 }

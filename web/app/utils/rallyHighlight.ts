@@ -1,11 +1,7 @@
+import { planHighlight, type HighlightScript } from './highlightScript'
 import { motionPerson, type MotionFrame } from './motionLayers'
 import type { ReplayTouch } from './replayTouches'
 
-export const IMPACT_MS = 1500
-const LEAD_S = 1.35
-const FOLLOW_S = 1.1
-const AFTER_LANDING_S = 0.6
-const AFTER_CONTACT_S = 0.5
 // A deflection at the net belongs to the same shot, unlike a later defensive touch.
 export const BLOCK_WINDOW_S = 0.45
 export function isAttackBlock(
@@ -20,16 +16,13 @@ export function isAttackBlock(
     (!attack.side || !block.side || attack.side !== block.side)
   )
 }
-const MIN_LEAD_S = 0.55
+/** A figure may be missing this long; the picture goes on through it. */
+export const TRACK_GAP_S = 0.1
 const FLOOR_M = 0.25
-type Bounds = { start: number; end: number }
-
-export function highlightWindow(seconds: number, duration: number, bounds?: Bounds) {
-  return {
-    start: Math.max(0, seconds - LEAD_S, bounds?.start ?? 0),
-    end: Math.min(duration, bounds?.end ?? seconds + FOLLOW_S),
-  }
-}
+/** Without a sight of the floor the ball is dead this long after the last touch. */
+const DEAD_AFTER_S = 1.4
+/** A film that runs on after the point does not belong to it. */
+const LONGEST_FLIGHT_S = 4.5
 
 function point3d(point: number[] | null) {
   return (
@@ -37,7 +30,7 @@ function point3d(point: number[] | null) {
   )
 }
 
-/** The crop and the twin must be available together. Stop at the first gap in the same run. */
+/** The crop and the twin must be available together. */
 function playable(frames: readonly MotionFrame[], index: number, id: number) {
   const person = motionPerson(frames, index, id)
   if (!person?.xyz || person.xyz.length < 17 || !point3d(person.ground) || !person.box) return false
@@ -53,39 +46,63 @@ function playable(frames: readonly MotionFrame[], index: number, id: number) {
     person.xyz.slice(0, 17).every(point3d)
   )
 }
-
-export interface HighlightFlight {
-  trackId: number
-  hitFrame: number
-  block?: { frame: number; trackId: number | null; seconds: number }
-  flightEndFrame?: number
-  flightSeconds?: number
-  landed?: boolean
+/** The figure is there from the first to the last frame, but for short gaps. */
+export function figureLasts(
+  frames: readonly MotionFrame[],
+  from: number,
+  to: number,
+  id: number | null,
+  gap: number,
+) {
+  if (id === null) return false
+  let missing = 0
+  for (let i = from; i <= to; i++) {
+    missing = playable(frames, i, id) ? 0 : missing + 1
+    if (missing > gap) return false
+  }
+  return true
 }
 
-export type RallyHighlight = ReplayTouch & HighlightFlight & { bounds: Bounds; freezeAt: number }
+export interface HighlightFlight {
+  trackId: number | null
+  hitFrame: number
+  /** Where the ball is in the picture at the hit, for a player who was not tracked. */
+  ball?: { x: number; y: number } | null
+  block?: { frame: number; trackId: number | null; seconds: number }
+  flightEndFrame?: number
+  landed?: boolean
+}
+export interface RallyHighlight extends HighlightFlight {
+  seconds: number
+  script: HighlightScript
+  /** Inside the frame of the deciding contact. */
+  freezeAt: number
+  /** The figures are known well enough to be built. */
+  twin: boolean
+}
 
-/** Use the same near-floor threshold as the court view. Never extrapolate through a missing arc. */
-function measuredLanding(
+/** The first sight of the ball on the floor. `seen` is false when its way down was missed. */
+function floorAfter(
   frames: readonly MotionFrame[],
-  hit: number,
-  timeAt: (i: number) => number,
+  touch: number,
+  timeAt: (index: number) => number,
 ) {
-  let previous = hit
-  let height = frames[hit]?.ball?.[2]
-  for (let i = hit + 1; i < frames.length; i++) {
+  let previous = touch
+  let height = frames[touch]?.ball?.[2]
+  for (let i = touch + 1; i < frames.length; i++) {
     const z = frames[i]?.ball?.[2]
-    if (timeAt(i) - timeAt(previous) > 0.12) break
     if (z == null || !Number.isFinite(z)) continue
-    if (height != null && height > FLOOR_M && z <= FLOOR_M && timeAt(i) - timeAt(hit) > 0.1)
-      return i
+    if (z <= FLOOR_M && (height == null || height > FLOOR_M) && timeAt(i) - timeAt(touch) > 0.1)
+      return { frame: i, seen: timeAt(i) - timeAt(previous) <= 0.12 }
     previous = i
     height = z
   }
-  return undefined
+  return null
 }
 
-/** A selected reel contact still needs the full list to find the next touch. */
+const SCORING = new Set(['attack', 'block', 'serve'])
+
+/** The hit that won, with the block that belongs to it, until the ball is dead. */
 export function pickRallyHighlight(
   touches: readonly ReplayTouch[],
   frames: readonly MotionFrame[],
@@ -103,62 +120,67 @@ export function pickRallyHighlight(
     .sort((a, b) => a.frame - b.frame)
   let best: RallyHighlight | null = null
   let bestRank = -1
-  for (const [index, hit] of ordered.entries()) {
-    const { trackId, group, frame } = hit
-    if (
-      trackId == null ||
-      hit.landing ||
-      !eligible(hit) ||
-      (group !== 'attack' && group !== 'block' && group !== 'serve') ||
-      !playable(frames, frame, trackId)
-    )
-      continue
-
-    // The figure is needed through impact. From there the real video follows the ball.
-    const seconds = timeAt(frame)
-    let first = frame
-    while (first > 0 && seconds - timeAt(first) < LEAD_S && playable(frames, first - 1, trackId))
-      first--
-    if (seconds - timeAt(first) < MIN_LEAD_S) continue
-    const fullLead = seconds - timeAt(first) >= LEAD_S
-    const start = fullLead ? seconds - LEAD_S : timeAt(first + 1)
-    const adjacent = ordered[index + 1]
-    const block =
-      group === 'attack' &&
-      adjacent?.group === 'block' &&
-      !adjacent.landing &&
-      isAttackBlock(hit, adjacent, timeAt(adjacent.frame) - seconds)
-        ? { frame: adjacent.frame, trackId: adjacent.trackId, seconds: timeAt(adjacent.frame) }
+  for (const [index, winner] of ordered.entries()) {
+    if (winner.landing || !SCORING.has(winner.group) || !eligible(winner)) continue
+    const pairs = (attack?: ReplayTouch, block?: ReplayTouch) =>
+      attack?.group === 'attack' &&
+      block?.group === 'block' &&
+      !block.landing &&
+      isAttackBlock(attack, block, timeAt(block.frame) - timeAt(attack.frame))
+    const blockWins = pairs(ordered[index - 1], winner)
+    const hit = blockWins ? ordered[index - 1]! : winner
+    const block = blockWins
+      ? winner
+      : pairs(winner, ordered[index + 1])
+        ? ordered[index + 1]
         : undefined
-    const release = block?.frame ?? frame
-    const next = ordered.find(t => t.frame > release)
-    const landing = !next || next.landing ? measuredLanding(frames, release, timeAt) : undefined
-    const flightEndFrame = landing ?? (next?.landing ? undefined : next?.frame)
-    const landed = landing !== undefined
-    const end =
-      flightEndFrame === undefined
-        ? timeAt(release) + FOLLOW_S
-        : timeAt(flightEndFrame) + (landed ? AFTER_LANDING_S : AFTER_CONTACT_S)
-    if (!(start < seconds && seconds < end)) continue
-    // Prefer a known outcome and an unbroken approach, then the later action.
-    const rank =
-      (group === 'attack' ? 4 : 0) +
-      (block ? 2 : 0) +
-      (landed ? 3 : next?.group === 'receive' ? 2 : flightEndFrame !== undefined ? 1 : 0) +
-      (fullLead ? 0.5 : 0)
+    const at = ordered.indexOf(hit)
+    const release = block?.frame ?? hit.frame
+    // Whatever is touched after the winning hit could not save the ball.
+    const lastTouch = ordered.findLast(t => !t.landing && t.frame >= release)!
+    const landing = ordered.find(t => t.landing && t.frame > release)
+    const floor = floorAfter(frames, lastTouch.frame, timeAt)
+    const seconds = timeAt(hit.frame)
+    const film = timeAt(frames.length - 1)
+    const dead = floor
+      ? timeAt(floor.frame)
+      : landing
+        ? timeAt(landing.frame)
+        : timeAt(lastTouch.frame) + DEAD_AFTER_S
+    const setter = ordered[at - 1]
+    const script = planHighlight({
+      hit: seconds,
+      block: block && timeAt(block.frame),
+      blockWins,
+      set: setter?.group === 'set' ? timeAt(setter.frame) : undefined,
+      dead: Math.min(dead, timeAt(release) + LONGEST_FLIGHT_S),
+      film,
+    })
+    if (!(script.start < seconds && script.last < script.end)) continue
+    const frameNear = (time: number) =>
+      Math.max(0, Math.min(frames.length - 1, hit.frame + Math.round((time - seconds) * fps)))
+    const gap = Math.ceil(TRACK_GAP_S * fps)
+    const twin =
+      playable(frames, hit.frame, hit.trackId ?? -1) &&
+      figureLasts(frames, frameNear(script.twin), frameNear(script.back), hit.trackId, gap)
+    const rank = (hit.group === 'attack' ? 4 : 0) + (twin ? 2 : 0) + (block ? 1 : 0)
     if (rank < bestRank) continue
     bestRank = rank
+    const held = blockWins ? release : hit.frame
+    const flightEndFrame = floor?.frame ?? landing?.frame
     best = {
-      ...hit,
-      trackId,
+      trackId: hit.trackId,
+      hitFrame: hit.frame,
+      ball: hit.ball,
       seconds,
-      hitFrame: frame,
-      ...(block ? { block } : {}),
-      freezeAt: seconds + (timeAt(frame + 1) - seconds) * 0.25,
-      bounds: { start, end },
-      ...(flightEndFrame === undefined
-        ? {}
-        : { flightEndFrame, flightSeconds: timeAt(flightEndFrame), landed }),
+      script,
+      twin,
+      freezeAt: timeAt(held) + (timeAt(held + 1) - timeAt(held)) * 0.25,
+      ...(block
+        ? { block: { frame: block.frame, trackId: block.trackId, seconds: timeAt(block.frame) } }
+        : {}),
+      ...(flightEndFrame === undefined ? {} : { flightEndFrame }),
+      landed: !!floor?.seen,
     }
   }
   return best

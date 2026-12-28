@@ -6,9 +6,11 @@ export function motionFrameTime(
   frame: number,
   timeline: readonly string[] | null | undefined,
   fps?: number,
-  target: 'sample' | 'camera' = 'sample',
+  /** A shot is also held between two samples, so a hold neither jumps back nor forward. */
+  target: 'sample' | 'camera' | 'shot' = 'sample',
 ) {
-  if (!video || video.paused || video.ended || video.seeking || frame < 0) return frame
+  if (!video || video.seeking || frame < 0) return frame
+  if (target !== 'shot' && (video.paused || video.ended)) return frame
   const seconds = video.currentTime
   if (!Number.isFinite(seconds)) return frame
   let fraction = 0

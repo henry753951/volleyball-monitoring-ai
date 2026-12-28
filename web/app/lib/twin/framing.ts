@@ -1,13 +1,9 @@
+import type { HighlightFlight } from '../../utils/rallyHighlight'
 import { motionFocus, motionPerson, type MotionMedia } from '../../utils/motionLayers'
 import { videoBall, type BallFrames } from './tracks'
-import { shot } from './graphics'
+import { glide, shot } from './graphics'
 import { mix, type Edit, type Contact } from './refine'
 
-// Minimum-jerk timing: stationary position, velocity and acceleration at both ends.
-function glide(t: number) {
-  const k = Math.max(0, Math.min(1, t))
-  return k * k * k * (10 + k * (6 * k - 15))
-}
 type Point = { x: number; y: number }
 type Center = Point & { size: number }
 function centre(media: MotionMedia, i: number, id: number | null): Center | null {
@@ -242,7 +238,7 @@ function flightGuide(chunk: BallFrames, at: number, edit: Edit) {
 /** A hit label alone cannot identify the blocker. Require two distinct,
  * continuous bodies on opposite sides. Do not chase a player who appeared
  * only after a cut or a track recovered on the far side of the court. */
-export function blockPair(media: MotionMedia, edit: Edit, chunk?: BallFrames | null) {
+export function blockPair(media: MotionMedia, edit: HighlightFlight, chunk?: BallFrames | null) {
   const { block, hitFrame, trackId, flightEndFrame } = edit
   if (
     !block ||
@@ -314,6 +310,9 @@ export function blockPair(media: MotionMedia, edit: Edit, chunk?: BallFrames | n
   }
 }
 
+const UNTRACKED_SIZE = 0.24
+/** The camera trails the ball a little, like one in a hand. */
+const LAG_FRAMES = 4
 /** One continuous camera move. Frame the approach in advance, hold a fixed
  * scale at contact, then leave enough room for the whole flight. Looking at
  * a fixed destination avoids chasing noisy per-frame detections. */
@@ -325,20 +324,30 @@ export function rallyCrop(
   landing?: Point,
   chunk?: BallFrames | null,
 ) {
-  const target = windowCentre(media, edit.hitFrame, () => edit.trackId, 4)
-  if (!target) return { x: 0.5, y: 0.5, zoom: 1 }
+  const target =
+    windowCentre(media, edit.hitFrame, () => edit.trackId, 4) ??
+    (edit.ball ? { ...edit.ball, size: UNTRACKED_SIZE } : null)
+  if (!target) return neutral
   const pair = blockPair(media, edit, chunk)
-  const move = shot(pair || !edit.block ? edit : { ...edit, block: undefined }, index)
+  // Without a certain pair the footage still keeps both sides of the net.
+  const block = pair ? null : edit.block
+  const other = block && windowCentre(media, block.frame, () => block.trackId, 4)
+  const apart = other ? Math.abs(other.x - target.x) : 0
+  if (other && apart < 0.5) {
+    target.x = (target.x + other.x) / 2
+    target.y = (target.y + other.y) / 2
+    target.size += apart
+  }
+  const move = shot(edit)
   const start =
     windowCentre(media, Math.min(index, edit.hitFrame), () => edit.trackId, 11) ?? target
   const to =
     landing && landing.x >= 0 && landing.x <= 1 && landing.y >= 0 && landing.y <= 1
       ? landing
       : { x: 0.5, y: 0.5 }
-  const lead = glide((edit.progress - 0.12) / 0.35)
   const pairX = pair ? pair.x + pair.dx * (move.transfer - 0.5) * 0.16 : target.x
-  const centreX = mix(start.x, pairX, lead)
-  const centreY = mix(start.y, pair?.y ?? target.y, lead)
+  const centreX = mix(start.x, pairX, move.lead)
+  const centreY = mix(start.y, pair?.y ?? target.y, move.lead)
   // One continuous composition. Track the flight, then pull back from the
   // landing spot, with identical framing in the real and virtual passes.
   const travel = glide(move.flight)
@@ -350,7 +359,7 @@ export function rallyCrop(
       ? Math.min(3.1, Math.max(1.35, 0.48 / target.size))
       : Math.min(1.78, Math.max(1.18, 0.35 / target.size)),
   )
-  const guide = chunk && move.flight > 0 ? flightGuide(chunk, index, edit) : null
+  const guide = chunk && move.flight > 0 ? flightGuide(chunk, index - LAG_FRAMES, edit) : null
   const envelope = move.approach * (1 - move.pullout) * (1 - (guide?.release ?? 0))
   // Ease out just enough to fit the flight without starting a second zoom.
   const zoom = Math.exp(Math.log(magnification) * envelope * (1 - 0.18 * travel))

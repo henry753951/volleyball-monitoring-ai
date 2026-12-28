@@ -16,7 +16,7 @@ export interface ProgrammeStep {
   seconds: number | null
 }
 /** Slow footage before the contact, the turn around it, and the way back. */
-const CLOSE_S = 8
+const CLOSE_S = 5
 const POINT_S = 2
 const AFTER: Record<StageAfter, string> = {
   match: '回到比賽畫面',
@@ -44,20 +44,25 @@ export function rallyProgramme(input: {
     { kind: 'film', title: first, people: [], seconds: story.seconds },
   ]
   if (second && winning) {
-    const at = Number(winning.anchor_time_us)
-    const block = hits.find(
-      hit =>
-        hit.action_key === 'block' &&
-        hit.team_id !== winning.team_id &&
-        Number(hit.anchor_time_us) > at &&
-        Number(hit.anchor_time_us) - at <= BLOCK_WINDOW_S * 1_000_000,
-    )
-    const action =
-      winning.action_key === 'serve' ? '發球' : winning.action_key === 'block' ? '攔網' : '殺球'
+    // An attack and the block against it are one replay, whichever of the two won the point.
+    const near = (other: Hit, first: Hit) => {
+      const later = Number(other.anchor_time_us) - Number(first.anchor_time_us)
+      return other.team_id !== first.team_id && later > 0 && later <= BLOCK_WINDOW_S * 1_000_000
+    }
+    const stopped = winning.action_key === 'block'
+    const spike = stopped
+      ? hits.findLast(hit => hit.action_key === 'spike' && near(winning, hit))
+      : winning
+    const block = stopped
+      ? winning
+      : hits.find(hit => hit.action_key === 'block' && near(hit, winning))
     steps.push({
       kind: 'close',
       title: second,
-      people: [who(winning, action), ...(block ? [who(block, '攔網')] : [])],
+      people: [
+        ...(spike ? [who(spike, spike.action_key === 'serve' ? '發球' : '殺球')] : []),
+        ...(block ? [who(block, '攔網')] : []),
+      ],
       seconds: CLOSE_S,
     })
     steps.push({ kind: 'point', title: '得分', people: [], seconds: POINT_S })

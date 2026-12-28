@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { pointFocus } from '~/utils/pointPlay'
+import { pointFocus, pointHero } from '~/utils/pointPlay'
 import { replayTouches } from '~/utils/replayTouches'
 import {
   contactDetail,
@@ -8,8 +8,8 @@ import {
   showsOriginalView,
   type MotionFrame,
 } from '~/utils/motionLayers'
-import { pickRallyHighlight, isAttackBlock } from '~/utils/rallyHighlight'
-import type { StageCloseUp, StageHit } from '~/utils/stageCloseUp'
+import { pickRallyHighlight, isAttackBlock, type RallyHighlight } from '~/utils/rallyHighlight'
+import type { StageCloseUp } from '~/utils/stageCloseUp'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
@@ -58,13 +58,16 @@ const props = defineProps<{
   only?: StageFocus | null
   /** Nothing is said about the hits. */
   quiet?: boolean
-  /** Preload the motion track only for a single replay or a specific reel hit. */
+  /** Whom the picture is about stands on it already. */
+  titled?: boolean
+  /** Preload the motion track only for a single replay or a reel. */
   allowHighlight?: boolean
-  reelHit?: number
-  reelTrack?: number | null
   highlight?: StageCloseUp | null
 }>()
-const emit = defineEmits<{ candidate: [hit: StageHit | null]; orbitReady: [value: boolean] }>()
+const emit = defineEmits<{
+  candidate: [hit: RallyHighlight | null]
+  orbitReady: [value: boolean]
+}>()
 
 const BIG = new Set(['發球', '殺球', '攔網'])
 /** How long a label stays at the place of the hit. */
@@ -123,15 +126,14 @@ const frames = shallowRef<MotionFrame[]>([])
 watch([runId, motionActive, () => props.wanted], () => {
   frames.value = []
 })
-const focusHit = computed(() =>
-  pointFocus(
-    props.analytics,
-    props.match.rallies.find(r => r.id === props.rallyId),
-  ),
+const rally = computed(() => props.match.rallies.find(r => r.id === props.rallyId) ?? null)
+const focusHit = computed(() => pointFocus(props.analytics, rally.value))
+const hero = computed(() => pointHero(props.analytics, rally.value))
+const heroSide = computed(() =>
+  rally.value?.scoring_team_id === teams.value?.away.id ? 'away' : 'home',
 )
 const candidate = computed(() => {
   if (!auto.value || !props.wanted || !data.manifest.value || !frames.value.length) return null
-  const { reelHit, reelTrack } = props
   const fps = data.manifest.value.video.fps
   return pickRallyHighlight(
     motionHits.value,
@@ -141,10 +143,7 @@ const candidate = computed(() => {
     touch =>
       touch.seconds >= (props.clipFrom ?? 0) &&
       touch.seconds <= (props.clipTo ?? Infinity) &&
-      (reelHit === undefined
-        ? !!focusHit.value?.(touch)
-        : Math.abs(touch.seconds - reelHit) < 0.08 &&
-          (reelTrack == null || touch.trackId === reelTrack)),
+      !!focusHit.value?.(touch),
   )
 })
 watch(candidate, value => emit('candidate', value))
@@ -699,6 +698,20 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     @ready="frames = $event"
   />
   <template v-if="!hidden">
+    <Transition name="call">
+      <StagePlace
+        v-if="highlight && hero?.action && teams"
+        :places="['bottom-left', 'middle-left']"
+        :order="1"
+      >
+        <HighlightPlate
+          :hero="hero"
+          :side="heroSide"
+          :team="teams[heroSide].name"
+          :known="titled"
+        />
+      </StagePlace>
+    </Transition>
     <Transition name="call">
       <StagePlace
         v-if="virtual && virtualHit && showCalls"

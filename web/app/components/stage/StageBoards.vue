@@ -133,7 +133,8 @@ const other = (side: Side): Side => (side === 'home' ? 'away' : 'home')
               />
               <small
                 >殺球 {{ player.spikes
-                }}<template v-if="player.aces"> · 發球 {{ player.aces }}</template></small
+                }}<template v-if="player.blocks"> · 攔網 {{ player.blocks }}</template
+                ><template v-if="player.aces"> · 發球 {{ player.aces }}</template></small
               >
             </div>
             <b>{{ player.points }}</b>

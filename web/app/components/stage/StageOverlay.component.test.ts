@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
 import { STAGE_PREVIEW_HIDDEN } from '~/lib/stageLink'
 import { STAGE_LEVEL } from '~/utils/stageLevel'
+import { planHighlight } from '~/utils/highlightScript'
 import StageOverlay from './StageOverlay.vue'
 
 const { defineComponent, h, nextTick, ref } = vue
@@ -11,6 +12,14 @@ const Motion = defineComponent({
   emits: ['ready', 'orbitReady'],
   setup: () => () => h('div'),
 })
+
+const shot = {
+  hitFrame: 33,
+  trackId: 2,
+  impact: 0.45,
+  at: 1.1,
+  script: planHighlight({ hit: 1.1, dead: 2, film: 9 }),
+}
 
 beforeEach(() => {
   for (const name of [
@@ -152,7 +161,7 @@ it('keeps the hidden player ready without drawing it, and catches up on return w
 it('keeps every close-up presentation at half rate', async () => {
   const { view, motion, present } = await overlay()
   await present(1)
-  await view.setProps({ highlight: { hitFrame: 33, trackId: 2, progress: 0.5, impact: 0.2 } })
+  await view.setProps({ highlight: { ...shot, impact: 0.2 } })
   await present(1.033)
   expect(motion.props('frame')).toBe(31)
   await present(1.066)
@@ -165,7 +174,6 @@ it('retains the planned shot through an automatic bandwidth dip but respects exp
   const mode = ref('auto')
   vi.stubGlobal('useDataSaver', () => ({ active, mode }))
   const { view, motion } = await overlay()
-  const shot = { hitFrame: 33, trackId: 2, progress: 0.5, impact: 0.45 }
   await view.setProps({ highlight: shot })
   active.value = true
   await nextTick()

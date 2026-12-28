@@ -235,6 +235,7 @@ const {
   pickerProps,
 } = useCoachPlayback({
   eligible: () => pointHit.value,
+  decided: () => !!activeRally.value?.scoring_team_id,
   video,
   duration,
   showFrame,
@@ -517,8 +518,10 @@ const touchDetail = (touch: ReplayTouch) =>
             />
           </div>
           <CoachPointResult
-            v-if="reel.resultVisible.value && match && activeRally"
+            v-if="(highlight || reel.resultVisible.value) && match && activeRally"
             :match="match"
+            :analytics="analytics.data.value"
+            :over="reel.resultVisible.value"
             :rally="activeRally"
             :style="picture"
           />

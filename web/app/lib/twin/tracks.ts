@@ -3,15 +3,18 @@ import { fit } from './refine'
 import { courtPlayersAt } from '../../utils/replayOverlay'
 import type { CourtSide } from '../../utils/replayTouches'
 export type BallFrames = AnalysisFrameChunk | readonly AnalysisFrameChunk[]
+/** The piece of the analysis that holds this frame. */
+export function chunkAt(source: BallFrames | null | undefined, index: number) {
+  if (!source) return
+  const all = 'frameCount' in source ? [source] : source
+  return all.find(item => {
+    const start = Number(item.startFrameIndex)
+    return index >= start && index < start + item.frameCount
+  })
+}
 export function videoBall(source: BallFrames | null | undefined, index: number | undefined) {
-  if (!source || index == null) return
-  const chunk =
-    'frameCount' in source
-      ? source
-      : source.find(item => {
-          const start = Number(item.startFrameIndex)
-          return index >= start && index < start + item.frameCount
-        })
+  if (index == null) return
+  const chunk = chunkAt(source, index)
   if (!chunk) return
   const i = index - Number(chunk.startFrameIndex)
   const p = chunk.ballFramePositions[i]

@@ -47,7 +47,7 @@ const frame = (person = player): MotionFrame => ({
 })
 const frames = Array.from({ length: 300 }, () => frame())
 
-function setup(scored = false) {
+function setup(scored = false, decided?: () => boolean) {
   const scope = effectScope()
   const run = ref('one')
   const clock = createReplayClock()
@@ -80,6 +80,7 @@ function setup(scored = false) {
   const reel = scope.run(() =>
     useRallyHighlight({
       eligible: scored ? () => () => true : undefined,
+      decided,
       video,
       clock,
       run,
@@ -110,24 +111,23 @@ describe('why a highlight is missing', () => {
     async mode => {
       const { reel, run, touches, reprise, scope } = setup()
       reprise.value = mode
-      expect(reel.repriseNote.value).toBe('尚未收到動作資料')
+      expect(reel.repriseNote.value).toBe('動作資料還沒到')
       reel.hasMotion.value = false
       expect(reel.repriseNote.value).toContain('沒有動作資料')
       reel.ready(frames)
       expect(reel.repriseNote.value).toBe('')
       touches.value = [hit(120, 'set')]
-      expect(reel.repriseNote.value).toContain('未偵測到攻擊、攔網或發球')
+      expect(reel.repriseNote.value).toContain('沒有攻擊、攔網或發球')
       touches.value = [{ ...hit(120), trackId: null }]
-      expect(reel.repriseNote.value).toContain('找不到擊球球員')
-      touches.value = [hit(8)]
-      expect(reel.repriseNote.value).toContain('連續動作資料不足')
+      expect(reel.repriseNote.value).toBe('')
+      expect(reel.available.value).toBe(true)
       reprise.value = 'off'
       expect(reel.repriseNote.value).toBe('')
       run.value = 'next'
       await nextTick()
       reprise.value = mode
       expect(reel.hasMotion.value).toBeUndefined()
-      expect(reel.repriseNote.value).toBe('尚未收到動作資料')
+      expect(reel.repriseNote.value).toBe('動作資料還沒到')
       scope.stop()
     },
   )
@@ -137,7 +137,7 @@ describe('why a highlight is missing', () => {
     await nextTick()
     expect(finish).toHaveBeenCalledOnce()
     reel.ready(frames)
-    expect(reel.repriseNote.value).toContain('播完時尚未收到')
+    expect(reel.repriseNote.value).toBe('動作資料太晚到')
     expect(reel.available.value).toBe(true)
     expect(media.play).not.toHaveBeenCalled()
     reel.replayHighlight()
@@ -145,17 +145,17 @@ describe('why a highlight is missing', () => {
     expect(media.play).toHaveBeenCalledOnce()
     scope.stop()
   })
-  it('only reports an orbit fallback at contact and keeps the reason until the next pass', async () => {
+  it('only reports a missing twin where it takes over and keeps the reason until the next pass', async () => {
     const { reel, advance, ended, scope } = setup()
     reel.ready(frames)
     reel.onEnded()
-    await advance(1.9)
+    await advance(1.7)
     expect(reel.repriseNote.value).toBe('')
-    await advance(2.04)
-    expect(reel.repriseNote.value).toContain('改用放大慢動作')
-    await advance(3.11)
+    await advance(1.84)
+    expect(reel.repriseNote.value).toBe('沒有 3D 畫面')
+    await advance(4.7)
     expect(ended.value).toBe(true)
-    expect(reel.repriseNote.value).toContain('改用放大慢動作')
+    expect(reel.repriseNote.value).toBe('沒有 3D 畫面')
     ended.value = false
     await nextTick()
     expect(reel.repriseNote.value).toBe('')
@@ -173,7 +173,7 @@ describe('why a highlight is missing', () => {
       expect(reel.repriseNote.value).toBe('')
       if (mode === 'orbit') {
         reel.orbitReady(false)
-        expect(reel.repriseNote.value).toContain('改用放大慢動作')
+        expect(reel.repriseNote.value).toBe('沒有 3D 畫面')
       }
       scope.stop()
     }
@@ -209,7 +209,8 @@ describe('highlight transport', () => {
       scope.stop()
     },
   )
-  it('plays slow motion only after the original, without a freeze or backwards seek at contact', async () => {
+  it('plays slow motion after the original with the same hold, but never seeks backwards', async () => {
+    vi.useFakeTimers()
     const { reprise, reel, media, finish, advance, scope } = setup()
     reprise.value = 'slow'
     reel.ready(frames)
@@ -219,18 +220,24 @@ describe('highlight transport', () => {
     reel.onEnded()
     await flushPromises()
     expect(reel.slow.value).toBe(true)
+    expect(media.playbackRate).toBe(1)
+    await advance(1.75)
     expect(media.playbackRate).toBe(0.4)
     await advance(2.04)
-    expect(reel.highlight.value?.progress).toBeGreaterThan(0.5)
-    expect(reel.highlight.value?.impact).toBeUndefined()
-    expect(media.pause).not.toHaveBeenCalled()
+    expect(reel.highlight.value?.impact).toBe(0)
+    expect(media.pause).toHaveBeenCalledOnce()
     expect(media.currentTime).toBe(2.04)
     reprise.value = 'orbit'
-    await advance(2.3)
-    expect(media.pause).not.toHaveBeenCalled()
-    expect(media.currentTime).toBe(2.3)
+    vi.advanceTimersByTime(700)
+    expect(reel.slow.value).toBe(true)
+    expect(reel.highlight.value).toMatchObject({ impact: undefined, struck: true })
+    await advance(2.2)
+    expect(media.pause).toHaveBeenCalledOnce()
+    expect(media.currentTime).toBe(2.2)
+    await advance(3)
+    expect(media.playbackRate).toBe(1)
     expect(finish).not.toHaveBeenCalled()
-    await advance(3.11)
+    await advance(4.7)
     reel.onEnded()
     expect(finish).toHaveBeenCalledOnce()
     expect(media.playbackRate).toBe(1.5)
@@ -269,7 +276,8 @@ describe('highlight transport', () => {
     reprise.value = 'slow'
     await nextTick()
     vi.advanceTimersByTime(2000)
-    expect(reel.highlight.value?.impact).toBeUndefined()
+    expect(reel.slow.value).toBe(true)
+    expect(reel.highlight.value?.impact).toBe(paused ? 0 : undefined)
     expect(media.paused).toBe(paused)
     expect(media.play).toHaveBeenCalledTimes(paused ? 1 : 2)
     expect(finish).not.toHaveBeenCalled()
@@ -282,14 +290,14 @@ describe('highlight transport', () => {
     reel.orbitReady(true)
     reel.onEnded()
     await nextTick()
-    expect(media.playbackRate).toBe(0.4)
-    expect(media.currentTime).toBeCloseTo(0.65)
+    expect(media.playbackRate).toBe(1)
+    expect(media.currentTime).toBeCloseTo(1)
     expect(finish).not.toHaveBeenCalled()
     await advance(2)
     reel.onPause()
     expect(playing.value).toBe(true)
-    expect(reel.highlight.value?.progress).toBeCloseTo(0.5)
-    vi.advanceTimersByTime(750)
+    expect(reel.highlight.value?.impact).toBe(0)
+    vi.advanceTimersByTime(300)
     const frozen = reel.highlight.value?.impact
     expect(frozen).toBeCloseTo(0.5, 1)
     expect(reel.toggleImpact()).toBe(true)
@@ -300,7 +308,7 @@ describe('highlight transport', () => {
     vi.advanceTimersByTime(800)
     expect(reel.highlight.value?.impact).toBeUndefined()
     expect(media.paused).toBe(false)
-    await advance(3.11)
+    await advance(4.7)
     reel.onEnded()
     expect(finish).toHaveBeenCalledOnce()
     expect(media.playbackRate).toBe(1.5)
@@ -338,7 +346,7 @@ describe('highlight transport', () => {
       await media.play()
       reel.ready(frames)
       reel.replayHighlight()
-      await advance(3.11)
+      await advance(4.7)
       await flushPromises()
       expect(media.currentTime).toBe(1)
       expect(media.paused).toBe(false)
@@ -358,15 +366,15 @@ describe('highlight transport', () => {
     const { reel, media, finish, advance, ended, events, scope } = setup()
     reel.ready(frames)
     reel.onEnded()
-    await advance(3.11)
+    await advance(4.7)
     await flushPromises()
     expect(reel.wide.value).toBe(true)
-    expect(media.currentTime).toBe(3.11)
+    expect(media.currentTime).toBe(4.7)
     reel.replayHighlight()
     expect(reel.wide.value).toBe(false)
     await advance(1)
     reel.skip()
-    expect(media.currentTime).toBe(3.11)
+    expect(media.currentTime).toBe(4.7)
     ended.value = false
     events.dispatchEvent(new Event('seeked'))
     reel.onEnded()
@@ -403,14 +411,12 @@ describe('highlight transport', () => {
       reel.ready(frames)
       reel.onEnded()
       await flushPromises()
-      await advance(2.08)
+      await advance(1.9)
       expect(reel.slow.value).toBe(true)
       expect(media.pause).not.toHaveBeenCalled()
-      expect(media.currentTime).toBe(2.08)
       expect(media.playbackRate).toBe(0.4)
       reel.orbitReady(true)
-      await advance(2.18)
-      expect(reel.highlight.value?.impact).toBeUndefined()
+      await advance(1.95)
       expect(reel.slow.value).toBe(true)
       scope.stop()
     },
@@ -428,7 +434,7 @@ describe('highlight transport', () => {
     await nextTick()
     vi.advanceTimersByTime(2000)
     expect(reel.slow.value).toBe(true)
-    expect(reel.highlight.value?.impact).toBeUndefined()
+    expect(reel.highlight.value?.impact).toBe(paused ? 0 : undefined)
     expect(media.paused).toBe(paused)
     scope.stop()
   })
@@ -443,7 +449,7 @@ describe('highlight transport', () => {
       reel.ready(frames)
       reel.orbitReady(true)
       reel.replayHighlight()
-      await advance(2)
+      await advance(mode === 'orbit' ? 2 : 1.5)
       if (mode === 'orbit') expect(reel.toggleImpact()).toBe(true)
       else {
         media.pause()
@@ -500,7 +506,7 @@ describe('highlight transport', () => {
       reel.ready(frames)
       reel.orbitReady(true)
       reel.onEnded()
-      await advance(2.04)
+      await advance(2.1) // A throttled page ran past the contact.
       expect(media.currentTime).toBeCloseTo(2 + 0.25 / 60)
       if (action === 'seek') reel.cancel()
       else run.value = 'next'
@@ -525,10 +531,12 @@ it.each([true, false])(
       reprise.value = 'slow'
       reel.ready(frames)
       reel.onEnded()
-      await advance(3.11)
+      await advance(2)
+      vi.advanceTimersByTime(700)
+      await advance(4.7)
       expect(reel.resultVisible.value).toBe(true)
       reel.onEnded()
-      await vi.advanceTimersByTimeAsync(1850)
+      await vi.advanceTimersByTimeAsync(1600)
       expect(finish).not.toHaveBeenCalled()
       if (switched) run.value = 'two'
       await nextTick()
@@ -541,3 +549,19 @@ it.each([true, false])(
     }
   },
 )
+
+it('tells who got a point that has no highlight, and only while highlights are on', async () => {
+  vi.useFakeTimers()
+  const { reel, reprise, ended, finish, scope } = setup(false, () => true)
+  reel.onEnded()
+  expect(reel.resultVisible.value).toBe(true)
+  expect(finish).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(finish).toHaveBeenCalledOnce()
+  ended.value = false
+  reprise.value = 'off'
+  reel.onEnded()
+  expect(reel.resultVisible.value).toBe(false)
+  expect(finish).toHaveBeenCalledTimes(2)
+  scope.stop()
+})

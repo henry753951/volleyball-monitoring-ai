@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { useMotionPaint, motionFrameTime } from '~/composables/useMotionPaint'
-import { closeUpProgress, type StageCloseUp } from '~/utils/stageCloseUp'
+import type { StageCloseUp } from '~/utils/stageCloseUp'
 import { drawAnnotations } from '~/lib/twin/annotations'
 import { useMotionMedia, type SegmentMedia } from '~/composables/useMotionMedia'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { stablePose, type Edit } from '~/lib/twin/refine'
 import { Move, X, MoveDiagonal2 } from 'lucide-vue-next'
 import { followCrop, followEntry, frameFollow, rallyCrop } from '~/lib/twin/framing'
-import { film, releaseFrame } from '~/lib/twin/graphics'
-import { videoBall } from '~/lib/twin/tracks'
+import { film } from '~/lib/twin/graphics'
+import { chunkAt, videoBall } from '~/lib/twin/tracks'
 import { useElementSize, useEventListener, usePreferredReducedMotion } from '@vueuse/core'
 import { drawMotionFigure } from '~/utils/motionFigure'
 import {
@@ -142,11 +142,26 @@ const canOrbit = shallowRef<typeof import('~/lib/twin/renderer').canOrbit>()
 const reduced = usePreferredReducedMotion()
 const hitFrame = computed(() => props.highlight?.hitFrame)
 const hitTrack = computed(() => props.highlight?.trackId)
+const hitScript = computed(() => props.highlight?.script)
+const hitBlock = computed(() => props.highlight?.block)
+const hitChunk = computed(() =>
+  hitFrame.value == null ? null : (chunkAt(props.nearby, hitFrame.value) ?? props.chunk),
+)
 const shotCheck = computed(() => {
   const m = media.value
-  if (!m || hitFrame.value == null || !canOrbit.value) return false
+  const script = hitScript.value
+  if (!m || hitFrame.value == null || !script || !canOrbit.value) return false
   const hit = props.hits.find(h => h.frame === hitFrame.value && h.trackId === hitTrack.value)
-  return !!hit && canOrbit.value(m, hit, props.chunk, reduced.value === 'reduce')
+  if (!hit) return false
+  const block = hitBlock.value
+  const winningBlock =
+    block && script.decide > script.hit
+      ? {
+          flight: { trackId: hit.trackId, hitFrame: hit.frame, block },
+          contact: props.hits.find(h => h.frame === block.frame && h.trackId === block.trackId),
+        }
+      : null
+  return canOrbit.value(m, hit, hitChunk.value, reduced.value === 'reduce', winningBlock)
 })
 watch(shotCheck, v => emit('orbitReady', v))
 
@@ -177,18 +192,12 @@ const hint = computed(() =>
     ? ''
     : status.value || segmentStatus.value,
 )
-function sampleShot(shot: StageCloseUp, time: number): Edit {
-  if (!shot.timing || props.video?.paused || shot.impact !== undefined) return shot
-  const { start, hit, end } = shot.timing
-  const progress = closeUpProgress(time, start, hit, end)
-  // The presentation callback decides whether contact has been held. Crossing
-  // it early on the media clock must never flash a fully rotated camera.
-  return {
-    ...shot,
-    progress:
-      shot.progress < 0.5 ? Math.min(0.5 - Number.EPSILON, progress) : Math.max(0.5, progress),
-  }
-}
+/** The script says where the film is held, so the clock may be read as often as the screen is drawn. */
+const sampleShot = (shot: StageCloseUp, time: number, frameTime: number): Edit => ({
+  ...shot,
+  at: props.video ? time : shot.at,
+  frameTime,
+})
 function paint() {
   if (props.suspended) return
   const c = canvas.value,
@@ -230,17 +239,20 @@ function paint() {
   const fr = m.frames[idx]
   if (!fr) return
   const time = props.video?.currentTime ?? 0
-  const sample =
-    props.highlight?.impact !== undefined || reduced.value === 'reduce'
+  const at =
+    reduced.value === 'reduce'
       ? idx
       : motionFrameTime(
           props.video,
           idx,
           props.timeline,
           props.fps,
-          props.cameraShot || (!props.highlight && o.view === 'follow') ? 'camera' : 'sample',
+          props.highlight || props.cameraShot?.impact !== undefined
+            ? 'shot'
+            : props.cameraShot || o.view === 'follow'
+              ? 'camera'
+              : 'sample',
         )
-  const at = releaseFrame(sample, props.highlight)
   const ballAt = (frame: number | undefined) => videoBall(props.nearby ?? props.chunk, frame)
   const destination = (edit: Edit) =>
     props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ?? ballAt(edit.flightEndFrame)
@@ -248,7 +260,7 @@ function paint() {
     const crop = rallyCrop(
       m,
       at,
-      { ...sampleShot(props.cameraShot, time), frameTime: at },
+      sampleShot(props.cameraShot, time, at),
       props.scope === 'stage' || opts.value.reprise === 'orbit',
       destination(props.cameraShot),
       props.nearby ?? props.chunk,
@@ -316,7 +328,7 @@ function paint() {
     info.value = id === null ? '這段沒有對應的擊球球員，顯示原片' : '這一幀缺少球員資料，顯示原片'
   }
   if (virtualView.value) {
-    const edit = props.highlight ? { ...sampleShot(props.highlight, time), frameTime: at } : null
+    const edit = props.highlight ? sampleShot(props.highlight, time, at) : null
     const hit = props.hits
       .filter(q => q.trackId === id)
       .sort(
@@ -346,12 +358,11 @@ function paint() {
         video: props.video,
         mode: !edit && orbit ? { ...o, angle: o.angle + 48 * Math.sin(time * 0.52) } : o,
         ball: props.showBall !== false,
-        programme: props.scope === 'stage',
         reduced: reduced.value === 'reduce',
         imageBall: videoBall(props.chunk, idx),
         destination: edit ? destination(edit) : undefined,
         landing: edit?.landed
-          ? (videoBall(props.chunk, edit.flightEndFrame) ??
+          ? (ballAt(edit.flightEndFrame) ??
             props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ??
             undefined)
           : undefined,
