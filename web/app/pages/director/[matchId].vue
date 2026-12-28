@@ -238,6 +238,7 @@ useDirectorKeys({
     :style="kitStyle(kitsOf(matchId, link.cue.value.colors))"
   >
     <DirectorBar
+      v-if="compact || !match"
       v-model:help="helpOpen"
       :picking="libraryOpen"
       @back-to-preview="picking = false"
@@ -247,7 +248,6 @@ useDirectorKeys({
       :back="back"
       :desk="desk"
       :can-open="canOpen && !compact"
-      :asked="asked"
       :compact="compact"
       @open="openStage"
       @raise="raiseStage"
@@ -267,28 +267,40 @@ useDirectorKeys({
 
     <template v-if="match">
       <div class="director__work">
-        <DirectorLibrary
-          v-show="!compact || libraryOpen"
-          :compact="compact"
-          :desk="libraryDesk"
-          :match="match"
-          :analytics="analytics.data.value"
-          :failed="Boolean(analytics.error.value)"
-          :sheets="sheets"
-          :playable="playable"
-          :moments="moments"
-          @latest="chooseLatest"
-          @retry="analytics.refresh()"
-        >
-          <DirectorBoards
-            v-if="compact"
-            compact
+        <div class="director__side">
+          <DirectorBar
+            v-if="!compact"
+            v-model:help="helpOpen"
+            part="title"
+            :match-id="matchId"
+            :title="title.label"
+            :back="back"
+            :desk="desk"
+            :can-open="canOpen"
+          />
+          <DirectorLibrary
+            v-show="!compact || libraryOpen"
+            :compact="compact"
             :desk="libraryDesk"
             :match="match"
             :analytics="analytics.data.value"
-            :boards="boards"
-          />
-        </DirectorLibrary>
+            :failed="Boolean(analytics.error.value)"
+            :sheets="sheets"
+            :playable="playable"
+            :moments="moments"
+            @latest="chooseLatest"
+            @retry="analytics.refresh()"
+          >
+            <DirectorBoards
+              v-if="compact"
+              compact
+              :desk="libraryDesk"
+              :match="match"
+              :analytics="analytics.data.value"
+              :boards="boards"
+            />
+          </DirectorLibrary>
+        </div>
         <div
           class="director__screens"
           :inert="libraryOpen"
@@ -361,7 +373,19 @@ useDirectorKeys({
           />
         </Transition>
       </div>
-      <DirectorStatusBar v-if="!compact" v-model:open="panelOpen" :status="status" />
+      <DirectorStatusBar v-if="!compact" v-model:open="panelOpen" :status="status">
+        <DirectorBar
+          v-model:help="helpOpen"
+          part="tools"
+          :match-id="matchId"
+          :title="title.label"
+          :back="back"
+          :desk="desk"
+          :can-open="canOpen"
+          @open="openStage"
+          @raise="raiseStage"
+        />
+      </DirectorStatusBar>
     </template>
     <UiState
       v-else-if="state.error.value"
@@ -385,7 +409,7 @@ useDirectorKeys({
   --side: max(var(--s4), env(safe-area-inset-left), env(safe-area-inset-right));
   --list: clamp(280px, 25vw, 360px);
   /* What stands above and below the picture on air, the row of other pictures included. */
-  --around: 340px;
+  --around: 288px;
   --air: min(
     calc((100vw - var(--list) - var(--s4) * 4) * 0.66),
     calc((100dvh - var(--around)) * 16 / 9)
@@ -419,6 +443,22 @@ useDirectorKeys({
   flex: 1;
   grid-template-columns: var(--list) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
+}
+/* The name of the match only takes the width of the list; both pictures reach the top. */
+.director__side {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+.director__side > .library {
+  flex: 1;
+  border-right: 0;
+}
+.compact .director__side {
+  display: contents;
+}
+.compact .director__work {
   border-top: 1px solid var(--line);
 }
 .director__screens {
@@ -430,7 +470,7 @@ useDirectorKeys({
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 0 var(--s5);
   overflow: hidden;
-  padding: 0 var(--s4) var(--s2);
+  padding: 6px var(--s4) var(--s2);
 }
 .director__screens > .next {
   grid-row: 1 / 3;
@@ -530,7 +570,7 @@ useDirectorKeys({
 }
 @media (max-height: 759px) {
   .director {
-    --around: 292px;
+    --around: 240px;
   }
 }
 .compact {
@@ -568,7 +608,7 @@ useDirectorKeys({
   margin-top: auto;
   flex: none;
 }
-.compact .director__work > .library {
+.compact .library {
   flex: 1;
   min-width: 0;
   border-right: 0;

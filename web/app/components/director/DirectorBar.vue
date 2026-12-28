@@ -8,8 +8,8 @@ const props = defineProps<{
   back: string
   desk: DirectorDesk
   canOpen: boolean
-  /** The desk has looked for a big screen. */
-  asked?: boolean
+  /** On a desk the name stands over the list and the tools in the bar below. */
+  part?: 'title' | 'tools'
   compact?: boolean
   picking?: boolean
 }>()
@@ -59,81 +59,83 @@ function raise() {
 </script>
 
 <template>
-  <header class="bar">
-    <UiIconButton v-if="picking" label="返回預覽" data-own-enter @click="emit('backToPreview')"
-      ><ChevronLeft :size="22"
-    /></UiIconButton>
-    <UiIconButton v-else label="返回" :to="back"><ChevronLeft :size="22" /></UiIconButton>
-    <h1>{{ picking ? '選球與畫面' : title }}</h1>
-    <p v-if="link.unanswered.value" class="bar__air warn" role="status">大螢幕沒有回應</p>
-    <UiButton
-      v-if="asked && canOpen && !link.connected.value"
-      size="sm"
-      class="bar__open"
-      @click="emit('open')"
-      ><MonitorUp :size="17" aria-hidden="true" />開啟大螢幕</UiButton
-    >
-    <DirectorPair v-if="compact || link.remote.status.value === 'paired'" :remote="link.remote" />
-    <UiPopover
-      :open="help"
-      side="bottom"
-      align="end"
-      aria-label="快速鍵"
-      @update:open="help = $event"
-    >
-      <template #trigger
-        ><UiIconButton label="快速鍵" v-if="!compact" class="bar__keys"
-          ><CircleHelp :size="20" /></UiIconButton
-      ></template>
-      <dl class="keys">
-        <div v-for="[key, what] in KEYS" :key="key">
-          <dt>{{ what }}</dt>
-          <dd>
-            <UiKbd>{{ key }}</UiKbd>
-          </dd>
-        </div>
-      </dl>
-    </UiPopover>
-    <UiPopover
-      :open="menu"
-      side="bottom"
-      align="end"
-      aria-label="更多"
-      @update:open="menu = $event"
-    >
-      <template #trigger
-        ><UiIconButton label="更多"><Ellipsis :size="22" /></UiIconButton
-      ></template>
-      <nav class="menu" aria-label="開啟比賽頁面">
-        <UiRow v-if="compact" button title="效能與網路" @click="((menu = false), emit('status'))" />
-        <small>在新分頁開啟</small>
-        <UiRow
-          v-for="page in pages"
-          :key="page.path"
-          :to="page.to"
-          :title="page.label"
-          target="_blank"
-          :chevron="false"
-          ><template #trail><ExternalLink :size="16" aria-hidden="true" /></template
-        ></UiRow>
-      </nav>
-      <div v-if="canOpen" class="menu">
-        <small>大螢幕</small>
-        <template v-if="link.connected.value">
-          <UiRow button title="叫到最前面" @click="raise" />
+  <component :is="part === 'tools' ? 'div' : 'header'" class="bar" :class="part">
+    <template v-if="part !== 'tools'">
+      <UiIconButton v-if="picking" label="返回預覽" data-own-enter @click="emit('backToPreview')"
+        ><ChevronLeft :size="22"
+      /></UiIconButton>
+      <UiIconButton v-else label="返回" :to="back"><ChevronLeft :size="22" /></UiIconButton>
+      <h1>{{ picking ? '選球與畫面' : title }}</h1>
+    </template>
+    <template v-if="part !== 'title'">
+      <p v-if="link.unanswered.value" class="bar__air warn" role="status">大螢幕沒有回應</p>
+      <DirectorPair v-if="compact || link.remote.status.value === 'paired'" :remote="link.remote" />
+      <UiPopover
+        :open="help"
+        :side="part ? 'top' : 'bottom'"
+        align="end"
+        aria-label="快速鍵"
+        @update:open="help = $event"
+      >
+        <template #trigger
+          ><UiIconButton label="快速鍵" v-if="!compact" class="bar__keys"
+            ><CircleHelp :size="20" /></UiIconButton
+        ></template>
+        <dl class="keys">
+          <div v-for="[key, what] in KEYS" :key="key">
+            <dt>{{ what }}</dt>
+            <dd>
+              <UiKbd>{{ key }}</UiKbd>
+            </dd>
+          </div>
+        </dl>
+      </UiPopover>
+      <UiPopover
+        :open="menu"
+        :side="part ? 'top' : 'bottom'"
+        align="end"
+        aria-label="更多"
+        @update:open="menu = $event"
+      >
+        <template #trigger
+          ><UiIconButton label="更多"><Ellipsis :size="22" /></UiIconButton
+        ></template>
+        <nav class="menu" aria-label="開啟比賽頁面">
           <UiRow
+            v-if="compact"
             button
-            :title="sure ? '再按一次就重新載入' : '重新載入'"
-            sub="觀眾會看到畫面中斷"
-            @click="reload"
+            title="效能與網路"
+            @click="((menu = false), emit('status'))"
           />
-        </template>
-        <UiRow v-else button title="開啟大螢幕" @click="((menu = false), emit('open'))"
-          ><template #trail><MonitorUp :size="18" aria-hidden="true" /></template
-        ></UiRow>
-      </div>
-    </UiPopover>
-  </header>
+          <small>在新分頁開啟</small>
+          <UiRow
+            v-for="page in pages"
+            :key="page.path"
+            :to="page.to"
+            :title="page.label"
+            target="_blank"
+            :chevron="false"
+            ><template #trail><ExternalLink :size="16" aria-hidden="true" /></template
+          ></UiRow>
+        </nav>
+        <div v-if="canOpen" class="menu">
+          <small>大螢幕</small>
+          <template v-if="link.connected.value">
+            <UiRow button title="叫到最前面" @click="raise" />
+            <UiRow
+              button
+              :title="sure ? '再按一次就重新載入' : '重新載入'"
+              sub="觀眾會看到畫面中斷"
+              @click="reload"
+            />
+          </template>
+          <UiRow v-else button title="開啟大螢幕" @click="((menu = false), emit('open'))"
+            ><template #trail><MonitorUp :size="18" aria-hidden="true" /></template
+          ></UiRow>
+        </div>
+      </UiPopover>
+    </template>
+  </component>
 </template>
 
 <style scoped>
@@ -155,9 +157,12 @@ function raise() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bar__open {
-  min-height: 36px;
-  margin-right: var(--s2);
+.bar.title {
+  height: 48px;
+}
+.bar.tools {
+  height: auto;
+  padding: 0 var(--s2) 0 0;
 }
 .bar__air {
   min-width: 0;

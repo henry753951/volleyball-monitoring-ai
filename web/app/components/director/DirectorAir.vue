@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import { useIntervalFn } from '@vueuse/core'
-import { Pause, Play, RotateCcw, SkipBack, SkipForward, SlidersHorizontal } from 'lucide-vue-next'
+import {
+  MonitorUp,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipBack,
+  SkipForward,
+  SlidersHorizontal,
+} from 'lucide-vue-next'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { DirectorStatusState } from '~/composables/useDirectorStatus'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
@@ -184,6 +192,13 @@ function cycleRate() {
         v-if="covered && !compact"
         title="大螢幕視窗被蓋住或縮小了，觀眾看到的可能會卡。這裡由導播台自己播，不受影響。"
         >大螢幕視窗被蓋住了</em
+      >
+      <UiButton
+        v-if="asked && !link.connected.value && canOpen"
+        size="sm"
+        class="air__open"
+        @click="emit('open')"
+        ><MonitorUp :size="15" aria-hidden="true" />開啟大螢幕</UiButton
       >
     </header>
     <div id="director-next-slot" v-show="queued"></div>
@@ -385,6 +400,12 @@ function cycleRate() {
   color: var(--warn);
   font-size: var(--text-sm);
   font-style: normal;
+}
+.air__open {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 11px;
+  font-size: var(--text-sm);
 }
 .air__picture {
   position: relative;
