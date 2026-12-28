@@ -478,7 +478,7 @@ ea6ef2148c59fa5a2688f89bde09973b74f01a02ac277ba25dc7cc06dabe7d01  ./server/src/r
 41a5ab160e8ef15d2ba4f18a1a17df671478d8fd5acfea6122dbbae38bbbf6cd  ./server/src/realtime/auth.ts
 a0e153d7e74fffbaa78ba283171009088197607277aa698799ae0cb8aa82bec9  ./server/src/realtime/coach-change-watcher.ts
 407153bb8ac8364e6a988173c6d812815f5e101509997dc2fc14fba384546ca0  ./server/src/realtime/coach-ws.ts
-871e441e252e47c81f22b120678943ef9dd3bc28032a541e4214d5faa865c65a  ./server/src/realtime/provider-work-ws.ts
+adb8a86bf80a8e2d6f5f9106e04e2a9215ac7bbfd84919837c8a3125523cc3ca  ./server/src/realtime/provider-work-ws.ts
 bd8d31a5f3f27ad4352362f1f2caab34360b7d13e0a33a9bde9ae454a822dee0  ./server/src/realtime/stage-ws.ts
 3b1347422dff300545d3174bd6bb57f3767629bc0d4fba4cb5e53c62167e5eff  ./server/src/routes/README.md
 f028eb5bcb9d02b68bc81cd122ba8cb2041a1ec6a942e6bab3bf2aa66a47f42f  ./server/src/routes/analysis-media.ts
@@ -580,7 +580,7 @@ ee59818fca1cb0a934cf7dcfd8e90d3e8639b1daf82330d482e77c9bff951d13  ./server/tests
 ac9ad1bfc262db9e8712701e199ea75f12b717321e2bfe850db6f4d548a64cbf  ./server/tests/processing-rally-cancellation.integration.test.ts
 ed851854d526ab574a5c21a9e0034d99aa172fa8f37ce86ed18bc446339ff474  ./server/tests/provider-artifact-link.test.ts
 6331c11a9d2057b4e64a5159ea7fdc667daae36907aad1d0240779234f89bb51  ./server/tests/provider-job-callback.integration.test.ts
-5a167613d1b80d55dfe62bb8779c88c2037a77a47c45c292e21c2efbcce9d1ec  ./server/tests/provider-work-ws.test.ts
+3c1b8e2349f67657087518e7142706507453b98089a9d31d67dc00abe34fe470  ./server/tests/provider-work-ws.test.ts
 8173891721cea793262cc122c1e76dd33222c1f47ba93e9cb5718dd747089fcd  ./server/tests/rally-administration.integration.test.ts
 3e3fe97fa8d5a200bcb4703ec0b8eb1d451e343a65d967e68086ca49f4714914  ./server/tests/rally-outcome.test.ts
 1ef00e243845cc6342c70b1758fd8c58fc8326d784f76d57eb643ff0ab2074c5  ./server/tests/rally-scan.integration.test.ts
