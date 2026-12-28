@@ -1,6 +1,7 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref, shallowRef } from 'vue'
+import { POINT_RESULT_MS } from '~/utils/pointPlay'
 import { createReplayClock } from '~/utils/replayClock'
 import type { MotionFrame, MotionOptions, MotionPerson } from '~/utils/motionLayers'
 import type { ReplayTouch } from '~/utils/replayTouches'
@@ -536,7 +537,7 @@ it.each([true, false])(
       await advance(4.7)
       expect(reel.resultVisible.value).toBe(true)
       reel.onEnded()
-      await vi.advanceTimersByTimeAsync(1600)
+      await vi.advanceTimersByTimeAsync(POINT_RESULT_MS - 100)
       expect(finish).not.toHaveBeenCalled()
       if (switched) run.value = 'two'
       await nextTick()
@@ -556,7 +557,7 @@ it('tells who got a point that has no highlight, and only while highlights are o
   reel.onEnded()
   expect(reel.resultVisible.value).toBe(true)
   expect(finish).not.toHaveBeenCalled()
-  await vi.advanceTimersByTimeAsync(2000)
+  await vi.advanceTimersByTimeAsync(POINT_RESULT_MS)
   expect(finish).toHaveBeenCalledOnce()
   ended.value = false
   reprise.value = 'off'
