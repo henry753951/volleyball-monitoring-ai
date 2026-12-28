@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useLookParts } from '~/composables/useLookParts'
 import type { LookState } from '~/composables/useLook'
 import type { StageLayers } from '~/lib/stageLink'
-import { showsOriginalView, type MotionOptions } from '~/utils/motionLayers'
-import { allowsMotionOption, type MotionSwitch } from '~/utils/motionSwitches'
+import type { MotionOptions } from '~/utils/motionLayers'
 import {
   directorViews,
-  lookParts,
   lookPlaces,
   lookReplay,
-  lookShows,
   replayRates,
   toggleLook,
   type LookKey,
@@ -23,36 +21,14 @@ const props = defineProps<{
   without?: readonly LookKey[]
   /** One kind of settings at a time, where there is no room to scroll. */
   tabbed?: boolean
+  /** Only how and where: the results have a panel of their own, the first pass a step above. */
+  plain?: boolean
 }>()
 const look = computed(() => props.state.look.value)
 const motion = computed(() => look.value.motion)
 const scope = props.state.scope
 const stage = scope === 'stage'
-const off = computed(() => scope !== 'annotation' && !look.value.layers.on)
-const view = computed(() => (motion.value.view === 'split' ? 'figure' : motion.value.view))
-const original = computed(() => showsOriginalView(motion.value.view, true, false))
-
-function usable(key: LookKey, layer: boolean) {
-  if (off.value) return false
-  if (!layer) return allowsMotionOption(motion.value, scope, key as MotionSwitch)
-  if (stage) return true
-  // The coach's marks are drawn on the whole picture; a cut picture only keeps the ball.
-  if (key === 'map' && view.value === 'window') return false
-  return original.value || (key === 'ball' && view.value === 'figure')
-}
-const lit = (key: string) => props.state.changed.value.some(change => change.key === key)
-const groups = computed(() =>
-  [...new Set(lookParts(scope).map(part => part.group))].map(name => ({
-    name,
-    parts: lookParts(scope)
-      .filter(part => part.group === name && !props.without?.includes(part.key))
-      .map(part => ({
-        ...part,
-        on: lookShows(look.value, part),
-        usable: usable(part.key, part.layer),
-      })),
-  })),
-)
+const { groups, off, view } = useLookParts(props.state, () => props.without)
 const adjust = (change: Partial<MotionOptions>, slider?: string) =>
   props.state.edit({ ...look.value, motion: { ...motion.value, ...change } }, slider)
 const place = (key: string, value: string) =>
@@ -72,13 +48,14 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
     <UiTabs v-if="tabbed" v-model="page" as="filter" fill :options="PAGES" aria-label="設定" />
     <section v-if="scope !== 'annotation'" v-show="shows('播放')" aria-label="播放">
       <LookToggle
+        v-if="!plain"
         label="AI 圖層"
         :on="look.layers.on"
         :aria-keyshortcuts="stage ? 'a' : undefined"
         @click="state.edit({ ...look, layers: { ...look.layers, on: !look.layers.on } })"
       />
       <template v-if="stage">
-        <div class="row" :inert="off">
+        <div v-if="!plain" class="row" :inert="off">
           <span>第一次</span
           ><UiTabs
             :model-value="view"
@@ -132,7 +109,7 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
       </div>
     </section>
     <section
-      v-for="group in groups"
+      v-for="group in plain ? [] : groups"
       v-show="shows(group.name === '球員' ? '球員' : '圖層')"
       :key="group.name"
       :aria-label="group.name"
@@ -144,14 +121,14 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
           :key="part.key"
           :label="part.label"
           :on="part.on"
-          :lit="lit(part.key)"
+          :lit="part.lit"
           :disabled="!part.usable"
           @click="state.edit(toggleLook(look, part.key, scope))"
         />
       </div>
     </section>
     <section v-if="stage" v-show="shows('位置')" aria-label="位置">
-      <h3 v-if="!tabbed">位置</h3>
+      <h3 v-if="!tabbed && !plain">位置</h3>
       <div v-for="item in lookPlaces" :key="item.key" class="row" :inert="off">
         <span>{{ item.label }}</span
         ><UiTabs

@@ -133,20 +133,12 @@ const scenarios: Record<
     rate: 0.4,
   },
   技術: {
+    // Everything the analysis knows. `motionBoxes` draws the same boxes as `boxes`.
     shows: [
-      'ball',
-      'lines',
-      'skeleton',
-      'projection',
-      'everyone',
-      'action',
-      'lift',
-      'group',
-      'phase',
-      'ballHeight',
-      'smooth',
+      ...layerParts.map(part => part.key),
+      ...motionParts.map(part => part.key).filter(key => key !== 'motionBoxes'),
     ],
-    replay: 'slow',
+    replay: 'orbit',
     rate: 0.25,
   },
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, SlidersHorizontal, Undo2 } from 'lucide-vue-next'
+import { ChevronDown, SlidersHorizontal, Undo2 } from 'lucide-vue-next'
 import { SCENARIO_KEYS, type DirectorDesk } from '~/composables/useDirectorDesk'
 import {
   lookParts,
@@ -65,16 +65,7 @@ const after = computed({
   <section class="desk-look" :class="{ compact, advanced }" aria-label="畫面設定" data-own-enter>
     <header>
       <button
-        v-if="advanced"
-        type="button"
-        class="title"
-        aria-label="返回情境"
-        @click="advanced = false"
-      >
-        <ChevronLeft :size="18" aria-hidden="true" />進階
-      </button>
-      <button
-        v-else-if="off"
+        v-if="off"
         type="button"
         class="title warn"
         @click="state.edit({ ...look, layers: { ...look.layers, on: true } })"
@@ -92,46 +83,42 @@ const after = computed({
           {{ link.connected.value ? '套用到播出' : '套用到預演' }}
         </button>
       </Transition>
-      <button v-if="!advanced" type="button" class="more" @click="advanced = true">
-        <SlidersHorizontal :size="15" aria-hidden="true" />進階
+      <button type="button" class="more" :aria-expanded="advanced" @click="advanced = !advanced">
+        <SlidersHorizontal :size="15" aria-hidden="true" />進階<ChevronDown
+          :size="14"
+          aria-hidden="true"
+        />
       </button>
     </header>
 
-    <Transition
-      :name="advanced ? 'deeper' : 'back'"
-      :duration="{ enter: 440, leave: 90 }"
-      mode="out-in"
-    >
-      <div v-if="!advanced && !folded" key="scenarios" class="body">
-        <LookCards :state="state" :shortcuts="SCENARIO_KEYS" />
-        <div class="quick">
-          <LookToggle
-            v-for="item in quick"
-            :key="item.key"
-            :label="item.label"
-            :on="item.on && !off"
-            :lit="lit(item.key)"
-            :disabled="off"
-            :aria-keyshortcuts="item.shortcut"
-            @click="state.edit(toggleLook(look, item.key, 'stage'))"
-          />
-        </div>
-        <div v-if="compact" class="replay" :inert="off">
-          <span>得分重播</span
-          ><UiTabs v-model="replay" as="filter" :options="replayChoices" aria-label="得分重播" />
-        </div>
+    <LookCards v-if="!folded" :state="state" :shortcuts="SCENARIO_KEYS" />
+    <div v-if="compact && !folded" class="replay" :inert="off">
+      <span>得分重播</span
+      ><UiTabs v-model="replay" as="filter" :options="replayChoices" aria-label="得分重播" />
+    </div>
+    <Transition name="swap" mode="out-in">
+      <div v-if="!advanced && !folded" key="quick" class="quick">
+        <LookToggle
+          v-for="item in quick"
+          :key="item.key"
+          :label="item.label"
+          :on="item.on && !off"
+          :lit="lit(item.key)"
+          :disabled="off"
+          :aria-keyshortcuts="item.shortcut"
+          @click="state.edit(toggleLook(look, item.key, 'stage'))"
+        />
       </div>
-
       <LookDetails
         v-else-if="advanced"
         key="details"
         class="body"
-        tabbed
+        :tabbed="compact"
+        :plain="!compact"
         :state="state"
-        :without="compact ? [] : quickKeys"
       >
         <section class="screen" aria-label="大螢幕">
-          <h3>大螢幕</h3>
+          <h3 v-if="compact">大螢幕</h3>
           <LookToggle
             v-if="live"
             label="新的一球自動回放"
@@ -283,47 +270,31 @@ button.title:not(.warn):hover {
   display: grid;
   gap: var(--s2);
 }
-/* Into the details and back: the old content leaves quickly, the new rows follow each other. */
-.deeper-leave-active,
-.back-leave-active {
+.more svg:last-child {
+  transition: transform var(--t-base) var(--ease-out);
+}
+.more[aria-expanded='true'] {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.more[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.swap-enter-active,
+.swap-leave-active {
   transition:
-    opacity 90ms var(--ease-in),
-    transform 90ms var(--ease-in);
+    opacity var(--t-base) var(--ease-out),
+    transform var(--t-base) var(--ease-out);
 }
-.deeper-leave-to {
+.swap-leave-active {
+  transition-duration: 90ms;
+}
+.swap-enter-from {
   opacity: 0;
-  transform: translateX(-14px);
+  transform: translateY(-8px);
 }
-.back-leave-to {
+.swap-leave-to {
   opacity: 0;
-  transform: translateX(14px);
-}
-:is(.deeper-enter-active, .back-enter-active) > :deep(*) {
-  --from: 18px;
-  animation: row-in var(--t-slow) var(--ease-out) backwards;
-}
-.back-enter-active > :deep(*) {
-  --from: -18px;
-}
-:is(.deeper-enter-active, .back-enter-active) > :deep(:nth-child(2)) {
-  animation-delay: 35ms;
-}
-:is(.deeper-enter-active, .back-enter-active) > :deep(:nth-child(3)) {
-  animation-delay: 70ms;
-}
-:is(.deeper-enter-active, .back-enter-active) > :deep(:nth-child(n + 4)) {
-  animation-delay: 105ms;
-}
-@keyframes row-in {
-  from {
-    opacity: 0;
-    transform: translateX(var(--from));
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  :is(.deeper-enter-active, .back-enter-active) > :deep(*) {
-    animation: none;
-  }
 }
 .compact header {
   height: 48px;

@@ -355,8 +355,15 @@ useDirectorKeys({
               <DirectorLook v-model:advanced="advanced" compact :desk="desk" :live="live" />
             </section>
           </Transition>
+          <DirectorResults
+            v-if="!compact && advanced"
+            class="director__results"
+            :state="desk.look"
+            @close="advanced = false"
+          />
           <DirectorBoards
             v-if="!compact"
+            v-show="!advanced"
             class="director__boards"
             :desk="desk"
             :match="match"
@@ -482,20 +489,14 @@ useDirectorKeys({
 .director__screens.advanced > .next {
   grid-row: 1 / -1;
 }
-.director__screens.advanced > .director__boards {
-  grid-area: 3 / 2;
-  animation-name: boards-aside;
+/* What the analysis knows takes the place of the other pictures while the look is worked on. */
+.director__results {
+  grid-area: 2 / 2 / -1 / 3;
 }
 @keyframes boards-in {
   from {
     opacity: 0;
     transform: translateY(10px);
-  }
-}
-@keyframes boards-aside {
-  from {
-    opacity: 0;
-    transform: translateX(-24px);
   }
 }
 .sheet-enter-active,
