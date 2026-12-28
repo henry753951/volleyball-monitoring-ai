@@ -125,6 +125,10 @@ describe('whether a piece was a rally', () => {
     expect(wasPlayed(signs(1, 'LEFT'), 0, false)).toBe(true)
     expect(wasPlayed(signs(1), 3, false)).toBe(true)
     expect(wasPlayed(signs(0), 1, true)).toBe(true)
+    // The serve was cut off or not seen, but nobody rallies like this in a pause.
+    expect(wasPlayed(signs(0), 6, false)).toBe(true)
+    // Somebody who serves once without anybody else is no rally by the name alone.
+    expect(wasPlayed(signs(1), 1, false)).toBe(false)
   })
   it('goes by the touches alone without signs', () => {
     expect(wasPlayed(null, 1, false)).toBe(true)

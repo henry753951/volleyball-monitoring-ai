@@ -387,6 +387,25 @@ describe('pieces that are no rally', () => {
       ).toSorted(),
     ).toEqual(['a', 'warm1', 'warm2'])
   })
+  it('leaves out the serves that are practised right before a set', () => {
+    expect(
+      found(
+        piece('last', 0, 10, { touches: 1 }),
+        piece('try1', 100, 104, { touches: 1 }),
+        piece('try2', 125, 129, { touches: 2 }),
+        piece('first', 190, 200, { startsSet: true, touches: 7 }),
+        piece('ace', 220, 224, { touches: 1 }),
+      ),
+    ).toEqual(expect.not.arrayContaining(['last', 'first', 'ace']))
+    expect(
+      found(
+        piece('last', 0, 10, { touches: 1 }),
+        piece('try1', 100, 104, { touches: 1 }),
+        piece('try2', 125, 129, { touches: 2 }),
+        piece('first', 190, 200, { startsSet: true, touches: 7 }),
+      ).toSorted(),
+    ).toEqual(['try1', 'try2'])
+  })
   it('gives the point by the next real serve and keeps the side change', () => {
     const rally = (id: string, courtX: number, sidesChanged = false) => ({
       id,
