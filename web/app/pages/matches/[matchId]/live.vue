@@ -172,6 +172,11 @@ function onKey(event: KeyboardEvent) {
 }
 onMounted(() => document.addEventListener('keydown', onKey))
 onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
+/** Why this team got the point: the rule that decided it, and what happened. */
+const because = computed(() => {
+  const reason = shown.value && reasons.value.get(shown.value.rallyId)
+  return reason ? [reason.who, reason.how].filter(Boolean).join('。') : ''
+})
 </script>
 
 <template>
@@ -238,19 +243,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
           <p>
             <b>第 {{ shown.setNumber }} 局 第 {{ shown.ordinal }} 球</b
             ><em>{{ shown.home }}:{{ shown.away }}</em
-            ><strong
-              >{{ storyTitle(shown, names)
-              }}<template v-if="shown.player">
-                · {{ shown.player.jersey }} {{ shown.player.name }}</template
-              ></strong
+            ><strong>{{ storyTitle(shown, names) }}</strong
+            ><span v-if="shown.player" class="watch__who"
+              ><b>{{ shown.player.jersey }}</b
+              >{{ shown.player.name }}</span
             >
           </p>
-          <p v-if="reasons.get(shown.rallyId)" class="watch__why">
-            為什麼：{{ reasons.get(shown.rallyId)!.who
-            }}<template v-if="reasons.get(shown.rallyId)!.how"
-              >。{{ reasons.get(shown.rallyId)!.how }}</template
-            >。
-          </p>
+          <p v-if="because" class="watch__why">{{ because }}</p>
         </div>
         <WatchSetFlow
           class="watch__flow"
@@ -379,7 +378,15 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
   font-size: var(--text-base);
   font-weight: var(--weight-strong);
 }
-.watch__story .watch__why {
+.watch__story .watch__who {
+  color: var(--text-2);
+}
+.watch__who b {
+  margin-right: 6px;
+  color: var(--text);
+  font-family: var(--figures);
+}
+.watch__why {
   color: var(--text-2);
   font-size: var(--text-md);
 }

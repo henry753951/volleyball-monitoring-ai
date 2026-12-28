@@ -160,12 +160,12 @@ onMounted(follow)
   color: var(--text-2);
   font-weight: 500;
 }
-.rallies .home b:first-child {
+.rallies .home .rallies__score b:first-child {
   background: var(--home);
   color: var(--home-ink, #fff);
   font-weight: var(--weight-figure);
 }
-.rallies .away b:last-child {
+.rallies .away .rallies__score b:last-child {
   background: var(--away);
   color: var(--away-ink, #fff);
   font-weight: var(--weight-figure);

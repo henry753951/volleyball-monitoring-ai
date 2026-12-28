@@ -112,7 +112,7 @@ const team = computed(() => {
   background: var(--surface-2);
   color: var(--text-2);
 }
-.run .home b:first-child {
+.run .home .run__score b:first-child {
   background: var(--home);
   color: var(--home-ink, #fff);
 }

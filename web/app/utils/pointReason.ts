@@ -3,7 +3,7 @@ import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { stageTeams } from './stagePresentation'
 
 export interface PointReason {
-  /** Why this team got the point, or why nobody can tell. */
+  /** Why this team got the point, or why nobody can tell. Empty when it came with the match. */
   who: string
   /** What happened at the end of the rally, when that was seen. */
   how: string | null
@@ -91,7 +91,8 @@ export function pointReasons(
         case 'team_activity':
           return [rally.id, reason(`${winner} 在慶祝`, `${winner} 在慶祝`)]
         default:
-          return [rally.id, reason('人工標記', '人工標記')]
+          // Came with the imported match: no rule of the system decided it.
+          return [rally.id, reason('', how ?? '')]
       }
     }),
   )
