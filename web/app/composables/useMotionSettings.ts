@@ -10,16 +10,20 @@ import {
 /** Inside the preview of the desk: the settings that are tried out, not those on air. */
 export const PREVIEW_MOTION: InjectionKey<Ref<MotionOptions>> = Symbol('preview-motion')
 
-/** The scenarios show the height of the ball since then; settings from before get it once. */
+/** What settings from before get once. */
 function bringUp(scope: MotionScope) {
   try {
     const key = 'volley-motion-v1-' + scope
-    const mark = key + ':height'
-    if (localStorage.getItem(mark)) return
-    localStorage.setItem(mark, '1')
-    const stored = JSON.parse(localStorage.getItem(key) ?? 'null')
-    if (stored && typeof stored === 'object')
-      localStorage.setItem(key, JSON.stringify({ ...stored, ballHeight: true, smooth: true }))
+    const change = (mark: string, values: Partial<MotionOptions>) => {
+      if (localStorage.getItem(mark)) return
+      localStorage.setItem(mark, '1')
+      const stored = JSON.parse(localStorage.getItem(key) ?? 'null')
+      if (stored && typeof stored === 'object')
+        localStorage.setItem(key, JSON.stringify({ ...stored, ...values }))
+    }
+    change(key + ':height', { ballHeight: true, smooth: true })
+    // The camera directs itself since then; an angle that was turned long ago must not stop it.
+    change(key + ':directed', { autoOrbit: true, angle: 0 })
   } catch {
     // Without storage the settings are the defaults anyway.
   }

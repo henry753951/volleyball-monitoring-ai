@@ -39,7 +39,6 @@ export interface MotionOptions {
   view: 'video' | 'follow' | 'figure' | 'split' | 'window'
   reprise?: 'off' | 'slow' | 'orbit'
   autoOrbit?: boolean
-  closeView?: boolean
   autoHighlight: boolean
   /** Cut to the orbit at contact during a stage highlight. */
   orbitHighlight?: boolean
@@ -72,6 +71,7 @@ export interface MotionOptions {
 }
 export const motionDefaults: MotionOptions = {
   view: 'video',
+  autoOrbit: true,
   autoHighlight: true,
   orbitHighlight: true,
   skeleton: false,
@@ -105,7 +105,6 @@ export const coachDefaults: MotionOptions = {
   ...motionDefaults,
   autoHighlight: false,
   autoOrbit: true,
-  closeView: false,
   reprise: 'off',
 }
 /** Source-space graphics are valid only while the original camera fills the picture. */

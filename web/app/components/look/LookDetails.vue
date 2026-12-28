@@ -79,12 +79,6 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
       <div v-if="view !== 'video'" class="parts" :inert="off" role="group" aria-label="鏡頭">
         <LookToggle label="放大" :on="motion.zoom" @click="adjust({ zoom: !motion.zoom })" />
         <LookToggle
-          v-if="!stage && view === 'figure'"
-          label="球員特寫"
-          :on="!!motion.closeView"
-          @click="adjust({ closeView: !motion.closeView })"
-        />
-        <LookToggle
           v-if="view !== 'follow'"
           label="自動運鏡"
           :on="motion.autoOrbit !== false"

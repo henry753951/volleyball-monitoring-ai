@@ -1,17 +1,18 @@
 <script setup lang="ts">
 const { $pwa } = useNuxtApp()
+const { updating, update } = useAppUpdate()
 /** A page that somebody works on is left alone; everywhere else the next step brings the news. */
 const BUSY = /^\/(stage|director|annotate)\//
 useRouter().afterEach((to, from) => {
   if (!$pwa?.needRefresh || BUSY.test(to.path) || BUSY.test(from.path)) return
-  void $pwa.updateServiceWorker(true)
+  void update()
 })
 </script>
 
 <template>
   <div v-if="$pwa?.needRefresh" class="surface-dark update" role="status">
     <p>有新版本，比賽空檔再更新。</p>
-    <UiButton @click="$pwa.updateServiceWorker()">更新</UiButton>
+    <UiButton :loading="updating" @click="update">更新</UiButton>
   </div>
 </template>
 

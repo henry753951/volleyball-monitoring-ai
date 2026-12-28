@@ -328,7 +328,7 @@ function paint() {
         )
     }
   }
-  if (!props.highlight && virtualView.value && !o.closeView) {
+  if (!props.highlight && virtualView.value) {
     if (
       !wideRenderer.value?.(
         ctx,
@@ -350,22 +350,11 @@ function paint() {
       info.value = wideRenderer.value ? '這一幀無法顯示 3D 全場，顯示原片' : '3D 載入中'
     return
   }
-  if (
-    !props.highlight &&
-    props.scope !== 'stage' &&
-    virtualView.value &&
-    (!p || (virtualView.value && (!p.xyz || !p.ground)))
-  ) {
-    info.value = id === null ? '這段沒有對應的擊球球員，顯示原片' : '這一幀缺少球員資料，顯示原片'
-  }
-  if (virtualView.value) {
-    const edit = props.highlight ? sampleShot(props.highlight, time, at) : null
+  if (props.highlight) {
+    const edit = sampleShot(props.highlight, time, at)
     const hit = props.hits
       .filter(q => q.trackId === id)
-      .sort(
-        (a, b) =>
-          Math.abs(a.frame - (edit?.hitFrame ?? idx)) - Math.abs(b.frame - (edit?.hitFrame ?? idx)),
-      )[0]
+      .sort((a, b) => Math.abs(a.frame - edit.hitFrame) - Math.abs(b.frame - edit.hitFrame))[0]
     if (
       renderer.value?.(ctx, w, h, {
         media: m,
@@ -375,7 +364,7 @@ function paint() {
         frameTime: at,
         edit,
         hit,
-        blocker: edit?.block
+        blocker: edit.block
           ? props.hits.find(
               q =>
                 q.frame === edit.block?.frame &&
@@ -387,14 +376,14 @@ function paint() {
         color: tone,
         track: id,
         video: props.video,
-        mode: !edit && orbit ? { ...o, angle: o.angle + 48 * Math.sin(time * 0.52) } : o,
+        mode: o,
         ball: props.showBall !== false,
         reduced: reduced.value === 'reduce',
         imageBall,
         seg,
         hero: props.hero,
-        destination: edit ? destination(edit) : undefined,
-        landing: edit?.landed
+        destination: destination(edit),
+        landing: edit.landed
           ? (ballAt(edit.flightEndFrame) ??
             props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ??
             undefined)
@@ -402,29 +391,13 @@ function paint() {
       })
     )
       return
-    if (edit) {
-      // A slow WebGL import must not force a wide frame mid-approach.
-      if (props.video && reduced.value !== 'reduce') {
-        const crop = rallyCrop(m, at, edit, true, destination(edit), props.nearby ?? props.chunk)
-        const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
-        filmImpact(ctx, framing, m, idx, edit, seg, imageBall, props.hero)
-      }
-      return
+    // A slow WebGL import must not force a wide frame mid-approach.
+    if (props.video && reduced.value !== 'reduce') {
+      const crop = rallyCrop(m, at, edit, true, destination(edit), props.nearby ?? props.chunk)
+      const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
+      filmImpact(ctx, framing, m, idx, edit, seg, imageBall, props.hero)
     }
-    if (p?.xyz && p.ground) {
-      drawMotionFigure(ctx, w, h, {
-        joints: p.xyz,
-        ground: p.ground,
-        angle: o.angle,
-        zoom: o.zoom ? 1.27 : 1,
-        skeleton: o.skeleton,
-        projection: o.projection,
-        ball: props.showBall === false ? null : fr.ball,
-        trail: props.showBall === false ? [] : monoTrail(m.frames, idx),
-        color: (hit?.side && props.kits?.[hit.side]) || tone,
-      })
-      return
-    }
+    return
   }
   const factor = props.scope === 'stage' ? Math.max : Math.min
   let scale = factor(w / m.width, h / m.height),
