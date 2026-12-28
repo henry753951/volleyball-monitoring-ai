@@ -38,6 +38,7 @@ export interface SpeedReading {
   kmh: number
   /** Actual measured points used for the fit. An endpoint estimate has no sampled arc. */
   samples: Sample[]
+  inFlight?: boolean
 }
 
 const toKmh = (speed: number) => eventSpeedKmh({ ball_3d: { height_m: null, speed_mps: speed } })
@@ -140,6 +141,22 @@ function launch(
   return measured ? { kmh: measured, samples: [] } : null
 }
 
+/** A cut to the side camera can hide the hand. Measure a separate stretch in
+ * flight, on the way to the receiver, without extrapolating back to launch. */
+function serveInFlight(track: readonly Sample[], at: number, nextAt: number): SpeedReading | null {
+  const samples = track.filter(p => p[0] >= at && p[0] < Math.min(at + 0.9, nextAt - 0.025))
+  for (let i = 0; i + 4 < samples.length; i++) {
+    const arc = samples.slice(i, i + 5)
+    const first = arc[0]!,
+      last = arc[4]!
+    if (last[0] - first[0] < 0.06 || Math.abs(last[1] - first[1]) < 1 || arc.some(p => p[3] < 0.5))
+      continue
+    const kmh = velocity(arc)
+    if (kmh && kmh >= 25) return { kmh, samples: arc, inFlight: true }
+  }
+  return null
+}
+
 /** The speed of every serve and attack that can be told, by its key point. */
 export function hitReadings(
   replay: CoachRallyReplay | null,
@@ -157,7 +174,10 @@ export function hitReadings(
     const at = Number(event.anchor_time_us) / 1_000_000
     const next = events[index + 1]
     const nextAt = next ? Number(next.anchor_time_us) / 1_000_000 : Infinity
-    const reading = launch(event, at, nextAt, analysis.ball_track ?? [], kind === 'spike')
+    const track = analysis.ball_track ?? []
+    const reading =
+      launch(event, at, nextAt, track, kind === 'spike') ??
+      (kind === 'serve' ? serveInFlight(track, at, nextAt) : null)
     if (reading) speeds.set(event.key_point_id, reading)
     if (reading || kind === 'serve' || (next && replayBallEventKindKey(events, next) === 'block'))
       return

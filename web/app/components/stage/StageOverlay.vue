@@ -273,7 +273,6 @@ const SPEED_MS = 3_200
 type Call = InstanceType<typeof StageCall>['$props'] & { id: number }
 type Speed = InstanceType<typeof StageSpeed>['$props'] & { id: number }
 const calls = shallowRef<Call[]>([])
-const speed = shallowRef<Speed | null>(null)
 // Only the second pass owns a shot. During the first pass the compositor
 // paints source-space graphics through the exact camera used for the film.
 const wide = computed(() => !!props.wide)
@@ -286,21 +285,47 @@ const virtual = computed(
 const showCalls = useStagePlaying(() => !props.highlight && props.layers.on && !props.waiting)
 const showMini = computed(() => showCourt.value && !(ready.value && firstView.value === 'window'))
 const virtualHit = shallowRef<(typeof hits.value)[number] | null>(null)
+// Speed follows the picture. Applying a layer during a pause, seeking past
+// contact or receiving analysis late must all give the same reading.
+const serveIndex = computed(() => {
+  if (!showCalls.value || !props.layers.speed || hidden.value || virtual.value || props.wide)
+    return -1
+  const t = clock.at
+  return hits.value.findLastIndex(
+    hit =>
+      hit.label === '發球' &&
+      hit.kmh != null &&
+      t >= (hit.inFlight ? (hit.samples[0]?.[0] ?? hit.at) : hit.at) &&
+      t - hit.at < SPEED_MS / 1000,
+  )
+})
+const speed = computed<Speed | null>(() => {
+  const index = serveIndex.value
+  const hit = hits.value[index]
+  if (!hit?.kmh) return null
+  return {
+    what: hit.inFlight ? '發球・飛行中' : hit.label,
+    id: index + 1,
+    kmh: hit.kmh,
+    who: props.layers.names ? playerCredit(hit.name, hit.jersey) : null,
+    side: hitSide(hit),
+    right: hit.ball ? hit.ball.x > 0.5 : hit.teamId === replay.value?.rally.right_team.id,
+  }
+})
 const speedArc = computed(() => {
   if (!showCalls.value || !props.layers.speed) return
   const id = calls.value.findLast(c => c.kmh)?.id ?? speed.value?.id
   return (virtualHit.value ?? (id ? hits.value[id - 1] : null))?.samples
 })
-useStageGate().busy(() => (calls.value.length > 0 || speed.value !== null) && showCalls.value)
+useStageGate().busy(() => calls.value.length > 0 && showCalls.value)
 let called = 0
 const timers = new Set<ReturnType<typeof setTimeout>>()
-let speedTimer: ReturnType<typeof setTimeout> | undefined
 const stage = useStageLayout()
 // A caption still occupies its space until Vue has finished its exit wipe.
 const leaving = new Map<number, NonNullable<Call['place']>>()
-const callAreas = () => [
+const callAreas = (except?: Call) => [
   ...leaving.values(),
-  ...calls.value.flatMap(call => (call.place ? [call.place] : [])),
+  ...calls.value.flatMap(call => (call !== except && call.place ? [call.place] : [])),
 ]
 function releaseCall(el: Element) {
   leaving.delete(Number(el.getAttribute('data-call')))
@@ -309,9 +334,7 @@ function resetCalls() {
   leaving.clear()
   for (const timer of timers) clearTimeout(timer)
   timers.clear()
-  clearTimeout(speedTimer)
   if (calls.value.length) calls.value = []
-  speed.value = null
 }
 function dismiss(entry: Call) {
   if (!calls.value.includes(entry)) return
@@ -324,6 +347,7 @@ function announce(
   frame: number,
   at: { x: number; y: number },
   rect: ReturnType<typeof picture>,
+  existing?: Call,
 ) {
   const side = hitSide(hit)
   const who = props.layers.names ? playerCredit(hit.name, hit.jersey, false) : null
@@ -402,8 +426,12 @@ function announce(
           divider,
           letters: what.length,
           players: nearbyPlayers,
-          blocked: [...stage.taken(), ...callAreas()],
+          blocked: [...stage.taken(), ...callAreas(existing)],
         })
+  if (existing) {
+    Object.assign(existing, { who: null, kmh: null, stacked: false }, layout)
+    return
+  }
   // Rate changes or two events decoded together can beat the planned exit.
   // Keep the latest pair and let the oldest finish its short exit wipe.
   const oldest = calls.value[0]
@@ -423,18 +451,16 @@ function announce(
     ),
   )
   timers.add(timer)
-  if (!kmh || !serve) return
-  clearTimeout(speedTimer)
-  speed.value = {
-    what: hit.label,
-    id,
-    kmh,
-    who,
-    side,
-    right: at.x > STAGE_WIDTH / 2,
-  }
-  speedTimer = setTimeout(() => (speed.value = null), SPEED_MS)
 }
+// When a manual apply changes the contents, place the active calls again
+// with their new dimensions. Do not trigger a new impact or restart their timers.
+watch([() => props.layers.names, () => props.layers.speed], () => {
+  for (const call of calls.value) {
+    const hit = hits.value[call.id - 1]
+    if (hit) announce(hit, call.id, frameAt(clock.at), call.at, picture(), call)
+  }
+  calls.value = [...calls.value]
+})
 onBeforeUnmount(resetCalls)
 watch(
   showCalls,

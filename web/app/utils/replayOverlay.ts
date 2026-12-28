@@ -222,6 +222,7 @@ function speedNow(scene: ReplayOverlayScene) {
       Number.isFinite(touch.kmh) &&
       touch.kmh > 0 &&
       touch.frame <= scene.frame &&
+      (touch.flightStart == null || scene.frame / scene.fps >= touch.flightStart) &&
       scene.frame - touch.frame <= 1.5 * scene.fps,
   )
 }
@@ -341,7 +342,10 @@ export function createReplayOverlay() {
       drawPlate(
         context,
         {
-          action: { text: `約 ${speed.kmh} km/h`, color: '#ffffff' },
+          action: {
+            text: `${speed.flightStart == null ? '約' : '飛行中'} ${speed.kmh} km/h`,
+            color: '#ffffff',
+          },
           edge: hitColor(speed.group),
         },
         (w, h) => {

@@ -124,3 +124,23 @@ it('uses the contact and two later samples before a block, never the rebound', (
   } as unknown as CoachRallyReplay
   expect(hitSpeeds(replay).get('a')).toBe(72)
 })
+
+it('distinguishes a delayed observation of a serve from launch and stops before reception', () => {
+  const replay = {
+    analysis: {
+      contact_events: [
+        { key_point_id: 'a', anchor_time_us: '1000000', ball_event: { kind: 'serve' }, actors: [] },
+        {
+          key_point_id: 'b',
+          anchor_time_us: '1700000',
+          ball_event: { kind: 'receive' },
+          actors: [],
+        },
+      ],
+      ball_track: Array.from({ length: 5 }, (_, i) => [1.17 + i / 30, 15 - i * 0.5, 4, 3]),
+    },
+  } as unknown as CoachRallyReplay
+  expect(hitReadings(replay).get('a')).toMatchObject({ inFlight: true, kmh: 54 })
+  replay.analysis!.contact_events[1]!.anchor_time_us = '1300000'
+  expect(hitReadings(replay).has('a')).toBe(false)
+})

@@ -361,3 +361,43 @@ it('retires the set before a double contact even when both net hits arrive toget
     vi.useRealTimers()
   }
 })
+
+it('restores the serve on late apply and a paused seek without replaying the hit', async () => {
+  const analysis = {
+    id: 'serve',
+    tracks: [],
+    paths: [],
+    contact_events: [
+      {
+        key_point_id: 'a',
+        anchor_time_us: '866667',
+        anchor_frame_index: '52',
+        sequence_index: 0,
+        actors: [],
+        ball_event: { kind: 'serve' },
+        ball: { frame_pos: { x: 0.2, y: 0.5 } },
+        detection_evidence: { ball_3d: { speed_after_mps: 28.7 } },
+      },
+    ],
+  }
+  vi.stubGlobal('useStageReplay', () =>
+    ref({ rally: { left_team: { id: 'h' }, right_team: { id: 'a' } }, analysis }),
+  )
+  const { view, present, pause, video } = await overlay()
+  await present(2.2)
+  await pause()
+  const apply = (speed: boolean) => view.setProps({ layers: { on: true, speed } } as never)
+  const read = () => view.findAll('stage-place-stub').some(e => e.attributes('order') === '4')
+  expect(read()).toBe(false)
+  await apply(true)
+  expect(read()).toBe(true)
+  expect(view.find('stage-call-stub').exists()).toBe(false)
+  await apply(false)
+  expect(read()).toBe(false)
+  await apply(true)
+  video.currentTime = 0
+  video.dispatchEvent(new Event('seeked'))
+  await nextTick()
+  expect(read()).toBe(false)
+  view.unmount()
+})

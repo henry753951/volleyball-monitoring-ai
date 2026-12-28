@@ -16,6 +16,7 @@ export interface RallyHit {
   trackId: number | null
   kmh: number | null
   samples: SpeedReading['samples']
+  inFlight?: boolean
   /** Where the ball was in the picture, in shares of it. */
   ball: { x: number; y: number } | null
 }
@@ -56,6 +57,7 @@ export function rallyHits(
               : null),
         kmh: speed?.kmh ?? null,
         samples: speed?.samples ?? [],
+        inFlight: speed?.inFlight,
       }
     })
     .toSorted((left, right) => left.at - right.at)
