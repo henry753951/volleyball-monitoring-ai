@@ -170,6 +170,38 @@ export const POINT_WORDS: Record<PlayKind, string> = {
   point: '得分',
   unknown: '不知道誰得分',
 }
+/** Lower than this nobody plays the ball: it has come down. */
+const DOWN_M = 0.8
+/** Shares of the court. The place of the ball is not exact enough to call a line. */
+const CLEARLY_OUT = { x: 0.03, y: 0.06 }
+const TOUCHED_S = 0.35
+
+/** What everybody in the hall saw, so nobody wonders why they got the point. */
+export function pointWords(play: { kind: PlayKind; hits: readonly Hit[]; decisive?: Hit | null }) {
+  const { kind, hits, decisive } = play
+  const last = hits.at(-1)
+  const at = last && last !== decisive ? last.ball_3d : null
+  const spot = at?.height_m != null && at.height_m < DOWN_M ? at.court : null
+  const out =
+    !!spot &&
+    (spot.x < -CLEARLY_OUT.x ||
+      spot.x > 1 + CLEARLY_OUT.x ||
+      spot.y < -CLEARLY_OUT.y ||
+      spot.y > 1 + CLEARLY_OUT.y)
+  const between = decisive ? hits.slice(hits.indexOf(decisive) + 1, -1) : []
+  if (kind === 'spike' && decisive) {
+    // Only the hands at the net; a ball that was dug and flew out is another story.
+    const block =
+      between.length < 2 && between.every(hit => seconds(hit) - seconds(decisive) < TOUCHED_S)
+    if (block && out) return '打手出界得分'
+    if (block && spot && between[0]) return '打穿攔網得分'
+  }
+  if (!between.length && out) {
+    if (kind === 'spike_error') return '對手殺球出界'
+    if (kind === 'serve_error') return '對手發球出界'
+  }
+  return POINT_WORDS[kind]
+}
 export interface PointHero {
   kind: PlayKind
   /** What the scorer did, for the plate on the picture. */
@@ -186,12 +218,13 @@ export function pointHero(
   rally?: CoachRally | null,
 ): PointHero | null {
   if (!rally?.scoring_team_id) return null
-  const { kind, winning } = pointPlays(analytics).resolve(rally)
+  const play = pointPlays(analytics).resolve(rally)
+  const { kind, winning } = play
   const own = analytics?.players.find(p => p.roster_entry_id === winning?.roster_entry_id)
   return {
     kind,
     action: ACTIONS[kind] ?? null,
-    words: POINT_WORDS[kind],
+    words: pointWords(play),
     player: own ? { id: own.roster_entry_id, jersey: own.jersey_number, name: own.name } : null,
   }
 }

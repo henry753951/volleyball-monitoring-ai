@@ -2,6 +2,8 @@
  * Works out who won a rally from what happened next. Pure rules without database access, so they
  * can be measured against labelled matches.
  */
+import type { RallySigns } from './rally-signs.js'
+
 export type Side = 'LEFT' | 'RIGHT'
 export type OutcomeBasis = 'next_serve' | 'set_point' | 'team_activity'
 
@@ -88,7 +90,6 @@ export function playedRallies(
   })
 }
 
-const other = (side: Side): Side => (side === 'LEFT' ? 'RIGHT' : 'LEFT')
 const target = (setNumber: number) => (setNumber >= DECIDING_SET ? 15 : 25)
 
 /** The only side for which one more point ends the set, if exactly one exists. */
@@ -114,79 +115,141 @@ export interface OutcomeRally {
   firstContact: FirstContact | null
   /** Teams stand on other sides than in the rally before. */
   sidesChanged: boolean
-  /** Which team the model saw celebrating; weaker than the next serve. */
-  teamActivity: Side | null
+  /** What else the analysis shows; null when it was not read. */
+  signs: RallySigns | null
+  /** Its analysis is still to come: the rally before then waits for this serve. */
+  waiting?: boolean
 }
 
 /**
- * The team that wins a rally serves the next one. `ended` is false while the match still runs:
- * its last rally then waits for the next serve.
+ * Weights of the signs, as log odds: 2.2 means right nine times out of ten. Counted on 128 rallies
+ * of one match whose touches were found without any mark: the flight of the serve named the server
+ * 118 times and was never wrong, a first touch at the line 110 of 110, the name of the play 110 of
+ * 112, a reception 4 of 5, the celebration 74 of 92, the end of the ball 58 of 78. The weights are
+ * lower than these counts, because the signs fail together when the ball is hard to see.
+ */
+const WEIGHT = {
+  flight: 4.5,
+  serverAtLine: 3.5,
+  reception: 1.5,
+  /** Without any other sign a reception still tells who served. */
+  receptionAlone: 2.5,
+  serveNamed: 2,
+  serveMostlyNamed: 1,
+  celebration: 1.3,
+  landing: 1.1,
+}
+/** Less than this stays open. */
+const SURE = 2.2
+const NAMED_S = 0.3
+const NAMED = 0.9
+const MOSTLY_NAMED = 0.75
+/**
+ * A pause this long has room for a rally that was missed, whose winner then serves. The next serve
+ * still decides, but not against everything the end of the rally showed.
+ */
+const LONG_PAUSE_US = 30_000_000n
+const AFTER_LONG_PAUSE = 3.5
+
+const signed = (side: Side | null, weight: number) =>
+  side === 'LEFT' ? weight : side === 'RIGHT' ? -weight : 0
+
+/** Log odds that the left side served. */
+export function serveEvidence({
+  firstContact,
+  signs,
+}: Pick<OutcomeRally, 'firstContact' | 'signs'>) {
+  const server = servingSide(firstContact)
+  const received = Boolean(firstContact?.isReception && !firstContact.isServe)
+  const place = received
+    ? signs?.serving
+      ? WEIGHT.reception
+      : WEIGHT.receptionAlone
+    : WEIGHT.serverAtLine
+  let sum = signed(server, place) + signed(signs?.flight ?? null, WEIGHT.flight)
+  if (signs?.serving) {
+    const { left, right } = signs.serving
+    const total = left + right
+    const share = Math.max(left, right) / (total || 1)
+    if (total >= NAMED_S && share >= MOSTLY_NAMED)
+      sum += signed(
+        left > right ? 'LEFT' : 'RIGHT',
+        share >= NAMED ? WEIGHT.serveNamed : WEIGHT.serveMostlyNamed,
+      )
+  }
+  return sum
+}
+
+/** Log odds that the left side won, from the end of the rally itself. */
+const endEvidence = (signs: RallySigns | null) =>
+  signed(signs?.celebrating ?? null, WEIGHT.celebration) +
+  signed(signs?.landing ?? null, WEIGHT.landing)
+
+/**
+ * Who won the last point of a set won the set, so mostly the team that was ahead. One rally too
+ * many or too few hardly changes a clear lead, but it makes a narrow one worthless.
+ */
+function setEndEvidence(setNumber: number, left: number, right: number, open: number) {
+  const lead = Math.abs(left - right)
+  const ahead: Side = left > right ? 'LEFT' : 'RIGHT'
+  if (lead === 0 || Math.max(left, right) + open < target(setNumber) - 2) return 0
+  const exact = open === 0 && closingSide(setNumber, left, right) === ahead
+  return signed(ahead, exact ? 3.5 : lead > open + 2 ? 3 : lead > open ? 1.5 : 0)
+}
+
+/**
+ * The team that wins a rally serves the next one. That, the end of the rally and, at the end of a
+ * set, the score are weighed together; what they leave unclear stays open. `ended` is false while
+ * the match still runs: its last rally then waits for the next serve.
  */
 export function inferOutcomes(rallies: readonly OutcomeRally[], ended: boolean) {
   const results = new Map<string, { side: Side; basis: OutcomeBasis }>()
   let left = 0
   let right = 0
+  let open = 0
   rallies.forEach((rally, index) => {
     const previous = rallies[index - 1]
     if (previous && previous.setNumber !== rally.setNumber) {
       left = 0
       right = 0
+      open = 0
     } else if (rally.sidesChanged) [left, right] = [right, left]
     const next = rallies[index + 1]
-    const setEnds = Boolean(
-      next && (next.setNumber !== rally.setNumber || next.sidesChanged) && rally.setNumber < 5,
-    )
+    const setEnds = next
+      ? next.setNumber !== rally.setNumber || (next.sidesChanged && rally.setNumber < DECIDING_SET)
+      : ended
     let result: { side: Side; basis: OutcomeBasis } | null = null
     if (rally.human === null && !rally.noPoint) {
       if (rally.setWinner) result = { side: rally.setWinner, basis: 'set_point' }
-      else if (setEnds || (next && next.setNumber !== rally.setNumber)) {
-        const side = closingSide(rally.setNumber, left, right)
-        if (side) result = { side, basis: 'set_point' }
-      } else if (
-        next &&
-        next.programId === rally.programId &&
-        next.startUs - rally.endUs <= MAX_GAP_US
-      ) {
-        const server = servingSide(next.firstContact)
-        if (server)
-          result = { side: next.sidesChanged ? other(server) : server, basis: 'next_serve' }
+      else if (next ? !next.waiting : ended) {
+        const end = endEvidence(rally.signs)
+        let main = 0
+        let basis: OutcomeBasis = 'next_serve'
+        if (setEnds) {
+          basis = 'set_point'
+          main = setEndEvidence(rally.setNumber, left, right, open)
+        } else if (next && next.programId === rally.programId) {
+          const pause = next.startUs - rally.endUs
+          const most = pause > LONG_PAUSE_US ? AFTER_LONG_PAUSE : Infinity
+          if (pause <= MAX_GAP_US) main = Math.max(-most, Math.min(most, serveEvidence(next)))
+          if (next.sidesChanged) main = -main
+        }
+        const sum = main + end
+        if (Math.abs(sum) >= SURE)
+          result = {
+            side: sum > 0 ? 'LEFT' : 'RIGHT',
+            // The basis says what a person should look at; the end alone is only a guess.
+            basis: main * sum > 0 && Math.abs(main) >= SURE ? basis : 'team_activity',
+          }
       }
-      if (!result && rally.teamActivity && (next || ended))
-        result = { side: rally.teamActivity, basis: 'team_activity' }
       if (result) results.set(rally.id, result)
     }
     const winner = rally.human ?? result?.side ?? null
     if (winner === 'LEFT') left += 1
-    if (winner === 'RIGHT') right += 1
+    else if (winner === 'RIGHT') right += 1
+    else if (!rally.noPoint) open += 1
   })
   return results
-}
-
-/** Seconds at the end of a clip in which a team celebrates a point. */
-const CELEBRATION_S = 5
-const MINIMUM_EVIDENCE = 4
-const MINIMUM_SHARE = 0.8
-
-/** The model's group activity, reduced to one side only when it is clearly one-sided. */
-export function celebratingSide(
-  frames: readonly { frame_index: string | number; label: string; confidence: number }[],
-  totalFrames: number,
-  durationS: number,
-): Side | null {
-  if (!(totalFrames > 0) || !(durationS > 0)) return null
-  const from = totalFrames * (1 - CELEBRATION_S / durationS)
-  let left = 0
-  let right = 0
-  for (const frame of frames) {
-    if (Number(frame.frame_index) <= from) continue
-    if (frame.label === 'l_winpoint') left += frame.confidence
-    if (frame.label === 'r_winpoint') right += frame.confidence
-  }
-  const total = left + right
-  if (total <= MINIMUM_EVIDENCE) return null
-  if (left / total >= MINIMUM_SHARE) return 'LEFT'
-  if (right / total >= MINIMUM_SHARE) return 'RIGHT'
-  return null
 }
 
 export interface TeamLook {

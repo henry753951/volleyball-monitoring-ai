@@ -5,10 +5,10 @@ import {
   RallyProposalStatus,
   UserRole,
   type AnnotationStatus,
+  type ProcessingStatus,
 } from '@volleyball-monitoring/db/client'
 import { GraphQLError } from 'graphql'
 import {
-  celebratingSide,
   detectSideChanges,
   inferOutcomes,
   piecesNotPlayed,
@@ -19,6 +19,7 @@ import {
   type Side,
   type TeamLook,
 } from '../domain/rally-outcome.js'
+import { readRallySigns, wasPlayed, type RallySigns } from '../domain/rally-signs.js'
 import {
   loadCanonicalMatchProjection,
   isDecidedByHand,
@@ -44,6 +45,8 @@ const MINIMUM_LOOK_FRAMES = 60
 const MINIMUM_LOOK_PLAYERS = 3
 const LOOK_MODEL = 'sports-osnet/x1/v1'
 const ACCEPT_BATCH = 20
+/** A rally in one of these states without an analysis will not get one by itself. */
+const NO_ANALYSIS_COMES = new Set<ProcessingStatus>(['IDLE', 'COMPLETED', 'FAILED', 'CANCELLED'])
 const MAXIMUM_ANALYSIS_BYTES = 128 * 1024 * 1024
 
 export interface MatchAutomationDependencies extends AcceptRallyProposalDependencies {
@@ -96,6 +99,7 @@ function loadRallies(database: PrismaClient, matchId: string) {
       dvrProgramId: true,
       scoreResolutionState: true,
       scoringTeamId: true,
+      processingStatus: true,
       operations: {
         where: { operationKind: { in: OUTCOME_OPERATIONS } },
         orderBy: { resultRevision: 'asc' },
@@ -343,8 +347,8 @@ function namedSetWinner(
       : null
 }
 
-/** What the model saw in analyses already read; they never change. */
-export type TeamActivityMemory = Map<string, Side | null>
+/** What analyses already read have shown; they never change. */
+export type RallySignsMemory = Map<string, RallySigns | null>
 
 /**
  * Fills every result a person left open. `complete` is false when something could not be read and
@@ -353,7 +357,7 @@ export type TeamActivityMemory = Map<string, Side | null>
 export async function automateMatch(
   deps: MatchAutomationDependencies,
   matchId: string,
-  memory: TeamActivityMemory = new Map(),
+  memory: RallySignsMemory = new Map(),
 ): Promise<{ changed: boolean; complete: boolean }> {
   const { database } = deps
   const [loaded, projection] = await Promise.all([
@@ -438,35 +442,17 @@ export async function automateMatch(
           }
         : null,
       sidesChanged: layout[index]!.sidesChanged,
-      teamActivity: null,
+      signs: null,
+      waiting: !analyses.get(rally.id) && !NO_ANALYSIS_COMES.has(rally.processingStatus),
     }
   })
   const ended = ['FINISHED', 'FAILED'].includes(rallies.at(-1)!.program.captureSession.status)
-  const notPlayed = piecesNotPlayed(
-    outcomeRallies.map((rally, index) => {
-      const analysis = analyses.get(rally.id)
-      // What a person decided is a rally, whatever the analysis saw.
-      const decided = rally.human !== null || rally.noPoint
-      return {
-        id: rally.id,
-        startUs: rally.startUs,
-        endUs: rally.endUs,
-        startsSet: layout[index]!.startsSet,
-        touched: decided || !analysis ? null : analysis.contactEvents.length > 0,
-      }
-    }),
-  )
-  for (const rally of outcomeRallies)
-    if (rally.human !== null || rally.noPoint) notPlayed.delete(rally.id)
-  for (const rally of rallies)
-    if (rally.activeSubmission!.autoScoringBasis === NOT_PLAYED_BY_HAND) notPlayed.add(rally.id)
-  const infer = () => inferOutcomes(playedRallies(outcomeRallies, notPlayed), ended)
-  let results = infer()
+  const isOpen = (rally: OutcomeRally | undefined) =>
+    rally !== undefined && rally.human === null && !rally.noPoint
   const unread = new Set<string>()
   for (const [index, rally] of outcomeRallies.entries()) {
-    if (rally.human !== null || rally.noPoint || results.has(rally.id)) continue
-    if (notPlayed.has(rally.id)) continue
-    if (index === outcomeRallies.length - 1 && !ended) continue
+    // A rally tells its own result by how it ends and the one before by how it begins.
+    if (!isOpen(rally) && !isOpen(outcomeRallies[index - 1])) continue
     const analysis = analyses.get(rally.id)
     const asset = analysis?.rawAnalysisDataAsset
     if (!asset || Number(asset.byteLength ?? 0) > MAXIMUM_ANALYSIS_BYTES) continue
@@ -475,18 +461,42 @@ export async function automateMatch(
       try {
         memory.set(
           key,
-          readTeamActivity(
+          readRallySigns(
             await deps.readAnalysisDomain(asset),
             Number(rally.endUs - rally.startUs) / 1_000_000,
           ),
         )
       } catch (error) {
         unread.add(rally.id)
+        if (index > 0) unread.add(outcomeRallies[index - 1]!.id)
         deps.onError(error, matchId)
       }
-    rally.teamActivity = memory.get(key) ?? null
+    rally.signs = memory.get(key) ?? null
   }
-  results = infer()
+  const notPlayed = piecesNotPlayed(
+    outcomeRallies.map((rally, index) => {
+      const analysis = analyses.get(rally.id)
+      return {
+        id: rally.id,
+        startUs: rally.startUs,
+        endUs: rally.endUs,
+        startsSet: layout[index]!.startsSet,
+        // What a person decided is a rally, whatever the analysis saw.
+        touched:
+          !isOpen(rally) || !analysis || unread.has(rally.id)
+            ? null
+            : wasPlayed(
+                rally.signs,
+                analysis.contactEvents.length,
+                rally.firstContact?.isServe ?? false,
+              ),
+      }
+    }),
+  )
+  for (const rally of outcomeRallies) if (!isOpen(rally)) notPlayed.delete(rally.id)
+  for (const rally of rallies)
+    if (rally.activeSubmission!.autoScoringBasis === NOT_PLAYED_BY_HAND) notPlayed.add(rally.id)
+  const results = inferOutcomes(playedRallies(outcomeRallies, notPlayed), ended)
 
   let changed = false
   for (const rally of rallies) {
@@ -543,28 +553,6 @@ export async function automateMatch(
     if (await writeLayout(database, matchId, wanted, humanResults(rallies))) changed = true
   }
   return { changed, complete: unread.size === 0 }
-}
-
-export function readTeamActivity(domain: unknown, durationS: number): Side | null {
-  const extensions = record(record(domain)?.extensions)
-  const frames = record(extensions?.group_activity)?.frames
-  if (!Array.isArray(frames)) return null
-  return celebratingSide(
-    frames.flatMap(value => {
-      const frame = record(value)
-      return frame && typeof frame.label === 'string' && typeof frame.confidence === 'number'
-        ? [
-            {
-              frame_index: String(frame.frame_index),
-              label: frame.label,
-              confidence: frame.confidence,
-            },
-          ]
-        : []
-    }),
-    Number(extensions?.canonical_frame_count),
-    durationS,
-  )
 }
 
 const READY: AnnotationStatus = 'READY'
@@ -759,6 +747,7 @@ async function openMatches(database: PrismaClient) {
       (SELECT md5(string_agg(concat_ws(':', rally.id, rally."activeSubmissionId",
           rally."scoreResolutionState", rally."scoringCourtSide", rally."scoringTeamId", run.id,
           evidence.id, capture.status,
+          rally."processingStatus" IN ('FAILED', 'CANCELLED'),
           CASE WHEN submission."autoScoringBasis" IN ('manual', 'not_play_manual')
             THEN concat(submission."autoScoringBasis", submission."autoScoringCourtSide") END), ',' ORDER BY rally.id, run.id, evidence.id))
         FROM "Rally" rally
@@ -784,7 +773,7 @@ export function createMatchAutomation(
 ) {
   const seen = new Map<string, string>()
   const retryAt = new Map<string, number>()
-  const activity: TeamActivityMemory = new Map()
+  const signs: RallySignsMemory = new Map()
   const scans = newScanMemory()
   const names = newJerseyNameMemory()
   let stopped = true
@@ -811,7 +800,7 @@ export function createMatchAutomation(
       if (seen.get(matchId) === signature || (retryAt.get(matchId) ?? 0) > Date.now()) continue
       let complete = false
       try {
-        const outcome = await automateMatch(deps, matchId, activity)
+        const outcome = await automateMatch(deps, matchId, signs)
         complete = outcome.complete
         if (outcome.changed) deps.publish(matchId)
       } catch (error) {

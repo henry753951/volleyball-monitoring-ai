@@ -152,6 +152,48 @@ type ScoredHit = {
 /** A dead ball ends the rally this soon after the last touch; later, touches were not seen. */
 const DEAD_BALL_US = 4_500_000
 
+/** The picture ends this soon after a ball that nobody plays on; later there was more to see. */
+const OVER_US = 2_500_000
+
+const isOver = (hits: readonly ScoredHit[], rallyEndUs: number | null) =>
+  rallyEndUs !== null && rallyEndUs - Number(hits.at(-1)?.anchor_time_us ?? Number.NaN) <= OVER_US
+
+/**
+ * By the rules of the game the first touch after a serve or an attack of the others receives it,
+ * also with both hands overhead. Only what a model named is put right.
+ */
+export function nameFirstTouches<T extends ScoredHit>(hits: readonly T[]): T[] {
+  return hits.map((hit, index) => {
+    const before = hits[index - 1]
+    const answers =
+      (before?.action_key === 'spike' || before?.action_key === 'serve') &&
+      before.team_id !== null &&
+      hit.team_id !== null &&
+      hit.team_id !== before.team_id
+    return answers && hit.inferredContact && hit.action_key === 'set'
+      ? { ...hit, action_key: 'receive' }
+      : hit
+  })
+}
+
+/**
+ * The last serve or attack of the side that lost, when nothing was made of it afterwards: a ball
+ * that goes out or into the net, or comes back from the hands of the others. At most one touch of
+ * them may follow, and the rally must be over then, or their own attack was not seen.
+ */
+function losingHit(hits: readonly ScoredHit[], winnerId: string, rallyEndUs: number | null) {
+  const index = hits.findLastIndex(hit => hit.action_key === 'spike' || hit.action_key === 'serve')
+  const hit = hits[index]
+  if (!hit?.team_id || hit.team_id === winnerId) return -1
+  const after = hits.slice(index + 1)
+  if (!after.length) return index
+  return after.length === 1 &&
+    ['receive', 'hit', 'block'].includes(after[0]!.action_key) &&
+    isOver(hits, rallyEndUs)
+    ? index
+    : -1
+}
+
 /** A block-out can leave the last point on the attacker's side. Only discount a guessed contact
  * close to the floor (about one ball diameter) with a weak association to a nearby track. */
 function isLikelyLanding(end: ScoredHit, attack: ScoredHit) {
@@ -235,6 +277,23 @@ export function winningHit(
     end.outcome === 'unknown'
   )
     after = [receive]
+  // An attack that the others only picked up, or that came back from their block and was over: the
+  // same as `lastAttack` of the web app, for touches that nobody but the model named.
+  if (
+    hit.action_key === 'spike' &&
+    hits[index - 1]?.action_key !== 'serve' &&
+    after.length <= 2 &&
+    after.every(
+      item =>
+        item.inferredContact &&
+        !item.result_key &&
+        item.outcome === 'unknown' &&
+        item.action_key !== 'set' &&
+        !(item.action_key === 'block' && item.team_id === winnerId),
+    ) &&
+    isOver(hits, rallyEndUs)
+  )
+    return index
   if (
     after.some(
       item =>
@@ -263,12 +322,12 @@ export function inferHitOutcomes<T extends ScoredHit>(
 ): T[] {
   if (!winnerId) return [...hits]
   const winning = winningHit(hits, winnerId, rallyEndUs)
-  const attack = hits.findLastIndex(hit => hit.action_key === 'spike' || hit.action_key === 'serve')
+  const losing = losingHit(hits, winnerId, rallyEndUs)
   return hits.map((hit, index) => {
     if (hit.outcome !== 'unknown' || !hit.team_id) return hit
     const next = hits[index + 1]
     if (index === winning) return { ...hit, outcome: 'won' }
-    if (index === attack && !next && hit.team_id !== winnerId) return { ...hit, outcome: 'lost' }
+    if (index === losing) return { ...hit, outcome: 'lost' }
     if (hit.action_key !== 'receive') return hit
     if (next?.team_id === hit.team_id) return { ...hit, outcome: 'won' }
     return !next && hit.team_id !== winnerId ? { ...hit, outcome: 'lost' } : hit
@@ -284,7 +343,15 @@ export function contactBall3d(evidence: unknown) {
       : {}
   const number = (value: unknown) =>
     typeof value === 'number' && Number.isFinite(value) ? value : null
-  return { height_m: number(ball.height_m), speed_mps: number(ball.speed_after_mps) }
+  const at = (ball.court_pos ?? {}) as { x?: unknown; y?: unknown }
+  const x = number(at.x)
+  const y = number(at.y)
+  return {
+    height_m: number(ball.height_m),
+    speed_mps: number(ball.speed_after_mps),
+    // Shares of the court: below 0 or above 1 is outside.
+    court: x !== null && y !== null ? { x, y } : null,
+  }
 }
 
 const coachAnalysisRunSelect = {
@@ -991,7 +1058,7 @@ export async function getCoachMatchAnalytics(
     }
   })
   const scoredEvents = played.flatMap(rally => {
-    const hits = actionEvents.filter(event => event.rally_id === rally.id)
+    const hits = nameFirstTouches(actionEvents.filter(event => event.rally_id === rally.id))
     const winnerId = matchProjection.segmentById.get(rally.id)?.scoringTeamId ?? null
     const times = (rally.submission.boundaries ?? []).map(boundary => boundary.captureTimeUs)
     const endUs =

@@ -31,7 +31,7 @@ export interface ReplayTouch {
   flightStart?: number
 }
 
-const FLOOR_M = 0.5
+const FLOOR_M = 0.8
 
 function ballHeight(event: ReplayContactEvent) {
   const evidence = event.detection_evidence as { ball_3d?: { height_m?: unknown } } | null

@@ -19,6 +19,10 @@ export function isAttackBlock(
 /** A figure may be missing this long; the picture goes on through it. */
 export const TRACK_GAP_S = 0.1
 const FLOOR_M = 0.25
+/** Seen from one side the ball never gets quite down; it also counts when it jumps up again. */
+const BOUNCE_M = 0.9
+const BOUNCE_FRAMES = 8
+const BOUNCED_M = 0.15
 /** Without a sight of the floor the ball is dead this long after the last touch. */
 const DEAD_AFTER_S = 1.4
 /** A film that runs on after the point does not belong to it. */
@@ -46,9 +50,12 @@ function playable(frames: readonly MotionFrame[], index: number, id: number) {
     person.xyz.slice(0, 17).every(point3d)
   )
 }
+const SCORING = new Set(['attack', 'block', 'serve'])
 const WRISTS = [9, 10] as const
 /** In heights of the player: as far as this a hand still belongs to the ball. */
 const REACH = 0.35
+/** Above the head an arm is often hidden, and hardly anybody else is there. */
+const REACH_UP = 0.8
 /** Somebody else is believed only when they are this much closer than the one who was named. */
 const CLEARLY = 0.5
 const NET_M = 9
@@ -112,7 +119,8 @@ export function withHitters<Touch extends ReplayTouch>(
           if (far < nearest.far) nearest = { far, id: person.id }
         }
       }
-    if (nearest.far > REACH || (own <= REACH && nearest.far > own * CLEARLY)) return touch
+    const reach = SCORING.has(touch.group) ? REACH_UP : REACH
+    if (nearest.far > reach || (own <= reach && nearest.far > own * CLEARLY)) return touch
     return { ...touch, trackId: nearest.id }
   })
 }
@@ -162,15 +170,24 @@ function floorAfter(
   for (let i = touch + 1; i < frames.length; i++) {
     const z = frames[i]?.ball?.[2]
     if (z == null || !Number.isFinite(z)) continue
-    if (z <= FLOOR_M && (height == null || height > FLOOR_M) && timeAt(i) - timeAt(touch) > 0.1)
+    const later = frames[i + BOUNCE_FRAMES]?.ball?.[2]
+    const bounced =
+      z <= BOUNCE_M &&
+      height != null &&
+      height >= z &&
+      later != null &&
+      later > z + BOUNCED_M &&
+      (frames[i + 1]?.ball?.[2] ?? z) >= z
+    if (
+      ((z <= FLOOR_M && (height == null || height > FLOOR_M)) || bounced) &&
+      timeAt(i) - timeAt(touch) > 0.1
+    )
       return { frame: i, seen: timeAt(i) - timeAt(previous) <= 0.12 }
     previous = i
     height = z
   }
   return null
 }
-
-const SCORING = new Set(['attack', 'block', 'serve'])
 
 /** The hit that won, with the block that belongs to it, until the ball is dead. */
 export function pickRallyHighlight(
