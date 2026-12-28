@@ -714,8 +714,8 @@ e2fe6e0075f0abad4ed63d84ca0bc954e61b07b635bf7bbd77c5d17415b5d83b  ./web/app/comp
 58079b18291e718ba912c4b7d92765bba2baa55f785ee9657ab7c46d3890737d  ./web/app/components/stage/StageMatchup.vue
 221f203e7bdc34c0837809539352ec0e356922ed05d6a8d69bcedf918e58ba45  ./web/app/components/stage/StageMiniCourt.component.test.ts
 ca7a07834818c2e9246ea1d472d2cf56f1557c3db64d76c1dda3e845bb182369  ./web/app/components/stage/StageMiniCourt.vue
-13ec2218ae6456637ab0749562753d874e85d88de612be6cfdef8c9adbf3f9d3  ./web/app/components/stage/StageOverlay.component.test.ts
-4b5c62ce278fa8a82a336d2cd25cfeab8a0d62e4b8ac436fe0e1325d0f500d84  ./web/app/components/stage/StageOverlay.vue
+3d22cdcd771cd6024e9b2ab6e00bc3b3fcea932816073305a927930fdaeadc4a  ./web/app/components/stage/StageOverlay.component.test.ts
+1c77f5f14fef9ec1ce717ac697faaa1a4f9328fd45cea902def2a18dc3c134c7  ./web/app/components/stage/StageOverlay.vue
 609d69ac44310eb5fd93e16f275b42834f576f30db65e1380a964a4dbf0546bf  ./web/app/components/stage/StagePicture.vue
 e0a72d0ea4ecf22ff7c00118224bbf26c2885c161a71a3c52741d2bc4fa24ffc  ./web/app/components/stage/StagePlace.component.test.ts
 f4d2cd86f8e091dc7c91802eec0dd7d8b1e38d43ffdaca9e73179104de3afe4d  ./web/app/components/stage/StagePlace.vue

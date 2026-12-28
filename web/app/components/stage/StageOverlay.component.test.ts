@@ -216,43 +216,51 @@ it('shows both contacts without an explicit waiting prop, then expires them inde
   }
 })
 
-it('shows a setting vote at contact while the preceding attack remains readable', async () => {
-  const analysis = {
-    id: 'evaluated',
-    tracks: [],
-    paths: [],
-    contact_events: [
-      {
-        key_point_id: 'first',
-        anchor_time_us: '1000000',
-        anchor_frame_index: '30',
-        sequence_index: 0,
-        actors: [],
-        ball_event: { kind: 'spike' },
-        ball: { frame_pos: { x: 0.53, y: 0.4 } },
-      },
-      {
-        key_point_id: 'second',
-        anchor_time_us: '1400000',
-        anchor_frame_index: '42',
-        sequence_index: 1,
-        actors: [{ track_id: 55, action: { label: 'setting' } }],
-        ball_event: { kind: 'contact' },
-        ball: { frame_pos: { x: 0.37, y: 0.43 } },
-      },
-    ],
-  }
-  vi.stubGlobal('useStageReplay', () =>
-    ref({ rally: { left_team: { id: 'h' }, right_team: { id: 'a' } }, analysis }),
-  )
-  const { view, present } = await overlay()
-  const shown = () => view.findAll('stage-call-stub').map(el => el.attributes('what'))
-  await present(1)
-  await present(1.35)
-  await present(1.38)
-  expect(shown()).toEqual(['殺球'])
-  await present(1.39)
-  await present(1.4)
-  expect(shown()).toEqual(['殺球', '舉球'])
-  view.unmount()
-})
+it.each([true, false])(
+  'shows a set alongside an attack with frame data available: %s',
+  async withFrames => {
+    if (!withFrames)
+      vi.stubGlobal('useAnalysisFrameChunks', () => ({
+        manifest: ref(null),
+        currentChunk: ref(null),
+      }))
+    const analysis = {
+      id: 'evaluated',
+      tracks: [],
+      paths: [],
+      contact_events: [
+        {
+          key_point_id: 'first',
+          anchor_time_us: '1000000',
+          anchor_frame_index: '30',
+          sequence_index: 0,
+          actors: [],
+          ball_event: { kind: 'spike' },
+          ball: { frame_pos: { x: 0.53, y: 0.4 } },
+        },
+        {
+          key_point_id: 'second',
+          anchor_time_us: '1400000',
+          anchor_frame_index: '42',
+          sequence_index: 1,
+          actors: [{ track_id: 55, action: { label: 'setting' } }],
+          ball_event: { kind: 'contact' },
+          ball: { frame_pos: { x: 0.37, y: 0.43 } },
+        },
+      ],
+    }
+    vi.stubGlobal('useStageReplay', () =>
+      ref({ rally: { left_team: { id: 'h' }, right_team: { id: 'a' } }, analysis }),
+    )
+    const { view, present } = await overlay()
+    const shown = () => view.findAll('stage-call-stub').map(el => el.attributes('what'))
+    await present(1)
+    await present(1.35)
+    await present(1.38)
+    expect(shown()).toEqual(['殺球'])
+    await present(1.39)
+    await present(1.4)
+    expect(shown()).toEqual(['殺球', '舉球'])
+    view.unmount()
+  },
+)

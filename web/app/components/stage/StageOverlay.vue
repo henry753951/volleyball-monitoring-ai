@@ -303,7 +303,7 @@ function announce(
   const serve = hit.label === '發球'
   const accent = BIG.has(hit.label)
   const kmh = props.layers.speed && accent ? hit.kmh : null
-  const available = data.nearby?.value ?? chunks
+  const available = frame < 0 ? [] : (data.nearby?.value ?? chunks)
   const path = trailAt(available, frame + AHEAD_FRAMES, rect).flat()
   const other =
     hit.label === '殺球' ? hits.value[id] : hit.label === '攔網' ? hits.value[id - 2] : null
@@ -422,7 +422,7 @@ function draw() {
   if (motionActive.value) motionFrame.value = frame
   // Switched off, the last drawing fades out.
   if (!props.layers.on) return
-  if (frame < 0 || !size || !video) return clear(context)
+  if (!video) return clear(context)
   clear(context)
   if (props.highlight || props.wide || virtual.value) {
     const hit = current.value
@@ -432,6 +432,12 @@ function draw() {
     return
   }
   virtualHit.value = null
+  // Contact positions come with the replay even when saving data skips frame chunks.
+  if (!size || frame < 0) {
+    boxes.clear()
+    announceDue(picture(), -1)
+    return
+  }
   if (following.value && video.readyState >= 2) {
     motion.value?.refresh?.()
     return
@@ -509,6 +515,11 @@ function paintSource(
     context.globalAlpha = 1
   }
   if (showTrail.value) drawTrail(context, trail, frame)
+  announceDue(rect, frame)
+  lastFrame = frame
+}
+
+function announceDue(rect: ReturnType<typeof picture>, frame: number) {
   const spotOf = (hit: (typeof hits.value)[number]) => {
     if (hit.ball)
       return { x: rect.x + hit.ball.x * rect.width, y: rect.y + hit.ball.y * rect.height }
@@ -526,7 +537,6 @@ function paintSource(
     }
     if (current.value && clock.at - current.value.at >= CALL_WITHIN_S) called = count.value
   }
-  lastFrame = frame
 }
 
 /* The time of the frame that is shown, not the clock of the player: a box must not trail behind. */
