@@ -877,6 +877,8 @@ const few = computed(() => {
 }
 .preview-film {
   position: absolute;
+  top: 0;
+  left: 0;
   width: 1920px;
   height: 1080px;
   transform-origin: top left;
