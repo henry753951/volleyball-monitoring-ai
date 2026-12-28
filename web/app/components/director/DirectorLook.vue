@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDown, SlidersHorizontal, Undo2 } from 'lucide-vue-next'
+import { ChevronDown, SlidersHorizontal } from 'lucide-vue-next'
 import { SCENARIO_KEYS, type DirectorDesk } from '~/composables/useDirectorDesk'
 import {
   lookParts,
@@ -27,7 +27,7 @@ const props = defineProps<{
 }>()
 const advanced = defineModel<boolean>('advanced', { required: true })
 const { look: state, link, transport, control, setAutoReplay, setCorner, setPlayback } = props.desk
-const { look, pending, canUndo, changed, undo, apply } = state
+const { look, pending, changed, apply } = state
 
 const QUICK = { court: 'c', names: 'n', speed: 'v' } as const
 const quickKeys = Object.keys(QUICK) as (keyof typeof QUICK)[]
@@ -74,13 +74,8 @@ const after = computed({
       </button>
       <strong v-else class="title">畫面</strong>
       <Transition name="fade">
-        <UiIconButton v-if="canUndo" class="undo" label="復原" aria-keyshortcuts="z" @click="undo"
-          ><Undo2 :size="17"
-        /></UiIconButton>
-      </Transition>
-      <Transition name="fade">
         <button v-if="pending" type="button" class="apply" aria-keyshortcuts="s" @click="apply">
-          {{ link.connected.value ? '套用到播出' : '套用到預演' }}
+          直接套用
         </button>
       </Transition>
       <button type="button" class="more" :aria-expanded="advanced" @click="advanced = !advanced">
@@ -225,12 +220,6 @@ button.title:not(.warn):hover {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
-.undo {
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
-}
 .quick {
   display: flex;
   justify-content: space-between;
@@ -280,6 +269,17 @@ button.title:not(.warn):hover {
 .more[aria-expanded='true'] svg:last-child {
   transform: rotate(180deg);
 }
+/* The settings need the height of the small pictures. */
+@media (max-height: 860px) and (min-width: 901px) {
+  .advanced :deep(.look-cards__picture) {
+    display: none;
+  }
+  .advanced :deep(.look-cards button) {
+    height: 34px;
+    align-items: center;
+    padding: 0 4px;
+  }
+}
 .swap-enter-active,
 .swap-leave-active {
   transition:
@@ -300,10 +300,6 @@ button.title:not(.warn):hover {
   height: 48px;
 }
 .compact :is(button.title, .more, .apply) {
-  height: 44px;
-}
-.compact .undo {
-  width: 44px;
   height: 44px;
 }
 </style>
