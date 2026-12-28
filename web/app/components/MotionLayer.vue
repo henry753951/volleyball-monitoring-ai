@@ -8,6 +8,7 @@ import { stablePose, type Edit } from '~/lib/twin/refine'
 import { Move, X, MoveDiagonal2 } from 'lucide-vue-next'
 import { followCrop, followEntry, frameFollow, rallyCrop } from '~/lib/twin/framing'
 import { filmImpact } from '~/lib/twin/impact'
+import type { HeroMark } from '~/lib/twin/aura'
 import { film } from '~/lib/twin/graphics'
 import { chunkAt, videoBall } from '~/lib/twin/tracks'
 import { useElementSize, useEventListener, usePreferredReducedMotion } from '@vueuse/core'
@@ -39,6 +40,8 @@ const props = defineProps<{
     ball?: { x: number; y: number } | null
   }[]
   focus?: number | null
+  /** Whom a replay is about, for the light and the name on the film. */
+  hero?: HeroMark
   color?: string
   kits?: { left: string; right: string }
   announcing?: boolean
@@ -277,7 +280,16 @@ function paint() {
     )
     if (reduced.value !== 'reduce') {
       const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
-      filmImpact(ctx, framing, m, idx, sampleShot(props.cameraShot, time, at), seg, imageBall)
+      filmImpact(
+        ctx,
+        framing,
+        m,
+        idx,
+        sampleShot(props.cameraShot, time, at),
+        seg,
+        imageBall,
+        props.hero,
+      )
     }
     return
   }
@@ -373,6 +385,7 @@ function paint() {
         reduced: reduced.value === 'reduce',
         imageBall,
         seg,
+        hero: props.hero,
         destination: edit ? destination(edit) : undefined,
         landing: edit?.landed
           ? (ballAt(edit.flightEndFrame) ??
@@ -387,7 +400,7 @@ function paint() {
       if (props.video && reduced.value !== 'reduce') {
         const crop = rallyCrop(m, at, edit, true, destination(edit), props.nearby ?? props.chunk)
         const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
-        filmImpact(ctx, framing, m, idx, edit, seg, imageBall)
+        filmImpact(ctx, framing, m, idx, edit, seg, imageBall, props.hero)
       }
       return
     }

@@ -35,6 +35,7 @@ import {
   type Edit,
 } from './refine'
 import { filmImpact, impactFlash } from './impact'
+import type { HeroMark } from './aura'
 import type { Segments } from '../../composables/useMotionMedia'
 import { shot, film } from './graphics'
 import {
@@ -506,6 +507,7 @@ interface Playback {
   reduced: boolean
   track: number | null
   imageBall?: { x: number; y: number }
+  hero?: HeroMark
   destination?: { x: number; y: number }
   landing?: { x: number; y: number }
 }
@@ -541,6 +543,7 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
         edit,
         options.seg,
         options.ball ? options.imageBall : undefined,
+        options.hero,
       )
     const landing = options.landing
     if (

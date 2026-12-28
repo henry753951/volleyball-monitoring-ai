@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { MotionMedia } from '../../utils/motionLayers'
 import type { Segments } from '../../composables/useMotionMedia'
 import type { Edit } from './refine'
+import { bodyShapes } from './aura'
 import { impactFlash, impactMask } from './impact'
 
 describe('the deciding contact', () => {
@@ -17,8 +18,8 @@ describe('the deciding contact', () => {
     block: { trackId: 2, frame: 1 },
     script: { hit: 2, decide: 2.05 },
   } as Edit
-  it('uses the source instance and hands the outline to the winning blocker at contact', () => {
-    expect(impactMask(media, 0, mask, edit)).toBe(mask.people[45])
+  it('uses the source instance and stays with whoever wins the point', () => {
+    expect(impactMask(media, 0, mask, edit)).toBe(mask.people[75])
     expect(impactMask(media, 1, mask, edit)).toBe(mask.people[75])
     expect(impactMask(media, 1, mask, { ...edit, script: { ...edit.script, decide: 2 } })).toBe(
       mask.people[45],
@@ -27,7 +28,8 @@ describe('the deciding contact', () => {
   it('does not borrow the previous mask or another player', () => {
     expect(impactMask(media, 2, mask, edit)).toBeUndefined()
     expect(impactMask(media, 0, null, edit)).toBeUndefined()
-    expect(impactMask(media, 0, mask, { ...edit, trackId: null })).toBeUndefined()
+    const spike = { ...edit, trackId: null, script: { ...edit.script, decide: 2 } }
+    expect(impactMask(media, 0, mask, spike)).toBeUndefined()
   })
   it('anchors the flash to the projected ball only during the hold', () => {
     const ctx = {
@@ -47,5 +49,17 @@ describe('the deciding contact', () => {
     for (const time of [undefined, 0, 0.35, 1]) impactFlash(ctx, 356, 205, 720, time)
     expect(ctx.translate).toHaveBeenCalledExactlyOnceWith(356, 205)
     expect(ctx.restore).toHaveBeenCalledTimes(1)
+  })
+  it('takes the body for the outline and leaves out the specks beside it', () => {
+    const square = (at: number, size: number) =>
+      [
+        [at, at],
+        [at + size, at],
+        [at + size, at + size],
+        [at + size / 2, at + size],
+        [at, at + size],
+      ] as const
+    expect(bodyShapes([square(0, 100), square(120, 40), square(200, 6)])).toHaveLength(2)
+    expect(bodyShapes([])).toEqual([])
   })
 })

@@ -2,6 +2,7 @@
 import { shallowReactive } from 'vue'
 import { pointFocus, pointHero } from '~/utils/pointPlay'
 import { replayTouches } from '~/utils/replayTouches'
+import { inkOn } from '~/lib/shirtColors'
 import {
   contactDetail,
   stableBallSample,
@@ -141,6 +142,24 @@ const hero = computed(() => pointHero(props.analytics, rally.value))
 const heroSide = computed(() =>
   rally.value?.scoring_team_id === teams.value?.away.id ? 'away' : 'home',
 )
+/** How fast the deciding hit was, from the hit on; before it nobody could know. */
+const heroKmh = computed(() => {
+  const now = props.highlight
+  if (!now || !props.layers.speed || now.at < now.script.hit) return null
+  const hit = hits.value.find(item => Math.abs(item.at - now.script.hit) < 0.1)
+  return hit && now.script.decide <= now.script.hit && readable(hit) ? (hit.kmh ?? null) : null
+})
+/** The key player on the film itself: who it is has to be seen before the ball is hit. */
+const heroMark = computed(() => {
+  const color = props.colors[heroSide.value] ?? '#ffffff'
+  const own = hero.value?.player
+  return {
+    color,
+    ink: inkOn(color),
+    jersey: own?.jersey || null,
+    name: (props.layers.names && own?.name.trim().split(/\s+/).at(-1)) || null,
+  }
+})
 const candidate = computed(() => {
   if (!auto.value || !props.wanted || !data.manifest.value || !frames.value.length) return null
   const fps = data.manifest.value.video.fps
@@ -760,6 +779,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :score-corner="corner === 'right' ? 'right' : 'left'"
     :kits="kits"
     :focus="only?.trackId"
+    :hero="heroMark"
     :show-ball="layers.ball"
     :chunk="data.currentChunk.value"
     :nearby="data.nearby?.value"
@@ -778,11 +798,17 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     </Transition>
     <Transition name="call">
       <StagePlace
-        v-if="highlight && hero?.action && teams && !titled && !over"
+        v-if="highlight && hero?.action && teams && (!titled || heroKmh) && !over"
         :places="['bottom-left', 'middle-left']"
         :order="1"
       >
-        <HighlightPlate :hero="hero" :side="heroSide" :team="teams[heroSide].name" />
+        <HighlightPlate
+          :hero="hero"
+          :side="heroSide"
+          :team="teams[heroSide].name"
+          :known="titled"
+          :kmh="heroKmh"
+        />
       </StagePlace>
     </Transition>
     <Transition name="call">
