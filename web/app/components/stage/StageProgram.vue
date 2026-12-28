@@ -6,6 +6,7 @@ import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coa
 import {
   STAGE_CORNER,
   STAGE_COVER,
+  STAGE_LEAN,
   DEFAULT_LAYERS,
   isPictureScene,
   NO_TRANSPORT,
@@ -511,13 +512,29 @@ const delay = ref<number | null>(null)
 const small = computed(() => Boolean(props.still || props.mirror))
 const holdLive = computed(() => !small.value && liveCaptureId(props.match) !== null)
 const liveMounted = ref(false)
+const lean = inject(STAGE_LEAN, ref(false))
 watch(
-  () => holdLive.value || isPictureScene(onAir.value),
+  () => holdLive.value || (lean.value ? onAir.value.kind === 'live' : isPictureScene(onAir.value)),
   needed => {
     if (needed) liveMounted.value = true
   },
   { immediate: true },
 )
+/** A scene that lies over the match has come in by then; the match goes on where it was. */
+const COVERED_MS = 1_500
+let covering: ReturnType<typeof setTimeout> | undefined
+watch(
+  () => lean.value && !holdLive.value && onAir.value.kind !== 'live' && !moving.value,
+  covered => {
+    clearTimeout(covering)
+    if (covered)
+      covering = setTimeout(() => {
+        liveMounted.value = false
+        livePicture.value = false
+      }, COVERED_MS)
+  },
+)
+onBeforeUnmount(() => clearTimeout(covering))
 /** The live scene has something to show. Until then the audience sees the two teams. */
 const livePicture = ref(small.value)
 watch(livePicture, async shown => {

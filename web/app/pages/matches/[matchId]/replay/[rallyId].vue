@@ -16,6 +16,7 @@ import {
 } from 'lucide-vue-next'
 import { useLocalStorage } from '@vueuse/core'
 import type { ReplayLayers } from '~/composables/useReplayLayers'
+import { emptyVideo } from '~/utils/emptyVideo'
 import { requestMediaPause } from '~/utils/mediaPlaybackIntent'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import { createReplayClock, formatClock } from '~/utils/replayClock'
@@ -444,6 +445,7 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   clearTimeout(clipTimer)
   if (video.value && callback) video.value.cancelVideoFrameCallback(callback)
+  if (video.value) emptyVideo(video.value)
   rallyStatus.value = null
   hitsOpen.value = false
 })

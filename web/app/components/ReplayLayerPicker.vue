@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { createReusableTemplate, useElementSize } from '@vueuse/core'
-import { ChevronDown, SlidersHorizontal, Undo2 } from 'lucide-vue-next'
+import { useElementSize } from '@vueuse/core'
+import { SlidersHorizontal, Undo2 } from 'lucide-vue-next'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import type { CoachFrameData } from '~/composables/useCoachPlayback'
 import type { ReplayLayers } from '~/composables/useReplayLayers'
@@ -18,6 +18,7 @@ import {
 } from '~/utils/scenarios'
 import LookCards from './look/LookCards.vue'
 import LookDetails from './look/LookDetails.vue'
+import LookDialog from './look/LookDialog.vue'
 
 /** How the coach sees a rally: scenario, picture and replay in one row, the details behind it. */
 const props = defineProps<{
@@ -42,11 +43,14 @@ const { look, own, active, canUndo } = state
 const on = computed(() => look.value.layers.on)
 
 const open = ref(false)
-/** Below the row on a wide screen, in a sheet on a phone. */
-const [DefineDetails, DetailsHere] = createReusableTemplate()
-const inspecting = ref(false)
-watch([open, () => props.replaying], () => (inspecting.value = false))
-watch(inspecting, value => emit('inspect', value))
+const page = ref('')
+/** The replay has settings of its own time; the window makes room for it. */
+watch(
+  () => props.replaying,
+  value => value && (open.value = false),
+)
+watch(open, () => (page.value = ''))
+watch([open, page], () => emit('inspect', open.value && page.value === '數值'))
 
 const row = useTemplateRef<HTMLElement>('row')
 const { width } = useElementSize(row)
@@ -87,92 +91,7 @@ const note = computed(
 )
 </script>
 <template>
-  <DefineDetails>
-    <LookDetails :state="state">
-      <section class="technical" aria-label="技術資料">
-        <button
-          type="button"
-          :aria-expanded="inspecting"
-          :disabled="!available"
-          @click="inspecting = !inspecting"
-        >
-          <ChevronDown :size="15" :style="{ transform: inspecting ? 'rotate(180deg)' : '' }" />
-          技術資料
-          <span v-if="inspecting && technical"
-            >{{ technical.player }} · 影格 {{ technical.index }}</span
-          >
-        </button>
-        <div v-if="inspecting && technical" class="measurements">
-          <table aria-label="場地座標，公尺">
-            <thead>
-              <tr>
-                <th scope="col">位置（公尺）</th>
-                <th scope="col">長向 X</th>
-                <th scope="col">寬向 Y</th>
-                <th scope="col">高度 Z</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">球員投影</th>
-                <td v-for="(n, i) in technical.ground" :key="i">{{ n }}</td>
-              </tr>
-              <tr>
-                <th scope="row">球（Mono）</th>
-                <td v-for="(n, i) in technical.ball" :key="i">{{ n }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <table aria-label="關節高度，公尺">
-            <thead>
-              <tr>
-                <th scope="col">高度（公尺）</th>
-                <th scope="col">左</th>
-                <th scope="col">右</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">手腕</th>
-                <td v-for="(n, i) in technical.wrists" :key="i">{{ n }}</td>
-              </tr>
-              <tr>
-                <th scope="row">腳踝</th>
-                <td v-for="(n, i) in technical.ankles" :key="i">{{ n }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <table aria-label="球員追蹤和動作">
-            <tbody>
-              <tr>
-                <th scope="row">追蹤編號</th>
-                <td>{{ technical.track ?? '—' }}</td>
-              </tr>
-              <tr>
-                <th scope="row">來源編號</th>
-                <td>{{ technical.source ?? '—' }}</td>
-              </tr>
-              <tr>
-                <th scope="row">動作機率</th>
-                <td>{{ technical.action }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p v-else-if="inspecting && hasMotion !== false">
-          {{ hasMotion ? '這一幀沒有動作資料' : '尚未收到動作資料' }}
-        </p>
-      </section>
-      <slot />
-    </LookDetails>
-    <footer>
-      <button type="button" @click="state.saveOwn()">存成{{ OWN }}</button>
-      <button type="button" :disabled="!canUndo" @click="state.undo()">
-        <Undo2 :size="16" />復原
-      </button>
-    </footer>
-  </DefineDetails>
-  <div class="layer-picker" @keydown.space.stop @keydown.esc="open = false">
+  <div class="layer-picker" @keydown.space.stop>
     <div ref="row" class="main" :class="{ lists }">
       <template v-if="lists">
         <UiSelect v-model="scenario" :options="names" aria-label="情境" />
@@ -196,12 +115,78 @@ const note = computed(
       </button>
     </div>
     <p v-if="note" role="status">{{ note }}</p>
-    <Transition name="panel">
-      <section v-if="open && !replaying && !lists" class="panel" aria-label="進階">
-        <DetailsHere />
-      </section>
-    </Transition>
-    <UiSheet v-if="lists" v-model:open="open" title="進階"><DetailsHere /></UiSheet>
+    <LookDialog v-model:open="open" title="進階" :phone="lists">
+      <LookDetails :state="state" tabbed @page="page = $event">
+        <slot />
+        <template v-if="available" #data>
+          <p v-if="technical" class="who">{{ technical.player }}，影格 {{ technical.index }}</p>
+          <div v-if="technical" class="measurements">
+            <table aria-label="場地座標，公尺">
+              <thead>
+                <tr>
+                  <th scope="col">位置（公尺）</th>
+                  <th scope="col">長向 X</th>
+                  <th scope="col">寬向 Y</th>
+                  <th scope="col">高度 Z</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">球員投影</th>
+                  <td v-for="(n, i) in technical.ground" :key="i">{{ n }}</td>
+                </tr>
+                <tr>
+                  <th scope="row">球（Mono）</th>
+                  <td v-for="(n, i) in technical.ball" :key="i">{{ n }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <table aria-label="關節高度，公尺">
+              <thead>
+                <tr>
+                  <th scope="col">高度（公尺）</th>
+                  <th scope="col">左</th>
+                  <th scope="col">右</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">手腕</th>
+                  <td v-for="(n, i) in technical.wrists" :key="i">{{ n }}</td>
+                </tr>
+                <tr>
+                  <th scope="row">腳踝</th>
+                  <td v-for="(n, i) in technical.ankles" :key="i">{{ n }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <table aria-label="球員追蹤和動作">
+              <tbody>
+                <tr>
+                  <th scope="row">追蹤編號</th>
+                  <td>{{ technical.track ?? '—' }}</td>
+                </tr>
+                <tr>
+                  <th scope="row">來源編號</th>
+                  <td>{{ technical.source ?? '—' }}</td>
+                </tr>
+                <tr>
+                  <th scope="row">動作機率</th>
+                  <td>{{ technical.action }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p v-else>{{ hasMotion === false ? '這球沒有動作資料' : '還沒收到動作資料' }}</p>
+        </template>
+      </LookDetails>
+      <template #footer>
+        <button type="button" class="picker-action" @click="state.saveOwn()">存成{{ OWN }}</button>
+        <button type="button" class="picker-action" :disabled="!canUndo" @click="state.undo()">
+          <Undo2 :size="16" />復原
+        </button>
+      </template>
+    </LookDialog>
   </div>
 </template>
 <style scoped>
@@ -231,8 +216,7 @@ const note = computed(
   flex: none;
 }
 .picker-trigger,
-.technical > button,
-footer button {
+.picker-action {
   min-height: 40px;
   display: flex;
   flex: none;
@@ -254,10 +238,10 @@ footer button {
 .picker-trigger[aria-expanded='true'] {
   background: var(--chosen);
 }
-:is(.picker-trigger, .technical > button, footer button):hover:not(:disabled) {
+.picker-trigger:hover:not(:disabled) {
   background: var(--surface-2);
 }
-:is(.picker-trigger, .technical > button, footer button):focus-visible {
+.picker-trigger:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
@@ -265,35 +249,13 @@ button:disabled {
   opacity: 0.42;
   cursor: default;
 }
-.panel {
-  margin-top: 6px;
-  padding: var(--s3) 0;
-  border-top: 1px solid var(--line);
-}
-footer {
-  display: flex;
-  font-size: var(--text-sm);
-  gap: 4px;
-  margin-top: var(--s2);
-}
 p {
   margin: 4px;
   color: var(--text-2);
   line-height: 1.5;
 }
-.technical > button {
-  max-width: 100%;
-  padding-inline: 7px;
-}
-.technical > button span {
-  overflow: hidden;
-  margin-left: 6px;
-  color: var(--text-2);
-  text-overflow: ellipsis;
-}
 .measurements {
   display: grid;
-  grid-template-columns: 1.3fr 1fr 1fr;
   gap: 8px;
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
@@ -318,30 +280,8 @@ p {
 .measurements thead + tbody {
   border-top: 1px solid var(--line);
 }
-@container (max-width: 720px) {
-  .measurements {
-    grid-template-columns: 1fr;
-  }
-}
-.panel-enter-active {
-  transition:
-    opacity var(--t-base) var(--ease-out),
-    transform var(--t-base) var(--ease-out);
-}
-.panel-leave-active {
-  transition: opacity var(--t-fast) var(--ease-in);
-}
-.panel-enter-from {
-  opacity: 0;
-  transform: translateY(8px);
-}
-.panel-leave-to {
-  opacity: 0;
-}
 @media (pointer: coarse) {
   .picker-trigger,
-  .technical > button,
-  footer button,
   .main :deep(.ui-tabs__trigger) {
     min-height: 44px;
   }
@@ -349,11 +289,6 @@ p {
 @container (max-width: 400px) {
   .picker-trigger span {
     display: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .panel-enter-active {
-    transition: opacity var(--t-fast);
   }
 }
 </style>

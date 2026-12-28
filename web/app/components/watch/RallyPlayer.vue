@@ -4,6 +4,7 @@ import { Maximize2, Minimize2, Pause, Play, RotateCcw, Route } from 'lucide-vue-
 import type { CoachMatchState, CoachMatchAnalytics } from '~/lib/coachDomain'
 import { requestMediaPause } from '~/utils/mediaPlaybackIntent'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
+import { emptyVideo } from '~/utils/emptyVideo'
 import { createReplayClock } from '~/utils/replayClock'
 import { namedTracks, replayTouches, trackSides, type ReplayTouch } from '~/utils/replayTouches'
 import { ballRoute } from '~/utils/stageBallRoute'
@@ -25,8 +26,10 @@ const props = defineProps<{
   focus?: string | null
   /** Which page the full analysis returns to. */
   from: string
+  /** The film and its line alone, inside a window that asks something about them. */
+  bare?: boolean
 }>()
-const emit = defineEmits<{ ended: []; playing: [value: boolean] }>()
+const emit = defineEmits<{ ended: []; playing: [value: boolean]; touch: [touch: ReplayTouch] }>()
 
 const LEAD_S = 1
 const STEP_S = 5
@@ -197,6 +200,7 @@ function toggle() {
   else void play()
 }
 function pick(touch: ReplayTouch) {
+  emit('touch', touch)
   limited = false
   seek(touch.seconds - LEAD_S)
   void play()
@@ -285,6 +289,7 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   clearTimeout(timer)
   if (video.value && callback) video.value.cancelVideoFrameCallback(callback)
+  if (video.value) emptyVideo(video.value)
 })
 defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STEP_S), toggleLarge })
 </script>
@@ -409,6 +414,7 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
         <UiTabs v-model="rate" :options="RATES" aria-label="播放速度" />
       </UiPopover>
       <UiButton
+        v-if="!bare"
         variant="ghost"
         class="player__deep"
         :to="{ path: `/matches/${match.id}/replay/${rallyId}`, query: { from } }"
@@ -420,6 +426,7 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
       /></UiIconButton>
     </div>
     <div
+      v-if="!bare"
       class="player__picker"
       @keydown.left.stop
       @keydown.right.stop

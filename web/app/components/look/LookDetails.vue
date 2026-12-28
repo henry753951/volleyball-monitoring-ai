@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useLookParts } from '~/composables/useLookParts'
 import type { LookState } from '~/composables/useLook'
 import type { StageLayers } from '~/lib/stageLink'
@@ -37,18 +37,31 @@ const place = (key: string, value: string) =>
     layers: { ...look.value.layers, [key]: value } as typeof look.value.layers,
   })
 const placeOf = (key: keyof StageLayers) => String(look.value.layers[key])
-const PAGES = ['播放', '圖層', '球員', '位置'].map(value => ({ value, label: value }))
-const page = ref('播放')
+const slots = defineSlots<{ default?: () => unknown; data?: () => unknown }>()
+const emit = defineEmits<{ page: [name: string] }>()
+/** The film has no camera to turn; there the layers come first. */
+const pages = computed(() =>
+  (stage
+    ? ['播放', '圖層', '球員', '位置']
+    : ['圖層', '球員', ...(view.value === 'video' ? [] : ['鏡頭']), ...(slots.data ? ['數值'] : [])]
+  ).map(value => ({ value, label: value })),
+)
+const page = ref(stage ? '播放' : '圖層')
+watch(pages, list => {
+  if (!list.some(item => item.value === page.value)) page.value = list[0]!.value
+})
+watch(page, value => emit('page', value))
 const shows = (name: string) => !props.tabbed || page.value === name
 const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×` }))
 </script>
 
 <template>
   <div class="look-details">
-    <UiTabs v-if="tabbed" v-model="page" as="filter" fill :options="PAGES" aria-label="設定" />
-    <section v-if="scope !== 'annotation'" v-show="shows('播放')" aria-label="播放">
+    <UiTabs v-if="tabbed" v-model="page" as="filter" fill :options="pages" aria-label="設定" />
+    <section v-if="scope !== 'annotation'" v-show="shows(stage ? '播放' : page)" aria-label="播放">
       <LookToggle
         v-if="!plain"
+        v-show="stage || shows('圖層')"
         label="AI 圖層"
         :on="look.layers.on"
         :aria-keyshortcuts="stage ? 'a' : undefined"
@@ -76,7 +89,14 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
           />
         </div>
       </template>
-      <div v-if="view !== 'video'" class="parts" :inert="off" role="group" aria-label="鏡頭">
+      <div
+        v-if="view !== 'video'"
+        v-show="stage || shows('鏡頭')"
+        class="parts"
+        :inert="off"
+        role="group"
+        aria-label="鏡頭"
+      >
         <LookToggle label="放大" :on="motion.zoom" @click="adjust({ zoom: !motion.zoom })" />
         <LookToggle
           v-if="view !== 'follow'"
@@ -134,7 +154,8 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
         />
       </div>
     </section>
-    <div v-if="$slots.default" v-show="shows('播放')"><slot /></div>
+    <div v-if="$slots.default" v-show="shows(stage ? '播放' : '球員')"><slot /></div>
+    <div v-if="$slots.data && page === '數值'"><slot name="data" /></div>
   </div>
 </template>
 

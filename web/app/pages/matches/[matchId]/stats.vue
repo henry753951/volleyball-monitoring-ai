@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { ChevronRight } from 'lucide-vue-next'
 import type { Flight } from '~/utils/flights'
 import { hitKindLabel, knownHitsLine } from '~/utils/playerBoard'
 import { isEarned } from '~/utils/pointPlay'
@@ -23,13 +23,19 @@ import {
 } from '~/utils/stagePresentation'
 
 const route = useRoute()
-const router = useRouter()
-/** The comparison, or the first attack after every reception with its records. */
-const scouting = computed(() => route.query.report === 'scouting')
-function openReport(report: 'scouting' | null) {
-  const { report: _report, film: _film, ...query } = route.query
-  void router.push({ query: report ? { ...query, report } : query })
-}
+/** One question at a time, each on a page that fits the screen. */
+const VIEWS = [
+  { value: 'teams', label: '兩隊比較' },
+  { value: 'points', label: '得分' },
+  { value: 'paths', label: '球路' },
+  { value: 'first', label: '接發進攻' },
+]
+const viewChoice = useMatchChoice('view', value => VIEWS.some(item => item.value === value))
+const view = computed({
+  // Links from before name the report.
+  get: () => viewChoice.value ?? (route.query.report === 'scouting' ? 'first' : 'teams'),
+  set: value => (viewChoice.value = value === 'teams' && !route.query.report ? null : value),
+})
 const matchId = computed(() => String(route.params.matchId))
 const analyticsState = useCoachAnalytics(matchId, { profile: 'summary' })
 const analytics = computed(() => analyticsState.data.value)
@@ -131,8 +137,11 @@ const sources = computed(() =>
 )
 
 /* The ways of the balls are only asked for when somebody opens them. */
-const more = ref(false)
-const { flights } = useBallFlights(matchId, analytics, more)
+const { flights, ready: flightsReady } = useBallFlights(
+  matchId,
+  analytics,
+  computed(() => view.value === 'paths'),
+)
 const shownFlights = computed(() =>
   flights.value.filter(
     flight => setNumber.value === null || flight.hit.set_number === setNumber.value,
@@ -247,79 +256,79 @@ useKeptScroll(`${matchId.value}:stats`, page)
   <section class="stats">
     <h1 class="page-heading" tabindex="-1">統計</h1>
     <div
-      v-if="match && analytics && teams && scouting"
-      class="stats__scroll"
-      :class="{ under: film }"
-    >
-      <div class="stats__body">
-        <button type="button" class="stats__back" @click="openReport(null)">
-          <ChevronLeft :size="22" aria-hidden="true" />兩隊比較
-        </button>
-        <ScoutAnalysis :key="matchId" :match="match" :analytics="analytics" />
-      </div>
-    </div>
-    <div
-      v-else-if="match && analytics && teams"
-      ref="page"
-      class="stats__scroll"
+      v-if="match && analytics && teams"
+      class="stats__page"
       :class="{ under: film }"
       :inert="Boolean(film)"
     >
-      <div class="stats__body">
+      <header class="stats__head">
+        <p
+          class="stats__score"
+          :aria-label="`${names.home} ${result.home} 比 ${result.away} ${names.away}`"
+        >
+          <strong class="home">{{ names.home }}</strong>
+          <b :class="{ behind: result.home < result.away }">{{ result.home }}</b>
+          <b :class="{ behind: result.away < result.home }">{{ result.away }}</b>
+          <strong class="away">{{ names.away }}</strong>
+          <span v-if="inPlay">比賽中</span>
+        </p>
         <UiTabs
-          v-if="setTabs.length > 1"
+          v-model="view"
+          class="stats__views"
+          variant="line"
+          :options="VIEWS"
+          as="filter"
+          aria-label="看什麼"
+        />
+        <UiTabs
+          v-if="setTabs.length > 1 && view !== 'first'"
           v-model="setTab"
           class="stats__sets"
           :options="setTabs"
           as="filter"
           aria-label="看哪一局"
         />
-        <header class="stats__head">
-          <div v-for="side in SIDES" :key="side" :class="side">
-            <h2>{{ names[side] }}</h2>
-            <Transition name="turn" mode="out-in"
-              ><b
-                :key="result[side]"
-                :class="{ behind: result[side] < Math.max(result.home, result.away) }"
-                >{{ result[side] }}</b
-              ></Transition
-            >
-            <p>{{ strengths[side].join('，') }}</p>
-          </div>
-          <span v-if="inPlay">比賽中</span>
-        </header>
-
-        <UiState v-if="!rows.length" title="還沒有統計" line="回合分析完成後會出現在這裡。" />
-        <template v-else>
-          <div class="stats__board">
+      </header>
+      <div ref="page" class="stats__scroll" :class="view">
+        <div v-if="view === 'first'" class="stats__body">
+          <ScoutAnalysis :key="matchId" :match="match" :analytics="analytics" />
+        </div>
+        <UiState v-else-if="!rows.length" title="還沒有統計" line="回合分析完成後會出現在這裡。" />
+        <div v-else-if="view === 'teams'" class="stats__body stats__board">
+          <div>
+            <p class="stats__strengths">
+              <span>{{ strengths.home.join('，') }}</span
+              ><span>{{ strengths.away.join('，') }}</span>
+            </p>
             <CoachStatsTeamCompare :rows="rows" :names="names" @pick="pickRow" />
-            <section class="flows" aria-label="每一局">
-              <article v-for="set in flows" :key="set.number">
-                <button
-                  type="button"
-                  :aria-label="`看第 ${set.number} 局的每一球`"
-                  @click="openFilm(`set:${set.number}`)"
-                >
-                  <strong>第 {{ set.number }} 局</strong
-                  ><span
-                    ><b :class="{ behind: set.home < set.away }">{{ set.home }}</b
-                    ><i>:</i><b :class="{ behind: set.away < set.home }">{{ set.away }}</b></span
-                  ><ChevronRight :size="18" aria-hidden="true" />
-                </button>
-                <WatchSetFlow
-                  :stories="set.stories"
-                  :names="names"
-                  @pick="openFilm(`set:${set.number}:${$event}`)"
-                />
-              </article>
-              <CoachStatsPointSources
-                v-if="setNumber !== null && sources.length"
-                :teams="sources"
-                @pick="(key, side) => openFilm(`${key}:${side}`)"
-              />
-            </section>
           </div>
-
+          <section class="flows" aria-label="每一局">
+            <article v-for="set in flows" :key="set.number">
+              <button
+                type="button"
+                :aria-label="`看第 ${set.number} 局的每一球`"
+                @click="openFilm(`set:${set.number}`)"
+              >
+                <strong>第 {{ set.number }} 局</strong
+                ><span
+                  ><b :class="{ behind: set.home < set.away }">{{ set.home }}</b
+                  ><i>:</i><b :class="{ behind: set.away < set.home }">{{ set.away }}</b></span
+                ><ChevronRight :size="18" aria-hidden="true" />
+              </button>
+              <WatchSetFlow
+                :stories="set.stories"
+                :names="names"
+                @pick="openFilm(`set:${set.number}:${$event}`)"
+              />
+            </article>
+          </section>
+        </div>
+        <div v-else-if="view === 'points'" class="stats__body">
+          <CoachStatsPointSources
+            v-if="sources.length"
+            :teams="sources"
+            @pick="(key, side) => openFilm(`${key}:${side}`)"
+          />
           <section v-if="hasLeaders" class="stats__leaders">
             <h3>誰得分</h3>
             <div>
@@ -335,24 +344,16 @@ useKeptScroll(`${matchId.value}:stats`, page)
             </div>
             <p v-if="known">{{ known }}，其他的沒有算進球員得分。</p>
           </section>
-
-          <CoachStatsMoreSection v-model:open="more">
-            <CoachStatsPointSources
-              v-if="setNumber === null && sources.length"
-              :teams="sources"
-              @pick="(key, side) => openFilm(`${key}:${side}`)"
-            />
-            <button type="button" class="stats__link" @click="openReport('scouting')">
-              <span>接發後的第一波進攻<small>誰接發、誰舉球、誰攻擊，每一球都可以補記</small></span
-              ><ChevronRight :size="20" aria-hidden="true" />
-            </button>
-            <CoachStatsBallPaths
-              v-if="shownFlights.length"
-              :flights="shownFlights"
-              :teams="teams"
-              @film="pickFlight"
-            />
-          </CoachStatsMoreSection>
+        </div>
+        <template v-else>
+          <CoachStatsBallPaths
+            v-if="shownFlights.length"
+            :flights="shownFlights"
+            :teams="teams"
+            @film="pickFlight"
+          />
+          <UiSkeleton v-else-if="!flightsReady" :count="6" row="70px" />
+          <UiState v-else title="還沒有球路" line="分析完成後，發球和殺球的路線會出現在這裡。" />
         </template>
       </div>
     </div>
@@ -370,7 +371,7 @@ useKeptScroll(`${matchId.value}:stats`, page)
 
     <Transition name="film">
       <CoachStatsFilmLayer
-        v-if="film && shownFilm && match && analytics && !scouting"
+        v-if="film && shownFilm && match && analytics"
         v-model:tab="filmTab"
         :match="match"
         :analytics="analytics"
@@ -394,17 +395,25 @@ useKeptScroll(`${matchId.value}:stats`, page)
   height: 100%;
   overflow: clip;
 }
-.stats__scroll {
+.stats__page {
   height: 100%;
-  overflow: hidden auto;
-  overscroll-behavior: contain;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   transition:
     transform 280ms var(--ease-out),
     opacity 280ms var(--ease-out);
 }
-.stats__scroll.under {
+.stats__page.under {
   opacity: 0.4;
   transform: translateX(-6%);
+}
+.stats__scroll {
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+.stats__scroll.paths {
+  overflow: hidden;
 }
 .film-enter-active {
   transition: transform 280ms var(--ease-out);
@@ -417,101 +426,73 @@ useKeptScroll(`${matchId.value}:stats`, page)
   transform: translateX(100%);
 }
 .stats__body {
-  max-width: 1200px;
+  max-width: 1280px;
   box-sizing: border-box;
   margin: 0 auto;
-  padding: var(--s3) var(--s5) var(--s3);
+  padding: var(--s4) var(--s5) var(--s5);
 }
-.stats__sets {
-  display: grid;
-  justify-content: center;
-}
-/* The two teams meet in the middle, here and in every line below. */
+/* Whose match, what is looked at and which set: one line that stays. */
 .stats__head {
-  position: relative;
+  min-height: 60px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  margin: var(--s3) 0 var(--s4);
-}
-.stats__head > div {
-  --kit: var(--home);
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  column-gap: var(--s4);
-  padding: var(--s3) var(--s5) var(--s3) var(--s4);
-  border-left: 6px solid var(--kit);
-  background: var(--surface);
+  gap: 0 var(--s4);
+  padding: 0 var(--s5);
+  border-bottom: 1px solid var(--line);
 }
-.stats__head > .away {
-  --kit: var(--away);
-  grid-template-columns: auto minmax(0, 1fr);
-  padding: var(--s3) var(--s4) var(--s3) var(--s5);
-  border-right: 6px solid var(--kit);
-  border-left: 0;
-  text-align: right;
-}
-.stats__head h2 {
-  overflow: hidden;
+.stats__score {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
   margin: 0;
-  font-size: var(--text-2xl);
+}
+.stats__score strong {
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px 0 2px var(--s2);
+  border-left: 4px solid var(--home);
   font-weight: var(--weight-strong);
-  line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.stats__head p {
-  min-height: 1.45em;
-  margin: 0;
-  font-size: var(--text-base);
+.stats__score .away {
+  padding: 2px var(--s2) 2px 0;
+  border-right: 4px solid var(--away);
+  border-left: 0;
 }
-.stats__head .home p,
-.stats__head .home h2 {
-  grid-column: 1;
-}
-.stats__head b {
-  grid-row: 1 / span 2;
-  grid-column: 2;
+.stats__score b {
   font-family: var(--figures);
-  font-size: var(--text-score);
+  font-size: var(--text-2xl);
   font-variant-numeric: tabular-nums;
-  font-weight: var(--weight-figure);
   line-height: 1;
 }
-.stats__head .away b {
-  grid-column: 1;
+.stats__score b + b::before {
+  margin-right: var(--s2);
+  color: var(--text-2);
+  content: ':';
+  font-weight: 400;
 }
-.stats__head .away h2,
-.stats__head .away p {
-  grid-column: 2;
+.stats__score span {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.stats__sets {
+  justify-self: end;
+}
+.stats__strengths {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s4);
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
 }
 .stats .behind {
   color: var(--text-2);
   font-weight: 500;
-}
-.stats__head > span {
-  position: absolute;
-  bottom: 6px;
-  left: 50%;
-  color: var(--text-2);
-  font-size: var(--text-xs);
-  transform: translateX(-50%);
-}
-.turn-enter-active,
-.turn-leave-active {
-  transition:
-    opacity var(--t-fast) var(--ease-out),
-    transform var(--t-fast) var(--ease-out);
-}
-.turn-enter-from {
-  opacity: 0;
-  transform: translateY(10px);
-}
-.turn-leave-to {
-  opacity: 0;
-  transform: translateY(-10px);
 }
 .stats__board {
   display: grid;
@@ -579,47 +560,6 @@ useKeptScroll(`${matchId.value}:stats`, page)
   color: var(--text-2);
   font-size: var(--text-sm);
 }
-.stats__back {
-  min-height: var(--tap-lg);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: -8px;
-  padding: 0 var(--s3) 0 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-weight: var(--weight-strong);
-  cursor: pointer;
-}
-.stats__link {
-  min-height: 64px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s3);
-  padding: 0 var(--s4);
-  border: 0;
-  border-radius: var(--r2);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-weight: var(--weight-strong);
-  text-align: left;
-  cursor: pointer;
-}
-.stats__link span {
-  display: grid;
-}
-.stats__link small {
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  font-weight: var(--weight);
-}
-.stats__link:active {
-  background: var(--surface-3);
-}
 .stats button:focus-visible {
   outline-offset: -2px;
 }
@@ -638,35 +578,37 @@ useKeptScroll(`${matchId.value}:stats`, page)
     grid-template-columns: minmax(0, 1fr);
   }
 }
+@media (max-width: 1080px) {
+  .stats__head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: var(--s2) var(--s4) 0;
+  }
+  .stats__views {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
 @media (max-width: 620px) {
   .stats__body {
     padding-inline: var(--s4);
   }
-  .stats__head > div,
-  .stats__head > .away {
-    padding-inline: var(--s3);
-    column-gap: var(--s2);
-  }
-  .stats__head h2 {
-    font-size: var(--text-lg);
-  }
-  .stats__head b {
-    grid-row: 1;
-    font-size: var(--text-3xl);
-  }
-  .stats__head .home p,
-  .stats__head .away p {
+  .stats__score {
     grid-column: 1 / -1;
-    font-size: var(--text-sm);
+  }
+  .stats__sets {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    padding-block: var(--s2);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .stats__scroll,
+  .stats__page,
   .film-enter-active,
   .film-leave-active {
     transition: none;
   }
-  .stats__scroll.under {
+  .stats__page.under {
     transform: none;
   }
 }

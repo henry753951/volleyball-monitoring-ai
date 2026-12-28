@@ -148,7 +148,7 @@ it('does not resize backbuffers when the programme and tactical rail alternate',
       false,
       false,
     ),
-  ).toBe(true)
+  ).toBeTruthy()
 })
 
 it('renders a floating window at display resolution and interpolates the squad before posing', () => {

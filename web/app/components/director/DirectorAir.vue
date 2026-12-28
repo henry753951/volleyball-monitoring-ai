@@ -14,6 +14,7 @@ import type { DirectorStatusState } from '~/composables/useDirectorStatus'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import {
   DEFAULT_CUE,
+  STAGE_LEAN,
   STAGE_PREVIEW_HIDDEN,
   type StageCue,
   type StagePlayback,
@@ -155,6 +156,10 @@ const showMonitor = computed(() => !props.compact || props.monitor === 'air')
 const queued = computed(() => !!props.compact && props.monitor === 'next')
 // The queued preview is teleported here from a sibling and keeps its own scope.
 provide(STAGE_PREVIEW_HIDDEN, queued)
+provide(
+  STAGE_LEAN,
+  computed(() => !!props.compact),
+)
 // Remote pairing carries controls only. The preview reads the same clip locally.
 // Keep the local player warm behind the queued preview, including its paused position.
 // The phone's queued rally already streams from the same URL. A second preparation

@@ -237,4 +237,15 @@ function handleOpenChange(open: boolean) {
     animation-duration: 1ms;
   }
 }
+/* What fills the screen on a desk is the whole screen on a phone. */
+@media (max-width: 760px) {
+  .animated-modal--full.animated-modal--height-tall {
+    width: 100vw;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+}
 </style>

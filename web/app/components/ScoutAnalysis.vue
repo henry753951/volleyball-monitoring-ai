@@ -137,9 +137,8 @@ const shown = computed(() =>
   matches.value.filter(row => !subset.value || subset.value.ids.has(row.rallyId)),
 )
 const current = computed(() => rows.value.find(r => r.rallyId === editor.value))
-const nextRow = computed(
-  () => shown.value[shown.value.findIndex(r => r.rallyId === editor.value) + 1],
-)
+const place = computed(() => shown.value.findIndex(r => r.rallyId === editor.value))
+const rowBy = (by: 1 | -1) => (place.value < 0 ? undefined : shown.value[place.value + by])
 const notice = ref('')
 function inspect(title: string, items: ScoutRow[]) {
   subset.value = { title, ids: new Set(items.map(r => r.rallyId)) }
@@ -157,10 +156,10 @@ function open(row?: ScoutRow) {
   message.value = ''
   editor.value = row?.rallyId ?? null
 }
-async function store(teamId: string, note: ScoutNote, version: number, next: boolean) {
+async function store(teamId: string, note: ScoutNote, version: number, next: 1 | -1 | null) {
   const r = current.value
   if (!r) return
-  const following = next ? nextRow.value : undefined
+  const following = next ? rowBy(next) : undefined
   if (await save(r.rallyId, teamId, note, version)) {
     notice.value =
       '第 ' +
@@ -327,14 +326,18 @@ const certainty = (r: ScoutRow) =>
       :key="current.rallyId"
       :match="match"
       :analytics="analytics"
+      :rows="teamRows"
       :row="current"
+      :place="place < 0 ? undefined : `${place + 1} / ${shown.length}`"
       :stored="notes[current.rallyId] ?? {}"
       :version="entries.get(current.rallyId)?.version ?? 0"
       :editable="canEdit"
       :busy="busy"
       :error="message"
-      :can-next="!!nextRow"
+      :can-next="!!rowBy(1)"
+      :can-previous="!!rowBy(-1)"
       @close="open()"
+      @go="open(rowBy($event))"
       @save="store"
     />
   </section>

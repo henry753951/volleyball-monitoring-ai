@@ -82,6 +82,11 @@ export const STAGE_CORNER: InjectionKey<Ref<string>> = Symbol('stage-corner')
 /** Local to a director's on-air player while the queued monitor covers it. */
 export const STAGE_PREVIEW_HIDDEN: InjectionKey<Readonly<Ref<boolean>>> =
   Symbol('stage-preview-hidden')
+/**
+ * A phone shows the programme in a small picture and gives a page little memory; Safari loads it
+ * anew when that is used up. Then only the film that is seen is loaded, and nothing stands ready.
+ */
+export const STAGE_LEAN: InjectionKey<Readonly<Ref<boolean>>> = Symbol('stage-lean')
 
 export interface StageCue {
   id: string
