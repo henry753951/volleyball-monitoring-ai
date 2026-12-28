@@ -262,7 +262,8 @@ useDirectorKeys({
       <div class="director__work">
         <!-- Keep the library mounted so its selection and scroll position survive a settings edit. -->
         <DirectorLibrary
-          v-show="compact ? libraryOpen : !option"
+          v-show="!compact || libraryOpen"
+          :inert="!compact && !!option"
           :compact="compact"
           :desk="libraryDesk"
           :match="match"
@@ -323,30 +324,32 @@ useDirectorKeys({
             :live="live"
             @open="openStage"
           />
-          <section id="director-options" v-show="option" aria-label="導播設定" data-own-enter>
-            <div class="options-bar">
-              <strong v-if="!compact">導播設定</strong>
-              <button
-                v-for="item in directorOptions"
-                :key="item.value"
-                type="button"
-                :aria-pressed="item.value === option"
-                @click="option = item.value"
-              >
-                {{ item.label }}
-              </button>
-              <button class="close-options" type="button" @click="option = null">收起</button>
-            </div>
-            <div ref="dock" class="options-body">
-              <DirectorPlaybackModes v-if="option === 'playback'" :note="preview?.second?.note" />
-              <div id="director-layers"></div>
-              <MotionControls
-                v-if="option === 'motion'"
-                scope="stage"
-                @activate="layers.on.value = true"
-              />
-            </div>
-          </section>
+          <Transition name="sheet">
+            <section id="director-options" v-show="option" aria-label="導播設定" data-own-enter>
+              <div class="options-bar">
+                <strong v-if="!compact">導播設定</strong>
+                <button
+                  v-for="item in directorOptions"
+                  :key="item.value"
+                  type="button"
+                  :aria-pressed="item.value === option"
+                  @click="option = item.value"
+                >
+                  {{ item.label }}
+                </button>
+                <button class="close-options" type="button" @click="option = null">收起</button>
+              </div>
+              <div ref="dock" class="options-body">
+                <DirectorPlaybackModes v-if="option === 'playback'" :note="preview?.second?.note" />
+                <div id="director-layers"></div>
+                <MotionControls
+                  v-if="option === 'motion'"
+                  scope="stage"
+                  @activate="layers.on.value = true"
+                />
+              </div>
+            </section>
+          </Transition>
           <DirectorBoards
             v-if="!compact"
             class="director__boards"
@@ -444,6 +447,37 @@ useDirectorKeys({
   width: var(--list);
   border-right: 1px solid var(--line);
   padding: var(--s2) var(--s3) 0;
+  z-index: 2;
+  background: var(--bg);
+}
+/* The list stays where it is; the settings slide over it and back. */
+.sheet-enter-active,
+.sheet-leave-active {
+  transition:
+    transform var(--t-slow) var(--ease-out),
+    opacity var(--t-base) var(--ease-out);
+}
+.sheet-leave-active {
+  transition-duration: var(--t-base), var(--t-fast);
+  transition-timing-function: var(--ease-in);
+}
+.sheet-enter-from,
+.sheet-leave-to {
+  opacity: 0;
+  transform: translateX(-28px);
+}
+.compact .sheet-enter-from,
+.compact .sheet-leave-to {
+  transform: translateY(20px);
+}
+.options-body > :deep(*) {
+  animation: option-in var(--t-base) var(--ease-out);
+}
+@keyframes option-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 #director-options {
   min-height: 0;
