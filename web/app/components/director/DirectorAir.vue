@@ -520,9 +520,11 @@ function cycleRate() {
     display: none;
   }
 }
-@container (max-width: 620px) {
+@container (max-width: 660px) {
   .air__small :deep(.ui-tabs__trigger) {
-    padding: 0 6px;
+    min-width: 0;
+    padding: 0 5px;
+    font-size: 13px;
   }
 }
 @media (max-width: 1180px) {
