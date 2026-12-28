@@ -66,6 +66,16 @@ describe('replayTouches', () => {
     high.analysis!.contact_events[2]!.detection_evidence = { ball_3d: { height_m: 2.4 } }
     expect(replayTouches(high)[2]!.landing).toBe(false)
   })
+  it('adds the floor when the last touch says when the ball came down', () => {
+    const seen = structuredClone(replay)
+    seen.analysis!.contact_events[2]!.detection_evidence = {
+      ball_3d: { height_m: 2.4, lands: { after_s: 0.5, court_pos: { x: 0.2, y: 0.4 } } },
+    }
+    const all = replayTouches(seen)
+    expect(all).toHaveLength(4)
+    expect(all[3]).toMatchObject({ label: '落點', landing: true, trackId: null })
+    expect(all[3]!.seconds).toBeCloseTo(all[2]!.seconds + 0.5)
+  })
   it('leaves out people without a team', () => {
     expect([...trackSides(replay).keys()]).toEqual([9, 4])
     expect([...namedTracks(replay).keys()]).toEqual([4])

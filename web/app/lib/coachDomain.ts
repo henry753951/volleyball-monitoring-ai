@@ -471,6 +471,7 @@ export interface CoachMatchAnalytics {
       height_m: number | null
       speed_mps: number | null
       court?: { x: number; y: number } | null
+      lands?: { x: number; y: number } | null
     }
     route_start: { x: number; y: number } | null
     route_end: { x: number; y: number } | null

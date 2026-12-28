@@ -180,15 +180,17 @@ const TOUCHED_S = 0.35
 export function pointWords(play: { kind: PlayKind; hits: readonly Hit[]; decisive?: Hit | null }) {
   const { kind, hits, decisive } = play
   const last = hits.at(-1)
-  const at = last && last !== decisive ? last.ball_3d : null
-  const spot = at?.height_m != null && at.height_m < DOWN_M ? at.court : null
+  const at = last?.ball_3d
+  // Older analyses keep the ball on the floor as a last touch.
+  const onFloor = last !== decisive && at?.height_m != null && at.height_m < DOWN_M
+  const spot = at?.lands ?? (onFloor ? at.court : null)
   const out =
     !!spot &&
     (spot.x < -CLEARLY_OUT.x ||
       spot.x > 1 + CLEARLY_OUT.x ||
       spot.y < -CLEARLY_OUT.y ||
       spot.y > 1 + CLEARLY_OUT.y)
-  const between = decisive ? hits.slice(hits.indexOf(decisive) + 1, -1) : []
+  const between = decisive ? hits.slice(hits.indexOf(decisive) + 1, onFloor ? -1 : undefined) : []
   if (kind === 'spike' && decisive) {
     // Only the hands at the net; a ball that was dug and flew out is another story.
     const block =

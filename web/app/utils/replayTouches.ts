@@ -38,6 +38,14 @@ function ballHeight(event: ReplayContactEvent) {
   const height = evidence?.ball_3d?.height_m
   return typeof height === 'number' ? height : null
 }
+/** Seconds from the last touch until the ball is on the floor, when that was seen. */
+function landsAfter(event: ReplayContactEvent) {
+  const evidence = event.detection_evidence as {
+    ball_3d?: { lands?: { after_s?: unknown } }
+  } | null
+  const after = evidence?.ball_3d?.lands?.after_s
+  return typeof after === 'number' && after > 0 ? after : null
+}
 const courtSide = (value: string | null | undefined): CourtSide | null =>
   value === 'left' || value === 'right' ? value : null
 
@@ -54,7 +62,7 @@ export function replayTouches(replay: CoachRallyReplay | null): ReplayTouch[] {
   const tracks = new Map(analysis.tracks.map(track => [track.track_id, track]))
   const last = events.at(-1)
   const speeds = hitReadings(replay, events)
-  return events.map((event, index) => {
+  const touches = events.map((event, index): ReplayTouch => {
     const actor = event.ball_event?.actor ?? null
     // Somebody may have named the player without choosing the figure in the picture. The route then
     // still knows who stood at the ball.
@@ -95,6 +103,27 @@ export function replayTouches(replay: CoachRallyReplay | null): ReplayTouch[] {
       ...(reading?.inFlight ? { flightStart: reading.samples[0]?.[0] } : {}),
     }
   })
+  const end = touches.at(-1)
+  const after = last && landsAfter(last)
+  if (end && !end.landing && after != null && end.seconds > 0)
+    touches.push({
+      ...end,
+      id: `${end.id}:floor`,
+      index: touches.length,
+      frame: end.frame + Math.round((after * end.frame) / end.seconds),
+      seconds: end.seconds + after,
+      group: 'other',
+      label: '落點',
+      result: null,
+      landing: true,
+      person: null,
+      trackId: null,
+      side: null,
+      ball: null,
+      kmh: null,
+      flightStart: undefined,
+    })
+  return touches
 }
 
 /** The last touch up to this frame, or -1 before the first one. */

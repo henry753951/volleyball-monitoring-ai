@@ -343,14 +343,19 @@ export function contactBall3d(evidence: unknown) {
       : {}
   const number = (value: unknown) =>
     typeof value === 'number' && Number.isFinite(value) ? value : null
-  const at = (ball.court_pos ?? {}) as { x?: unknown; y?: unknown }
-  const x = number(at.x)
-  const y = number(at.y)
+  // Shares of the court: below 0 or above 1 is outside.
+  const place = (value: unknown) => {
+    const at = (value ?? {}) as { x?: unknown; y?: unknown }
+    const x = number(at.x)
+    const y = number(at.y)
+    return x !== null && y !== null ? { x, y } : null
+  }
   return {
     height_m: number(ball.height_m),
     speed_mps: number(ball.speed_after_mps),
-    // Shares of the court: below 0 or above 1 is outside.
-    court: x !== null && y !== null ? { x, y } : null,
+    court: place(ball.court_pos),
+    /** Where it came down after the last touch. */
+    lands: place((ball.lands as { court_pos?: unknown } | null | undefined)?.court_pos),
   }
 }
 
