@@ -11,6 +11,7 @@ import {
   withReplay,
   type Replay,
 } from '~/utils/scenarios'
+import { lookWhy } from '~/utils/lookWhy'
 import type { StageAfter } from '~/lib/stageLink'
 import { afterChoices, afterFor } from '~/utils/stageAfter'
 
@@ -116,16 +117,15 @@ function recolor(side: 'home' | 'away', input: HTMLInputElement) {
     </div>
     <Transition name="swap" mode="out-in">
       <div v-if="!advanced && !folded" key="quick" class="quick">
-        <LookToggle
-          v-for="item in quick"
-          :key="item.key"
-          :label="item.label"
-          :on="item.on && !off"
-          :lit="lit(item.key)"
-          :disabled="off"
-          :aria-keyshortcuts="item.shortcut"
-          @click="state.edit(toggleLook(look, item.key, 'stage'))"
-        />
+        <UiTooltip v-for="item in quick" :key="item.key" :content="lookWhy[item.key]" :delay="700"
+          ><LookToggle
+            :label="item.label"
+            :on="item.on && !off"
+            :lit="lit(item.key)"
+            :disabled="off"
+            :aria-keyshortcuts="item.shortcut"
+            @click="state.edit(toggleLook(look, item.key, 'stage'))"
+        /></UiTooltip>
       </div>
       <LookDetails
         v-else-if="advanced"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { X } from 'lucide-vue-next'
 import type { LookState } from '~/composables/useLook'
+import { lookWhy } from '~/utils/lookWhy'
 import { lookHints, toggleLook, type LookKey } from '~/utils/scenarios'
 
 /** Everything the analysis knows about a rally, with one switch each. */
@@ -39,17 +40,20 @@ onBeforeUnmount(() => (solo.value = null))
         :style="{ '--i': index }"
       >
         <h3>{{ group.name }}</h3>
-        <LookSwitch
+        <UiTooltip
           v-for="part in group.parts"
           :key="part.key"
-          :label="part.label"
-          :on="part.on && !off"
-          :lit="part.lit"
-          :disabled="!part.usable"
-          :class="{ solo: solo === part.key }"
-          @pointerenter="touch($event, part.key)"
-          @click="state.edit(toggleLook(look, part.key, 'stage'))"
-        />
+          :content="lookWhy[part.key]"
+          :delay="700"
+          ><LookSwitch
+            :label="part.label"
+            :on="part.on && !off"
+            :lit="part.lit"
+            :disabled="!part.usable"
+            :class="{ solo: solo === part.key }"
+            @pointerenter="touch($event, part.key)"
+            @click="state.edit(toggleLook(look, part.key, 'stage'))"
+        /></UiTooltip>
       </div>
     </div>
   </section>

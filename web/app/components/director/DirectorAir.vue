@@ -402,8 +402,9 @@ function cycleRate() {
   font-style: normal;
 }
 .air__open {
-  height: 28px;
-  min-height: 28px;
+  height: 26px;
+  min-height: 26px;
+  margin-bottom: 6px;
   padding: 0 11px;
   font-size: var(--text-sm);
 }

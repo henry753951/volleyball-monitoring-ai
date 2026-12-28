@@ -30,30 +30,28 @@ withDefaults(
 <style>
 .ui-tooltip {
   z-index: var(--z-tooltip);
-  max-width: 260px;
-  padding: 0.45rem 0.62rem;
-  border: 1px solid var(--line-2);
-  border-radius: var(--float-radius);
-  background: var(--surface);
+  max-width: 248px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+  backdrop-filter: blur(14px) saturate(1.3);
   color: var(--text);
-  box-shadow: var(--lift-2);
-  font-size: var(--float-text);
-  font-weight: 600;
-  line-height: 1.4;
-  letter-spacing: 0.01em;
-  animation: tooltip-in var(--t-fast) var(--ease-out);
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    0 10px 28px #00000073;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  text-wrap: pretty;
+  transform-origin: var(--reka-tooltip-content-transform-origin);
+  animation: tooltip-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .ui-tooltip__arrow {
-  fill: var(--surface);
+  fill: color-mix(in srgb, var(--surface-2) 88%, transparent);
 }
 @keyframes tooltip-in {
   from {
     opacity: 0;
-    transform: translateY(3px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+    transform: scale(0.92);
   }
 }
 @media (prefers-reduced-motion: reduce) {

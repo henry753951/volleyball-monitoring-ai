@@ -64,7 +64,7 @@ const figures = computed(() => {
     />
     <header :class="{ below: player }">
       <p v-if="who">{{ who }}</p>
-      <h1>{{ routesTitle(scene.show, player?.jersey_number) }}</h1>
+      <h1>{{ routesTitle(scene.show, null) }}</h1>
     </header>
     <dl>
       <div v-for="item in figures" :key="item.label">

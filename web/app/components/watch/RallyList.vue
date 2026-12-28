@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { AudioLines, Play, Star } from 'lucide-vue-next'
 import { cueWord } from '~/utils/cueWord'
+import { STAR_WHY } from '~/utils/lookWhy'
 import type { CoachRally } from '~/lib/coachDomain'
 import type { Doubt } from '~/utils/rallyReview'
 import type { PointReason } from '~/utils/pointReason'
@@ -81,14 +82,14 @@ onMounted(follow)
         <span class="rallies__copy">
           <strong
             ><i class="rallies__kind" :class="story.kind" aria-hidden="true" />{{ storyHead(story)
-            }}<Star
-              v-if="starred?.has(story.rallyId)"
-              class="rallies__star"
-              :size="14"
-              fill="currentColor"
-              role="img"
-              aria-label="在精彩回顧裡"
-          /></strong>
+            }}<UiTooltip v-if="starred?.has(story.rallyId)" :content="STAR_WHY" :delay="500"
+              ><Star
+                class="rallies__star"
+                :size="14"
+                fill="currentColor"
+                role="img"
+                aria-label="在精彩回顧裡" /></UiTooltip
+          ></strong>
           <small :class="{ doubted: doubts?.has(story.rallyId) }"
             ><b v-if="story.player && !doubts?.has(story.rallyId)">{{ story.player.jersey }}</b
             >{{ below(story) }}</small

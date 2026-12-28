@@ -15,6 +15,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ open: []; raise: []; status: []; backToPreview: [] }>()
 const help = defineModel<boolean>('help', { required: true })
+const explain = ref(false)
 const { link } = props.desk
 const menu = ref(false)
 /** Loading the big screen again is seen by the audience, so it is asked twice. */
@@ -74,11 +75,11 @@ function raise() {
         :open="help"
         :side="part ? 'top' : 'bottom'"
         align="end"
-        aria-label="快速鍵"
+        aria-label="說明"
         @update:open="help = $event"
       >
         <template #trigger
-          ><UiIconButton label="快速鍵" v-if="!compact" class="bar__keys"
+          ><UiIconButton label="說明" v-if="!compact" class="bar__keys"
             ><CircleHelp :size="20" /></UiIconButton
         ></template>
         <dl class="keys">
@@ -89,7 +90,11 @@ function raise() {
             </dd>
           </div>
         </dl>
+        <div class="menu why">
+          <UiRow button title="AI 怎麼判斷" @click="((help = false), (explain = true))" />
+        </div>
       </UiPopover>
+      <AiExplain v-model:open="explain" bare />
       <UiPopover
         :open="menu"
         :side="part ? 'top' : 'bottom'"
