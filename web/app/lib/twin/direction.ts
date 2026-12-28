@@ -39,7 +39,7 @@ const SHOTS: Record<Cue['kind'], { turn: number; height: number; near: number }>
 }
 const OPENING = { turn: 54, height: 9, near: 8 }
 const CLOSE = { height: 9, near: 7 }
-const CLOSE_TURNS = [34, 14, -14, -34, 52, -52]
+const CLOSE_TURNS = [34, 14, -14, -34, -52]
 const FOCAL = 1700
 const FARTHEST = 32
 /** Room left at the edges of the picture, as shares of it. */
@@ -157,6 +157,9 @@ function openSide(media: MotionMedia, star: Point, id: number | null, frame: num
     const angle = (turn * Math.PI) / 180
     const [towardX, towardY] = [Math.sin(angle), -Math.cos(angle)]
     let least = 1.4
+    // Across the net its posts and the tape would stand right in front of the lens.
+    const camera = star.x + towardX * CLOSE.near
+    if (star.x * camera < 0 || Math.abs(camera) < 0.8) least = 0.5
     for (const place of people) {
       const [x, y] = [place.x - star.x, place.y - star.y]
       const ahead = x * towardX + y * towardY
