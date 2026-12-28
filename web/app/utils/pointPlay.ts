@@ -18,6 +18,9 @@ const seconds = (hit: Hit) => Number(hit.anchor_time_us) / 1_000_000
 /** What the attackers may still have tried under the block. */
 const SAVES = new Set(['receive', 'hit'])
 const MOST_SAVES = 2
+/** Touches after an attack that still won the point; one more when a person said that it did. */
+const MOST_AFTER = 2
+const MOST_AFTER_TOLD = 3
 const failed = (hit: Hit) => hit.outcome === 'lost' || hit.result_key === 'failure'
 
 /** A successful serve may just start a rally. An unlabelled landing can follow a fault. */
@@ -51,6 +54,34 @@ export function pointPlays(analytics: CoachMatchAnalytics | null) {
     return after.length <= MOST_SAVES &&
       after.every(hit => opponent(hit) && SAVES.has(hit.action_key))
       ? block
+      : null
+  }
+  /**
+   * The last attack decides, also when the others still get a hand on it: a ball that is touched and
+   * lost was hit well. As soon as they build an attack of their own, it did not.
+   */
+  function lastAttack(hits: Hit[], opponent: (hit: Hit) => unknown) {
+    const at = hits.findLastIndex(hit => hit.action_key === 'spike')
+    const attack = hits[at]
+    if (!attack || !side(attack)) return null
+    const after = hits.slice(at + 1)
+    if (opponent(attack)) {
+      // Theirs, and judged lost: whoever touched it afterwards only picked it up. With a block in
+      // between nobody can tell whose doing it was.
+      const blocked = after.some(hit => hit.action_key === 'block')
+      return failed(attack) && !blocked && after.length <= MOST_AFTER
+        ? { attack, own: false }
+        : null
+    }
+    if (failed(attack)) return null
+    const told = attack.result_key === 'success' || attack.outcome === 'won'
+    const built = after.some(
+      hit =>
+        (opponent(hit) && hit.action_key === 'set') ||
+        (!opponent(hit) && hit.action_key === 'block'),
+    )
+    return !built && after.length <= (told ? MOST_AFTER_TOLD : MOST_AFTER)
+      ? { attack, own: true }
       : null
   }
   function resolve(rally: CoachRally) {
@@ -93,11 +124,22 @@ export function pointPlays(analytics: CoachMatchAnalytics | null) {
       )
         return result('ace', hit)
     }
+    // A serve that was touched and lost: nobody got to set it.
+    const [serve, pass, ...rest] = hits
+    if (
+      serve?.action_key === 'serve' &&
+      side(serve) === winner &&
+      !failed(serve) &&
+      pass?.action_key === 'receive' &&
+      failed(pass) &&
+      rest.length < MOST_AFTER &&
+      rest.every(item => SAVES.has(item.action_key))
+    )
+      return result('ace', serve)
     const block = blockPoint(hits, winner, opponent)
     if (block) return result('block', block)
-    const last = hits.findLast(h => side(h))
-    if (last?.action_key === 'spike' && failed(last) && opponent(last))
-      return result('spike_error', last)
+    const decided = lastAttack(hits, opponent)
+    if (decided) return result(decided.own ? 'spike' : 'spike_error', decided.attack)
     return result('point')
   }
   return { resolve, rallies }

@@ -117,7 +117,7 @@ const second = computed(() => {
 })
 
 const cue = computed<StageCue>(() => {
-  const { scorebug, corner, colors, playback } = link.cue.value as StageCue
+  const { scorebug, corner, colors, playback, reel } = link.cue.value as StageCue
   const id = JSON.stringify(next.value)
   return {
     ...DEFAULT_CUE,
@@ -125,6 +125,7 @@ const cue = computed<StageCue>(() => {
     corner,
     colors: kitsOf(props.match.id, colors),
     playback,
+    reel,
     id,
     sceneId: id,
     scene: next.value,

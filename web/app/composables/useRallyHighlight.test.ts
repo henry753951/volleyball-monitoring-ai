@@ -535,6 +535,10 @@ it.each([true, false])(
       await advance(2)
       vi.advanceTimersByTime(700)
       await advance(4.7)
+      // The last picture is seen for a moment before the result covers it.
+      expect(reel.resultVisible.value).toBe(false)
+      reel.onEnded()
+      await vi.advanceTimersByTimeAsync(500)
       expect(reel.resultVisible.value).toBe(true)
       reel.onEnded()
       await vi.advanceTimersByTimeAsync(POINT_RESULT_MS - 100)
@@ -555,6 +559,7 @@ it('tells who got a point that has no highlight, and only while highlights are o
   vi.useFakeTimers()
   const { reel, reprise, ended, finish, scope } = setup(false, () => true)
   reel.onEnded()
+  await vi.advanceTimersByTimeAsync(500)
   expect(reel.resultVisible.value).toBe(true)
   expect(finish).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(POINT_RESULT_MS)

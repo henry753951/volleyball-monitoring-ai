@@ -66,7 +66,7 @@ describe('what a point is based on', () => {
   })
   it('says why nobody can tell, and what a person decided', () => {
     expect(reasons.get('r4')!.who).toBe('看不出誰得分：下一球沒抓到擊球')
-    expect(reasons.get('r5')!.short).toBe('人工指定')
+    expect(reasons.get('r5')!.short).toBe('手動改的')
     expect(reasons.get('r6')!.short).toBe('最後一球')
   })
 })

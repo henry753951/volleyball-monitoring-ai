@@ -76,8 +76,7 @@ export function pointReasons(
       const winner = name(rally.scoring_team_id)
       const how = ending(rally, winner)
       const reason = (who: string, short: string): PointReason => ({ who, how, short })
-      if (rally.point_by_hand)
-        return [rally.id, winner ? reason('人工指定', '人工指定') : reason('人工指定', '人工指定')]
+      if (rally.point_by_hand) return [rally.id, reason('這分是手動改的', '手動改的')]
       const next = nextServe(index)
       if (!winner) {
         if (rally.submission.analysis?.status !== 'completed')

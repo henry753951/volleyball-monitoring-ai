@@ -19,6 +19,7 @@ import {
 import { useAiLayers } from './useAiLayers'
 import { useLook } from './useLook'
 import { kitsBy, kitsOf, saveKits } from './useMatchKits'
+import type { ReelRules } from '~/utils/reelRules'
 import { useMotionSettings } from './useMotionSettings'
 import { useStageLink } from './useStageLink'
 
@@ -121,6 +122,10 @@ export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['
   }
   function setAutoReplay(autoReplay: boolean) {
     link.send({ ...link.cue.value, autoReplay })
+  }
+  /** Everywhere at once: the stars in the list, the reel of the desk and that of the big screen. */
+  function setReelRules(reel: ReelRules) {
+    link.send({ ...link.cue.value, reel })
   }
   function setPlayback(change: Partial<StagePlayback>) {
     const { cue } = link
@@ -264,6 +269,7 @@ export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['
     setAutoReplay,
     setCorner,
     setPlayback,
+    setReelRules,
     startFrom,
     setColor,
     cueState,

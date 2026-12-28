@@ -8,6 +8,9 @@ import type { MotionFrame, MotionOptions } from '~/utils/motionLayers'
 import type { ReplayClock } from '~/utils/replayClock'
 import type { ReplayTouch } from '~/utils/replayTouches'
 
+/** The last picture is seen for a moment before the result covers it. */
+const BREATH_MS = 500
+
 const PLAYBACK_FAILED = '片段無法播放'
 
 export interface HighlightPlayer {
@@ -108,8 +111,10 @@ export function useRallyHighlight(player: HighlightPlayer) {
   }
   const resultVisible = ref(false)
   let timer: ReturnType<typeof setTimeout> | undefined
+  let telling = false
   function cancel() {
     clearTimeout(timer)
+    telling = false
     resultVisible.value = false
     clearEndRestore?.()
     automaticEnd.value = false
@@ -161,11 +166,16 @@ export function useRallyHighlight(player: HighlightPlayer) {
   }
   /** The last picture stays while the result is on it. */
   function tell() {
-    resultVisible.value = true
+    clearTimeout(timer)
+    telling = true
     timer = setTimeout(() => {
-      resultVisible.value = false
-      player.finish()
-    }, POINT_RESULT_MS)
+      resultVisible.value = true
+      timer = setTimeout(() => {
+        telling = false
+        resultVisible.value = false
+        player.finish()
+      }, POINT_RESULT_MS)
+    }, BREATH_MS)
   }
   const rates = () => ({ slow: SLOW_RATE, real: Number(rate.value) })
   function resume(session: Session) {
@@ -203,7 +213,7 @@ export function useRallyHighlight(player: HighlightPlayer) {
     return true
   }
   function onEnded() {
-    if (clearEndRestore || resultVisible.value) return
+    if (clearEndRestore || telling) return
     if (active.value) skip(undefined, true)
     else if (!ended.value && (consumed || !start(true))) {
       // A late response enables a manual replay, but did not arrive in time for this pass.
@@ -296,7 +306,7 @@ export function useRallyHighlight(player: HighlightPlayer) {
     if (!on) skip()
   })
   watch(playing, value => {
-    if (value && resultVisible.value) cancel()
+    if (value && telling) cancel()
   })
   onScopeDispose(cancel)
   return {

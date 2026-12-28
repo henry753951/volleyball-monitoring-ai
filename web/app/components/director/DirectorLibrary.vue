@@ -2,6 +2,7 @@
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import type { StageReelKind } from '~/lib/stageLink'
+import type { ReelRules } from '~/utils/reelRules'
 import { cueWord } from '~/utils/cueWord'
 import { pointReasons } from '~/utils/pointReason'
 import { doubtsOf } from '~/utils/rallyReview'
@@ -60,7 +61,8 @@ const teamName = (id: string) => {
   const team = props.match.teams.find(item => item.id === id)
   return team?.shortName || team?.name || '—'
 }
-const starred = computed(() => highlightedRallies(props.moments))
+const rules = computed(() => props.desk.link.cue.value.reel as ReelRules)
+const starred = computed(() => highlightedRallies(props.moments, rules.value))
 const names = computed(() => ({
   home: props.match.teams[0]?.name ?? '',
   away: props.match.teams[1]?.name ?? '',
@@ -94,7 +96,7 @@ const reelOf = computed({
 const reels = computed(() =>
   (Object.keys(REEL_LABELS) as StageReelKind[]).map(reel => {
     const scene = { kind: 'reel', reel, setNumber: reelSet.value, rosterEntryId: null } as const
-    const picked = stageReel(props.moments, scene)
+    const picked = stageReel(props.moments, scene, rules.value)
     return { scene, label: REEL_LABELS[reel], count: picked.length, seconds: reelSeconds(picked) }
   }),
 )
@@ -153,6 +155,12 @@ const reels = computed(() =>
           aria-label="集錦取哪一局"
         />
       </div>
+      <DirectorReelRules
+        :rules="rules"
+        :count="reels[0]?.count ?? 0"
+        :seconds="reels[0]?.seconds ?? 0"
+        @change="desk.setReelRules($event)"
+      />
       <div class="library__list reels">
         <button
           v-for="item in reels"

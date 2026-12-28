@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tieBall } from '~/lib/twin/tie'
 import { useMotionPaint, motionFrameTime } from '~/composables/useMotionPaint'
 import type { StageCloseUp } from '~/utils/stageCloseUp'
 import { drawAnnotations } from '~/lib/twin/annotations'
@@ -93,7 +94,7 @@ const floating = computed(() => view.value === 'window' && !props.highlight && !
 const wideRenderer = shallowRef<typeof import('~/lib/twin/renderer').broadcast>()
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const size = useElementSize(canvas)
-const { media, status } = useMotionMedia<MotionMedia>(
+const { media: measured, status } = useMotionMedia<MotionMedia>(
   () => (enabled.value || preload.value ? props.runId : null),
   false,
   value => emit('availability', value),
@@ -113,7 +114,9 @@ usePictureZone('inset', () => {
   const b = mini.box.value
   return floating.value && media.value ? [{ x: b.left, y: b.top, width: b.w, height: b.h }] : []
 })
-watch(media, m => emit('ready', m?.frames ?? []))
+/** As it is drawn: the ball is at the hand when it is touched. */
+const media = computed(() => measured.value && tieBall(measured.value, props.hits))
+watch(measured, m => emit('ready', m?.frames ?? []))
 const followIn = followEntry()
 watch([media, view, () => props.video], followIn.reset)
 useEventListener(

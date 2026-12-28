@@ -1,7 +1,8 @@
 import { isEarned, pointPlays, type PlayKind } from './pointPlay'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import type { StageReelKind } from '~/lib/stageLink'
-import { playableRallies, stageTeams } from './stagePresentation'
+import { DEFAULT_REEL_RULES, reelScore, type ReelRules } from './reelRules'
+import { eventSpeedKmh, playableRallies, stageTeams } from './stagePresentation'
 
 type Match = CoachMatchState['match']
 type ActionEvent = NonNullable<CoachMatchAnalytics['action_events']>[number]
@@ -24,6 +25,8 @@ export interface StageMoment {
   trackId: number | null
   /** The other team touched it, but could not keep it in play. */
   touched: boolean
+  /** How fast the deciding serve or attack was. */
+  kmh?: number | null
   /** The same scoring attack can also be watched from the serve that started the move. */
   sideOut?: { from: number; receiverId: string | null }
 }
@@ -235,6 +238,7 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
           : null,
         trackId: decisive.track_id ?? null,
         touched,
+        kmh: kind === 'spike' || kind === 'ace' ? eventSpeedKmh(decisive) : null,
         sideOut: sideOut(
           events,
           winning,
@@ -260,15 +264,13 @@ export function stageMoments(match: Match, analytics: CoachMatchAnalytics): Stag
   })
 }
 
-/** A long exchange, a rare way to score and what the point was worth in the set. */
-function excitement(moment: StageMoment) {
-  const { points, side, setNumber, contacts } = moment
-  const rare = { ace: 6, block: 5 }[moment.kind as string] ?? 0
+/** What the point was worth in the set. */
+function worthOf(moment: StageMoment) {
+  const { points, side, setNumber } = moment
   const late = Math.max(points.home, points.away) >= LATE_IN_SET
   const close = Math.abs(points.home - points.away) <= 2
   const stake = stakeOf(points, side, setNumber)
-  const worth = stake === 'set' ? 8 : stake ? 3 : 0
-  return contacts + rare + worth + (late ? (close ? 5 : 2) : 0)
+  return (stake === 'set' ? 8 : stake ? 3 : 0) + (late ? (close ? 5 : 2) : 0)
 }
 
 export interface ReelChoice {
@@ -278,9 +280,13 @@ export interface ReelChoice {
 }
 
 /** Picks the strongest moments of a reel, in the order they happened, and ends on the best one. */
-export function stageReel(moments: readonly StageMoment[], choice: ReelChoice): StageMoment[] {
-  const kinds: Record<StageReelKind, StageMoment['kind'][]> = {
-    best: ['spike', 'ace', 'block'],
+export function stageReel(
+  moments: readonly StageMoment[],
+  choice: ReelChoice,
+  rules: ReelRules = DEFAULT_REEL_RULES,
+): StageMoment[] {
+  const kinds: Record<StageReelKind, readonly StageMoment['kind'][]> = {
+    best: rules.kinds,
     spikes: ['spike'],
     blocks: ['block'],
     aces: ['ace'],
@@ -295,6 +301,16 @@ export function stageReel(moments: readonly StageMoment[], choice: ReelChoice): 
           moment.sideOut ? [{ ...moment, from: moment.sideOut.from }] : [],
         )
       : moments
+  const score = (moment: StageMoment) => reelScore(moment, rules, worthOf(moment))
+  // The best of a match is the best of every set, so a star in the list always means the same.
+  const taken = new Map<number, number>()
+  let count = 0
+  const within = (moment: StageMoment) => {
+    if (choice.reel !== 'best' || choice.rosterEntryId) return count++ < REEL_LENGTH[choice.reel]
+    const before = taken.get(moment.setNumber) ?? 0
+    taken.set(moment.setNumber, before + 1)
+    return rules.perSet === null || before < rules.perSet
+  }
   const picked = candidates
     .filter(
       moment =>
@@ -304,8 +320,8 @@ export function stageReel(moments: readonly StageMoment[], choice: ReelChoice): 
           (choice.reel === 'sideout' ? moment.sideOut?.receiverId : moment.player?.id) ===
             choice.rosterEntryId),
     )
-    .toSorted((left, right) => excitement(right) - excitement(left))
-    .slice(0, REEL_LENGTH[choice.reel])
+    .toSorted((left, right) => score(right) - score(left))
+    .filter(within)
   const inOrder = (own: StageMoment[]) =>
     own.toSorted((left, right) => left.setNumber - right.setNumber || left.ordinal - right.ordinal)
   if (choice.reel === 'faults') return inOrder(picked)
@@ -313,17 +329,13 @@ export function stageReel(moments: readonly StageMoment[], choice: ReelChoice): 
   return best ? [...inOrder(others), best] : []
 }
 
-/** The rallies that made it into a best-of reel, of the match or of their set. */
-export function highlightedRallies(moments: readonly StageMoment[]) {
-  const sets = [null, ...new Set(moments.map(moment => moment.setNumber))]
-  return new Set(
-    sets.flatMap(setNumber =>
-      stageReel(moments, { reel: 'best', setNumber, rosterEntryId: null }).map(
-        moment => moment.rallyId,
-      ),
+/** The rallies that made it into the best-of reel. */
+export const highlightedRallies = (moments: readonly StageMoment[], rules?: ReelRules) =>
+  new Set(
+    stageReel(moments, { reel: 'best', setNumber: null, rosterEntryId: null }, rules).map(
+      moment => moment.rallyId,
     ),
   )
-}
 
 export function reelSeconds(reel: readonly StageMoment[]) {
   return Math.round(reel.reduce((sum, moment) => sum + moment.to - moment.from, 0))

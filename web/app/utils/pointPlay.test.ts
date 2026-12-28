@@ -76,6 +76,20 @@ describe('a point of the block', () => {
   })
 })
 
+it('credits an attack or a serve that was touched and lost', () => {
+  const own: Row = ['spike', 'us', 5]
+  const told: Row = ['spike', 'us', 5, { outcome: 'won', result_key: 'success' }]
+  expect(kind(own, ['receive', 'them', 5.4], ['hit', 'them', 6])).toBe('spike')
+  expect(kind(own, ['receive', 'them', 5.4], ['hit', 'them', 6], ['hit', 'them', 7])).toBe('point')
+  expect(kind(told, ['block', 'them', 5.1], ['hit', 'us', 5.5], ['hit', 'them', 6])).toBe('spike')
+  // They built an attack of their own from it.
+  expect(kind(told, ['receive', 'them', 5.4], ['set', 'them', 6.4])).toBe('point')
+  const serve: Row = ['serve', 'us', 1]
+  const lost: Row = ['receive', 'them', 1.8, { outcome: 'lost', result_key: 'failure' }]
+  expect(kind(serve, lost, ['receive', 'them', 2.5])).toBe('ace')
+  expect(kind(serve, lost, ['set', 'them', 2.5])).toBe('point')
+})
+
 it('gives an error to the other team, without a hero or a highlight', () => {
   const serve = input(['serve', 'them', 1, { outcome: 'lost', roster_entry_id: 's' }])
   expect(pointHero(serve, rally)).toEqual({

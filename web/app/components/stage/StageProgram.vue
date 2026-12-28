@@ -335,7 +335,7 @@ function faceOf(next: StageScene, rally: CoachRally | null): StingerFace {
 /** Highlights open with a title of their own: whose they are, or what kind, and how many. */
 function titleOf(next: StageScene): StingerFace['title'] {
   if (next.kind !== 'reel' || !props.analytics) return undefined
-  const count = stageReel(stageMoments(props.match, props.analytics), next).length
+  const count = stageReel(stageMoments(props.match, props.analytics), next, props.cue.reel).length
   const sub = `${next.setNumber === null ? '全場' : `第 ${next.setNumber} 局`} · ${count} 球`
   const own = next.rosterEntryId ? stagePlayer(props.analytics, next.rosterEntryId) : null
   return own
@@ -655,7 +655,9 @@ const intoReel = computed(
   () =>
     Boolean(pointWinner.value && scoreAbout.value && props.analytics) &&
     scene.value.kind !== 'reel' &&
-    highlightedRallies(stageMoments(props.match, props.analytics!)).has(scoreAbout.value!),
+    highlightedRallies(stageMoments(props.match, props.analytics!), props.cue.reel).has(
+      scoreAbout.value!,
+    ),
 )
 const caption = computed(() => {
   if (!score.value) return null
@@ -946,6 +948,7 @@ defineExpose({
           :match="match"
           :analytics="analytics"
           :scene="overlay.scene"
+          :rules="cue.reel"
           :rate="cue.playback.rate"
           :again="repeats(overlay)"
           :playing="played.has(overlay.id) && !still"

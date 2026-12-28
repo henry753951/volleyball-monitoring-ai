@@ -10,6 +10,7 @@ import type {
 } from '~/lib/stageLink'
 import { STAGE_CORNER, STAGE_COVER } from '~/lib/stageLink'
 import { REEL_LABELS, stageMoments, stageReel, type StageMoment } from '~/utils/stageHighlights'
+import type { ReelRules } from '~/utils/reelRules'
 import { isEarned } from '~/utils/pointPlay'
 import { rallyClipUrl } from '~/utils/stagePresentation'
 import type StageClipView from './StageClip.vue'
@@ -19,6 +20,8 @@ const props = defineProps<{
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics
   scene: Extract<StageScene, { kind: 'reel' }>
+  /** Which rallies are kept for the best-of reel. */
+  rules?: ReelRules
   /** On screen. Before that the first clip is loaded and stands still. */
   playing: boolean
   rate?: number
@@ -50,13 +53,15 @@ const PATIENCE_MS = 15_000
 const AHEAD = 2
 
 /** Fixed when the reel starts, so a rally that is analysed meanwhile cannot shift it. */
-const moments = stageReel(stageMoments(props.match, props.analytics), props.scene).flatMap(
-  moment => {
-    const rally = props.match.rallies.find(item => item.id === moment.rallyId)
-    const src = rally ? rallyClipUrl(rally) : null
-    return src ? [{ ...moment, src }] : []
-  },
-)
+const moments = stageReel(
+  stageMoments(props.match, props.analytics),
+  props.scene,
+  props.rules,
+).flatMap(moment => {
+  const rally = props.match.rallies.find(item => item.id === moment.rallyId)
+  const src = rally ? rallyClipUrl(rally) : null
+  return src ? [{ ...moment, src }] : []
+})
 type ClipState = Exclude<StageClipState, 'none'>
 /** Places count on when the reel starts over, so every round has clips of its own. */
 const states = reactive(new Map<number, ClipState>())
