@@ -437,7 +437,10 @@ export async function automateMatch(
       firstContact: actor
         ? {
             courtX: actor.courtX,
-            isServe: label === 'serving' || rally.activeSubmission!.ballEvents[0]?.kind === 'SERVE',
+            isServe:
+              // Without a place on the court it is a throw as well as a serve.
+              (label === 'serving' && actor.courtX !== null) ||
+              rally.activeSubmission!.ballEvents[0]?.kind === 'SERVE',
             isReception: label === 'digging',
           }
         : null,
@@ -481,6 +484,7 @@ export async function automateMatch(
         startUs: rally.startUs,
         endUs: rally.endUs,
         startsSet: layout[index]!.startsSet,
+        ...(analysis ? { touches: analysis.contactEvents.length } : {}),
         // What a person decided is a rally, whatever the analysis saw.
         touched:
           !isOpen(rally) || !analysis || unread.has(rally.id)

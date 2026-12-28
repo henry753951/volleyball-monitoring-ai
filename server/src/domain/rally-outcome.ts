@@ -42,6 +42,9 @@ export function servingSide(contact: FirstContact | null): Side | null {
 
 /** Between two sets the players warm up; what was cut out before a pause this long is not played. */
 const BREAK_US = 100_000_000n
+/** The break between two sets takes three minutes; at its end both teams practise their serves. */
+const PRACTICE_US = 150_000_000n
+const PRACTICE_TOUCHES = 2
 /** Only right after the start of a set: later a pause this long is a time-out. */
 const WARM_UP_PIECES = 3
 
@@ -58,11 +61,17 @@ export function piecesNotPlayed(
     startsSet: boolean
     /** Null while the analysis is not there yet. */
     touched: boolean | null
+    touches?: number
   }[],
 ) {
   const result = new Set<string>()
   pieces.forEach((piece, index) => {
     if (piece.touched === false) result.add(piece.id)
+    if (index > 0 && piece.startsSet)
+      for (const item of pieces.slice(0, index).toReversed()) {
+        if (piece.startUs - item.startUs > PRACTICE_US || item.startsSet) break
+        if (item.touches !== undefined && item.touches <= PRACTICE_TOUCHES) result.add(item.id)
+      }
     if (index > 0 && !piece.startsSet) return
     for (let step = Math.min(WARM_UP_PIECES, pieces.length - index - 1); step > 0; step -= 1) {
       const [last, next] = [pieces[index + step - 1]!, pieces[index + step]!]

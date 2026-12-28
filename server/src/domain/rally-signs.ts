@@ -206,6 +206,11 @@ function namesServes(extensions: Record<string, unknown>) {
 
 /** Seconds of "somebody serves" that make a piece with touches a rally. */
 const SERVING_S = 0.4
+/**
+ * Nobody keeps the ball in the air this long except in play. The piece may simply have been cut
+ * after its serve; a replay in slow motion is shorter.
+ */
+const MANY_TOUCHES = 6
 
 /**
  * Whether a piece of the recording is a rally. Replays show touches but no serve; players walking
@@ -218,6 +223,7 @@ export function wasPlayed(
 ): boolean {
   if (!signs?.serving) return touches > 0
   const named = Math.max(signs.serving.left, signs.serving.right) >= SERVING_S
+  if (touches >= MANY_TOUCHES) return true
   if (signs.flight && (named || touches > 0)) return true
-  return touches > 0 && (opensWithServe || named)
+  return touches > 0 && (opensWithServe || (named && touches > 1))
 }
