@@ -357,8 +357,20 @@ export function projectEffectiveReplayEvents(
         latestAssociationByPoint.get(event.keyPointId)
       const associationProjection =
         associationJob?.status === JobStatus.COMPLETED ? associationJob.projection : null
+      const seenTrackId =
+        event.associationState === 'RESOLVED_SINGLE'
+          ? (event.actors
+              .toSorted(
+                (left, right) =>
+                  (right.associationConfidence ?? -1) - (left.associationConfidence ?? -1),
+              )
+              .at(0)?.trackId ?? null)
+          : null
+      // The number of the named player may not have been read on any track yet. Whoever was seen at
+      // the ball is shown then, unless that figure is known to be somebody else.
       const semanticTrackId = semantic?.actorRosterEntryId
-        ? (rosterEntryTrackIds.get(semantic.actorRosterEntryId) ?? null)
+        ? (rosterEntryTrackIds.get(semantic.actorRosterEntryId) ??
+          (seenTrackId !== null && !rosterEntryByTrackId.get(seenTrackId) ? seenTrackId : null))
         : null
       // A keypoint's explicit player ownership is the canonical source for
       // replay. Never replace it with a pose/bbox association merely because
@@ -375,14 +387,7 @@ export function projectEffectiveReplayEvents(
           ? semanticTrackId
           : associationProjection
             ? associationProjection.trackId
-            : event.associationState === 'RESOLVED_SINGLE'
-              ? (event.actors
-                  .toSorted(
-                    (left, right) =>
-                      (right.associationConfidence ?? -1) - (left.associationConfidence ?? -1),
-                  )
-                  .at(0)?.trackId ?? null)
-              : null
+            : seenTrackId
       const matchedActor =
         effectiveTrackId === null || submissionFrame !== undefined
           ? null
