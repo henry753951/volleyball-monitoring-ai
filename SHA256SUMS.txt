@@ -698,7 +698,7 @@ fe9c2d42c59f6163ca8d14888946d91cf410576fc4e7275589e66d7d7e755c15  ./web/app/comp
 021c9b8ad3a53b3317203aeb87941498e7ffcbfc6dd8b84639b16b9b7a03da7a  ./web/app/components/setup/SourceChoice.vue
 8e0fb3e21c119b1ab58ac2955faa4c4814708cd395e11804512ace9a1a2c2d01  ./web/app/components/setup/YoutubeLogin.vue
 4541d8c625d68607da40dd429bf11e001d8bfd9676f080ead926a516293c9299  ./web/app/components/stage/StageBoards.vue
-ac7c9899bb3b79fc6498d41230eadcb9342c56e76d1d0c96c6a27dfa694dc5aa  ./web/app/components/stage/StageCall.vue
+a8549c97f375f9fe8f0eb17c966b03f9db7de59485133da974155bb12b4861fc  ./web/app/components/stage/StageCall.vue
 fa8d698d5338365613cea4e6a162fd0753eae075fa0ee17dee5a3dea90d3e17e  ./web/app/components/stage/StageClip.component.test.ts
 fa8be61f73c65a7c5eb12c859c7210e6e4618c970362aecdace373b669cd002a  ./web/app/components/stage/StageClip.vue
 d53bb8de147d3e8a361f004a07c64e743bd411576f4465ea4950a0b560c9ba14  ./web/app/components/stage/StageCurtain.vue
@@ -714,8 +714,8 @@ e2fe6e0075f0abad4ed63d84ca0bc954e61b07b635bf7bbd77c5d17415b5d83b  ./web/app/comp
 58079b18291e718ba912c4b7d92765bba2baa55f785ee9657ab7c46d3890737d  ./web/app/components/stage/StageMatchup.vue
 221f203e7bdc34c0837809539352ec0e356922ed05d6a8d69bcedf918e58ba45  ./web/app/components/stage/StageMiniCourt.component.test.ts
 ca7a07834818c2e9246ea1d472d2cf56f1557c3db64d76c1dda3e845bb182369  ./web/app/components/stage/StageMiniCourt.vue
-c44663408c6338af4bfad53e18858de9dec473a288271fa3c77debbc1d47d52e  ./web/app/components/stage/StageOverlay.component.test.ts
-b789f69f7c9c319100ae59cc1e8c17835825b070478611870e58c52953885731  ./web/app/components/stage/StageOverlay.vue
+13ec2218ae6456637ab0749562753d874e85d88de612be6cfdef8c9adbf3f9d3  ./web/app/components/stage/StageOverlay.component.test.ts
+4b5c62ce278fa8a82a336d2cd25cfeab8a0d62e4b8ac436fe0e1325d0f500d84  ./web/app/components/stage/StageOverlay.vue
 609d69ac44310eb5fd93e16f275b42834f576f30db65e1380a964a4dbf0546bf  ./web/app/components/stage/StagePicture.vue
 e0a72d0ea4ecf22ff7c00118224bbf26c2885c161a71a3c52741d2bc4fa24ffc  ./web/app/components/stage/StagePlace.component.test.ts
 f4d2cd86f8e091dc7c91802eec0dd7d8b1e38d43ffdaca9e73179104de3afe4d  ./web/app/components/stage/StagePlace.vue
@@ -1143,8 +1143,8 @@ dcb2bed3334bc3fbd2ceaca3831c78d0ab31cd3317a69fc99a9585af76dbe171  ./web/app/util
 0856c8a94ff52217c1a50589e53cdd7989fb345e4667441b98ec85c1b33c9283  ./web/app/utils/stageAfter.ts
 4ac33de4492ec5a603337ea9be7f01d0d24de7fc10484558a744091e601638a1  ./web/app/utils/stageBallRoute.test.ts
 3e75892d6b7459e888735be1d58a7dd64bee35fb0de44bb49e0ee8311e98b277  ./web/app/utils/stageBallRoute.ts
-6b0f2b5b2d1bf731dcc22c5713334f61ba1a605c82994b6acf093eb063972d34  ./web/app/utils/stageCallLayout.test.ts
-17b924881f6bd80b6cbbdd1d9df8f58ed3f1fd6aeee049aff9ece8655669e4fe  ./web/app/utils/stageCallLayout.ts
+30dadc154aeb2e88d98566bab1f3fac207e266145f76d08e96fc43aba49d4623  ./web/app/utils/stageCallLayout.test.ts
+3f102f2f91b35256a899a2763c31415d4c75f85220f1610d4d312505288c0820  ./web/app/utils/stageCallLayout.ts
 093b57e8aa4f9370e5b7de38f827dca7a7730dc358549bcea6e61078762d1c61  ./web/app/utils/stageCatchUp.test.ts
 96d85fb502865e265a8d358e49ed45ed7f625722a32fba16ad02ad6bc394e07f  ./web/app/utils/stageCatchUp.ts
 95d218b40bebc8a1d171f17f32ed00514335cb82957683c451553ca323a72050  ./web/app/utils/stageClipReady.test.ts
@@ -1163,7 +1163,7 @@ e96a88329e66ed7d6e884617bd82eb7137c309c165c0f31f2113760d65e48a2a  ./web/app/util
 5552fe951bc41965e5fa16506e2167af834fde1474075b894dd173411626a184  ./web/app/utils/stageLevel.ts
 a3ec39eabaa2b3b7a78204d3c90c0b50d14907d5de94820b42e8570c34c21104  ./web/app/utils/stageMeasure.ts
 76a178bfaa92fb898a8359dc6276a7e7f4489d97f49e81945bb691a6dfb970e1  ./web/app/utils/stageOverlay.test.ts
-54b09d9745793a73d4a49f1f0a5fb4ff51e9e4a31f2e5738f777253175965d3c  ./web/app/utils/stageOverlay.ts
+4a2ba7276eb9b0e1fd3fab6fef048496dfa63a038df114249c9868611ab934c5  ./web/app/utils/stageOverlay.ts
 4b0811558f46a0e4f93d7c2943532299de8259e17a2c5357eb350790909c8920  ./web/app/utils/stagePictureCopy.ts
 05110517dd402075c60214c609b1f3b1ed43583f0e992dfb12104762d049710f  ./web/app/utils/stagePresentation.test.ts
 1a55a918a022efc122af4d7573fee53ff4170cc1003f7cbf46290d37ef17b9ec  ./web/app/utils/stagePresentation.ts
