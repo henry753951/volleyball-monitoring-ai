@@ -18,6 +18,7 @@ defineProps<{
   size?: number
   /** How fast an attack was; a serve has its own large figure. */
   kmh?: number | null
+  stacked?: boolean
 }>()
 </script>
 
@@ -63,6 +64,7 @@ defineProps<{
     <div
       v-if="place || inline"
       class="call__block"
+      :class="{ stacked }"
       :style="{
         left: place ? place.x + 'px' : undefined,
         top: place ? place.y + 'px' : undefined,
@@ -105,7 +107,7 @@ defineProps<{
         <strong data-copy>{{ what }}</strong>
         <span v-if="who" data-copy>{{ who }}</span>
       </div>
-      <b v-if="kmh"><small>約</small>{{ kmh }}<small>km/h</small></b>
+      <b v-if="kmh">{{ kmh }}<small>km/h</small></b>
     </div>
   </div>
 </template>
@@ -136,9 +138,9 @@ defineProps<{
   animation: burst var(--focus) both;
 }
 .burst {
-  width: 200px;
-  height: 200px;
-  margin: -100px;
+  width: 138px;
+  height: 138px;
+  margin: -69px;
 }
 .guard {
   width: 96px;
@@ -170,7 +172,7 @@ defineProps<{
 .call__block {
   position: absolute;
   display: flex;
-  flex-direction: column;
+  gap: 9px;
   align-items: center;
   justify-content: center;
   color: white;
@@ -252,19 +254,26 @@ defineProps<{
 .serve .lettering {
   transform: skewX(-11deg);
 }
+.call__block.stacked {
+  flex-direction: column;
+}
 .call__block b {
-  margin-top: 10px;
+  position: relative;
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    2px 3px #070c1b,
+    3px 4px #070c1b;
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 36px;
+  font-size: 45px;
   color: #ffdf59;
   font-weight: 950;
-  transform: skewX(-10deg);
+  transform: skewX(-10deg) rotate(-4deg);
   animation: trail var(--board-in) var(--board-delay) both;
 }
 .call__block small {
-  font-size: 21px;
+  font-size: 22px;
   color: white;
 }
 .call-leave-active .call__block {

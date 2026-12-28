@@ -25,7 +25,7 @@ const safeArea = computed(() => {
   }
   return gaps.join(',') || undefined
 })
-// When the corner score is visible, its white row already owns the hold.
+// When the corner score is visible, its clock already owns the hold.
 useStageGate().busy(() => shown.value && !props.scoreboard)
 const timer = setTimeout(() => (shown.value = false), POINT_RESULT_MS)
 onBeforeUnmount(() => clearTimeout(timer))
@@ -33,26 +33,8 @@ onBeforeUnmount(() => clearTimeout(timer))
 
 <template>
   <div v-if="shown" class="finish" :class="winner" :style="{ '--hold': POINT_RESULT_MS + 'ms' }">
-    <div class="field" :style="{ maskImage: safeArea }">
-      <div aria-hidden="true" class="rush" :class="{ reverse: left !== winner }">
-        <svg
-          v-for="side in ['winner', 'opponent']"
-          :key="side"
-          :class="side"
-          viewBox="0 0 480 1080"
-        >
-          <path
-            class="sweep"
-            fill="currentColor"
-            d="M0 38L406 277 0 109ZM0 162L222 261 0 202ZM0 344L323 413 0 369ZM0 696L246 653 0 730ZM0 873L425 726 0 932ZM0 1011L279 859 0 1068Z"
-          />
-          <path
-            class="streak"
-            fill="#fff"
-            d="M0 103L347 256 0 117ZM0 266L411 399 0 274ZM0 317L160 355 0 321ZM0 620L322 594 0 625ZM0 809L255 741 0 819ZM0 971L362 802 0 987Z"
-          />
-        </svg>
-      </div>
+    <div class="finish__wash" :style="{ maskImage: safeArea }">
+      <div aria-hidden="true" class="rush" :class="{ reverse: left !== winner }" />
     </div>
     <StagePlace v-if="!scoreboard" :places="['bottom']" :order="0" :smallest="0.72">
       <PointStrip :score="score" :winner="winner" :left="left" :hero="hero" />
@@ -71,7 +53,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 .finish.away {
   --kit: var(--away);
 }
-.field {
+.finish__wash {
   position: absolute;
   inset: 0;
   mask-composite: intersect;
@@ -79,84 +61,26 @@ onBeforeUnmount(() => clearTimeout(timer))
 .rush {
   position: absolute;
   inset: 0;
-  display: flex;
-  justify-content: space-between;
-  background:
-    radial-gradient(ellipse at center, transparent 35%, #05061252 72%, #050612a8),
-    linear-gradient(90deg, color-mix(in srgb, var(--kit) 74%, transparent), transparent 28%);
-  animation: frame var(--hold) both;
+  background: radial-gradient(
+    ellipse 47% 25% at left bottom,
+    color-mix(in srgb, var(--kit) 49%, transparent),
+    transparent
+  );
+  animation: wash var(--hold) both;
 }
 .rush.reverse {
   transform: scaleX(-1);
 }
-.rush svg {
-  overflow: visible;
-  width: 25%;
-  color: var(--kit);
-}
-.opponent {
-  transform: scale(-1);
-  opacity: 0.52;
-}
-.rush path {
-  transform-origin: 960px 540px;
-}
-.sweep {
-  animation: sweep var(--hold) both;
-}
-.streak {
-  animation: streak var(--hold) both;
-}
-@keyframes frame {
+@keyframes wash {
   0%,
   100% {
     opacity: 0;
   }
-  12% {
+  22% {
     opacity: 1;
   }
-  38% {
-    opacity: 0.76;
-  }
-  84% {
-    opacity: 0.65;
-  }
-}
-@keyframes sweep {
-  from {
-    transform: scale(0.88);
-    opacity: 0;
-  }
-  14% {
-    transform: scale(1);
-    opacity: 0.88;
-  }
-  76% {
-    transform: scale(1.18);
-    opacity: 0.72;
-  }
-  to {
-    transform: scale(1.48);
-    opacity: 0;
-  }
-}
-@keyframes streak {
-  from,
-  8% {
-    transform: scale(0.92);
-    opacity: 0;
-  }
-  23% {
-    transform: scale(1);
-    opacity: 0.92;
-  }
-  70% {
-    transform: scale(1.26);
-    opacity: 0.58;
-  }
-  to {
-    transform: scale(1.6);
-    opacity: 0;
+  72% {
+    opacity: 0.64;
   }
 }
 @media (prefers-reduced-motion: reduce) {

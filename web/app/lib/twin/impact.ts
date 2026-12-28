@@ -18,28 +18,12 @@ export function impactFlash(
   const scale = h / 1080
   ctx.scale(scale, scale)
   ctx.globalAlpha *= glide(t / 0.08) * (1 - glide((t - 0.32) / 0.68))
-  ctx.lineJoin = 'round'
-  for (let i = 0; i < 14; i++) {
-    ctx.rotate(Math.PI / 7)
-    const near = 34 + 18 * open + (i % 3) * 7
-    const far = near + (i % 2 ? 36 : 92) * open * (1 - 0.13 * (i % 3))
-    ctx.beginPath()
-    ctx.moveTo(near, -3)
-    ctx.lineTo(far, i % 2 ? -14 : 7)
-    ctx.lineTo(near + 6, 6)
-    ctx.closePath()
-    ctx.strokeStyle = '#130d1d'
-    ctx.lineWidth = 3
-    ctx.stroke()
-    ctx.fillStyle = i % 2 ? '#fff' : '#ffda39'
-    ctx.fill()
-  }
-  ctx.rotate(t * 1.3)
+  ctx.rotate(t * 0.55)
   ctx.strokeStyle = '#fffbe2'
   ctx.lineWidth = 5 * (1 - t)
   for (const start of [0, Math.PI]) {
     ctx.beginPath()
-    ctx.arc(0, 0, 30 + open * 44, start, start + 1.75)
+    ctx.arc(0, 0, 26 + open * 23, start, start + 1.75)
     ctx.stroke()
   }
   ctx.restore()
@@ -81,36 +65,50 @@ export function filmImpact(
   const h = ctx.canvas.height
   if (paths?.length) {
     const path = new Path2D()
-    let drawn = false
+    let minX = Infinity,
+      maxX = -Infinity,
+      minY = Infinity,
+      maxY = -Infinity
     for (const points of paths) {
       if (points.length < 3) continue
-      drawn = true
       for (const [i, point] of points.entries()) {
         const u = x + (width * point[0]!) / media.width
         const v = top + (height * point[1]!) / media.height
+        minX = Math.min(minX, u)
+        maxX = Math.max(maxX, u)
+        minY = Math.min(minY, v)
+        maxY = Math.max(maxY, v)
         if (!i) path.moveTo(u, v)
         else path.lineTo(u, v)
       }
       path.closePath()
     }
-    if (drawn) {
+    if (maxY > minY && maxX > minX) {
       // Clip only the background. Leave the original jersey, face and contact untouched.
       const exterior = new Path2D(path)
       exterior.rect(0, 0, ctx.canvas.width, h)
       ctx.save()
       ctx.clip(exterior, 'evenodd')
       ctx.globalAlpha *= strength
-      ctx.fillStyle = 'rgba(5,9,22,.38)'
+      const cx = (minX + maxX) / 2
+      const cy = minY + (maxY - minY) * 0.46
+      const radius = Math.max(h * 0.24, (maxY - minY) * 0.8, (maxX - minX) * 0.9)
+      const light = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius * 1.85)
+      light.addColorStop(0, 'rgba(255,239,195,.16)')
+      light.addColorStop(0.24, 'rgba(255,239,195,.07)')
+      light.addColorStop(0.55, 'rgba(7,12,25,.28)')
+      light.addColorStop(1, 'rgba(4,8,18,.58)')
+      ctx.fillStyle = light
       ctx.fillRect(0, 0, ctx.canvas.width, h)
       ctx.lineJoin = 'round'
       ctx.save()
-      const offset = h * (0.008 + 0.009 * glide((impact ?? (edit.struck ? 1 : 0)) / 0.45))
+      const offset = h * (0.004 + 0.005 * glide((impact ?? (edit.struck ? 1 : 0)) / 0.45))
       ctx.translate(offset, offset * 0.55)
-      ctx.fillStyle = '#0a0d20'
+      ctx.fillStyle = 'rgba(8,12,25,.7)'
       ctx.fill(path, 'evenodd')
       ctx.restore()
       ctx.strokeStyle = '#fff1a1'
-      ctx.lineWidth = h * 0.009
+      ctx.lineWidth = h * 0.005
       ctx.stroke(path)
       ctx.restore()
     }

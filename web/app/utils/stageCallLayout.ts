@@ -39,6 +39,7 @@ export function callLifetime(
 export function stageCallLayout(input: {
   at: Spot
   who: string | null
+  kmh?: number | null
   number: string | null
   players: Rect[]
   path: Spot[]
@@ -59,25 +60,35 @@ export function stageCallLayout(input: {
   const compact = number ? '#' + number : null
   const size = input.emphasis === 'featured' ? 58 : input.emphasis === 'strong' ? 48 : 32
   const short = wing || input.compact || size > 32
+  // Prefer one line. At the net stack the speed with the attack before losing the number.
+  const kmh = input.kmh ?? null
+  const name = short ? compact : who
   const choices = [
-    { who: short ? compact : who, size },
-    { who: compact, size },
-    { who: null, size },
+    ...(kmh
+      ? [
+          { who: name, kmh, size, stacked: false },
+          { who: name, kmh, size, stacked: true },
+          { who: null, kmh, size: Math.min(44, size), stacked: true },
+        ]
+      : []),
+    { who: name, kmh: null, size, stacked: false },
+    { who: null, kmh: null, size, stacked: false },
   ]
-  // Lose the extra detail before shrinking the verb in a crowded play.
-  if (size > 32) choices.push({ who: null, size: 34 })
+  if (size > 32) choices.push({ who: null, kmh: null, size: 34, stacked: false })
   for (const room of wing ? [side, ROOM] : [ROOM]) {
     for (const option of choices) {
-      const height = option.size > 32 ? option.size + 26 : 48
+      const height = (option.size > 32 ? option.size + 26 : 48) + (option.stacked ? 46 : 0)
       const word =
         (option.size + 2) * Math.max(2, input.letters ?? 2) + (option.size > 32 ? 40 : 26)
-      const width = word + (option.who ? textRoom(option.who) : 0)
+      const title = word + (option.who ? textRoom(option.who) : 0)
+      const reading = option.kmh ? (option.kmh >= 100 ? 166 : 144) : 0
+      const width = option.stacked ? Math.max(title, reading) : title + reading
       if (width > Math.min(room.width, 360)) continue
       const place = quietPlace({ width, height }, at, players, path, room, blocked)
       if (!place) continue
       const dx = place.x + place.width / 2 - at.x,
         dy = place.y + place.height / 2 - at.y
-      if (Math.hypot(dx, dy) > 240 && (option.who || room !== ROOM)) continue
+      if (Math.hypot(dx, dy) > 240 && (option.who || option.kmh || room !== ROOM)) continue
       return { ...option, place }
     }
   }

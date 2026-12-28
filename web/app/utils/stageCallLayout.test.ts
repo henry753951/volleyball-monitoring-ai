@@ -95,3 +95,20 @@ it('clears the set for a quick spike and block without cutting a slow-motion set
   expect(callLifetime(950, 9.98, 10.5, 0.25)).toBe(950)
   expect(callLifetime(1350, 10.5, undefined, 1)).toBe(1350)
 })
+
+it('places the speed in the same free space as its attack and keeps the block separate', () => {
+  const common = {
+    at: { x: 940, y: 420 },
+    players: [],
+    path: [],
+    who: 'Iran',
+    number: '55',
+    emphasis: 'featured' as const,
+  }
+  const attack = stageCallLayout({ ...common, kmh: 106, wing: 'left', blocked: [] })
+  expect(attack.kmh).toBe(106)
+  const block = stageCallLayout({ ...common, wing: 'right', blocked: [attack.place!] })
+  expect(attack.place!.x + attack.place!.width).toBeLessThan(block.place!.x)
+  expect(attack.place!.width).toBeGreaterThanOrEqual(166)
+  expect(block.kmh).toBeNull()
+})

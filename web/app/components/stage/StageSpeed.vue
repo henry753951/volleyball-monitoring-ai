@@ -2,9 +2,8 @@
 import { BOARD } from '~/lib/stageMotion'
 import type { Side } from '~/utils/stageHighlights'
 
-/** How fast a serve or an attack was: it runs up to the figure and stays until everybody has read it. */
+/** How fast a serve was: it runs up to the figure and stays until everybody has read it. */
 defineProps<{
-  figureOnly?: boolean
   what: string
   kmh: number
   who: string | null
@@ -14,8 +13,8 @@ defineProps<{
 </script>
 
 <template>
-  <div class="speed" :class="[side, { right, attack: what === '殺球' }]">
-    <p v-if="!figureOnly">
+  <div class="speed" :class="[side, { right }]">
+    <p>
       <b data-copy>{{ what }}</b
       ><span v-if="who" data-copy>{{ who }}</span>
     </p>
@@ -109,12 +108,7 @@ defineProps<{
   letter-spacing: -0.02em;
   line-height: 0.95;
 }
-.attack .speed__figure strong {
-  font-size: 118px;
-}
-.attack .speed__figure small {
-  font-size: 38px;
-}
+
 .speed__figure small {
   font-size: 48px;
   font-weight: 800;

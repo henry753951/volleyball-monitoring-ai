@@ -380,6 +380,7 @@ function announce(
           at,
           who,
           number: props.layers.names ? hit.jersey : null,
+          kmh,
           wing,
           path,
           compact: crowded || !accent,
@@ -408,18 +409,17 @@ function announce(
     ),
   )
   timers.add(timer)
-  if (!kmh) return
+  if (!kmh || !serve) return
   clearTimeout(speedTimer)
   speed.value = {
     what: hit.label,
     id,
     kmh,
-    who: layout.place ? null : who,
+    who,
     side,
     right: at.x > STAGE_WIDTH / 2,
-    figureOnly: !!layout.place,
   }
-  speedTimer = setTimeout(() => (speed.value = null), serve ? SPEED_MS : CALL_WITH_SPEED_MS)
+  speedTimer = setTimeout(() => (speed.value = null), SPEED_MS)
 }
 onBeforeUnmount(resetCalls)
 watch(
@@ -756,6 +756,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
       <StageCall
         v-for="call in showCalls ? calls : []"
         v-bind="call"
+        :kmh="layers.speed ? call.kmh : null"
         :key="call.id"
         :data-call="call.id"
       />
