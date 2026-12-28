@@ -1,5 +1,5 @@
 import { POINT_WORDS, pointPlays, type PlayKind } from './pointPlay'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import { stageTeams } from './stagePresentation'
 import type { Side } from './stageHighlights'
 
@@ -21,6 +21,8 @@ export interface RallyStory {
   playable: boolean
   /** The analysis is still on its way. */
   working: boolean
+  /** The step it is in, with about how many seconds are left. */
+  work: CoachRally['work']
   /** Capture time of the clip, to place the rally on the time of a live match. */
   startUs: number | null
   endUs: number | null
@@ -30,6 +32,7 @@ export const LONG_RALLY = 10
 const OTHER = { home: 'away', away: 'home' } as const
 /** 「Iran 殺球得分」, or 「Algeria 發球失誤」 when the other side gave it away. */
 export function storyTitle(story: RallyStory, names: Record<Side, string>) {
+  if (!story.side && story.work) return WORK_WORDS[story.work.step]
   if (!story.side) return story.working ? '分析中' : POINT_WORDS.unknown
   const { kind, side } = story
   if (kind === 'serve_error') return `${names[OTHER[side]]} 發球失誤`
@@ -37,7 +40,14 @@ export function storyTitle(story: RallyStory, names: Record<Side, string>) {
   return `${names[side]} ${POINT_WORDS[kind]}`
 }
 /** How the rally ended, without the teams: their colour says who got the point. */
-export function storyHead(story: Pick<RallyStory, 'side' | 'working' | 'kind'>) {
+export const WORK_WORDS = {
+  clip: '剪輯中',
+  queue: '排隊中',
+  analysis: '分析中',
+  winner: '等下一球判得分',
+} as const
+export function storyHead(story: Pick<RallyStory, 'side' | 'working' | 'kind' | 'work'>) {
+  if (!story.side && story.work) return WORK_WORDS[story.work.step]
   if (!story.side) return story.working ? '分析中' : POINT_WORDS.unknown
   if (story.kind === 'serve_error') return '發球失誤'
   if (story.kind === 'spike_error') return '殺球失誤'
@@ -93,6 +103,7 @@ export function rallyStories(
         playable: clip?.status === 'completed',
         working:
           rally.processing_status !== 'failed' && submission.analysis?.status !== 'completed',
+        work: rally.work ?? null,
         startUs: clip ? Number(clip.start_capture_time_us) : null,
         endUs: clip ? Number(clip.end_capture_time_us) : null,
       }

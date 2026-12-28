@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { AudioLines, Play, Star } from 'lucide-vue-next'
+import { aboutSeconds, useWorkClock } from '~/composables/useWorkClock'
 import { cueWord } from '~/utils/cueWord'
 import { STAR_WHY } from '~/utils/lookWhy'
 import type { CoachRally } from '~/lib/coachDomain'
@@ -24,11 +25,17 @@ const props = defineProps<{
   starred?: ReadonlySet<string>
 }>()
 const emit = defineEmits<{ pick: [rallyId: string]; answered: [] }>()
+const clock = useWorkClock(() => props.stories)
+const busy = (story: RallyStory) => !!story.work && !story.side
 const why = (story: RallyStory) => props.reasons?.get(story.rallyId)?.short ?? ''
 /** Below the head: a doubt first, then the person, else how long the exchange was. */
 const below = (story: RallyStory) => {
   const doubt = props.doubts?.get(story.rallyId)?.doubt.text
   if (doubt) return doubt
+  if (story.work && !story.side)
+    return (
+      aboutSeconds(clock.left(story.rallyId)) || (story.contacts ? `${story.contacts} 次觸球` : '')
+    )
   if (story.player) return shortName(story.player.name)
   return story.contacts ? `${story.contacts} 次觸球` : ''
 }
@@ -67,6 +74,7 @@ onMounted(follow)
         :class="[
           story.side ?? 'open',
           state?.(story.rallyId),
+          busy(story) && ['busy', story.work!.step],
           { asks: nameOf && doubts?.get(story.rallyId)?.doubt.yes },
         ]"
         :disabled="!story.playable"
@@ -81,8 +89,12 @@ onMounted(follow)
         >
         <span class="rallies__copy">
           <strong
-            ><i class="rallies__kind" :class="story.kind" aria-hidden="true" />{{ storyHead(story)
-            }}<UiTooltip v-if="starred?.has(story.rallyId)" :content="STAR_WHY" :delay="500"
+            ><i
+              class="rallies__kind"
+              :class="busy(story) ? '' : story.kind"
+              aria-hidden="true" /><Transition name="settle" mode="out-in"
+              ><span :key="storyHead(story)">{{ storyHead(story) }}</span></Transition
+            ><UiTooltip v-if="starred?.has(story.rallyId)" :content="STAR_WHY" :delay="500"
               ><Star
                 class="rallies__star"
                 :size="14"
@@ -98,8 +110,9 @@ onMounted(follow)
         <!-- Everything at the end shares one place, so that nothing moves when it changes. -->
         <span class="rallies__end">
           <span class="rallies__time"
-            ><template v-if="story.playable">{{ Math.round(story.seconds ?? 0) }} 秒</template
-            ><template v-else>剪輯中</template></span
+            ><template v-if="story.playable"
+              >{{ Math.round(story.seconds ?? 0) }} 秒</template
+            ></span
           >
           <AudioLines
             v-if="current === story.rallyId && !state"
@@ -118,6 +131,14 @@ onMounted(follow)
             aria-hidden="true"
           />
         </span>
+        <span
+          v-if="busy(story) && clock.done(story.rallyId) !== null"
+          class="rallies__done"
+          role="progressbar"
+          aria-label="分析進度"
+          :aria-valuenow="Math.round(clock.done(story.rallyId)! * 100)"
+          :style="{ '--done': clock.done(story.rallyId)! }"
+        />
       </button>
       <WatchDoubtAnswer
         v-if="nameOf && doubts?.get(story.rallyId)?.doubt.yes"
@@ -312,6 +333,85 @@ onMounted(follow)
 }
 .rallies button:disabled {
   cursor: default;
+}
+/* How far the analysis is: along the foot of the line, where nothing has to move for it. */
+.rallies__done {
+  position: absolute;
+  right: var(--s4);
+  bottom: 0;
+  left: var(--s4);
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #ffffff14;
+}
+.rallies__done::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--text-2);
+  transform: scaleX(var(--done));
+  transform-origin: left;
+  transition: transform 1s linear;
+  content: '';
+}
+.rallies .analysis .rallies__done::before {
+  background: var(--next);
+}
+.rallies .analysis .rallies__done::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, #ffffff59, transparent);
+  animation: sweep 1.8s ease-in-out infinite;
+  content: '';
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.rallies .busy .rallies__kind {
+  border-color: var(--text-2);
+}
+.rallies .busy.analysis .rallies__kind {
+  border-color: var(--next) transparent var(--next) var(--next);
+  animation: turn 0.9s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.rallies .busy .rallies__score {
+  opacity: 0.35;
+}
+.settle-enter-active,
+.settle-leave-active {
+  transition:
+    opacity 0.22s var(--ease-out),
+    transform 0.22s var(--ease-out);
+}
+.settle-enter-from {
+  opacity: 0;
+  transform: translateY(5px);
+}
+.settle-leave-to {
+  opacity: 0;
+  transform: translateY(-5px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rallies__done::before,
+  .settle-enter-active,
+  .settle-leave-active {
+    transition: none;
+  }
+  .rallies__done::after,
+  .rallies .busy .rallies__kind {
+    animation: none;
+  }
 }
 .rallies button.next {
   background: color-mix(in srgb, var(--next) 18%, transparent);

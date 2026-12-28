@@ -20,7 +20,8 @@ export function doubtOf(rally: CoachRally, isNewest = false, check?: PointCheck)
   if (!analysis.contact_count) return { text: '沒抓到擊球', yes: side ?? 'pause' }
   if (check?.state === 'conflict') return { text: check.text, yes: side, ask: check.ask }
   if (rally.scoring_basis === 'team_activity') return { text: '靠慶祝判斷', yes: side }
-  // The newest rally waits for the next serve; that is not a fault.
+  // It waits for the next serve, and that rally is not analysed yet: nothing to ask so far.
+  if (rally.work) return null
   if (!side && !isNewest) return { text: check?.text ?? '不知道誰得分', yes: 'none' }
   return null
 }

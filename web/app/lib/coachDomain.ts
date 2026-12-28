@@ -92,6 +92,12 @@ export interface CoachRally {
   point_by_hand?: boolean
   /** The AI takes it for a pause or for warming up: it does not count. */
   not_played?: boolean
+  /** Null when nothing is on its way any more. */
+  work?: {
+    step: 'clip' | 'queue' | 'analysis' | 'winner'
+    left_s: number | null
+    total_s: number | null
+  } | null
   submission: {
     id: string
     supersedes_submission_id: string | null
