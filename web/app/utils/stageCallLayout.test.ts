@@ -106,9 +106,9 @@ it('places the speed in the same free space as its attack and keeps the block se
     emphasis: 'featured' as const,
   }
   const attack = stageCallLayout({ ...common, kmh: 106, wing: 'left', blocked: [] })
-  expect(attack.kmh).toBe(106)
+  expect(attack).toMatchObject({ kmh: 106 })
   const block = stageCallLayout({ ...common, wing: 'right', blocked: [attack.place!] })
   expect(attack.place!.x + attack.place!.width).toBeLessThan(block.place!.x)
   expect(attack.place!.width).toBeGreaterThanOrEqual(166)
-  expect(block.kmh).toBeNull()
+  expect(block).toMatchObject({ kmh: null })
 })
