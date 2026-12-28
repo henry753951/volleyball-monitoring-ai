@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useMediaQuery } from '@vueuse/core'
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import type { StageReelKind } from '~/lib/stageLink'
@@ -64,9 +63,7 @@ const names = computed(() => ({
   home: props.match.teams[0]?.name ?? '',
   away: props.match.teams[1]?.name ?? '',
 }))
-const narrow = useMediaQuery('(max-width: 1180px)')
-const setLabel = (value: number) =>
-  props.sheets.length > 3 ? String(value) : narrow.value ? `第${value}局` : `第 ${value} 局`
+const setLabel = (value: number) => (props.sheets.length > 3 ? String(value) : `第${value}局`)
 const sets = computed(() =>
   props.sheets.map(sheet => ({
     value: String(sheet.setNumber),

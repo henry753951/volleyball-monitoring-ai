@@ -52,7 +52,6 @@ const master = computed({
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--line);
 }
 header {
   height: 36px;

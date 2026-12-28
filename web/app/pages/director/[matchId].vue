@@ -550,9 +550,8 @@ useDirectorKeys({
 }
 /* What the analysis knows takes the place of the other pictures while the look is worked on. */
 .director__results {
-  grid-area: 2 / 2 / -1 / 3;
-  align-self: end;
-  height: max(var(--shelf), min(210px, 100%));
+  grid-area: 4 / 2;
+  height: 100%;
 }
 .sheet-enter-active,
 .sheet-leave-active {
