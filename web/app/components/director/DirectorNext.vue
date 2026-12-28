@@ -174,6 +174,28 @@ function syncPreview() {
   duration.value = current?.duration ?? 0
   clock.seconds.value = current?.at ?? 0
 }
+/** Around the hit that decides: that is where every result of the analysis has something to show. */
+const BEFORE_HIT_S = 0.9
+const AFTER_HIT_S = 1.3
+const moment = computed(() => {
+  const hits = (props.analytics?.action_events ?? []).filter(hit => hit.rally_id === film.value)
+  const best =
+    hits.find(hit => hit.wins_rally) ??
+    hits.findLast(hit => hit.action_key === 'spike') ??
+    hits.at(-1)
+  return best ? Number(best.anchor_time_us) / 1_000_000 : null
+})
+/** While a switch is under the mouse the preview goes round and round there. */
+function aroundHit() {
+  const at = moment.value
+  if (at === null || !solo.value || !duration.value) return
+  const from = Math.max(0, at - BEFORE_HIT_S)
+  const now = clock.seconds.value
+  if (now < from - 0.3 || now > Math.min(duration.value - 0.25, at + AFTER_HIT_S))
+    preview.value?.control({ action: 'seek', at: from })
+}
+watch(solo, aroundHit)
+watch(() => clock.seconds.value, aroundHit)
 function togglePreview() {
   preview.value?.control({ action: 'toggle' })
   syncPreview()

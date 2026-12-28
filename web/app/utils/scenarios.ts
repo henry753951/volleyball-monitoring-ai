@@ -41,7 +41,7 @@ interface LookPart {
 /** Every switch once, with the pages that can draw it. */
 const layerParts: readonly { key: Exclude<LayerKey, 'on'>; label: string; on: MotionScope[] }[] = [
   { key: 'court', label: '3D 小球場', on: ['stage'] },
-  { key: 'courtTurn', label: '小球場跟著球轉', on: ['stage'] },
+  { key: 'courtTurn', label: '鏡頭跟球', on: ['stage'] },
   { key: 'map', label: '小球場', on: ['coach'] },
   { key: 'names', label: '姓名', on: ['stage', 'coach'] },
   { key: 'speed', label: '球速', on: ['stage', 'coach'] },

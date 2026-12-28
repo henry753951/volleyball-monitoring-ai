@@ -133,7 +133,7 @@ function recolor(input: HTMLInputElement) {
         >
           <b>{{ item.player.jersey }}</b>
           <span class="name"
-            ><strong>{{ item.family }}</strong
+            ><strong :class="{ long: item.family.length > 14 }">{{ item.family }}</strong
             ><small v-if="item.given">{{ item.given }}</small></span
           >
           <template v-for="state in [mark(item)]" :key="item.player.id"
@@ -154,8 +154,10 @@ function recolor(input: HTMLInputElement) {
             >
               <Play :size="16" fill="currentColor" aria-hidden="true" />
               <strong>精彩回顧</strong>
-              <span>{{ item.clips.length }} 球 · {{ item.seconds }} 秒</span>
-              <i>{{ cueWord(cueState(item.reel)) }}</i>
+              <i v-if="cueState(item.reel).next || cueState(item.reel).air">{{
+                cueWord(cueState(item.reel))
+              }}</i>
+              <span v-else>{{ item.clips.length }} 球 · {{ item.seconds }} 秒</span>
             </button>
             <div v-if="item.clips.length" class="clips">
               <button
@@ -276,9 +278,12 @@ button {
 }
 .name strong,
 .name small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+/* The longest family names take a second line rather than lose their end. */
+.name .long {
+  font-size: var(--text-sm);
+  line-height: 1.2;
 }
 .name strong {
   font-size: var(--text-md);
@@ -318,6 +323,7 @@ button {
 /* Opens in place: the lines below move down, nothing jumps. */
 .more {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
@@ -331,6 +337,7 @@ button {
 .more__inside {
   min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s2);
   padding: 0 8px;
   overflow: hidden;
@@ -352,8 +359,11 @@ button {
 .reel strong {
   white-space: nowrap;
 }
+.reel i,
 .reel span {
-  margin-right: auto;
+  margin-left: auto;
+}
+.reel span {
   color: var(--text-2);
   font-size: var(--text-xs);
   white-space: nowrap;

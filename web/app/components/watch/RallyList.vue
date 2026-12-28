@@ -28,9 +28,13 @@ const why = (story: RallyStory) => props.reasons?.get(story.rallyId)?.short ?? '
 const below = (story: RallyStory) => {
   const doubt = props.doubts?.get(story.rallyId)?.doubt.text
   if (doubt) return doubt
-  if (story.player) return story.player.name
+  if (story.player) return shortName(story.player.name)
   return story.contacts ? `${story.contacts} 次觸球` : ''
 }
+/** There is room for one name, so a long one is told by its family name. */
+const SHORT = 11
+const shortName = (name: string) =>
+  name.length > SHORT ? (name.trim().split(/\s+/).at(-1) ?? name) : name
 const what = (story: RallyStory) =>
   storyTitle(story, props.names) +
   (story.player ? ` · ${story.player.jersey} ${story.player.name}` : '')
@@ -59,7 +63,11 @@ onMounted(follow)
     <li v-for="story in stories" :key="story.rallyId">
       <button
         type="button"
-        :class="[story.side ?? 'open', state?.(story.rallyId)]"
+        :class="[
+          story.side ?? 'open',
+          state?.(story.rallyId),
+          { asks: nameOf && doubts?.get(story.rallyId)?.doubt.yes },
+        ]"
         :disabled="!story.playable"
         :title="state ? cueWord(state(story.rallyId)) : why(story)"
         :aria-current="current === story.rallyId || undefined"
@@ -245,6 +253,14 @@ onMounted(follow)
 }
 .rallies__copy small.doubted {
   color: var(--warn);
+}
+.rallies .asks {
+  grid-template-columns: 64px minmax(0, 1fr);
+  padding-right: 0;
+}
+/* The question beside the line needs the room; how long the clip is can wait. */
+.rallies .asks .rallies__end {
+  display: none;
 }
 .rallies__end {
   width: 52px;

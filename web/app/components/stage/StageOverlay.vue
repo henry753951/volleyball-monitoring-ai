@@ -778,7 +778,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     </Transition>
     <Transition name="call">
       <StagePlace
-        v-if="highlight && hero?.action && teams && !titled"
+        v-if="highlight && hero?.action && teams && !titled && !over"
         :places="['bottom-left', 'middle-left']"
         :order="1"
       >
