@@ -129,10 +129,16 @@ const replay = useStageReplay(() => (props.wanted && props.layers.on ? props.ral
 const motionHits = computed(() => replayTouches(replay.value))
 /** The same touches with whoever is seen at the ball; the light and the camera go by these. */
 const seenHits = computed(() =>
-  withHitters(motionHits.value, frames.value, {
-    width: props.video?.videoWidth || STAGE_WIDTH,
-    height: props.video?.videoHeight || STAGE_HEIGHT,
-  }),
+  withHitters(
+    motionHits.value,
+    frames.value,
+    {
+      width: props.video?.videoWidth || STAGE_WIDTH,
+      height: props.video?.videoHeight || STAGE_HEIGHT,
+    },
+    // Whoever won the point hit it: the hands of a block beside the ball belong to the others.
+    touch => (focusHit.value?.({ ...touch, trackId: null }) ? winnerSide.value : touch.side),
+  ),
 )
 /** Only the start of a block, so nothing is worked out again on every frame. */
 const block = ref(0)
@@ -177,6 +183,11 @@ const heroMark = computed(() => {
     jersey: own?.jersey || null,
     name: (props.layers.names && own?.name.trim().split(/\s+/).at(-1)) || null,
   }
+})
+const winnerSide = computed(() => {
+  const winner = rally.value?.scoring_team_id
+  if (!winner || !replay.value) return null
+  return replay.value.rally.left_team.id === winner ? 'left' : 'right'
 })
 const candidate = computed(() => {
   if (!auto.value || !props.wanted || !data.manifest.value || !frames.value.length) return null

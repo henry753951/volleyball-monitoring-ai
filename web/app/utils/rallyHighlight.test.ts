@@ -179,6 +179,14 @@ it('finds whoever had a hand at the ball, also when nobody was named or the wron
   expect(found({ ...touch, trackId: null })).toBe(1)
   expect(found({ ...touch, trackId: 2 })).toBe(1)
   expect(found({ ...touch, trackId: 1 })).toBe(1)
+  // The hands across the net may be closer, but the point was won from this side.
+  const sides = frames.map(item => ({
+    ...item,
+    people: item.people.map(p => ({ ...p, ground: [p.id === 1 ? 12 : 6, 4, 0], box: [...p.box] })),
+  }))
+  const wide = { ...touch, trackId: null, ball: { x: 0.24, y: 0.3 } }
+  expect(withHitters([wide], sides, picture, () => 'right')[0]!.trackId).toBe(1)
+  expect(withHitters([wide], sides, picture, () => 'left')[0]!.trackId).toBeNull()
   // Nobody near the ball: what the analysis said stays.
   expect(found({ ...touch, trackId: 2, ball: { x: 0.9, y: 0.9 } })).toBe(2)
   expect(

@@ -49,6 +49,11 @@ function playable(frames: readonly MotionFrame[], index: number, id: number) {
 const WRISTS = [9, 10] as const
 /** In heights of the player: as far as this a hand still belongs to the ball. */
 const REACH = 0.35
+/** Somebody else is believed only when they are this much closer than the one who was named. */
+const CLEARLY = 0.5
+const NET_M = 9
+/** Both sides reach over the net at a block; there the place on the floor decides nothing. */
+const OVER_NET_M = 0.4
 const REACH_FRAMES = 4
 
 /**
@@ -60,14 +65,22 @@ export function withHitters<Touch extends ReplayTouch>(
   touches: readonly Touch[],
   frames: readonly MotionFrame[],
   picture: { width: number; height: number },
+  /** Which end the touch must have come from, where the score tells it. */
+  sideOf: (touch: Touch) => 'left' | 'right' | null = touch => touch.side,
 ): Touch[] {
   return touches.map(touch => {
     if (touch.landing || !touch.ball || !frames.length) return touch
     const spot = { x: touch.ball.x * picture.width, y: touch.ball.y * picture.height }
+    const side = sideOf(touch)
+    const stands = (along: number | undefined) =>
+      !side ||
+      along == null ||
+      (side === 'left' ? along < NET_M + OVER_NET_M : along > NET_M - OVER_NET_M)
     let own = Infinity
     let nearest = { far: Infinity, id: null as number | null }
     for (let index = touch.frame - REACH_FRAMES; index <= touch.frame + REACH_FRAMES; index++)
       for (const person of frames[index]?.people ?? []) {
+        if (!stands(person.ground?.[0])) continue
         const tall = Math.max(1, (person.box[3] ?? 0) - (person.box[1] ?? 0))
         for (const wrist of WRISTS) {
           const hand = person.uv[wrist]
@@ -77,7 +90,7 @@ export function withHitters<Touch extends ReplayTouch>(
           if (far < nearest.far) nearest = { far, id: person.id }
         }
       }
-    if (own <= REACH || nearest.far > REACH) return touch
+    if (nearest.far > REACH || (own <= REACH && nearest.far > own * CLEARLY)) return touch
     return { ...touch, trackId: nearest.id }
   })
 }

@@ -115,7 +115,7 @@ export function pointFocus(
   return (touch: ReplayTouch) =>
     touch.result !== '失敗' &&
     touch.group === (winning.action_key === 'spike' ? 'attack' : winning.action_key) &&
-    (winning.track_id == null || touch.trackId === winning.track_id) &&
+    (winning.track_id == null || touch.trackId == null || touch.trackId === winning.track_id) &&
     Math.abs(touch.seconds - seconds(winning)) < 0.08
 }
 

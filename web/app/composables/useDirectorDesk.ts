@@ -80,6 +80,13 @@ export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['
   /** Pressed, but not on air yet. */
   const taken = shallowRef<StageScene | null>(null)
   watch(air, () => (taken.value = null))
+  // Whatever plays next looks as it was set: only the rally that runs now waits for the button.
+  watch(
+    () => JSON.stringify([air.value, transport.value?.rallyId ?? null]),
+    (_now, before) => {
+      if (JSON.parse(before)[0] && look.pending.value) look.apply()
+    },
+  )
 
   function prepare() {
     clearTimeout(prepareTimer)
