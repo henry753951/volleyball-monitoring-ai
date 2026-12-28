@@ -51,6 +51,8 @@ const ROOM_S = 0.55
 const BRIDGE_S = 1
 /** A ball this far outside is lost; the picture goes back to the players. */
 const GONE_M = 3
+const POST_Y = -5.4
+const POST_ROOM_M = 5
 /** So long around a touch the player belongs to the picture as much as the ball. */
 const BEFORE_S = 0.5
 const AFTER_S = 0.25
@@ -325,6 +327,12 @@ function planned(
         toward + (Math.abs(above) * FOCAL) / (h * tall),
       )
     }
+    // The near post must not pass right in front of the lens: then the camera stays behind it.
+    const [postX, postY, postZ] = [-lookX[at]!, POST_Y - lookY[at]!, 1.2 - lookZ[at]!]
+    const post = postX * sinTurn * cosUp - postY * cosTurn * cosUp + postZ * sinUp
+    const aside = Math.abs(postX * cosTurn + postY * sinTurn)
+    const ahead = needed - post
+    if (aside < 3 && ahead > -0.5 && ahead < POST_ROOM_M) needed = post + POST_ROOM_M
     return Math.min(FARTHEST, needed)
   })
   const distance = smooth(widest(room, ROOM_S * fps), ROOM_S * fps)
