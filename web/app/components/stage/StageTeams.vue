@@ -6,6 +6,7 @@ import type { StageScore } from '~/utils/stagePresentation'
 const props = defineProps<{
   score: StageScore
   shown: boolean
+  announceOnName?: boolean
   /** What the score belongs to. Only a point won while this stays the same is told. */
   about: string | null
   /** Where it stands; the footage may have its own on one side. */
@@ -16,6 +17,7 @@ const props = defineProps<{
 const SIDES = ['home', 'away'] as const
 const root = useTemplateRef<HTMLElement>('root')
 const scored = ref<'home' | 'away' | null>(null)
+defineExpose({ scored })
 useStageGate().busy(() => scored.value !== null)
 const { block } = useStageLayout()
 useStageSize(root, () => {
@@ -85,7 +87,7 @@ watch(
           >
         </template>
         <div
-          v-if="scored"
+          v-if="scored && !announceOnName"
           :key="scored + score[scored].points"
           class="bug__winner"
           :class="scored"

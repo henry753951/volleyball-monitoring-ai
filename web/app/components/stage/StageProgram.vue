@@ -645,9 +645,10 @@ const sides = computed(() => {
 })
 
 /** The names of the teams at the foot stand where they stand; everything else keeps clear. */
+const scoreboard = useTemplateRef<{ scored: 'home' | 'away' | null }>('scoreboard')
 const namesBar = useTemplateRef<{ $el: HTMLElement }>('namesBar')
 watch(
-  () => [sides.value?.left.name, sides.value?.right.name, namesBar.value],
+  () => [sides.value?.left.name, sides.value?.right.name, namesBar.value, scoreboard.value?.scored],
   async () => {
     await nextTick()
     const plates = [...(namesBar.value?.$el?.children ?? [])] as HTMLElement[]
@@ -949,11 +950,14 @@ defineExpose({
         v-if="sides"
         ref="namesBar"
         class="above names"
+        :scored="scoreboard?.scored"
         :left="sides.left"
         :right="sides.right"
       />
       <StageTeams
         v-if="score"
+        ref="scoreboard"
+        :announce-on-name="!!sides"
         class="above scoreboard"
         :score="score"
         :shown="showsScore"

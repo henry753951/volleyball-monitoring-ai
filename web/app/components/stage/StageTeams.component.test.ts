@@ -69,3 +69,14 @@ it('never carries an announcement over a cut, set change or hidden scoreboard', 
   expect(view.get('.bug__points.home').text()).toBe('11')
   view.unmount()
 })
+
+it('updates the point cell without repeating the call on the upper row', async () => {
+  const view = mountScore('single')
+  await view.setProps({ announceOnName: true, score: score(6, 7) })
+  expect(view.find('.bug__winner').exists()).toBe(false)
+  expect(view.get('.bug__points.away.scored').text()).toBe('7')
+  expect(busy()).toBe(true)
+  await vi.advanceTimersByTimeAsync(POINT_RESULT_MS)
+  expect(busy()).toBe(false)
+  view.unmount()
+})
