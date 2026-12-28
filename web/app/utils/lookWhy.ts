@@ -15,7 +15,7 @@ export const lookWhy: Record<LookKey, string> = {
   skeleton: '每個人 17 個關節點，連起來就是骨架。',
   projection: '把腳的位置換算到球場地板上。',
   everyone: '平常只標擊球的人，打開就每個人都標。',
-  action: '學長的模型一格一格看每個人在做什麼。',
+  action: '一格一格看每個人在做什麼。',
   body: '從關節角度看是站著、蹲著還是跳起來。',
   lift: '擊球那一刻腳離地多高。沒跳起來就不寫。',
   motionBoxes: '跟骨架同一份資料，框住整個人。',
