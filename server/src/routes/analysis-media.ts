@@ -1046,6 +1046,16 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
           }
           return reply.status(503).send({ code: 'MEDIA_UNAVAILABLE' })
         }
+        // Megabytes for every rally: whoever watches one again only asks whether it is still the same.
+        const etag = (source as { headers?: Record<string, unknown> }).headers?.etag
+        if (typeof etag === 'string' && etag) {
+          const tag = `W/"${etag.replaceAll('"', '')}"`
+          reply.header('Cache-Control', 'private, no-cache').header('ETag', tag)
+          if (request.headers['if-none-match'] === tag) {
+            source.destroy()
+            return reply.status(304).send()
+          }
+        }
         reply.type('application/json; charset=utf-8').header('Vary', 'accept-encoding')
         const acceptsGzip = request.headers['accept-encoding']?.split(',').some(value => {
           const [encoding, quality = '1'] = value

@@ -118,6 +118,7 @@ function showPlayer() {
     useMatchChoice: (key: keyof typeof choices) => choices[key] ?? ref(null),
     useCoachAnalytics: () => ({ data: analytics }),
     useCoachMatchState: () => ({ data: match }),
+    useNextClips: () => undefined,
     useRallyReplay: () => ({ replay: ref(null), pending: ref(false), error: ref(null) }),
     useKeptScroll: vi.fn(),
     useState: () => ref(null),

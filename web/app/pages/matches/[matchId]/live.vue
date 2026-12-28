@@ -14,7 +14,6 @@ import {
 import { scoreProgressText } from '~/utils/scoreProgress'
 import {
   liveCaptureId,
-  rallyClipUrl,
   sidesOf,
   stageScore,
   stageSets,
@@ -133,14 +132,17 @@ const goesOn = useLocalStorage('vollyai-plays-on', true, { initOnMounted: true }
 function ended() {
   if (goesOn.value && after.value) play(after.value.rallyId)
 }
-// The next one is here before this one ends.
-watch(after, story => {
-  const rally = match.value?.rallies.find(item => item.id === story?.rallyId)
-  if (!rally) return
-  prefetchRallyReplay(rally.id)
-  const url = rallyClipUrl(rally)
-  if (url) prefetchClips([url], 'next')
-})
+const AHEAD = 2
+useNextClips(
+  () => match.value,
+  () =>
+    here.value === null
+      ? []
+      : line.value
+          .filter(story => place.value.get(story.rallyId)! > here.value!)
+          .slice(0, AHEAD)
+          .map(story => story.rallyId),
+)
 
 const playing = ref(false)
 const running = ref(false)

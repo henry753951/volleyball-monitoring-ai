@@ -58,6 +58,19 @@ describe('optional analysis motion media', () => {
     )
   })
 
+  it('sends nothing again to whoever has the same data already', async () => {
+    getObject.mockImplementation(async () =>
+      Object.assign(Readable.from([packed]), { headers: { etag: '"abc"' } }),
+    )
+    const first = await app.inject({ url, headers: { 'accept-encoding': 'gzip' } })
+    expect(first.headers).toMatchObject({ etag: 'W/"abc"', 'cache-control': 'private, no-cache' })
+    const again = await app.inject({ url, headers: { 'if-none-match': 'W/"abc"' } })
+    expect(again.statusCode).toBe(304)
+    expect(again.body).toBe('')
+    const other = await app.inject({ url, headers: { 'if-none-match': 'W/"old"' } })
+    expect(other.statusCode).toBe(200)
+  })
+
   it('requires a session before reading database or storage', async () => {
     authenticate.mockResolvedValue(null)
     expect((await app.inject(url)).statusCode).toBe(401)

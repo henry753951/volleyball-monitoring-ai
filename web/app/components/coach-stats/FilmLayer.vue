@@ -43,6 +43,15 @@ function step(by: 1 | -1) {
   const next = props.balls[place.value + by]
   if (next) play(next)
 }
+/** Several balls in a row can come from one rally. */
+const AHEAD = 2
+useNextClips(
+  () => props.match,
+  () => {
+    const later = props.balls.slice(place.value + 1).map(item => item.rallyId)
+    return [...new Set(later)].filter(id => id !== ball.value?.rallyId).slice(0, AHEAD)
+  },
+)
 const goesOn = useLocalStorage('vollyai-plays-on', true, { initOnMounted: true })
 const playing = ref(false)
 /** Another selection starts at its first ball; the same balls in a new answer change nothing. */

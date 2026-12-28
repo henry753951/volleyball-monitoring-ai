@@ -14,6 +14,35 @@ export interface SegmentMedia {
   runId: string
   frames: Segments[]
 }
+const address = (run: string, segments: boolean) =>
+  '/api/v1/analysis-runs/' +
+  encodeURIComponent(run) +
+  '/motion' +
+  (segments ? '?layer=segments' : '')
+
+/** The next clips, as they came: reading them waits until they are shown, so nothing stutters. */
+const KEPT = 3
+const ahead = new Map<string, Promise<Response | null>>()
+/** Loads the players of a rally that comes next. A failure does not matter here. */
+export function prefetchMotion(run: string | null | undefined, segments = false) {
+  if (!run || typeof window === 'undefined') return
+  const url = address(run, segments)
+  if (ahead.has(url)) return
+  ahead.set(
+    url,
+    fetch(url, { credentials: 'include', cache: 'no-cache', priority: 'low' })
+      .then(async response => {
+        if (!response.ok) throw new Error('motion')
+        return new Response(await response.arrayBuffer(), { headers: response.headers })
+      })
+      .catch(() => {
+        ahead.delete(url)
+        return null
+      }),
+  )
+  while (ahead.size > KEPT) ahead.delete(ahead.keys().next().value!)
+}
+
 export function useMotionMedia<T extends MotionMedia | SegmentMedia>(
   run: () => string | null,
   segments: boolean,
@@ -36,18 +65,19 @@ export function useMotionMedia<T extends MotionMedia | SegmentMedia>(
       })
       const name = segments ? '分割' : '動作'
       status.value = name + '載入中'
-      const url =
-        '/api/v1/analysis-runs/' +
-        encodeURIComponent(id) +
-        '/motion' +
-        (segments ? '?layer=segments' : '')
+      const url = address(id, segments)
       const load = async (attempt: number) => {
         try {
-          const response = await fetch(url, {
-            credentials: 'include',
-            signal: abort.signal,
-            cache: 'no-store',
-          })
+          const early = attempt ? null : await ahead.get(url)
+          ahead.delete(url)
+          if (abort.signal.aborted) return
+          const response =
+            early ??
+            (await fetch(url, {
+              credentials: 'include',
+              signal: abort.signal,
+              cache: 'no-cache',
+            }))
           if (abort.signal.aborted) return
           if (response.status === 404) {
             // Only recently completed runs can carry a server retry hint. A
