@@ -676,6 +676,11 @@ describe('Prisma finalized media ingest repository', () => {
       ]),
     ).resolves.toEqual([0, 0])
 
+    // The line goes before the last piece has come in.
+    await db.captureSession.update({
+      data: { health: 'OFFLINE', sourceOnline: false, sourceObservedAt: fixedReadyAt },
+      where: { id: captureSessionId },
+    })
     const artifactExpectations = expectations(reservation)
     await extentOnlyRepository.recordArtifactExpectations({
       reservation: reservation.reference,
@@ -698,6 +703,9 @@ describe('Prisma finalized media ingest repository', () => {
       captureEpochId: reservation.captureEpochId,
       sequenceNumber: 0n,
     })
+    await expect(
+      db.captureSession.findUniqueOrThrow({ where: { id: captureSessionId } }),
+    ).resolves.toMatchObject({ health: 'OFFLINE' })
   })
 
   it('publishes a draining reservation without resurrecting stopping lifecycle state', async () => {

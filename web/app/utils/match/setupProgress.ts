@@ -133,7 +133,7 @@ export function sourceStep(upload: FilmUpload | null, capture: Capture | null): 
       return {
         state: 'waiting',
         title: '畫面斷了',
-        line: '重新推流就會接著錄。',
+        line: '在手機上再按一次開始直播就會接著錄，網址和金鑰不用換。',
         share: null,
       }
     return { state: 'running', title: '收到畫面', line: '', share: null }

@@ -80,7 +80,7 @@ fca495aefbdc7df59f50dc6b72f9eaf4d6e57bab05ded85eb5cfa8d2fcbe8718  ./docs/adr/005
 1ddceb2ab54ec3fc498c9d6f3e45d7995b68616a7ca0a44285e00991182101c4  ./docs/adr/0051-media-extent-canonical-timing-projection.md
 6d211524105f0aa951f0fd2c658dc8e17e94c11c1b84950b7189cf264ac13e15  ./docs/adr/0052-extent-backed-canonical-clips.md
 af9fefeeb6d2298841870b414527f0c61341158add5f1333d9201fa2c969b35a  ./docs/adr/0053-live-archive-extent-authority.md
-2a5157436aeedbb922bcdbceb8c2ebfdce9cad0db4523298ce3c6ab5dfbef298  ./docs/adr/0054-ome-rtmp-push-sources.md
+cc887bf92f5daa31b889a4e460d23f0a7ef5fb6dfeff0b0c1aef735a722431a2  ./docs/adr/0054-ome-rtmp-push-sources.md
 a86ba46e05e68a39ece4e423670c84d829b607138101a84798f2de0fc2ad8d36  ./docs/adr/0055-cookie-session-authentication.md
 714182347af8fdcf0c12c158aecb94aa0c9a790a29242519909a2653840713e8  ./docs/adr/0056-persistent-youtube-browser-auth.md
 b085a447073ba9982e7481ec5b9f7528b3d6d432cab24a489b7118e8724b7c6d  ./docs/adr/0057-hybrid-live-dvr-archive-playback.md
@@ -1173,7 +1173,7 @@ c9ebe6ee10a9aa3c29b84090b2ecefbd2c39e527352f6a97da133d4010062372  ./web/app/util
 1bf5c45d731acb00d52bcd1142fdaffca9ce5c500a2987c03d9c3bb4dab5865e  ./web/app/utils/match/runList.ts
 96e258c81d00920214db1747e1e1e7de3ee48c070f4d42c41b736a330e7b455d  ./web/app/utils/match/scoreProgress.ts
 713ea72b1341d55d8550d18a94adbd374a51fd006d5c16aaae56e3d71abc0eae  ./web/app/utils/match/setupProgress.test.ts
-900af944ac2cd0aeb51fe4de5149af99bc96ac44a6c94e42e75947aa0c8cc965  ./web/app/utils/match/setupProgress.ts
+6f0573b5011e3a317f73d520989f19ff7ccb6acc3ec441e4947f2cfafc215308  ./web/app/utils/match/setupProgress.ts
 8086c8eb6db7c88c67b0af1f7ee960e486fe526253f1c4d22d1c019d6004995f  ./web/app/utils/media/emptyVideo.ts
 e5b253478ed4b83e950fdae5923d4c67dcb978a126500558af6a1c0daad3f8d0  ./web/app/utils/media/liveClock.test.ts
 1fc83995049d6ddaa2f124baa32d85255258e17105be40f2e8ba5938359cae3a  ./web/app/utils/media/liveClock.ts
@@ -1308,12 +1308,12 @@ a1f100575ff10a82d2395dea12a75ffd04232b6721704d591179045cb4805ed8  ./worker/src/m
 4bec8864d693955c92b97f289ee954212c3a37ca9f5a35eff8586415f423aded  ./worker/src/media/ome-monitor.ts
 41bb263e7be7a8507494298c5f1a9a2032595eb345d5bccb727337b228d9703b  ./worker/src/media/piece-recovery.ts
 9824e649075255c84e1574d222173e3c32520f3cf1408eac8ebb98de04f55bc5  ./worker/src/media/playback-fragment-index.ts
-21af804ce2d94228d184c06eb19d8b82eab4fc87c5e2bb1c2cbe137bec0c97b9  ./worker/src/media/prisma-ingest-repository.ts
+cb4757ba05500eb9fd6f21209c747c1ed8c29219c4f86c4109d2c69d8a464120  ./worker/src/media/prisma-ingest-repository.ts
 50dbd5bf417004ec502f3725f3971878bbd2bad3ffc597d28a0e6f5106d1aae3  ./worker/src/media/resolver.ts
 704a6ec9d1f3ad7a9a169d4c4570abca0df3722785cdc42b252d17005cc1016f  ./worker/src/media/resolvers.ts
-fc2897d8c4dea7d06add4559e34623b85a8f7cb12e5785b4a40ac005cf615940  ./worker/src/media/runtime-config.ts
+e2203da1f1eb5ca6b1cc8ac7936b5533b4004bf0855000296b1a865684c31cbd  ./worker/src/media/runtime-config.ts
 8f0a7c3f8c163da69d5c7be0980cadfedbc6515477416fe2f0a4cc7e8f3c4f3d  ./worker/src/media/sample-index.ts
-1c67c9dc68b9c948dbafde63a5393be1c2060489d1bb36643250c789b1b9178a  ./worker/src/media/source-process.ts
+6702e1644ea8ed37c03cee5a2282e5e9f768808768a1de0a4de2abd4ad8aa74b  ./worker/src/media/source-process.ts
 9f367f1bf680807943d6098aae3bf821051d48a381b3885d7687f459fcd1cef6  ./worker/src/media/source-runtime.ts
 1e44113b20ad4da5cc5ee0efa078ba23db799079e539fb51734d831e7d003de8  ./worker/src/media/source-work.ts
 e0055e5de69b1a90ddf83147a4379f8aaad8a9e0442e094795147b961f19ed37  ./worker/src/media/tiered-media-object-store.ts
@@ -1372,7 +1372,7 @@ bb5761a22568fa7bb8a138226c8558626ebb0bf19b7762ae951c06188dc8cb33  ./worker/tests
 c422dbac1eee922b38fe1a1977e7ff496211ddd8ac8c7cedc64b9571af6fb357  ./worker/tests/piece-recovery.test.ts
 0f4937b73e961b8b205b8ea8ea450f442388f241022f3c06ee2ad18c997ed2da  ./worker/tests/playback-fragment-index.test.ts
 b9cf9414f98539dfa7e723f03a3fd3e89ee006f95b165a7c312774c011523761  ./worker/tests/playback-packager.test.ts
-b0ccbb9cd7c39c06f6d2f5485f018cf82e1727622851bd69f03271a71a0471ea  ./worker/tests/prisma-ingest-repository.integration.test.ts
+89ea45279861e418d7a9bf03d8b0520a800065b0391e04f3670c083f517828db  ./worker/tests/prisma-ingest-repository.integration.test.ts
 e2e4376e7a51da8664e5acc9e9b47e21102f47275612f8053ed87a3e7176aa72  ./worker/tests/provider-analysis-materializer.test.ts
 e6feffeb6edb71e5fec52a173a94ad99c01ff3709a329e48b515e8eb8ca65eb2  ./worker/tests/rally-scan-worker.test.ts
 b6bfa38a3a17208e0dd392366184a369cff62ba41cc5271a90b1195a30019da5  ./worker/tests/reid-artifacts.test.ts

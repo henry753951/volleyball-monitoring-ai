@@ -1138,6 +1138,10 @@ function sha256(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
+/** The last piece of a stream comes in after its line has gone: that does not bring the line back. */
+const arrived = (session: { sourceObservedAt: Date | null; sourceOnline: boolean }) =>
+  session.sourceObservedAt && !session.sourceOnline ? {} : { health: 'HEALTHY' as const }
+
 export class PrismaIngestRepository {
   readonly #client: PrismaClient
   readonly #plannerConfig: CaptureEpochPlannerConfig
@@ -1962,6 +1966,8 @@ export class PrismaIngestRepository {
     const session = await tx.captureSession.findUnique({
       select: {
         completionExpectedSegments: true,
+        sourceObservedAt: true,
+        sourceOnline: true,
         sourceDurationUs: true,
         startedAt: true,
         status: true,
@@ -2048,7 +2054,7 @@ export class PrismaIngestRepository {
     await tx.captureSession.update({
       data: {
         status: session.status === 'STARTING' ? 'LIVE' : session.status,
-        health: 'HEALTHY',
+        ...arrived(session),
         startedAt: session.startedAt ?? readyAt,
       },
       where: { id: extent.captureSessionId },
@@ -2160,6 +2166,8 @@ export class PrismaIngestRepository {
       const session = await tx.captureSession.findUnique({
         select: {
           completionExpectedSegments: true,
+          sourceObservedAt: true,
+          sourceOnline: true,
           sourceDurationUs: true,
           sourceKind: true,
           startedAt: true,
@@ -2315,7 +2323,7 @@ export class PrismaIngestRepository {
       await tx.captureSession.update({
         data: {
           status: session.status === 'STARTING' ? 'LIVE' : session.status,
-          health: 'HEALTHY',
+          ...arrived(session),
           startedAt: session.startedAt ?? readyAt,
         },
         where: { id: input.reservation.captureSessionId },
