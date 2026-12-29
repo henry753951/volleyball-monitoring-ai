@@ -32,7 +32,7 @@ const ways = computed(() => {
     <svg viewBox="0 0 820 732" aria-hidden="true">
       <g v-for="(row, index) in ways" :key="row.target" :style="{ '--i': index }">
         <path class="way" :d="row.way" :stroke-width="row.width" pathLength="1" />
-        <circle v-if="!still" class="ball" r="13" :style="{ offsetPath: `path('${row.way}')` }" />
+        <circle v-if="!still" class="flier" :style="{ offsetPath: `path('${row.way}')` }" r="12" />
       </g>
       <circle class="hub" :cx="HUB.x" :cy="HUB.y" r="112" />
     </svg>
@@ -80,10 +80,8 @@ svg {
   opacity: 0.85;
   animation: draw 0.6s calc(0.24s + var(--i) * 0.11s) cubic-bezier(0.4, 0, 0.2, 1) both;
 }
-.ball {
-  fill: #fffbe6;
-  stroke: #0b0d10;
-  stroke-width: 3;
+.flier {
+  fill: #fff;
   offset-rotate: 0deg;
   animation: fly 0.6s calc(0.24s + var(--i) * 0.11s) cubic-bezier(0.4, 0, 0.2, 1) both;
 }

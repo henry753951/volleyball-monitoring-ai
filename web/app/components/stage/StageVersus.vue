@@ -32,7 +32,7 @@ const lines = computed(() =>
         <template v-for="side in SIDES" :key="side">
           <span :class="[side, { less: row[side] < row.most }]">
             <b><StageCount :to="row[side]" :suffix="row.unit" :at="index * 3" :still="still" /></b
-            ><i :style="{ width: `${(100 * row[side]) / row.most}%` }"
+            ><i :style="{ '--share': row[side] / row.most }"
           /></span>
         </template>
         <em>{{ row.label }}</em>
@@ -150,10 +150,10 @@ li b {
   font-weight: 800;
   line-height: 1;
 }
-/* The figure stays readable beside the longest bar. */
+/* The figure stays readable beside the longest bar, and every bar is as long as its figure. */
 li i {
-  max-width: calc(100% - 190px);
-  min-width: 8px;
+  width: max(8px, calc((100% - 190px) * var(--share)));
+  flex: none;
   height: 64px;
   background: var(--kit);
   transform: skewX(-8.4deg);

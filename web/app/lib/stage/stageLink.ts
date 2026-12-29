@@ -37,7 +37,8 @@ export type StageScene =
   | ConnectionsScene
   | AttackersScene
   | { kind: 'flow'; setNumber: number | null }
-  | { kind: 'leaders' }
+  /** Of the whole match without a number. */
+  | { kind: 'leaders'; setNumber?: number | null }
   /** Where balls come down: attacks or serves, or where a team loses its points. */
   | {
       kind: 'zones'
@@ -55,7 +56,7 @@ export type StageScene =
       show: 'all' | 'serve' | 'spike' | 'won'
     }
   /** Without a choice: serves and attacks. */
-  | { kind: 'speeds'; show?: 'serve' | 'spike' }
+  | { kind: 'speeds'; show?: 'serve' | 'spike'; setNumber?: number | null }
   | { kind: 'player'; rosterEntryId: string }
   | { kind: 'rally'; rallyId: string }
   | {
@@ -364,6 +365,11 @@ export function parseStageScene(value: unknown): StageScene | null {
     ((scene.side !== null && scene.side !== 'home' && scene.side !== 'away') ||
       !['all', 'serve', 'spike', 'won'].includes(String(scene.show)) ||
       (scene.rosterEntryId !== null && typeof scene.rosterEntryId !== 'string'))
+  )
+    return null
+  if (
+    (scene.kind === 'leaders' || scene.kind === 'speeds') &&
+    !isNumberOrNull(scene.setNumber ?? null)
   )
     return null
   if (scene.kind === 'player' && typeof scene.rosterEntryId !== 'string') return null

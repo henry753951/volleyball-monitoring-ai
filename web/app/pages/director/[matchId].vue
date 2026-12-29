@@ -385,6 +385,7 @@ const teamKits = computed(() => {
             :playable="playable"
             :sheets="sheets"
             :live="live"
+            :scouting="scouting.rows.value"
             @take="take"
           >
             <template v-if="!compact" #look="{ folded }">

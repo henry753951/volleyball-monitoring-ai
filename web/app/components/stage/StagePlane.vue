@@ -2,12 +2,13 @@
 /**
  * The colour of a team as a surface: its own name in large letters drifts through it, one leaning
  * band crosses it, and a light runs over it once when it arrives. No gradients.
+ * The side is no class: the boards have rules for `.away` that would reach in here.
  */
 defineProps<{ name: string; side: 'home' | 'away'; low?: boolean }>()
 </script>
 
 <template>
-  <span class="plane" :class="[side, { low }]" aria-hidden="true">
+  <span class="plane" :class="{ low }" :data-side="side" aria-hidden="true">
     <u v-for="line in 3" :key="line"
       ><b v-for="copy in 2" :key="copy">{{ `${name} `.repeat(4) }}</b></u
     ><i /><s />
@@ -25,7 +26,7 @@ defineProps<{ name: string; side: 'home' | 'away'; low?: boolean }>()
   overflow: hidden;
   background: var(--own);
 }
-.plane.away {
+.plane[data-side='away'] {
   --own: var(--away);
   /* The second colour is often a pale one, on which the same steps would not be seen. */
   --ink: 86%;
@@ -67,10 +68,10 @@ i {
   margin-top: -52px;
   color: color-mix(in srgb, var(--own) calc(var(--ink) + 3%), #000);
 }
-.away u {
+.plane[data-side='away'] u {
   margin-left: -340px;
 }
-.away i {
+.plane[data-side='away'] i {
   left: 26%;
 }
 s {

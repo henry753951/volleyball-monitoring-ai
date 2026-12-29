@@ -3,11 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, shallowRef } from 'vue'
 import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
-import type { DistributionScene } from '~/utils/stage/stageDistribution'
+import { waysOf, type DistributionScene } from '~/utils/stage/stageDistribution'
 import type { DirectorBoard } from '~/utils/director/directorScenes'
 import type { StageScene } from '~/lib/stage/stageLink'
 import StageScoutStories from './StageScoutStories.vue'
 import StageSetterFan from './StageSetterFan.vue'
+import StageStreams from './StageStreams.vue'
 import DirectorBoards from '../director/DirectorBoards.vue'
 
 const match = {
@@ -31,6 +32,7 @@ const scene: DistributionScene = {
     total: 8,
     known: 5,
     manual: 3,
+    every: waysOf([{ setter: 'p1', target: 'p2', count: 5 }]),
     first: { setter: 'p1', target: 'p2', choices: 5, count: 5, manual: 3 },
     second: null,
     third: null,
@@ -41,6 +43,7 @@ const scene: DistributionScene = {
     total: 3,
     known: 0,
     manual: 0,
+    every: waysOf([]),
     first: null,
     second: null,
     third: null,
@@ -50,11 +53,12 @@ const scene: DistributionScene = {
 
 afterEach(() => vi.unstubAllGlobals())
 describe('stage distribution picture', () => {
-  it('shows where the setter sends the ball, and says when nobody knows', async () => {
+  it('shows where a chosen setter sends the ball, and says when nobody knows', async () => {
+    const chosen = { ...scene, pick: { set: 2, home: 'p1', away: null } }
     const view = mount(StageScoutStories, {
-      props: { match, scene, analytics, still: true },
+      props: { match, scene: chosen, analytics, still: true },
       global: {
-        components: { StageSetterFan },
+        components: { StageSetterFan, StageStreams },
         stubs: {
           StageFit: { props: ['text'], template: '<span>{{ text }}</span>' },
           StageCount: { props: ['to', 'suffix'], template: '<span>{{ to }}{{ suffix }}</span>' },
@@ -69,6 +73,11 @@ describe('stage distribution picture', () => {
     expect(fan.get('.target').text()).toContain('100%')
     expect(view.text()).not.toMatch(/人工|推測|已知/)
     expect(view.get('.away p').text()).toBe('還沒有認出舉球給誰')
+    expect(view.get('header').text()).toContain('第 2 局')
+    // Without a choice everybody who sets is there.
+    await view.setProps({ scene })
+    expect(view.findComponent(StageSetterFan).exists()).toBe(false)
+    expect(view.getComponent(StageStreams).findAll('.person')).toHaveLength(2)
     await view.setProps({ analytics: null })
     expect(view.findComponent(StageSetterFan).exists()).toBe(false)
     expect(view.text()).not.toContain('p1')

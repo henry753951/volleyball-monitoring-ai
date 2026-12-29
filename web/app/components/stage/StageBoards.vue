@@ -39,6 +39,7 @@ defineProps<{
     />
     <StageLeaders
       v-else-if="scene.kind === 'leaders'"
+      :set-number="scene.setNumber"
       :match="match"
       :analytics="analytics"
       :still="still"
@@ -48,6 +49,7 @@ defineProps<{
       :match="match"
       :analytics="analytics"
       :set-number="scene.setNumber"
+      :still="still"
     />
     <StageZones
       v-else-if="scene.kind === 'zones'"
@@ -71,7 +73,9 @@ defineProps<{
       :match="match"
       :analytics="analytics"
       :show="scene.show"
+      :set-number="scene.setNumber"
       :flights="flights"
+      :still="still"
     />
   </div>
 </template>

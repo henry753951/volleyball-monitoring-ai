@@ -11,7 +11,6 @@ import {
   stageTeams,
 } from '../stage/stagePresentation'
 import {
-  comesAgain,
   type DistributionScene,
   type ConnectionsScene,
   type AttackersScene,
@@ -116,14 +115,14 @@ export function directorBoards(
     {
       scene: distribution ?? { kind: 'distribution', home: null, away: null },
       label: '舉球分配',
-      detail: distribution ? '主要舉球員把球傳給誰' : '還沒有認出舉球給誰',
+      detail: distribution ? '所有舉球員，也可以只看一位' : '還沒有認出舉球給誰',
       empty: !distribution,
     },
     {
       scene: connections ?? { kind: 'connections', home: null, away: null },
       label: '接發路徑',
-      detail: comesAgain(connections) ? '一再出現的接發、舉球、攻擊' : '還沒有重複出現的組合',
-      empty: !comesAgain(connections),
+      detail: connections ? '誰接、誰舉、誰打，最常見的十種' : '還沒有完整的三次觸球',
+      empty: !connections,
     },
     {
       scene: attackers ?? { kind: 'attackers', home: null, away: null },
@@ -181,6 +180,13 @@ export function sceneLabel(
   if (scene.kind === 'reel')
     return `${REEL_LABELS[scene.reel]}${scene.setNumber === null ? '' : ` 第 ${scene.setNumber} 局`}`
   if (scene.kind === 'flow' && scene.setNumber !== null) return `本局走勢 第 ${scene.setNumber} 局`
+  const set =
+    scene.kind === 'leaders' || scene.kind === 'speeds'
+      ? scene.setNumber
+      : 'pick' in scene
+        ? scene.pick?.set
+        : null
+  if (set) return `${BOARD_LABELS[scene.kind]} 第 ${set} 局`
   return BOARD_LABELS[scene.kind]
 }
 

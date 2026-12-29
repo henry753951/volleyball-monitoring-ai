@@ -1,18 +1,25 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import { rallyStories, setLead } from '~/utils/match/rallyStory'
 import { stageTeams } from '~/utils/stage/stagePresentation'
 
 /**
- * How a set went: whose colour is on top leads, and the higher it stands the larger the lead. Only
- * what decided the set is written on it: the largest lead of each team and the longest run.
+ * How a set went, as a race: both teams climb with every point, whoever is higher leads, and what
+ * lies between them is the lead. What decided the set is written where it happened.
  */
 const props = defineProps<{
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
   setNumber: number | null
+  still?: boolean
 }>()
 const SIDES = ['home', 'away'] as const
+type Side = (typeof SIDES)[number]
+/** The drawing in the pixels of the big screen. */
+const [LEFT, RIGHT, TOP, BOTTOM] = [180, 1400, 236, 940]
+/** Two plates one above the other. */
+const PLATE = 132
 const teams = computed(() => stageTeams(props.match))
 const all = computed(() => rallyStories(props.match, props.analytics))
 const number = computed(() =>
@@ -22,53 +29,146 @@ const number = computed(() =>
 )
 const stories = computed(() => all.value.filter(story => story.setNumber === number.value))
 const flow = computed(() => setLead(stories.value))
-const last = computed(() => stories.value.at(-1))
-/** Shares of the width, kept off the edges so that a word is never cut. */
-const across = (at: number) =>
-  Math.min(88, Math.max(12, ((at + 0.5) / Math.max(1, stories.value.length)) * 100))
+/** The score before the first rally and after each one. */
+const scores = computed(() => [
+  { home: 0, away: 0 },
+  ...stories.value.map(({ home, away }) => ({ home, away })),
+])
+const most = computed(() => Math.max(5, ...scores.value.flatMap(({ home, away }) => [home, away])))
+const x = (index: number) => LEFT + ((RIGHT - LEFT) * index) / Math.max(1, scores.value.length - 1)
+const y = (points: number) => BOTTOM - ((BOTTOM - TOP) * points) / most.value
+const line = (side: Side, from = 0, to = scores.value.length - 1) =>
+  scores.value
+    .slice(from, to + 1)
+    .map((score, index) => `${x(from + index).toFixed(1)},${y(score[side]).toFixed(1)}`)
+    .join(' ')
+/** What lies between the two lines, in the colour of whoever leads there. */
+const leads = computed(() =>
+  scores.value.slice(1).flatMap((to, index) => {
+    const from = scores.value[index]!
+    const lead = to.home - to.away || from.home - from.away
+    if (!lead) return []
+    const at = (i: number, points: number) => `${x(i).toFixed(1)},${y(points).toFixed(1)}`
+    return [
+      {
+        side: lead > 0 ? 'home' : 'away',
+        shape: [
+          at(index, from.home),
+          at(index + 1, to.home),
+          at(index + 1, to.away),
+          at(index, from.away),
+        ].join(' '),
+      },
+    ]
+  }),
+)
+const grid = computed(() =>
+  Array.from({ length: Math.floor(most.value / 5) + 1 }, (_, index) => index * 5),
+)
+/** The end of each line; two close ones make room for each other. */
+const ends = computed(() => {
+  const last = scores.value.at(-1)!
+  const place = { home: y(last.home), away: y(last.away) }
+  const [upper, lower] = place.home <= place.away ? SIDES : (['away', 'home'] as const)
+  const missing = PLATE - (place[lower] - place[upper])
+  if (missing > 0) {
+    place[upper] -= missing / 2
+    place[lower] += missing / 2
+  }
+  const over = place[lower] + PLATE / 2 - 1010
+  if (over > 0) for (const side of SIDES) place[side] -= over
+  return place
+})
+const run = computed(() => {
+  const found = flow.value.run
+  if (!found) return null
+  const [from, to] = [found.from, found.to + 1]
+  const { side } = found
+  const other = side === 'home' ? 'away' : 'home'
+  const [before, after] = [scores.value[from]!, scores.value[to]!]
+  // On the free side of the line: above whoever is higher, below whoever is lower.
+  const above = after[side] + before[side] >= after[other] + before[other]
+  return {
+    side,
+    points: found.points,
+    line: line(side, from, to),
+    score: `${before.home}：${before.away} → ${after.home}：${after.away}`,
+    above,
+    x: Math.min(RIGHT - 190, Math.max(LEFT + 190, x((from + to) / 2) + (above ? -150 : 150))),
+    y: y((before[side] + after[side]) / 2) + (above ? -96 : 44),
+  }
+})
+const gap = computed(() => {
+  const { home, away } = flow.value.most
+  const largest = (home?.by ?? 0) >= (away?.by ?? 0) ? home : away
+  if (!largest || largest.by < 3) return null
+  const score = scores.value[largest.at + 1]
+  if (!score) return null
+  const [high, low] = [
+    y(Math.max(score.home, score.away)),
+    y(Math.min(score.home, score.away)),
+  ] as const
+  return { by: largest.by, x: x(largest.at + 1), high, low }
+})
 </script>
 
 <template>
-  <div v-if="teams" class="flow">
-    <h1>第 {{ number }} 局走勢</h1>
-    <div v-for="side in SIDES" :key="side" class="flow__team" :class="side">
-      <StageFit :text="teams[side].name" :size="54" :width="380" :weight="720" :widest="104" />
-      <b>{{ last?.[side] ?? 0 }}</b>
-    </div>
-    <div class="flow__chart" :style="{ '--n': flow.steps.length }">
-      <span class="flow__says home">{{ teams.home.name }} 領先</span>
-      <span class="flow__says away">{{ teams.away.name }} 領先</span>
-      <i
-        v-for="(step, index) in flow.steps"
-        :key="step.rallyId"
-        :class="step.lead > 0 ? 'home' : step.lead < 0 ? 'away' : 'level'"
-        :style="{ '--i': index, '--by': Math.abs(step.lead) / flow.scale }"
-      />
-      <template v-for="side in SIDES" :key="side">
-        <p
-          v-if="flow.most[side]"
-          class="flow__most"
+  <div v-if="teams" class="flow" :class="{ still }">
+    <header>
+      <h1>第 {{ number }} 局走勢</h1>
+      <span>線越高分數越高，中間的寬度就是差幾分</span>
+    </header>
+    <svg viewBox="0 0 1920 1080" aria-hidden="true">
+      <g v-for="points in grid" :key="points" class="grid">
+        <line :x1="LEFT" :x2="RIGHT" :y1="y(points)" :y2="y(points)" />
+        <text :x="LEFT - 26" :y="y(points) + 10">{{ points }}</text>
+      </g>
+      <g class="drawn">
+        <polygon
+          v-for="(lead, index) in leads"
+          :key="index"
+          class="lead"
+          :class="lead.side"
+          :points="lead.shape"
+        />
+        <g v-if="gap" class="gap">
+          <line :x1="gap.x" :x2="gap.x" :y1="gap.high + 12" :y2="gap.low - 12" />
+        </g>
+        <polyline
+          v-for="side in SIDES"
+          :key="side"
+          class="line"
           :class="side"
-          :style="{
-            left: `${across(flow.most[side]!.at)}%`,
-            '--by': flow.most[side]!.by / flow.scale,
-          }"
-        >
-          最多領先 {{ flow.most[side]!.by }} 分
-        </p>
-      </template>
-    </div>
+          :points="line(side)"
+        />
+        <polyline v-if="run" class="run" :points="run.line" />
+      </g>
+    </svg>
     <p
-      v-if="flow.run"
-      class="flow__run"
-      :class="flow.run.side"
-      :style="{ '--from': flow.run.from, '--to': flow.run.to + 1, '--n': flow.steps.length }"
+      v-if="gap"
+      class="gap__word"
+      :style="{ left: `${gap.x}px`, top: `${(gap.high + gap.low) / 2}px` }"
     >
-      <i /><span :style="{ left: `${across((flow.run.from + flow.run.to) / 2)}%` }"
-        ><b>{{ teams[flow.run.side].name }}</b
-        >連得 {{ flow.run.points }} 分</span
-      >
+      最多差 {{ gap.by }} 分
     </p>
+    <p
+      v-if="run"
+      class="run__word"
+      :class="run.side"
+      :style="{ left: `${run.x}px`, top: `${run.y}px` }"
+    >
+      <b>連得 {{ run.points }} 分</b><span>{{ run.score }}</span>
+    </p>
+    <div
+      v-for="side in SIDES"
+      :key="side"
+      class="end"
+      :class="side"
+      :style="{ top: `${ends[side] - 59}px` }"
+    >
+      <StageFit :text="teams[side].name" :size="44" :width="176" :weight="740" :widest="104" />
+      <b>{{ scores.at(-1)![side] }}</b>
+    </div>
   </div>
 </template>
 
@@ -76,15 +176,36 @@ const across = (at: number) =>
 .flow {
   position: absolute;
   inset: 0;
+  color: var(--chalk);
+  line-height: 1;
 }
-.flow h1 {
+header {
   position: absolute;
-  top: 84px;
+  top: 74px;
   left: 110px;
+  display: flex;
+  align-items: baseline;
+  gap: 30px;
+  animation: show var(--board-in) both;
+}
+h1,
+p {
   margin: 0;
-  font-size: 64px;
-  font-weight: 740;
-  line-height: 1.1;
+}
+h1 {
+  font-size: 76px;
+  font-weight: 780;
+}
+header span {
+  color: #c3cad3;
+  font-size: 32px;
+  font-weight: 580;
+}
+svg {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
 }
 .home {
   --kit: var(--home);
@@ -94,145 +215,102 @@ const across = (at: number) =>
   --kit: var(--away);
   --kit-ink: var(--away-ink, #fff);
 }
-.flow__team {
+.grid line {
+  stroke: #ffffff1f;
+  stroke-width: 2;
+}
+.grid text {
+  fill: #98a2ae;
+  font-size: 28px;
+  font-weight: 600;
+  text-anchor: end;
+}
+/* The set is played from left to right. */
+.drawn {
+  animation: play 1.3s 0.2s cubic-bezier(0.4, 0, 0.3, 1) both;
+}
+.lead {
+  fill: var(--kit);
+  opacity: 0.3;
+}
+.line,
+.run {
+  fill: none;
+  stroke: var(--kit);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 11;
+}
+.run {
+  stroke: #fff;
+  stroke-width: 15;
+}
+.gap line {
+  stroke: #fff;
+  stroke-dasharray: 3 11;
+  stroke-linecap: round;
+  stroke-width: 5;
+}
+.gap__word {
   position: absolute;
-  left: 110px;
-  width: 500px;
-  height: 104px;
+  margin-left: -14px;
+  padding: 9px 16px;
+  background: #0b0d10;
+  color: #fff;
+  font-size: 32px;
+  font-weight: 680;
+  white-space: nowrap;
+  transform: translate(-100%, -50%);
+  animation: show 0.3s 1.35s both;
+}
+.run__word {
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  animation: show 0.3s 1.2s both;
+}
+.run__word b {
+  font-size: 50px;
+  font-weight: 800;
+}
+.run__word span {
+  color: #dfe4ea;
+  font-size: 30px;
+  font-weight: 620;
+}
+.end {
+  position: absolute;
+  right: 110px;
+  width: 386px;
+  height: 118px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   box-sizing: border-box;
-  padding: 0 0 0 28px;
+  padding: 0 32px 0 46px;
   background: var(--kit);
   color: var(--kit-ink);
-  animation: open var(--plate) both;
+  clip-path: polygon(18px 0, 100% 0, 100% 100%, 0 100%);
+  animation: open var(--plate) 1s both;
 }
-/* Each team beside its own half of the drawing. */
-.flow__team.home {
-  top: 372px;
+.end b {
+  font-size: 92px;
+  font-stretch: 88%;
+  font-weight: 840;
 }
-.flow__team.away {
-  top: 684px;
+.still *,
+.still :deep(*) {
+  animation: none !important;
 }
-.flow__team b {
-  width: 130px;
-  height: 100%;
-  display: grid;
-  place-items: center;
-  background: #0b0d10;
-  color: #fff;
-  font-size: 78px;
-  font-stretch: 92%;
-  font-weight: 780;
-}
-.flow__chart {
-  position: absolute;
-  top: 270px;
-  right: 110px;
-  left: 670px;
-  height: 620px;
-  display: flex;
-}
-.flow__chart::before {
-  position: absolute;
-  z-index: 1;
-  top: calc(50% - 2px);
-  right: 0;
-  left: 0;
-  height: 4px;
-  background: #fff;
-  content: '';
-}
-.flow__chart > i {
-  position: relative;
-  flex: 1;
-}
-/* Without gaps, so the points become one shape. */
-.flow__chart > i::after {
-  position: absolute;
-  right: -1px;
-  left: 0;
-  height: calc(var(--by) * 42%);
-  background: var(--kit);
-  animation: grow 0.35s calc(0.15s + var(--i) * 20ms) both;
-  content: '';
-}
-.flow__chart > i.home::after {
-  bottom: 50%;
-  transform-origin: 50% 100%;
-}
-.flow__chart > i.away::after {
-  top: 50%;
-  transform-origin: 50% 0;
-}
-.flow__says {
-  position: absolute;
-  left: 0;
-  color: #c3cad3;
-  font-size: 28px;
-  font-weight: 640;
-}
-.flow__says.home {
-  top: -6px;
-}
-.flow__says.away {
-  bottom: -6px;
-}
-.flow__most {
-  position: absolute;
-  margin: 0;
-  font-size: 40px;
-  font-weight: 740;
-  line-height: 1;
-  white-space: nowrap;
-  transform: translateX(-50%);
-  animation: show 0.3s 1s both;
-}
-.flow__most.home {
-  bottom: calc(50% + var(--by) * 42% + 14px);
-}
-.flow__most.away {
-  top: calc(50% + var(--by) * 42% + 14px);
-}
-.flow__run {
-  position: absolute;
-  top: 916px;
-  right: 110px;
-  left: 670px;
-  height: 90px;
-  margin: 0;
-  animation: show 0.3s 1.2s both;
-}
-.flow__run i {
-  position: absolute;
-  top: 0;
-  right: calc((1 - var(--to) / var(--n)) * 100%);
-  left: calc(var(--from) / var(--n) * 100%);
-  height: 10px;
-  background: var(--kit);
-}
-.flow__run span {
-  position: absolute;
-  top: 24px;
-  display: flex;
-  background: #0b0d10;
-  font-size: 34px;
-  font-weight: 680;
-  line-height: 56px;
-  padding-right: 20px;
-  white-space: nowrap;
-  transform: translateX(-50%);
-}
-.flow__run b {
-  margin-right: 18px;
-  padding: 0 20px;
-  background: var(--kit);
-  color: var(--kit-ink);
-}
-@keyframes grow {
+@keyframes play {
   from {
-    transform: scaleY(0);
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
   }
 }
 @keyframes show {
@@ -242,10 +320,13 @@ const across = (at: number) =>
 }
 @keyframes open {
   from {
-    clip-path: inset(0 100% 0 0);
+    clip-path: polygon(18px 0, 18px 0, 0 100%, 0 100%);
   }
-  to {
-    clip-path: inset(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow *,
+  .flow :deep(*) {
+    animation: none !important;
   }
 }
 </style>

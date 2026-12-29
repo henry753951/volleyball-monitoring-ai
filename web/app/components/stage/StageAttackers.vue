@@ -21,19 +21,19 @@ const unitsOf = (row: { count: number; won: number }): Unit[] =>
 </script>
 
 <template>
-  <ol>
+  <ol :class="{ many: rows.length > 3 }">
     <li v-for="(row, index) in rows" :key="row.attacker" :style="{ '--i': index }">
       <b>{{ playerLabel(row.attacker).number }}</b>
       <div>
         <StageFit
           :text="playerLabel(row.attacker).name"
-          :size="46"
+          :size="rows.length > 3 ? 36 : 46"
           :width="380"
           :weight="740"
           :widest="104"
         />
         <span><StageUnits :units="unitsOf(row)" :at="index" /></span>
-        <small v-if="row.setter && row.setterCount"
+        <small v-if="rows.length < 4 && row.setter && row.setterCount"
           >{{ row.setterCount }} 球由 {{ playerLabel(row.setter).number }} 號舉</small
         >
       </div>
@@ -54,13 +54,17 @@ ol {
 }
 li {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) auto;
+  grid-template-columns: calc(var(--big, 190px) * 1.16) minmax(0, 1fr) auto;
   align-items: center;
   gap: 26px;
   animation: rise var(--board-in) calc(var(--board-delay) + var(--i) * 0.09s) both;
 }
+.many {
+  --big: 104px;
+  --row: 34px;
+}
 b {
-  font-size: 190px;
+  font-size: var(--big, 190px);
   font-stretch: 80%;
   font-weight: 850;
   line-height: 0.85;
@@ -69,10 +73,10 @@ b {
 div {
   min-width: 0;
   display: grid;
-  gap: 18px;
+  gap: 10px;
 }
 div > span:not(.fit) {
-  height: 54px;
+  height: var(--row, 54px);
 }
 small {
   color: #c3cad3;
@@ -80,13 +84,13 @@ small {
   font-weight: 560;
 }
 strong {
-  font-size: 120px;
+  font-size: calc(var(--big, 190px) * 0.63);
   font-stretch: 86%;
   font-weight: 840;
 }
 em {
   color: #c3cad3;
-  font-size: 56px;
+  font-size: calc(var(--big, 190px) * 0.3);
   font-style: normal;
   font-weight: 640;
 }

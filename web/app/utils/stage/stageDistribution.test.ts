@@ -12,6 +12,8 @@ import {
   validAttackers,
   validConnections,
   validDistribution,
+  placesOf,
+  settersOf,
 } from './stageDistribution'
 
 const match = {
@@ -217,12 +219,15 @@ describe('stage attack and connection cards', () => {
       total: 11,
       known: 8,
       manual: 7,
-      first: { attacker: 'c', count: 4, manual: 3, won: 0, setter: 'a', setterCount: 2 },
-      second: { attacker: 'b', count: 2, manual: 2, won: 0, setter: null, setterCount: null },
-      third: { attacker: 'd', count: 1, manual: 1, won: 0, setter: null, setterCount: null },
+      ...placesOf('attackers', [
+        { attacker: 'c', count: 4, manual: 3, won: 0, setter: 'a', setterCount: 2 },
+        { attacker: 'b', count: 2, manual: 2, won: 0, setter: null, setterCount: null },
+        { attacker: 'd', count: 1, manual: 1, won: 0, setter: null, setterCount: null },
+        { attacker: 'f', count: 1, manual: 1, won: 0, setter: 'a', setterCount: 1 },
+      ]),
     })
     const view = attackersView(data, match, analytics)
-    expect(view[0]!.rows).toHaveLength(3)
+    expect(view[0]!.rows).toHaveLength(4)
     expect(view[0]!.rows[0]).toEqual({
       attacker: '#3 Player 2',
       count: 4,
@@ -235,9 +240,26 @@ describe('stage attack and connection cards', () => {
     expect(view[0]!.rows[1]).toMatchObject({ setter: null, setterCount: null, ratio: 0.25 })
     expect(view[1]!.stats).toBeNull()
     const chains = connectionsScene(match, analytics, plays)!
-    // Only what came again is on the board; the count behind it stays whole.
-    expect(connectionsView(chains, match, analytics)[0]!.rows).toHaveLength(1)
-    expect(chains.home!.known).toBe(6)
+    const rows = connectionsView(chains, match, analytics)[0]!.rows
+    expect(rows.reduce((sum, row) => sum + row.count, 0)).toBe(chains.home!.known)
+  })
+  it('shows every setter, or the one and the set that were chosen', () => {
+    const plays = [
+      play(),
+      play(),
+      play({ setterId: 'd', targetId: 'b' }),
+      play({ setterId: 'd', targetId: 'b', setNumber: 2 }),
+    ]
+    const all = distributionScene(match, analytics, plays)!
+    expect(distributionView(all, match, analytics)[0]!.ways).toHaveLength(2)
+    const other = distributionScene(match, analytics, plays, { set: null, home: 'd', away: null })!
+    expect(other.home!.first).toMatchObject({ setter: 'd', count: 2 })
+    expect(distributionView(other, match, analytics)[0]!.ways).toBeNull()
+    const second = distributionScene(match, analytics, plays, { set: 2, home: null, away: null })!
+    expect(second.home!.known).toBe(1)
+    expect(settersOf(match, analytics, plays, null).home.map(item => item.id)).toEqual(['a', 'd'])
+    expect(settersOf(match, analytics, plays, 2).home.map(item => item.id)).toEqual(['d'])
+    expect(validDistribution({ ...all, pick: { set: 'x', home: null, away: null } })).toBe(false)
   })
   it('counts an attack as won when it ended the rally', () => {
     const hits = { ...analytics, action_events: [{ id: 'k1', wins_rally: true }, { id: 'k2' }] }

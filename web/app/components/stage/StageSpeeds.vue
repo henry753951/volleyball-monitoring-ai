@@ -2,22 +2,39 @@
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import { fastest, type Flight } from '~/utils/court/flights'
 import { stageTeams } from '~/utils/stage/stagePresentation'
+import { shortName } from '~/utils/stage/stageText'
 
-/** The fastest serves and attacks. Whose they are is always known, even without a name. */
+/**
+ * The fastest serves and attacks. Every one is a ball that flies as far as it was fast, and gets
+ * there in its own time. Whose they are is always known, even without a name.
+ */
 const props = defineProps<{
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
   flights: readonly Flight[]
   /** Without a choice both lists. */
   show?: 'serve' | 'spike'
+  /** One set only. */
+  setNumber?: number | null
+  still?: boolean
 }>()
+const SHOWN = 5
+/** The way of the fastest one takes this long; a slower ball takes longer for less. */
+const FASTEST_S = 0.62
 const teams = computed(() => stageTeams(props.match))
+const flown = computed(() =>
+  props.setNumber
+    ? props.flights.filter(flight => flight.hit.set_number === props.setNumber)
+    : props.flights,
+)
 const lists = computed(() =>
   (['serve', 'spike'] as const)
     .filter(kind => !props.show || props.show === kind)
     .map(kind => {
-      const rows = fastest(props.flights, kind, 5).map(flight => {
-        const side = flight.hit.team_id === teams.value?.home.id ? 'home' : 'away'
+      const best = fastest(flown.value, kind, SHOWN)
+      const most = best[0]?.kmh ?? 1
+      const rows = best.map(flight => {
+        const side: 'home' | 'away' = flight.hit.team_id === teams.value?.home.id ? 'home' : 'away'
         const player = props.analytics?.players.find(
           item => item.roster_entry_id === flight.hit.roster_entry_id,
         )
@@ -25,164 +42,282 @@ const lists = computed(() =>
           id: flight.id,
           side,
           kmh: flight.kmh!,
+          share: flight.kmh! / most,
           team: teams.value?.[side].name ?? '',
-          player: player ? `${player.jersey_number} ${player.name}` : null,
+          jersey: player?.jersey_number ?? '',
+          name: shortName(player?.name ?? teams.value?.[side].name ?? '', 18),
           when: `第 ${flight.hit.set_number} 局 第 ${flight.hit.rally_ordinal} 球`,
         }
       })
       return {
         kind,
-        title: kind === 'serve' ? '最快發球' : '最快殺球',
-        rows,
+        title: kind === 'serve' ? '發球' : '殺球',
+        first: rows[0],
+        rest: rows.slice(1),
       }
     }),
 )
+const timing = (row: { share: number }, index: number) => ({
+  '--far': row.share,
+  '--takes': `${FASTEST_S / row.share}s`,
+  '--starts': `${0.5 + index * 0.13}s`,
+})
 </script>
 
 <template>
-  <div class="speeds" :class="{ one: show }">
+  <div class="speeds" :class="{ one: show, still }">
+    <header>
+      <h1>最快球速</h1>
+      <span>{{ setNumber ? `第 ${setNumber} 局` : '整場' }}　由 3D 球路估算</span>
+    </header>
     <section v-for="list in lists" :key="list.kind">
-      <h2>{{ list.title }}</h2>
+      <div v-if="list.first" class="best" :class="list.first.side" :style="timing(list.first, 0)">
+        <StagePlane :name="list.first.team" :side="list.first.side" low />
+        <h2>{{ list.title }}</h2>
+        <strong><StageCount :to="list.first.kmh" :still="still" /><small>km/h</small></strong>
+        <p>
+          <b v-if="list.first.jersey">{{ list.first.jersey }}</b
+          ><StageFit
+            :text="list.first.name"
+            :size="50"
+            :width="380"
+            :weight="760"
+            :widest="106"
+          /><span>{{ list.first.when }}</span>
+        </p>
+        <i class="best__ball"><StageBall :size="168" /></i>
+      </div>
+      <p v-else class="none">{{ list.title }}　還沒有數據</p>
       <ol>
         <li
-          v-for="(row, index) in list.rows"
+          v-for="(row, index) in list.rest"
           :key="row.id"
           :class="row.side"
-          :style="{ '--i': index }"
+          :style="timing(row, index + 1)"
         >
-          <b
-            ><BitsCountUp :to="row.kmh" :delay="0.1 + index * 0.05" :duration="0.7" /><small
-              >km/h</small
-            ></b
-          >
           <p>
-            <strong>{{ row.player ?? row.team }}</strong
-            ><span>{{ row.player ? `${row.team} · ` : '' }}{{ row.when }}</span>
+            <b v-if="row.jersey">{{ row.jersey }}</b
+            ><StageFit
+              :text="row.name"
+              :size="34"
+              :width="300"
+              :weight="660"
+              :widest="104"
+            /><span>{{ row.when }}</span>
           </p>
+          <div class="way">
+            <i class="tail" />
+            <i class="flier"><StageBall :size="46" /></i>
+            <strong><StageCount :to="row.kmh" :at="index * 3" :still="still" /></strong>
+          </div>
         </li>
       </ol>
-      <p v-if="!list.rows.length">還沒有數據</p>
     </section>
-    <footer>由 3D 球路預測估算</footer>
   </div>
 </template>
 
 <style scoped>
 .speeds {
   position: absolute;
-  inset: 84px 110px 60px;
+  inset: 64px 100px 54px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 110px;
+  grid-template: auto minmax(0, 1fr) / 1fr 1fr;
+  gap: 30px 70px;
   color: var(--chalk);
+  line-height: 1;
 }
 .speeds.one {
   grid-template-columns: 1fr;
+  padding: 0 260px;
 }
-.speeds h2 {
-  margin: 0 0 22px;
-  font-size: 60px;
-  font-weight: 760;
-  line-height: 1.1;
+header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 30px;
+  animation: lift var(--board-in) both;
 }
-.speeds ol {
+h1,
+h2,
+p {
   margin: 0;
+}
+h1 {
+  font-size: 76px;
+  font-weight: 780;
+}
+header span {
+  color: #c3cad3;
+  font-size: 32px;
+  font-weight: 580;
+}
+.best,
+li {
+  --kit: var(--home);
+  --kit-ink: var(--home-ink, #fff);
+}
+.best.away,
+li.away {
+  --kit: var(--away);
+  --kit-ink: var(--away-ink, #fff);
+}
+/* The fastest one: the colour of its team, with the ball that comes flying in. */
+.best {
+  position: relative;
+  height: 372px;
+  isolation: isolate;
+  box-sizing: border-box;
+  padding: 34px 44px;
+  color: var(--kit-ink);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 55px) 100%, 0 100%);
+  animation: open var(--plate) both;
+}
+h2 {
+  font-size: 40px;
+  font-weight: 720;
+}
+.best strong {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  margin-top: 18px;
+  font-size: 208px;
+  font-stretch: 92%;
+  font-weight: 860;
+  letter-spacing: -0.02em;
+  line-height: 0.86;
+}
+.best small {
+  font-size: 46px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.best p {
+  position: absolute;
+  bottom: 34px;
+  left: 44px;
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  white-space: nowrap;
+}
+.best b {
+  font-size: 50px;
+  font-weight: 840;
+}
+.best p span {
+  font-size: 27px;
+  font-weight: 600;
+  opacity: 0.86;
+}
+.best__ball {
+  position: absolute;
+  top: 74px;
+  right: 132px;
+  animation: arrive 0.62s 0.34s cubic-bezier(0.1, 0.7, 0.3, 1) both;
+}
+ol {
+  display: grid;
+  gap: 4px;
+  margin: 22px 0 0;
   padding: 0;
   list-style: none;
 }
-/* One line: the figure with its unit, then whose it was. The fastest one leads by its size. */
-.speeds li {
-  --kit: var(--home);
-  position: relative;
-  height: 128px;
+li {
+  height: 102px;
   display: grid;
-  grid-template-columns: 330px minmax(0, 1fr);
-  align-items: center;
-  gap: 34px;
-  padding-left: 34px;
-  border-top: 1px solid #ffffff2e;
-  animation: rise var(--board-in) calc(var(--board-delay) + var(--i) * 0.05s) both;
+  align-content: center;
+  gap: 12px;
+  animation: lift var(--board-in) calc(var(--starts) - 0.2s) both;
 }
-.speeds li.away {
-  --kit: var(--away);
-}
-.speeds li::before {
-  position: absolute;
-  top: 26px;
-  bottom: 26px;
-  left: 0;
-  width: 12px;
-  background: var(--kit);
-  content: '';
-}
-.speeds li b {
+li p {
   display: flex;
   align-items: baseline;
-  gap: 12px;
-  font-size: 92px;
-  font-weight: 760;
-  letter-spacing: -0.01em;
-  line-height: 1;
-}
-.speeds li b small {
-  color: #c3cad3;
-  font-size: 34px;
-  font-weight: 640;
-  letter-spacing: 0;
-}
-.speeds li:first-child {
-  height: 250px;
-  grid-template-columns: 1fr;
-  align-content: center;
   gap: 14px;
-  border-top: 0;
-}
-.speeds li:first-child b {
-  gap: 20px;
-  font-size: 176px;
-  font-weight: 820;
-}
-.speeds li:first-child b small {
-  font-size: 56px;
-}
-.speeds li p {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  overflow: hidden;
   white-space: nowrap;
 }
-.speeds li:first-child p {
-  display: flex;
-  align-items: baseline;
-  gap: 20px;
+li b {
+  font-size: 34px;
+  font-weight: 820;
 }
-.speeds strong {
-  overflow: hidden;
-  font-size: 36px;
-  font-weight: 680;
-  line-height: 1.25;
-  text-overflow: ellipsis;
+li p span {
+  color: #aab4bf;
+  font-size: 24px;
+  font-weight: 560;
 }
-.speeds li:first-child strong {
-  font-size: 46px;
+.way {
+  position: relative;
+  height: 46px;
+  /* Room for the figure behind the farthest ball. */
+  margin-right: 128px;
 }
-.speeds span {
-  color: #c3cad3;
-  font-size: 26px;
-}
-.speeds footer {
+/* A trail that gets thicker towards the ball. */
+.tail {
   position: absolute;
-  bottom: 0;
-  left: 0;
-  color: #98a2ae;
-  font-size: 22px;
+  inset: 13px auto 13px 0;
+  width: calc(100% * var(--far) - 22px);
+  background: var(--kit);
+  clip-path: polygon(0 44%, 100% 0, 100% 100%, 0 56%);
+  transform-origin: left;
+  animation: grow var(--takes) var(--starts) linear both;
 }
-@keyframes rise {
+.flier {
+  position: absolute;
+  top: 0;
+  left: calc(100% * var(--far) - 46px);
+  animation: fly var(--takes) var(--starts) linear both;
+}
+.way strong {
+  position: absolute;
+  top: 0;
+  left: calc(100% * var(--far) + 16px);
+  font-size: 48px;
+  font-weight: 800;
+  line-height: 46px;
+}
+.none {
+  display: grid;
+  height: 372px;
+  place-content: center;
+  background: #ffffff0d;
+  color: #c3cad3;
+  font-size: 38px;
+}
+.still *,
+.still :deep(*) {
+  animation: none !important;
+}
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes fly {
+  from {
+    left: -46px;
+    transform: rotate(-900deg);
+  }
+}
+@keyframes arrive {
+  from {
+    transform: translate(-900px, 130px) rotate(-760deg) scale(0.5);
+  }
+}
+@keyframes open {
+  from {
+    clip-path: polygon(0 0, 0 0, 0 100%, 0 100%);
+  }
+}
+@keyframes lift {
   from {
     opacity: 0;
     transform: translateY(28px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .speeds *,
+  .speeds :deep(*) {
+    animation: none !important;
   }
 }
 </style>

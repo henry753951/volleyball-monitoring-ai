@@ -1,9 +1,13 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
-import type { AttackersScene, ConnectionsScene } from '~/utils/stage/stageDistribution'
+import {
+  placesOf,
+  type AttackersScene,
+  type ConnectionsScene,
+} from '~/utils/stage/stageDistribution'
 import StageAttackers from './StageAttackers.vue'
-import StageChains from './StageChains.vue'
+import StageStreams from './StageStreams.vue'
 import StageScoutStories from './StageScoutStories.vue'
 import StageUnits from './StageUnits.vue'
 
@@ -36,11 +40,9 @@ function lines(team: string) {
   return {
     team,
     total: 15,
-    known: 12,
+    known: 11,
     manual: 0,
-    first: row(2, 8),
-    second: row(3, 3),
-    third: row(4, 1),
+    ...placesOf('connections', [row(2, 7), row(3, 3), row(4, 1)]),
   }
 }
 const connections: ConnectionsScene = { kind: 'connections', home: lines('h'), away: lines('a') }
@@ -51,9 +53,10 @@ const attackers: AttackersScene = {
     total: 10,
     known: 8,
     manual: 0,
-    first: { attacker: 'h2', setter: 'h1', setterCount: 3, count: 5, won: 3, manual: 0 },
-    second: { attacker: 'h4', setter: null, setterCount: null, count: 3, won: 0, manual: 0 },
-    third: null,
+    ...placesOf('attackers', [
+      { attacker: 'h2', setter: 'h1', setterCount: 3, count: 5, won: 3, manual: 0 },
+      { attacker: 'h4', setter: null, setterCount: null, count: 3, won: 0, manual: 0 },
+    ]),
   },
   away: null,
 }
@@ -61,7 +64,7 @@ function show(scene: ConnectionsScene | AttackersScene, still = true) {
   return mount(StageScoutStories, {
     props: { match, analytics, scene, still },
     global: {
-      components: { StageAttackers, StageChains, StageUnits },
+      components: { StageAttackers, StageStreams, StageUnits },
       stubs: {
         StageFit: { props: ['text'], template: '<span class="fit">{{ text }}</span>' },
         StageCount: { props: ['to', 'suffix'], template: '<span>{{ to }}{{ suffix }}</span>' },
@@ -71,26 +74,37 @@ function show(scene: ConnectionsScene | AttackersScene, still = true) {
 }
 
 describe('stage scouting stories', () => {
-  it('draws a stream for what came again, with everybody once in every column', () => {
+  it('draws every way with everybody once in every column', () => {
     const view = show(connections)
-    const home = view.get('.home').getComponent(StageChains)
-    // Once is no habit.
-    expect(home.findAll('.stream')).toHaveLength(2)
-    expect(home.findAll('.person').map(person => person.text())).toEqual([
-      '1接發員',
-      '2舉球員',
-      '3攻擊手8 次',
-      '4Surname3 次',
-    ])
-    expect(home.find('.ball').exists()).toBe(false)
+    const home = view.get('.home').getComponent(StageStreams)
+    // Three ways of three touches: two streams each.
+    expect(home.findAll('.stream')).toHaveLength(6)
+    const people = home.findAll('.person').map(person => person.text())
+    expect(people).toHaveLength(5)
+    expect(people[0]).toBe('1接發員11 球')
+    expect(people.slice(2)).toEqual(['3攻擊手7 球', '4Surname3 球', '?左翼1 球'])
+    expect(home.find('.flier').exists()).toBe(false)
     view.unmount()
   })
-  it('lets a ball fly along every stream', () => {
-    const view = show(connections, false)
-    const away = view.get('.away').getComponent(StageChains)
-    expect(away.findAll('.ball')).toHaveLength(2)
-    for (const [index, ball] of away.findAll('.ball').entries())
-      expect(ball.attributes('style')).toContain(away.findAll('.stream')[index]!.attributes('d'))
+  it('makes a stream as thick as the balls in it, and says what has no room', () => {
+    const view = mount(StageStreams, {
+      props: {
+        columns: ['舉球', '攻擊'],
+        rows: [
+          { people: ['#1 甲', '#2 乙'], count: 6 },
+          { people: ['#3 丙', '#2 乙'], count: 2 },
+        ],
+        total: 10,
+      },
+      global: {
+        stubs: { StageFit: { props: ['text'], template: '<span>{{ text }}</span>' } },
+      },
+    })
+    const [most, least] = view.findAll('.stream').map(way => Number(way.attributes('stroke-width')))
+    expect(most! / least!).toBeCloseTo(3)
+    expect(view.text()).toContain('另有 2 球走別的路')
+    for (const [index, ball] of view.findAll('.flier').entries())
+      expect(ball.attributes('style')).toContain(view.findAll('.stream')[index]!.attributes('d'))
     view.unmount()
   })
   it('shows every attack as a piece, solid when it won, and hides stale roster data', async () => {
