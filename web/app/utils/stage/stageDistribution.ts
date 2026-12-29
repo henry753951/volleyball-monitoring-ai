@@ -10,19 +10,14 @@ interface Pass {
   choices: number
   manual: number
 }
-type Way = Pick<Pass, 'setter' | 'target' | 'count'>
-/** The ways of all setters of a team, the most frequent first. */
-const WAYS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'] as const
-type Ways = Record<(typeof WAYS)[number], Way | null>
-export const waysOf = (passes: readonly Way[]) =>
-  Object.fromEntries(
-    WAYS.map((key, index) => {
-      const way = passes[index]
-      return [key, way ? { setter: way.setter, target: way.target, count: way.count } : null]
-    }),
-  ) as Ways
+/** Another setter: how many balls, and who gets most of them. */
+type Other = Pick<Pass, 'setter' | 'target' | 'count'>
+const OTHERS = ['a', 'b', 'c', 'd'] as const
+type Others = Record<(typeof OTHERS)[number], Other | null>
+export const othersOf = (setters: readonly Other[]) =>
+  Object.fromEntries(OTHERS.map((key, index) => [key, setters[index] ?? null])) as Others
 type TeamPasses = Record<(typeof positions)[number], Pass | null> & {
-  every: Ways
+  others: Others
   team: string
   total: number
   known: number
@@ -77,8 +72,8 @@ function shaped(scene: unknown, kind: string): scene is Record<'home' | 'away', 
 function validTeam(team: unknown): team is TeamPasses | null {
   if (team === null) return true
   if (
-    !exact(team, ['team', 'total', 'known', 'manual', 'every', ...positions]) ||
-    !exact(team.every, WAYS) ||
+    !exact(team, ['team', 'total', 'known', 'manual', 'others', ...positions]) ||
+    !exact(team.others, OTHERS) ||
     !identifier(team.team) ||
     !count(team.total) ||
     !team.total ||
@@ -88,9 +83,9 @@ function validTeam(team: unknown): team is TeamPasses | null {
     team.manual > team.known
   )
     return false
-  let ways = 0
-  for (const key of WAYS) {
-    const way = team.every[key]
+  let elsewhere = 0
+  for (const key of OTHERS) {
+    const way = team.others[key]
     if (way === null) continue
     if (
       !exact(way, ['setter', 'target', 'count']) ||
@@ -101,9 +96,8 @@ function validTeam(team: unknown): team is TeamPasses | null {
       !way.count
     )
       return false
-    ways += way.count
+    elsewhere += way.count
   }
-  if (ways > team.known) return false
   const seen = new Set<string>()
   const main = team.first as Pass | null
   let previous = team.known
@@ -140,6 +134,7 @@ function validTeam(team: unknown): team is TeamPasses | null {
   }
   const choices = main?.choices ?? 0
   return (
+    choices + elsewhere <= team.known &&
     // Nothing is left out unless there are more than four to choose from.
     (seen.size === positions.length ? shown <= choices : shown === choices) &&
     manual <= team.manual &&
@@ -235,8 +230,16 @@ export function distributionScene(
     const [first = null, second = null, third = null, fourth = null] = passes.filter(
       pair => pair.setter === main?.[0],
     )
-    const every = waysOf(passes)
-    return { team, total, known, manual, every, first, second, third, fourth }
+    const others = othersOf(
+      most
+        .filter(([setter]) => setter !== main?.[0])
+        .map(([setter, count]) => ({
+          setter,
+          count,
+          target: passes.find(pair => pair.setter === setter)!.target,
+        })),
+    )
+    return { team, total, known, manual, others, first, second, third, fourth }
   }
   const scene: DistributionScene = {
     kind: 'distribution',
@@ -259,7 +262,7 @@ export function distributionView(
     const team = match.teams[i]
     const stats = valid ? scene[side] : null
     const name = team?.name || (side === 'home' ? '主隊' : '客隊')
-    const empty = { side, name, stats: null, rows: [], ways: null }
+    const empty = { side, name, stats: null, rows: [], others: [] }
     if (!stats || stats.team !== team?.id) return empty
     function label(id: string) {
       const p = players.get(id)
@@ -284,15 +287,12 @@ export function distributionView(
         manual: pass.manual,
       })
     }
-    // Nobody chosen: everybody who sets, at once.
-    const ways = scene.pick?.[side]
-      ? null
-      : WAYS.flatMap(key => {
-          const way = stats.every[key]
-          const [setter, target] = [way && label(way.setter), way && label(way.target)]
-          return way && setter && target ? [{ people: [setter, target], count: way.count }] : []
-        })
-    return { side, name, stats, rows, ways }
+    const others = OTHERS.flatMap(key => {
+      const other = stats.others[key]
+      const [setter, target] = [other && label(other.setter), other && label(other.target)]
+      return other && setter && target ? [{ setter, target, count: other.count }] : []
+    })
+    return { side, name, stats, rows, others }
   })
 }
 

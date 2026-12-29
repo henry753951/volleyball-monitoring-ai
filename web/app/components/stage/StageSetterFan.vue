@@ -2,13 +2,14 @@
 import { computed } from 'vue'
 import { playerLabel } from '~/utils/stage/stageText'
 
-/** One setter and where the balls go: the wider the way, the more often it is taken. */
+/** One setter and where the balls go, the wider the more often; below, everybody else who sets. */
 const props = defineProps<{
   rows: readonly { setter: string; target: string; ratio: number; count: number; choices: number }[]
+  others?: readonly { setter: string; target: string; count: number }[]
   still?: boolean
 }>()
-const TOP = 26
-const HEIGHT = 700
+const TOP = 20
+const HEIGHT = 560
 const HUB = { x: 150, y: TOP + HEIGHT / 2 - 34 }
 const TARGET_X = 470
 const setter = computed(() => playerLabel(props.rows[0]?.setter ?? ''))
@@ -61,10 +62,67 @@ const ways = computed(() => {
       /></strong>
       <small>{{ row.count }} 球</small>
     </div>
+    <ul v-if="others?.length">
+      <li v-for="(other, index) in others" :key="other.setter" :style="{ '--i': index }">
+        <b>{{ playerLabel(other.setter).number || '舉' }}</b>
+        <p>
+          <StageFit
+            :text="playerLabel(other.setter).name"
+            :size="28"
+            :width="250"
+            :weight="680"
+            :widest="102"
+          />
+          <span
+            >舉 {{ other.count }} 球，{{ other.count > 1 ? '多給' : '給' }}
+            {{ playerLabel(other.target).number || playerLabel(other.target).name }} 號</span
+          >
+        </p>
+      </li>
+    </ul>
   </div>
 </template>
 
 <style scoped>
+ul {
+  position: absolute;
+  right: 0;
+  bottom: -14px;
+  left: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 36px;
+  margin: 0;
+  padding: 16px 0 0;
+  border-top: 2px solid #ffffff26;
+  list-style: none;
+}
+li {
+  height: 66px;
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  animation: rise 0.4s calc(0.7s + var(--i) * 0.07s) both;
+}
+li b {
+  color: #dfe4ea;
+  font-size: 58px;
+  font-stretch: 84%;
+  font-weight: 800;
+  text-align: center;
+}
+li p {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+li span:not(.fit) {
+  color: #aab4bf;
+  font-size: 23px;
+  font-weight: 560;
+  white-space: nowrap;
+}
 svg {
   position: absolute;
   inset: 0;
@@ -89,7 +147,7 @@ svg {
   fill: var(--kit);
   stroke: #0b0d10;
   stroke-width: 12;
-  transform-origin: 150px 342px;
+  transform-origin: 150px 266px;
   animation: pop 0.4s 0.1s cubic-bezier(0.2, 1.3, 0.4, 1) both;
 }
 .setter {

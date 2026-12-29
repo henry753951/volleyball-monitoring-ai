@@ -251,10 +251,10 @@ describe('stage attack and connection cards', () => {
       play({ setterId: 'd', targetId: 'b', setNumber: 2 }),
     ]
     const all = distributionScene(match, analytics, plays)!
-    expect(distributionView(all, match, analytics)[0]!.ways).toHaveLength(2)
+    expect(distributionView(all, match, analytics)[0]!.others).toMatchObject([{ count: 2 }])
     const other = distributionScene(match, analytics, plays, { set: null, home: 'd', away: null })!
     expect(other.home!.first).toMatchObject({ setter: 'd', count: 2 })
-    expect(distributionView(other, match, analytics)[0]!.ways).toBeNull()
+    expect(other.home!.others.a).toMatchObject({ setter: 'a', count: 2 })
     const second = distributionScene(match, analytics, plays, { set: 2, home: null, away: null })!
     expect(second.home!.known).toBe(1)
     expect(settersOf(match, analytics, plays, null).home.map(item => item.id)).toEqual(['a', 'd'])

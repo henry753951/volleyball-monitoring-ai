@@ -7,7 +7,7 @@ import {
   type ConnectionsScene,
 } from '~/utils/stage/stageDistribution'
 import StageAttackers from './StageAttackers.vue'
-import StageStreams from './StageStreams.vue'
+import StageLanes from './StageLanes.vue'
 import StageScoutStories from './StageScoutStories.vue'
 import StageUnits from './StageUnits.vue'
 
@@ -64,7 +64,7 @@ function show(scene: ConnectionsScene | AttackersScene, still = true) {
   return mount(StageScoutStories, {
     props: { match, analytics, scene, still },
     global: {
-      components: { StageAttackers, StageStreams, StageUnits },
+      components: { StageAttackers, StageLanes, StageUnits },
       stubs: {
         StageFit: { props: ['text'], template: '<span class="fit">{{ text }}</span>' },
         StageCount: { props: ['to', 'suffix'], template: '<span>{{ to }}{{ suffix }}</span>' },
@@ -74,37 +74,38 @@ function show(scene: ConnectionsScene | AttackersScene, still = true) {
 }
 
 describe('stage scouting stories', () => {
-  it('draws every way with everybody once in every column', () => {
+  it('gives every way a lane of its own, the most frequent on top', () => {
     const view = show(connections)
-    const home = view.get('.home').getComponent(StageStreams)
-    // Three ways of three touches: two streams each.
-    expect(home.findAll('.stream')).toHaveLength(6)
-    const people = home.findAll('.person').map(person => person.text())
-    expect(people).toHaveLength(5)
-    expect(people[0]).toBe('1接發員11 球')
-    expect(people.slice(2)).toEqual(['3攻擊手7 球', '4Surname3 球', '?左翼1 球'])
-    expect(home.find('.flier').exists()).toBe(false)
+    const lanes = view.get('.home').getComponent(StageLanes).findAll('li')
+    expect(lanes.map(lane => lane.findAll('b').map(shirt => shirt.text()))).toEqual([
+      ['1', '2', '3'],
+      ['1', '2', '4'],
+      ['1', '2', '?'],
+    ])
+    expect(lanes.map(lane => lane.get('strong').text())).toEqual(['7球', '3球', '1球'])
+    expect(view.text()).not.toContain('其他')
     view.unmount()
   })
-  it('makes a stream as thick as the balls in it, and says what has no room', () => {
-    const view = mount(StageStreams, {
+  it('counts together what has no lane', () => {
+    const view = mount(StageLanes, {
       props: {
-        columns: ['舉球', '攻擊'],
-        rows: [
-          { people: ['#1 甲', '#2 乙'], count: 6 },
-          { people: ['#3 丙', '#2 乙'], count: 2 },
-        ],
-        total: 10,
+        rows: Array.from({ length: 7 }, (_, index) => ({
+          receiver: '#1 甲',
+          setter: '#2 乙',
+          attacker: `#${index + 3} 丙`,
+          count: 1,
+        })),
+        total: 9,
       },
       global: {
-        stubs: { StageFit: { props: ['text'], template: '<span>{{ text }}</span>' } },
+        stubs: {
+          StageFit: { props: ['text'], template: '<span>{{ text }}</span>' },
+          StageCount: { props: ['to'], template: '<span>{{ to }}</span>' },
+        },
       },
     })
-    const [most, least] = view.findAll('.stream').map(way => Number(way.attributes('stroke-width')))
-    expect(most! / least!).toBeCloseTo(3)
-    expect(view.text()).toContain('另有 2 球走別的路')
-    for (const [index, ball] of view.findAll('.flier').entries())
-      expect(ball.attributes('style')).toContain(view.findAll('.stream')[index]!.attributes('d'))
+    expect(view.findAll('li')).toHaveLength(5)
+    expect(view.get('p').text()).toBe('其他組合共 4 球')
     view.unmount()
   })
   it('shows every attack as a piece, solid when it won, and hides stale roster data', async () => {

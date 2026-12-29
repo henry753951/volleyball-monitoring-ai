@@ -1,4 +1,4 @@
-import { waysOf } from '~/utils/stage/stageDistribution'
+import { othersOf } from '~/utils/stage/stageDistribution'
 import { mount } from '@vue/test-utils'
 import { isStageSetting } from '@volleyball-monitoring/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -133,7 +133,7 @@ describe('stage pairing', () => {
         total: 4,
         known: 3,
         manual: 2,
-        every: waysOf([{ setter: 'p1', target: 'p2', count: 3 }]),
+        others: othersOf([]),
         first: { setter: 'p1', target: 'p2', choices: 3, count: 3, manual: 2 },
         second: null,
         third: null,

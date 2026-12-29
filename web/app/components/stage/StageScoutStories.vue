@@ -21,10 +21,14 @@ const props = defineProps<{
 const WORDS = {
   distribution: {
     title: '舉球分配',
-    sub: '舉球員把球傳給誰，越粗越常傳',
+    sub: '舉球員把球傳給誰',
     none: '還沒有認出舉球給誰',
   },
-  connections: { title: '接發路徑', sub: '誰接、誰舉、誰打', none: '還沒有完整的三次觸球' },
+  connections: {
+    title: '接發路徑',
+    sub: '誰接、誰舉、誰打，最常走的在最上面',
+    none: '還沒有完整的三次觸球',
+  },
   attackers: { title: '攻擊重心', sub: '一格一次出手，實心是得分', none: '還沒有攻擊紀錄' },
 } as const
 const words = computed(() => WORDS[props.scene.kind])
@@ -61,27 +65,15 @@ const SIDES = [0, 1] as const
         />
       </h2>
       <p v-if="!view.teams[at]!.rows.length">{{ words.none }}</p>
-      <StageStreams
-        v-else-if="view.kind === 'distribution' && view.teams[at]!.ways"
-        :columns="['舉球', '攻擊']"
-        :rows="view.teams[at]!.ways!"
-        :total="view.teams[at]!.stats?.known ?? 0"
-        :still="still"
-      />
       <StageSetterFan
         v-else-if="view.kind === 'distribution'"
         :rows="view.teams[at]!.rows"
+        :others="view.teams[at]!.others"
         :still="still"
       />
-      <StageStreams
+      <StageLanes
         v-else-if="view.kind === 'connections'"
-        :columns="['接發', '舉球', '攻擊']"
-        :rows="
-          view.teams[at]!.rows.map(row => ({
-            people: [row.receiver, row.setter, row.attacker],
-            count: row.count,
-          }))
-        "
+        :rows="view.teams[at]!.rows"
         :total="view.teams[at]!.stats?.known ?? 0"
         :still="still"
       />

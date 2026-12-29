@@ -115,7 +115,7 @@ export function directorBoards(
     {
       scene: distribution ?? { kind: 'distribution', home: null, away: null },
       label: '舉球分配',
-      detail: distribution ? '所有舉球員，也可以只看一位' : '還沒有認出舉球給誰',
+      detail: distribution ? '舉球員把球傳給誰，可以換人' : '還沒有認出舉球給誰',
       empty: !distribution,
     },
     {

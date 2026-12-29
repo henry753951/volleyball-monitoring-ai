@@ -407,13 +407,15 @@ function pickScout(part: Partial<ScoutPick>) {
 }
 const setterOf = (side: 'home' | 'away') =>
   computed({
-    get: () => pick.value[side] ?? 'all',
+    get: () =>
+      pick.value[side] ??
+      (scout.value?.kind === 'distribution' ? (scout.value[side]?.first?.setter ?? '') : 'all'),
     set: id => pickScout({ [side]: id === 'all' ? null : id }),
   })
 const homeSetter = setterOf('home')
 const awaySetter = setterOf('away')
 const setterOptions = (side: 'home' | 'away') => [
-  { value: 'all', label: '全部舉球員' },
+  ...(scout.value?.kind === 'connections' ? [{ value: 'all', label: '全部舉球員' }] : []),
   ...setters.value[side].map(({ id, label }) => ({ value: id, label })),
 ]
 /* Every ball in the air */
