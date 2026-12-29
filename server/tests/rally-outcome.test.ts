@@ -8,6 +8,7 @@ import {
   layoutFromChanges,
   MAX_GAP_US,
   servingSide,
+  setsWithoutChange,
   setWinnerSide,
   type OutcomeRally,
 } from '../src/domain/rally-outcome.js'
@@ -179,6 +180,20 @@ describe('sets', () => {
     const layout = layoutFromChanges(rallies, new Set(['r1', 'r2', 'r3', 'r4', 'r5']))
     expect(layout.map(item => item.setNumber)).toEqual([1, 2, 3, 4, 5, 5])
     expect(layout[5]).toMatchObject({ sidesChanged: true, startsSet: false })
+  })
+  it('begins a set without a change of sides when the count says so', () => {
+    // Left serves and wins 25 rallies in a row; after the break right serves first.
+    const won = Array.from({ length: 28 }, (_, index) =>
+      rally(index, {
+        firstContact: serve(index < 25 ? -0.04 : 1.03),
+        startUs: BigInt(index * 30 + (index < 25 ? 0 : 180)) * SECOND,
+        endUs: BigInt(index * 30 + (index < 25 ? 0 : 180) + 10) * SECOND,
+      }),
+    )
+    expect(setsWithoutChange(won)).toEqual(['r25'])
+    const layout = layoutFromChanges(won, new Set(), new Set(['r25']))
+    expect(layout[25]).toEqual({ id: 'r25', setNumber: 2, sidesChanged: false, startsSet: true })
+    expect(layout[27]!.setNumber).toBe(2)
   })
   it('gives the set to the last point, else to the leader', () => {
     const set = [rally(0, { human: 'LEFT' }), rally(1, { human: 'LEFT' }), rally(2)]

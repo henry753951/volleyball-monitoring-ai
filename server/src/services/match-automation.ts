@@ -14,6 +14,7 @@ import {
   piecesNotPlayed,
   playedRallies,
   layoutFromChanges,
+  setsWithoutChange,
   setWinnerSide,
   type Outcome,
   type OutcomeRally,
@@ -298,6 +299,8 @@ export interface LayoutChange {
   rallyId: string
   leftTeamId: string
   rightTeamId: string
+  /** False when a set begins and the teams stay where they are. */
+  sidesChanged: boolean
   /** The set that ends right before this rally, once its winner is known. */
   ended: { setNumber: number; winningRallyId: string; winningTeamId: string } | null
 }
@@ -332,10 +335,11 @@ export async function writeLayout(
       tx.matchSet.findMany({ where: { matchId }, orderBy: { setNumber: 'asc' } }),
     ])
     const ends = wanted.flatMap(change => change.ended ?? [])
+    const changes = wanted.filter(change => change.sidesChanged)
     const text = (rows: string[]) => rows.toSorted().join()
     const markersMatch =
       text(markers.map(row => `${row.effectiveRallyId}:${row.leftTeamId}`)) ===
-      text(wanted.map(row => `${row.rallyId}:${row.leftTeamId}`))
+      text(changes.map(row => `${row.rallyId}:${row.leftTeamId}`))
     const endsMatch =
       text(
         sets.flatMap(set =>
@@ -352,7 +356,7 @@ export async function writeLayout(
       if (!owner) return false
       await tx.courtSideSwapMarker.deleteMany({ where: { matchId, automatic: true } })
       await tx.courtSideSwapMarker.createMany({
-        data: wanted.map(change => ({
+        data: changes.map(change => ({
           matchId,
           effectiveRallyId: change.rallyId,
           leftTeamId: change.leftTeamId,
@@ -470,22 +474,21 @@ export async function automateMatch(
   /** Rallies whose teams stand elsewhere than recorded: no point is better than a wrong one. */
   const doubtful = new Set<string>()
   let automatic = await layoutIsAutomatic(database, matchId)
+  let changes = new Set<string>()
   if (automatic) {
     const looks = await loadLooks(
       database,
       [...analyses.values()].flatMap(run => (run ? [run.id] : [])),
     )
-    const wanted = layoutFromChanges(
-      rallies,
-      new Set(
-        detectSideChanges(
-          rallies.map((rally): TeamLook => {
-            const look = looks.get(analyses.get(rally.id)?.id ?? '')
-            return { id: rally.id, left: look?.left ?? null, right: look?.right ?? null }
-          }),
-        ),
+    changes = new Set(
+      detectSideChanges(
+        rallies.map((rally): TeamLook => {
+          const look = looks.get(analyses.get(rally.id)?.id ?? '')
+          return { id: rally.id, left: look?.left ?? null, right: look?.right ?? null }
+        }),
       ),
     )
+    const wanted = layoutFromChanges(rallies, changes)
     // Moving a side change would give points a person already awarded to the other team. That match
     // then needs the person's side change; until then nothing is claimed where the two disagree.
     const first = wanted.findIndex(
@@ -577,6 +580,11 @@ export async function automateMatch(
   for (const rally of outcomeRallies) if (!isOpen(rally)) notPlayed.delete(rally.id)
   for (const rally of rallies)
     if (rally.activeSubmission!.autoScoringBasis === NOT_PLAYED_BY_HAND) notPlayed.add(rally.id)
+  if (automatic) {
+    const starts = new Set(setsWithoutChange(playedRallies(outcomeRallies, notPlayed)))
+    layout = layoutFromChanges(rallies, changes, starts)
+    outcomeRallies.forEach((rally, index) => (rally.setNumber = layout[index]!.setNumber))
+  }
   const results = inferOutcomes(playedRallies(outcomeRallies, notPlayed), ended)
 
   let changed = false
@@ -619,7 +627,7 @@ export async function automateMatch(
     let left = start.leftTeamId
     let right = start.rightTeamId
     const wanted = layout.flatMap((item, index): LayoutChange[] => {
-      if (!item.sidesChanged) return []
+      if (!item.sidesChanged && !item.startsSet) return []
       const side = item.startsSet ? setWinnerSide(outcomeRallies, results, index - 1) : null
       const end = side
         ? {
@@ -628,8 +636,16 @@ export async function automateMatch(
             winningTeamId: side === 'LEFT' ? left : right,
           }
         : null
-      ;[left, right] = [right, left]
-      return [{ rallyId: item.id, leftTeamId: left, rightTeamId: right, ended: end }]
+      if (item.sidesChanged) [left, right] = [right, left]
+      return [
+        {
+          rallyId: item.id,
+          leftTeamId: left,
+          rightTeamId: right,
+          sidesChanged: item.sidesChanged,
+          ended: end,
+        },
+      ]
     })
     if (await writeLayout(database, matchId, wanted, humanResults(rallies))) changed = true
   }
