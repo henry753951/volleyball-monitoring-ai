@@ -32,9 +32,9 @@ import {
   type ReplayTouch,
 } from '~/utils/replayTouches'
 import { ballRoute } from '~/utils/stageBallRoute'
-import { rallyClipUrl } from '~/utils/stagePresentation'
+import { rallyClipUrl, rallyEdition } from '~/utils/stagePresentation'
 import { MOMENT_LABELS, stageMoments, type StageMoment } from '~/utils/stageHighlights'
-import { resolveVideoContentRect } from '~/utils/volleyballOverlayRenderer'
+import { resolveVideoContentRect } from '~/utils/videoContentRect'
 
 // The same page for every rally of a match: full screen, speed and sound survive the next one.
 definePageMeta({ key: route => `replay-${String(route.params.matchId)}` })
@@ -48,9 +48,11 @@ const RATES = ['0.25', '0.5', '0.75', '1', '1.5', '2'].map(value => ({ value, la
 const route = useRoute()
 const matchId = computed(() => String(route.params.matchId))
 const rallyId = computed(() => String(route.params.rallyId))
-const { replay, pending, error, retry } = useRallyReplay(rallyId)
 const matchState = useCoachMatchState(matchId, { refreshIntervalMs: 0 })
 const match = computed(() => matchState.data.value?.match ?? null)
+const { replay, pending, error, retry } = useRallyReplay(rallyId, () =>
+  rallyEdition(match.value?.rallies.find(item => item.id === rallyId.value)),
+)
 
 /* The clip */
 const video = useTemplateRef<HTMLVideoElement>('video')

@@ -10,8 +10,8 @@ import { emptyVideo } from '~/utils/emptyVideo'
 import { createReplayClock } from '~/utils/replayClock'
 import { namedTracks, replayTouches, trackSides, type ReplayTouch } from '~/utils/replayTouches'
 import { ballRoute } from '~/utils/stageBallRoute'
-import { rallyClipUrl, sidesOf } from '~/utils/stagePresentation'
-import { resolveVideoContentRect } from '~/utils/volleyballOverlayRenderer'
+import { rallyClipUrl, rallyEdition, sidesOf } from '~/utils/stagePresentation'
+import { resolveVideoContentRect } from '~/utils/videoContentRect'
 
 /** Plays one rally where it was picked, with its touches on the line below the picture. */
 const props = defineProps<{
@@ -39,7 +39,7 @@ const RETRY_MS = [2_000, 4_000, 8_000, 15_000]
 const RATES = ['0.25', '0.5', '1', '1.5', '2'].map(value => ({ value, label: value }))
 const rallyId = computed(() => props.rallyId)
 const listed = computed(() => props.match.rallies.find(item => item.id === props.rallyId) ?? null)
-const { replay } = useRallyReplay(rallyId)
+const { replay } = useRallyReplay(rallyId, () => rallyEdition(listed.value))
 /** The clip is known from the match, so the picture does not wait for the analysis. */
 const clip = useClipSource(() => (listed.value ? rallyClipUrl(listed.value) : null))
 const source = computed(() => (clip.src.value ? `${clip.src.value}#t=0.001` : undefined))

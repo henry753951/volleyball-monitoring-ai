@@ -1,5 +1,5 @@
 import { stableCourt } from '~/lib/twin/stableCourt'
-import { COURT_LINE_PATHS } from './volleyballOverlayRenderer'
+import { COURT_LINE_PATHS } from './videoContentRect'
 import {
   ANALYSIS_BALL_FLAG,
   ANALYSIS_PLAYER_FLAG,

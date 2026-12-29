@@ -167,6 +167,12 @@ export function rallyClipUrl(rally: CoachRally): string | null {
     : null
 }
 
+/** Changes when a rally is cut again or its analysis is ready: what was read before is old then. */
+export function rallyEdition(rally: CoachRally | null | undefined): string {
+  const { clip, analysis } = rally?.submission ?? {}
+  return `${clip?.status === 'completed' ? clip.id : ''}:${analysis?.status === 'completed' ? analysis.id : ''}`
+}
+
 function rallyPoints(rally: CoachRally, teamId: string) {
   return rally.submission.left_team_id === teamId ? rally.left_score_after : rally.right_score_after
 }
@@ -184,13 +190,12 @@ export function stageScore(
   const setNumber = rally?.display_set_number ?? current?.number ?? 1
   const won = (side: 'home' | 'away') =>
     results.filter(set => set.winner === side && (rally ? set.number < setNumber : true)).length
-  let shown = rally
-  if (rally && !after) {
-    const all = playableRallies(match).filter(item => item.display_set_number === setNumber)
-    shown = all[all.findIndex(item => item.id === rally.id) - 1] ?? null
+  // The rally before it may have no clip, or be a point that nobody recorded.
+  const own = (id: string) => (rally && !after && rally.scoring_team_id === id ? 1 : 0)
+  const points = (side: 'home' | 'away') => {
+    const { id } = teams[side]
+    return rally ? Math.max(0, rallyPoints(rally, id) - own(id)) : (current?.[side] ?? 0)
   }
-  const points = (side: 'home' | 'away') =>
-    rally ? (shown ? rallyPoints(shown, teams[side].id) : 0) : (current?.[side] ?? 0)
   return {
     setNumber,
     home: { team: teams.home, points: points('home'), sets: won('home') },

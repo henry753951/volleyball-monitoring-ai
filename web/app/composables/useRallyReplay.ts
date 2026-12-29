@@ -32,9 +32,10 @@ export function prefetchRallyReplay(id: string | null) {
 
 /**
  * One rally with its touches and routes: what is known at once, then the present answer. A failure
- * keeps what is there and is tried again by itself.
+ * keeps what is there and is tried again by itself. `edition` says that there is something new, see
+ * `rallyEdition`.
  */
-export function useRallyReplay(rallyId: Readonly<Ref<string | null>>) {
+export function useRallyReplay(rallyId: Readonly<Ref<string | null>>, edition?: () => string) {
   const replay = shallowRef<CoachRallyReplay | null>(null)
   const pending = ref(rallyId.value !== null)
   const error = shallowRef<Error | null>(null)
@@ -65,6 +66,14 @@ export function useRallyReplay(rallyId: Readonly<Ref<string | null>>) {
     }
   }
 
+  /** After a change of this rally: an answer that was on its way before it is no use. */
+  async function reload() {
+    const id = rallyId.value
+    const running = id !== null && asked.get(id)
+    if (running) await running.catch(() => undefined)
+    if (id === rallyId.value) await load()
+  }
+
   watch(
     rallyId,
     id => {
@@ -75,6 +84,12 @@ export function useRallyReplay(rallyId: Readonly<Ref<string | null>>) {
     },
     { immediate: true },
   )
+  watch(
+    () => [rallyId.value, edition?.()] as const,
+    ([id], [before]) => {
+      if (id !== null && id === before) void reload()
+    },
+  )
   const stopRecovery = netHealth.onRecover(() => {
     if (error.value) void load()
   })
@@ -83,16 +98,5 @@ export function useRallyReplay(rallyId: Readonly<Ref<string | null>>) {
     clearTimeout(timer)
     stopRecovery()
   })
-  return {
-    replay,
-    pending,
-    error,
-    retry: () => void load(),
-    /** After a change of this rally: an answer that was on its way before it is no use. */
-    async reload() {
-      const running = rallyId.value !== null && asked.get(rallyId.value)
-      if (running) await running.catch(() => undefined)
-      await load()
-    },
-  }
+  return { replay, pending, error, retry: () => void load(), reload }
 }
