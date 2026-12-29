@@ -997,6 +997,8 @@ a4cba4f3140e9e0dd967cb5da5b0703bb748d724cadf7a8e6104301898d26a7f  ./web/app/lib/
 baba330b0310ab328b010705fd7b43fd1f17296346ef1c0ffef5871ab3d4c89e  ./web/app/lib/twin/halo.ts
 a8f6c1d6f9cb19e0ab7c02844d9cf59c49753733eba7bde924c384ff5a40e993  ./web/app/lib/twin/impact.test.ts
 13a451faca87e50049312997793f80fe67bfbd7f96b010bcd11a79434dc8f299  ./web/app/lib/twin/impact.ts
+54dd20f6992dfcd1b93e1bec8462c406ac6563102e8543728132e2e4fd252cbd  ./web/app/lib/twin/inHall.test.ts
+d3ac902ba6ca14ad7d7dc7bfadea5c795bdc69aa5abbb8e6ac3d2d60b519e97e  ./web/app/lib/twin/inHall.ts
 8012c3b57b39f23076bac7fedf030bfac1a047307cec1d43ff91164dbccf65f2  ./web/app/lib/twin/lens.test.ts
 8a808603363498b9d9016954a863d106652473cbf70ad1d0869720eb3e892c5b  ./web/app/lib/twin/lens.ts
 423be35019a91bd2833b5ae3fffd160fc479c453a25c80815ac9875aaf79a57e  ./web/app/lib/twin/lensPath.ts
@@ -1024,7 +1026,7 @@ bc585af7f0e11c76b249876c2f6f6a00874b23db03b3cc33c6a2db0549108533  ./web/app/lib/
 4de429b368fa73863dd55e1f3da29e7201db6416924bc9be82b441935c1ab7d3  ./web/app/lib/twin/refine.test.ts
 06bea4ea6e4ba2ef7b801186f5ba0cb335925d9f6e1723606b620d76538c2684  ./web/app/lib/twin/refine.ts
 34431a910459e72383984d113cff2c3fd0133b42ad0adeb3ae4cfeff598a8e6e  ./web/app/lib/twin/renderer.test.ts
-fd9b0bb5d17df047e6cbadb18ffd65f3f34486fef6f1a85f46b1315a75bfb286  ./web/app/lib/twin/renderer.ts
+f38081955990d87c83b2f404200a24db613d2bf4198b29de8bb5da1c34aac7a2  ./web/app/lib/twin/renderer.ts
 e99743ec4c318b73f96c4ea5837e24e642c1e62e3c15a989dc9e5e9a27343f44  ./web/app/lib/twin/rig.test.ts
 2f454e7562d727918d23cba329ca46b37401864e276ad8e43550fd3f761c8591  ./web/app/lib/twin/rig.ts
 ad4d5c44c51e2ab101e9915ba578d6fc61260b3fddfa524fc3bbf9cb9d658fcf  ./web/app/lib/twin/shadow.test.ts

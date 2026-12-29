@@ -3,6 +3,7 @@ import { directedCamera } from './direction'
 import { broadcastBall, broadcastCamera } from './director'
 import { rallyCrop, steadied } from './cameraPlan'
 import { blockPair } from './framing'
+import { inHall } from './inHall'
 import { lensAt, lensOf } from './lensPath'
 import type { BallPlace } from '~/utils/stage/stageBallRoute'
 import { matchBall } from './ball'
@@ -692,7 +693,7 @@ export function broadcast(
 ): BroadcastView | null {
   const frames = media.frames
   const frame = frames[index]
-  if (!frame) return null
+  if (!frame || !inHall(media, index, fps)) return null
   const players: Player[] = []
   // Prefer linked roster tracks. An unlinked observation is still a real
   // pose, but must not inherit a jersey or touch from another player.
