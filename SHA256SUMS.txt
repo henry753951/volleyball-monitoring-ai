@@ -1231,7 +1231,7 @@ f427ba0758a178392b6bc5955e751c5185e310003c67a0f62b137296205832a5  ./web/app/util
 5552fe951bc41965e5fa16506e2167af834fde1474075b894dd173411626a184  ./web/app/utils/stage/stageLevel.ts
 9dc9ebf25849ce726790ea6a4e7da80d9b962b13ddf51b49da506cc6e9e5977e  ./web/app/utils/stage/stageMeasure.ts
 d3941135f99660a5884ac6bc35c9263e15723eee606fe51a5d140bfd7cf5be5f  ./web/app/utils/stage/stageOverlay.test.ts
-d3327d410772e47be9c881c1c4400e475643e84587040f5d9e869b036d59a601  ./web/app/utils/stage/stageOverlay.ts
+811edd1170aaedcd77ed1f44177012c9adff24df1560b9123593cde485a8acc8  ./web/app/utils/stage/stageOverlay.ts
 4b0811558f46a0e4f93d7c2943532299de8259e17a2c5357eb350790909c8920  ./web/app/utils/stage/stagePictureCopy.ts
 a2a5f5bcd6175a91fb0252bddef135537a73242f6913ab2181c8b46478819c2b  ./web/app/utils/stage/stagePresentation.test.ts
 bfb4c5a0b9a6619cad15a7d08bac381a80c9dbeefbef89dbd6a43a54d3b56229  ./web/app/utils/stage/stagePresentation.ts

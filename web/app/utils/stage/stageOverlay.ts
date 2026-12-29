@@ -185,7 +185,15 @@ export function trailAt(
 
 /** Between two pictures the ball flew a curve. */
 const STEPS = 4
-function curve(spots: readonly StageSpot[]) {
+function curve(seen: readonly StageSpot[]) {
+  // A ball is found a little beside its place from picture to picture. Its ends, a hit or the ball
+  // itself, stay where they are.
+  const spots = seen.map((spot, index) => {
+    const [before, after] = [seen[index - 1], seen[index + 1]]
+    if (!before || !after) return spot
+    const calm = (axis: 'x' | 'y') => (before[axis] + 2 * spot[axis] + after[axis]) / 4
+    return { frame: spot.frame, x: calm('x'), y: calm('y') }
+  })
   const way: StageSpot[] = spots.length ? [spots[0]!] : []
   for (let index = 1; index < spots.length; index += 1) {
     const [from, to] = [spots[index - 1]!, spots[index]!]
