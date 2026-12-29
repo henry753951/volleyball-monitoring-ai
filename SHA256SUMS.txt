@@ -424,7 +424,7 @@ d169a1366e7a6d55660d40f1613cbd352a8f3bffbf307264998dbe90a78b7c9d  ./server/src/d
 6948b303065e3fbadf80bafb1de54741e9b418a05c2a7991fd25eb12b628a13d  ./server/src/domain/rally-work.ts
 476f6807798e6442bd87b1eca3f229dd68f7e10f620df6d135fb8db1fd8c5768  ./server/src/domain/seen-serves.ts
 6a8b08e66e881c8373c9004273d7ebec8f84f70dc8d73e4e4edbc537292d4524  ./server/src/domain/serve-order.ts
-86144fd7ca7dcb27ef5aab03518329e9a2f3eb1fd3571f9a61b1fd92b22d05e9  ./server/src/domain/set-points.ts
+e38ea5e10cc7a8cab61275406882c8d5a1211ada882dc46a6e88e9b53bb68e07  ./server/src/domain/set-points.ts
 98991dd4be7477da17f9660585ec028c11706c652babf739c331f8e7062afd69  ./server/src/graphql/README.md
 9e669345dd9fd99065f643ef9a438fc413210dd680a1e1a4e8f2b00fec06870a  ./server/src/graphql/annotation-mutations.ts
 06d936aa732b8eb226ea8c55118d567abe73b1c4306fe48287fbc708f18f2001  ./server/src/graphql/annotation-queries.ts
@@ -592,7 +592,7 @@ e0be22452769991a6b1ca215dc1a2498a19b00b4b31aadf7c1886c008e4e4f03  ./server/tests
 484472c3136018f94b5e8c5e449d0f937096fa78cea683e75a523d0983b0e173  ./server/tests/scouting.test.ts
 93673294c20e988f4df8e8e276f172e00e0b256d81a4f6e3303a78258b93ac46  ./server/tests/seen-serves.test.ts
 d1191da9c4537261bb6962c0159a400b15dddd47a8423b187b5085b75fa767fa  ./server/tests/serve-order.test.ts
-0ef1b83590f0965445adcbe9f5fba1795e39a51da3f313f451e4e906b9cce655  ./server/tests/set-points.test.ts
+895b27561d495956968e4a8b34ea9573d6a70e736634c6eedbc45f4640b8638a  ./server/tests/set-points.test.ts
 0eb47e2234e7e7bf664ea2fbc80f098c2bfc56946bf204bfc929ac9f8fd3b61a  ./server/tests/small-clip.test.ts
 219bcdaac86b0a1ef7942d2aec2a8cff5150b604d1e2c1abe2459d3ff7b246ae  ./server/tests/stage-ws.test.ts
 b7983f31cf486e0ea1f7c29c7336d6cca8d96319ff1ce83f2f1c0a0bc0bb3d65  ./server/tsconfig.json
