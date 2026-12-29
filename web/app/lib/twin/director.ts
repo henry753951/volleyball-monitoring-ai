@@ -10,6 +10,8 @@ const separation = (a: number[], b: number[]) =>
   Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!)
 const interpolate = (a: number[], b: number[], t: number) => a.map((n, k) => mix(n, b[k]!, t))
 const MAX_STEP = 1.5
+/** Metres in a second. With 25 pictures a second a hard ball goes far from one to the next. */
+const FASTEST = MAX_STEP * 60
 
 /** A second apparent depth can alternate with a consistent track. Do not
  * median-filter both branches into each other. Bridge only a short excursion
@@ -41,13 +43,13 @@ export function flight(media: MotionMedia) {
 }
 
 /** View-only samples for the full-court renderer. Do not draw through a gap. */
-export function broadcastBall(media: MotionMedia, frameTime: number) {
+export function broadcastBall(media: MotionMedia, frameTime: number, fps = 60) {
   const samples = flight(media)
   const frame = Math.floor(frameTime)
   const a = samples[frame],
     b = samples[frame + 1]
   if (!a) return null
-  return b && frameTime > frame && separation(a, b) <= MAX_STEP
+  return b && frameTime > frame && separation(a, b) <= Math.max(MAX_STEP, FASTEST / fps)
     ? interpolate(a, b, frameTime - frame)
     : a
 }

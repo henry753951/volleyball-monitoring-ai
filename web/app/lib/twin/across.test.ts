@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { MotionMedia, MotionPerson } from '~/utils/replay/motionLayers'
-import { poseAcross } from './across'
+import { poseAcross, poseKept } from './across'
 
 function person(x: number): MotionPerson {
   return {
@@ -48,4 +48,13 @@ it('keeps the last pose for a moment and invents nobody after that', () => {
   expect(poseAcross(lost, 23, 5, undefined)!.ground![0]).toBeCloseTo(5.38)
   expect(poseAcross(lost, 40, 5, undefined)).toBeNull()
   expect(poseAcross(lost, 10, 7, undefined)).toBeNull()
+})
+
+it('leaves a player who is lost for good where they were seen last', () => {
+  const lost = media(i => i >= 40)
+  const hit = { frame: 10, trackId: 5, group: 'attack' }
+  const at = (frame: number) => poseKept(lost, frame, 5, hit)!.ground![0]!
+  expect(at(55)).toBeCloseTo(at(39), 2)
+  expect(Math.abs(at(55) - at(10))).toBeGreaterThan(0.4)
+  expect(poseKept(lost, 55, 7, hit)).toBeNull()
 })

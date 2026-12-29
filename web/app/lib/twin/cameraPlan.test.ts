@@ -56,4 +56,13 @@ describe('the planned camera', () => {
     for (let i = 1; i < path.length; i++)
       expect(path[i]!.x).toBeLessThanOrEqual(path[i - 1]!.x + 1e-6)
   })
+  it('does not leap when the film runs a little past the contact before it is held', () => {
+    const own = { ...script }
+    const at = (seconds: number, state: { impact?: number; struck?: boolean } = {}) =>
+      rallyCrop(media, { ...edit, script: own, at: seconds, ...state }, seenAt(80), pieces([]))
+    const held = Array.from({ length: 36 }, (_, i) => at(1.004, { impact: i / 36 }))
+    const path = [at(0.995), at(1.004), ...held, at(1.004, { struck: true })]
+    for (let i = 1; i < path.length; i++)
+      expect(Math.abs(path[i]!.zoom / path[i - 1]!.zoom - 1)).toBeLessThan(0.03)
+  })
 })

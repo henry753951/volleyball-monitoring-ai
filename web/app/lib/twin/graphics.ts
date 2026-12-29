@@ -23,17 +23,24 @@ const REST_S = 0.4
  * Where the camera is in its one move: closing in, turning along the net with the twin, back on
  * the film and out to the lines. It runs on the time of the show, see `highlightTime`.
  */
-export function shot(edit: Edit) {
-  const { script } = edit
-  const held = edit.impact ?? (edit.struck ? 1 : 0)
-  // The clock of the film may cross the contact a moment before the hold begins.
+/**
+ * The one clock of a highlight: everything that moves reads it. The film may cross the contact a
+ * moment before the hold begins, and it stands a little behind it all through the hold.
+ */
+export function showClock({ script, at: film, impact, struck }: Edit) {
+  const held = impact ?? (struck ? 1 : 0)
   const at =
     held <= 0
-      ? Math.min(edit.at, script.decide)
+      ? Math.min(film, script.decide)
       : held < 1
         ? script.decide
-        : Math.max(edit.at, script.decide)
-  const now = highlightTime(script, at, held)
+        : Math.max(film, script.decide)
+  return { at, now: highlightTime(script, at, held) }
+}
+
+export function shot(edit: Edit) {
+  const { script } = edit
+  const { at, now } = showClock(edit)
   const enter = highlightTime(script, script.twin, 0)
   const arrive = highlightTime(script, script.last, 1)
   const leave = highlightTime(script, script.back, 1)
