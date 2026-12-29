@@ -45,6 +45,7 @@ import {
   playerCredit,
 } from '~/utils/stage/stageCallLayout'
 import { useStagePlaying } from '~/composables/stage/useStagePlaying'
+import { flightColorAt } from '~/utils/replay/hitColors'
 import { arcHeat } from '~/utils/replay/hitSpeed'
 import { ballRoute } from '~/utils/stage/stageBallRoute'
 import { rallyHits } from '~/utils/stage/stageRally'
@@ -298,6 +299,10 @@ const miniReady = ref(false)
 const motion = useTemplateRef<{ refresh?: () => void }>('motion')
 let lastFrame = -1
 let drawn = false
+/** The frames of the hits: the way of the ball after each takes its colour. */
+const flownFrom = computed(() =>
+  (route3d.value?.stops ?? []).map(stop => ({ at: frameAt(stop.at), hit: stop.hit })),
+)
 /** The strip and the court read this directly without making the stage render on each frame. */
 const clock = shallowReactive({ at: 0, duration: 0 })
 
@@ -657,13 +662,14 @@ function paintSource(
     context.globalAlpha = 1
   }
   if (showTrail.value) {
-    drawTrail(context, trailAt(chunks, frame, rect), frame)
+    const flown = flownFrom.value
+    drawTrail(context, trailAt(chunks, frame, rect), frame, at => flightColorAt(flown, at))
     const arc = speedArc.value
     if (arc?.length) {
       const [from, to] = [frameAt(arc[0]![0]), frameAt(arc.at(-1)![0])]
       // The line behind the ball is short; the light stays where the ball was measured.
       const measured = trailAt(chunks, Math.min(frame, to), rect)
-      drawMeasured(context, measured, from, to, arcHeat(arc, clock.at))
+      drawMeasured(context, measured, from, to, arcHeat(arc, clock.at), flightColorAt(flown, from))
     }
   }
   announceDue(rect, frame)

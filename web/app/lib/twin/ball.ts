@@ -37,7 +37,7 @@ export function matchBall() {
   const tail = Array.from({ length: 12 }, () => {
     const line = new T.Mesh(
       segment,
-      new T.MeshBasicMaterial({ color: 0xffcc49, transparent: true, depthWrite: false }),
+      new T.MeshBasicMaterial({ transparent: true, depthWrite: false }),
     )
     group.add(line)
     return line
@@ -47,6 +47,7 @@ export function matchBall() {
     path: number[][],
     frame: number,
     registration: number,
+    color = '',
     take?: Take,
   ) {
     group.visible = !!ball
@@ -85,6 +86,7 @@ export function matchBall() {
       line.position.copy(from).lerp(to, 0.5)
       line.scale.set(radius, length + 0.006, radius)
       line.quaternion.setFromUnitVectors(up, v.normalize())
+      if (color) line.material.color.set(color)
       line.material.opacity = 0.76 * strength * (1 - registration)
     }
   }

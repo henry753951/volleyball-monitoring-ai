@@ -1,6 +1,6 @@
 import { ANALYSIS_PLAYER_FLAG, type AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import type { ReplayLayers } from '~/composables/replay/useReplayLayers'
-import { hitColor } from './hitColors'
+import { flightColorAt, hitColor } from './hitColors'
 import { motionFocus, motionPerson, type MotionFrame, type MotionOptions } from './motionLayers'
 import type { CourtSide, ReplayPerson, ReplayTouch } from './replayTouches'
 import {
@@ -318,7 +318,10 @@ export function createReplayOverlay() {
         if (!motionBoxes?.has(box.trackId))
           drawBox(context, box, scene.colors[scene.sides.get(box.trackId)!])
       }
-    if (layers.ball) drawTrail(context, trailAt(scene.chunks, frame, rect), frame)
+    if (layers.ball) {
+      const flown = scene.touches.map(touch => ({ at: touch.frame, hit: touch.group }))
+      drawTrail(context, trailAt(scene.chunks, frame, rect), frame, at => flightColorAt(flown, at))
+    }
     context.restore()
 
     if (layers.actions && now) drawRing(context, scene, now)

@@ -1,4 +1,5 @@
 import { arcHeat, type SpeedReading } from '../replay/hitSpeed'
+import { flightColor, flightColorAt } from '../replay/hitColors'
 import { inkOn } from '~/lib/match/shirtColors'
 import {
   HALF_LENGTH,
@@ -302,7 +303,8 @@ export function drawBallCourt(
       line(spots.map(spot => ({ ...spot, z: 0 })))
       context.stroke()
     }
-    context.strokeStyle = BALL
+    const color = flightColor(path.stops[index]?.hit)
+    context.strokeStyle = color
     context.lineCap = context.lineJoin = 'round'
     for (const stretch of stretches(spots)) {
       // Thinner where the ball could not be seen.
@@ -332,7 +334,7 @@ export function drawBallCourt(
       context.lineCap = context.lineJoin = 'round'
       line(section)
       context.globalAlpha = 0.35 * heat
-      context.strokeStyle = BALL
+      context.strokeStyle = flightColorAt(path.stops, speedArc[0]![0])
       context.lineWidth = (4 + 7 * heat) * size
       context.stroke()
       context.globalAlpha = heat

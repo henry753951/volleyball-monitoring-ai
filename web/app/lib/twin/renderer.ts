@@ -1,3 +1,4 @@
+import { flightColor, hitGroup } from '~/utils/replay/hitColors'
 import { directedCamera } from './direction'
 import { broadcastBall, broadcastCamera } from './director'
 import { blockPair, rallyCrop } from './framing'
@@ -175,7 +176,7 @@ function cinema(view: View) {
     }
     shade.reset()
     shade.add(actor.group.position, joints, ground)
-    orb.draw(ball, input.trail, at, registration, take)
+    orb.draw(ball, input.trail, at, registration, input.ballColor, take)
     const side = edit
       ? (motionPerson(media.frames, edit.hitFrame, edit.trackId)?.ground?.[0] ?? x)
       : x
@@ -609,6 +610,7 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
     trail: ball
       ? monoTrail(frames, index).slice(edit ? -Math.max(1, index - edit.hitFrame + 1) : 0)
       : [],
+    ballColor: flightColor(hitGroup(hit?.group)),
     projection: !edit && mode.projection,
     skeleton: !edit && mode.skeleton,
     zoom: edit ? 1 : mode.zoom ? 1.26 : 1,

@@ -28,6 +28,17 @@ describe('ballRoute', () => {
     expect(ballSpot(route, 2.5)).toBeNull()
     expect(flownUntil(route, 1)).toHaveLength(1)
   })
+  it('knows what kind of hit sent the ball on its way', () => {
+    const kinds = ['serve', 'spike'].map((kind, index) => ({
+      ...hit(0.5 + index, 0.2 + index / 2),
+      sequence_index: index,
+      ball_event: { kind },
+    }))
+    expect(ballRoute(replay(kinds, serve))!.stops.map(stop => stop.hit)).toEqual([
+      'serve',
+      'attack',
+    ])
+  })
   it('lights a stretch on the drawn way itself', () => {
     const route = ballRoute(replay([hit(0.5, 0)], serve))!
     const lit = flownBetween(route, 0.55, 1.25)

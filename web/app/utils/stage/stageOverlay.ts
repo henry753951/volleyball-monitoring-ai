@@ -193,6 +193,7 @@ export function drawMeasured(
   from: number,
   to: number,
   heat: number,
+  glow: string,
 ) {
   if (heat <= 0) return
   const middle = (from + to) / 2
@@ -204,8 +205,8 @@ export function drawMeasured(
   context.save()
   context.lineCap = 'round'
   for (const [color, width, alpha] of [
-    ['#ff7a1f', 26, 0.22],
-    ['#ffb02e', 15, 0.5],
+    [glow, 26, 0.25],
+    [glow, 15, 0.6],
     ['#fffbe6', 6, 1],
   ] as const) {
     context.strokeStyle = color
@@ -229,16 +230,18 @@ export function drawTrail(
   context: CanvasRenderingContext2D,
   stretches: readonly StageSpot[][],
   frame: number,
+  /** The colour of the way at a frame. */
+  colorAt: (frame: number) => string = () => BALL,
 ) {
   // Round ends would lie over each other and show as beads.
   context.lineCap = 'butt'
-  context.strokeStyle = BALL
   for (const stretch of stretches)
     for (let index = 1; index < stretch.length; index += 1) {
       const [from, to] = [stretch[index - 1]!, stretch[index]!]
       const fresh = 1 - (frame - to.frame) / (TRAIL_FRAMES + 1)
       context.globalAlpha = 0.15 + fresh * 0.85
       context.lineWidth = 3 + fresh * 9
+      context.strokeStyle = colorAt(to.frame)
       context.beginPath()
       context.moveTo(from.x, from.y)
       context.lineTo(to.x, to.y)

@@ -23,9 +23,9 @@
   /* Kinds of hit, light enough for the dark court and unlike the two kits. utils/hitColors.ts holds the same values. */
   --hit-serve: #ff9f0a;
   --hit-receive: #59cdb4;
-  --hit-set: #c07bf0;
-  --hit-attack: #f36bc4;
-  --hit-block: #b9c2cc;
+  --hit-set: #64d2ff;
+  --hit-attack: #ff2d4d;
+  --hit-block: #b565ff;
   --hit-other: #7d8794;
 
   --court-out: #0f1215;

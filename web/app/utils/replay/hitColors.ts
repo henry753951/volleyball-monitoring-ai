@@ -8,9 +8,9 @@ export type HitGroup = 'serve' | 'receive' | 'set' | 'attack' | 'block' | 'other
 export const HIT_COLORS: Readonly<Record<HitGroup, string>> = {
   serve: '#ff9f0a',
   receive: '#59cdb4',
-  set: '#c07bf0',
-  attack: '#f36bc4',
-  block: '#b9c2cc',
+  set: '#64d2ff',
+  attack: '#ff2d4d',
+  block: '#b565ff',
   other: '#7d8794',
 }
 
@@ -44,6 +44,21 @@ export function hitGroup(key: string | null | undefined): HitGroup {
 /** A literal colour, for canvas. */
 export function hitColor(key: string | null | undefined) {
   return HIT_COLORS[hitGroup(key)]
+}
+
+/** The ball in flight. */
+const BALL = '#f7cf47'
+/** What decides a rally has its colour in the air; what only keeps the ball in play stays the ball's. */
+const FLIES_IN_COLOR: ReadonlySet<HitGroup> = new Set(['serve', 'attack', 'block'])
+
+/** The colour of the way of the ball after a hit. */
+export function flightColor(group: HitGroup | undefined) {
+  return group && FLIES_IN_COLOR.has(group) ? HIT_COLORS[group] : BALL
+}
+
+/** The same at a moment of the film: the last hit before it counts. */
+export function flightColorAt(hits: readonly { at: number; hit?: HitGroup }[], at: number) {
+  return flightColor(hits.findLast(hit => hit.at <= at + 0.001)?.hit)
 }
 
 /** For styles: `:style="{ background: hitVar(event.actionKey) }"`. */

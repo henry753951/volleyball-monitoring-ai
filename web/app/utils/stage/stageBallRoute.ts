@@ -1,6 +1,7 @@
 import type { BallPathLanding } from '@volleyball-monitoring/contracts'
 import type { CoachRallyReplay } from '~/lib/coach/coachDomain'
 import { courtSpot, HALF_LENGTH, HALF_WIDTH, type Spot } from '~/lib/court/courtCamera'
+import { hitGroup, type HitGroup } from '../replay/hitColors'
 import { replayBallEventKindKey } from '../replay/replayBallEventPresentation'
 
 export interface RouteStop extends Spot {
@@ -9,6 +10,8 @@ export interface RouteStop extends Spot {
   z: number
   /** Not measured: calculated from the places before and after. */
   guessed?: boolean
+  /** The kind of hit here; the way after it takes its colour. */
+  hit?: HitGroup
 }
 /** Where the ball is drawn, and how clearly: it fades where it is lost. */
 export interface BallPlace extends Required<Spot> {
@@ -254,6 +257,23 @@ function wholeRoute(
  * is followed down to it. That says nothing about who won the point.
  */
 export function ballRoute(replay: CoachRallyReplay | null): BallRoute | null {
+  const route = wayOfBall(replay)
+  if (!route) return null
+  const events = replay?.analysis?.contact_events ?? []
+  const hits = events.map(event => ({
+    at: Number(event.anchor_time_us) / 1_000_000,
+    hit: hitGroup(replayBallEventKindKey(events, event)),
+  }))
+  return {
+    ...route,
+    stops: route.stops.map(stop => {
+      const hit = hits.find(item => Math.abs(item.at - stop.at) < 0.001)?.hit
+      return hit ? { ...stop, hit } : stop
+    }),
+  }
+}
+
+function wayOfBall(replay: CoachRallyReplay | null): BallRoute | null {
   const analysis = replay?.analysis
   if (!analysis) return null
   const seconds = (time: string) => Number(time) / 1_000_000

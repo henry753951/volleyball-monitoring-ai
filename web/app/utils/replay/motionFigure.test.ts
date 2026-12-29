@@ -6,6 +6,7 @@ const frame: MotionFigureInput = {
   ground: [-1, 4.5, 0],
   ball: [0, 4.5, 2],
   trail: [],
+  ballColor: '#f7cf47',
   angle: 0,
   skeleton: false,
   projection: false,
@@ -84,6 +85,6 @@ describe('drawMotionFigure', () => {
   })
   it('breaks the trail across gaps in the supplied samples', () => {
     const { strokes } = render({ trail: [[0, 0, 0], [0, 1, 1], [], [1, 2, 1]] })
-    expect(strokes.filter(color => color.startsWith('rgba('))).toHaveLength(1)
+    expect(strokes.filter(color => color === frame.ballColor)).toHaveLength(1)
   })
 })
