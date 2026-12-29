@@ -838,7 +838,15 @@ describe('rally scan lifecycle', () => {
     // A result that came in after the layout was worked out stops the write.
     await db.courtSideSwapMarker.deleteMany({ where: { matchId: id.match } })
     await db.match.update({ where: { id: id.match }, data: { layoutByHumanAt: null } })
-    const wanted = [{ rallyId: ids[1]!, leftTeamId: id.right, rightTeamId: id.left, ended: null }]
+    const wanted = [
+      {
+        rallyId: ids[1]!,
+        leftTeamId: id.right,
+        rightTeamId: id.left,
+        sidesChanged: true,
+        ended: null,
+      },
+    ]
     expect(await writeLayout(db, id.match, wanted, 'older results')).toBe(false)
 
     // A point given with one press is stored by side: it must not move to the other team either.
