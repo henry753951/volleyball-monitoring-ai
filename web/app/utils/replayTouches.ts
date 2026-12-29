@@ -1,5 +1,5 @@
 import { replayContacts } from './replayFlight'
-import { hitReadings } from './hitSpeed'
+import { hitReadings, type SpeedReading } from './hitSpeed'
 import type { CoachRallyReplay, ReplayContactEvent } from '~/lib/coachDomain'
 import { coachBallType } from './coachPlayerActions'
 import { hitGroup, type HitGroup } from './hitColors'
@@ -29,14 +29,25 @@ export interface ReplayTouch {
   /** Of a serve or an attack, when it can be told. */
   kmh: number | null
   flightStart?: number
+  /** The stretch that told the speed. */
+  samples?: SpeedReading['samples']
 }
 
-const FLOOR_M = 0.5
+const FLOOR_M = 0.8
+const GROUND_M = 0.25
 
 function ballHeight(event: ReplayContactEvent) {
   const evidence = event.detection_evidence as { ball_3d?: { height_m?: unknown } } | null
   const height = evidence?.ball_3d?.height_m
   return typeof height === 'number' ? height : null
+}
+/** Seconds from the last touch until the ball is on the floor, when that was seen. */
+function landsAfter(event: ReplayContactEvent) {
+  const evidence = event.detection_evidence as {
+    ball_3d?: { lands?: { after_s?: unknown } }
+  } | null
+  const after = evidence?.ball_3d?.lands?.after_s
+  return typeof after === 'number' && after > 0 ? after : null
 }
 const courtSide = (value: string | null | undefined): CourtSide | null =>
   value === 'left' || value === 'right' ? value : null
@@ -54,7 +65,7 @@ export function replayTouches(replay: CoachRallyReplay | null): ReplayTouch[] {
   const tracks = new Map(analysis.tracks.map(track => [track.track_id, track]))
   const last = events.at(-1)
   const speeds = hitReadings(replay, events)
-  return events.map((event, index) => {
+  const touches = events.map((event, index): ReplayTouch => {
     const actor = event.ball_event?.actor ?? null
     // Somebody may have named the player without choosing the figure in the picture. The route then
     // still knows who stood at the ball.
@@ -92,9 +103,33 @@ export function replayTouches(replay: CoachRallyReplay | null): ReplayTouch[] {
       side: courtSide(track?.court_side),
       ball: event.ball.frame_pos,
       kmh: reading?.kmh ?? null,
+      ...(reading?.samples.length ? { samples: reading.samples } : {}),
       ...(reading?.inFlight ? { flightStart: reading.samples[0]?.[0] } : {}),
     }
   })
+  const end = touches.at(-1)
+  const after = last && landsAfter(last)
+  // So low it is the floor already, and what follows is a bounce.
+  const low = last ? ballHeight(last) : null
+  if (end && !end.landing && after != null && end.seconds > 0 && (low === null || low > GROUND_M))
+    touches.push({
+      ...end,
+      id: `${end.id}:floor`,
+      index: touches.length,
+      frame: end.frame + Math.round((after * end.frame) / end.seconds),
+      seconds: end.seconds + after,
+      group: 'other',
+      label: '落點',
+      result: null,
+      landing: true,
+      person: null,
+      trackId: null,
+      side: null,
+      ball: null,
+      kmh: null,
+      flightStart: undefined,
+    })
+  return touches
 }
 
 /** The last touch up to this frame, or -1 before the first one. */

@@ -5,6 +5,7 @@ import { useHitEditor } from './useHitEditor'
 
 const event = (id: string, frame: number, trackId: number) => ({
   key_point_id: id,
+  quality_flags: [],
   anchor_origin: 'ai_detected',
   sequence_index: frame,
   anchor_frame_index: String(frame),
@@ -56,6 +57,20 @@ beforeEach(() => vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
 afterEach(() => vi.unstubAllGlobals())
 
 describe('one-step changes of a hit', () => {
+  it('keeps a new hit whose kind could not be saved, and only asks for the kind again', async () => {
+    vi.useFakeTimers()
+    const it = editor()
+    it.coach.setHitKind.mockRejectedValue(new Error('offline'))
+    const added = it.add(30, 'spike', 1)
+    await vi.advanceTimersByTimeAsync(5_000)
+    vi.useRealTimers()
+    expect(await added).toBeTruthy()
+    expect(operations()).toHaveLength(1)
+    expect(it.coach.setHitKind).toHaveBeenCalledTimes(3)
+    expect(it.notify).toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }))
+    // It can still be taken back.
+    expect(it.lastStep.value).toBe('新增殺球')
+  })
   it('saves a kind at once and takes it back', async () => {
     const it = editor()
     it.open({ about: 'hit', hitId: 'a', ...place })

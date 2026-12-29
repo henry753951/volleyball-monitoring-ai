@@ -4,6 +4,7 @@ import type { ResolvedMediaAnchor } from '@volleyball-monitoring/contracts'
 import { UserRole } from '@volleyball-monitoring/db/client'
 import { domainError } from '../graphql/errors.js'
 import { NOT_PLAYED_BY_HAND, POINT_BY_HAND } from './canonical-match-projection.js'
+import { normalizeDraftBallEvents } from '../domain/annotation/ball-event-normalization.js'
 import type { AnnotationCommandService } from './annotation-command.js'
 import { cancelCorrectionDraft, createCorrectionDraft } from './correction-draft.js'
 
@@ -195,14 +196,8 @@ export async function setRallyCut(
           updatedByUserId: identity.userId,
         },
       })
-      await tx.keyPoint.updateMany({
-        where: {
-          rallyId: rally.id,
-          deletedAt: null,
-          captureTimeUs: input.edge === 'start' ? { lt: time } : { gt: time },
-        },
-        data: { deletedAt: new Date() },
-      })
+      // Takes out what now lies outside and numbers the rest again.
+      await normalizeDraftBallEvents(tx, rally.id, identity.userId)
       const payload = { edge: input.edge, capture_time_us: anchor.capture_time_us }
       await tx.annotationOperation.create({
         data: {

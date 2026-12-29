@@ -202,6 +202,7 @@ export function toPlayerActionEvent(
     analysisRunId: event.analysis_run_id ?? 'human-ball-event',
     trackId: event.track_id ?? -1,
     anchorTimeUs: event.anchor_time_us,
+    contactId: event.contact_id ?? null,
     actionKey: event.action_key,
     actionLabel: labels?.get(event.id) ?? hitKindLabel(event.action_key),
     actionConfidence: event.action_confidence,

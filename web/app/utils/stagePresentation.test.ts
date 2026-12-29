@@ -33,8 +33,16 @@ function set(number: number, left: number, right: number, leftTeam = 'home', sta
     },
   }
 }
-function rally(setNumber: number, ordinal: number, left: number, right: number, leftTeam = 'home') {
+function rally(
+  setNumber: number,
+  ordinal: number,
+  left: number,
+  right: number,
+  leftTeam = 'home',
+  won = 'away',
+) {
   return {
+    scoring_team_id: won,
     id: `rally-${setNumber}-${ordinal}`,
     display_set_number: setNumber,
     display_ordinal: ordinal,
@@ -50,7 +58,7 @@ const match = {
   sets: [set(1, 25, 15), set(2, 21, 25, 'away'), set(3, 25, 17, 'home', 'live')],
   captures: [],
   drafts: [],
-  rallies: [rally(2, 2, 1, 1, 'away'), rally(2, 1, 1, 0, 'away'), rally(1, 1, 0, 1)],
+  rallies: [rally(2, 2, 1, 1, 'away', 'home'), rally(2, 1, 1, 0, 'away'), rally(1, 1, 0, 1)],
 } as unknown as CoachMatchState['match']
 
 function event(actor: string, action: string, outcome: string, speed: number | null, x = 0.4) {
@@ -127,6 +135,22 @@ describe('stage presentation', () => {
     expect(stageScore(match, rallies[1]!, false)).toMatchObject({
       home: { points: 0 },
       away: { points: 0 },
+    })
+  })
+
+  it('takes the score before a rally from the rally itself, whatever is missing in front of it', () => {
+    // The point before it has no clip, and one between them was never recorded.
+    const late = { ...rally(2, 5, 9, 8, 'away', 'away'), id: 'late' }
+    const first = { ...rally(2, 1, 8, 7, 'away', 'away'), submission: { clip: null } }
+    const now = { ...match, rallies: [first, late] } as unknown as CoachMatchState['match']
+    expect(stageScore(now, now.rallies[1]!, false)).toMatchObject({
+      home: { points: 8 },
+      away: { points: 8 },
+    })
+    const unknown = { ...late, scoring_team_id: null } as never
+    expect(stageScore(now, unknown, false)).toMatchObject({
+      home: { points: 8 },
+      away: { points: 9 },
     })
   })
 

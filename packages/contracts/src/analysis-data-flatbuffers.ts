@@ -434,14 +434,14 @@ export function parseAnalysisFrameChunk(bytes: Uint8Array): AnalysisFrameChunk {
   return result
 }
 
-export function chunkAnalysisData(
+/** One chunk at a time, so that a long analysis is never in memory twice. */
+export function* analysisDataChunks(
   sequence: AnalysisData,
   chunkFrameCount = 120,
-): AnalysisFrameChunk[] {
+): Generator<AnalysisFrameChunk> {
   if (!Number.isSafeInteger(chunkFrameCount) || chunkFrameCount < 1)
     throw new RangeError('chunkFrameCount must be a positive safe integer')
   const totalFrames = Number(sequence.totalFrames)
-  const chunks: AnalysisFrameChunk[] = []
   for (
     let start = 0, chunkIndex = 0;
     start < totalFrames;
@@ -452,7 +452,7 @@ export function chunkAnalysisData(
     const detectionEnd = sequence.frameOffsets[start + frameCount]!
     const courtKeypointStart = sequence.courtKeypointFrameOffsets[start]!
     const courtKeypointEnd = sequence.courtKeypointFrameOffsets[start + frameCount]!
-    chunks.push({
+    yield {
       schemaVersion: 10_000,
       analysisId: sequence.analysisId,
       analysisDataVersion: '1',
@@ -485,7 +485,6 @@ export function chunkAnalysisData(
         courtKeypointStart,
         courtKeypointEnd,
       ),
-    })
+    }
   }
-  return chunks
 }

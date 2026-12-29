@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import { JobStatus, Prisma, ProcessingStatus, UserRole } from '@volleyball-monitoring/db/client'
+import { cancelAnalysisWork } from './analysis-work.js'
 
 const ALLOWED_ROLES = new Set<UserRole>([UserRole.ADMIN, UserRole.OPERATOR, UserRole.ANNOTATOR])
 const CANCELLABLE = new Set<ProcessingStatus>([
@@ -257,6 +258,7 @@ export async function cancelProcessingRally(
           errorMessage: 'processing rally deleted by annotator',
         },
       })
+      await cancelAnalysisWork(tx, [source.id], now)
       await tx.analysisRun.updateMany({
         where: { submissionId: source.id, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } },
         data: { status: JobStatus.CANCELLED },

@@ -19,6 +19,7 @@ import {
 import { useAiLayers } from './useAiLayers'
 import { useLook } from './useLook'
 import { kitsBy, kitsOf, saveKits } from './useMatchKits'
+import type { ReelRules } from '~/utils/reelRules'
 import { useMotionSettings } from './useMotionSettings'
 import { useStageLink } from './useStageLink'
 
@@ -79,7 +80,14 @@ export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['
 
   /** Pressed, but not on air yet. */
   const taken = shallowRef<StageScene | null>(null)
-  watch(air, () => (taken.value = null))
+  watch([air, link.failed], () => (taken.value = null))
+  // Whatever plays next looks as it was set: only the rally that runs now waits for the button.
+  watch(
+    () => JSON.stringify([air.value, transport.value?.rallyId ?? null]),
+    (_now, before) => {
+      if (JSON.parse(before)[0] && look.pending.value) look.apply()
+    },
+  )
 
   function prepare() {
     clearTimeout(prepareTimer)
@@ -99,12 +107,14 @@ export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['
   function take(scene: StageScene = next.value) {
     // The preview goes on air as it is seen; a scene from elsewhere leaves it waiting.
     if (sameScene(scene, next.value)) look.apply()
-    // On air already: the same thing once more, from its start.
-    if (air.value && sameScene(scene, air.value) && transport.value?.kind !== 'still') {
+    // On air already: the same thing once more, from its start. While something else is still
+    // loading to replace it, the same button calls that off.
+    const loading = taken.value !== null || Boolean(link.health.value?.clipWaiting)
+    if (!loading && air.value && sameScene(scene, air.value) && transport.value?.kind !== 'still') {
       control({ action: 'again' })
       return
     }
-    taken.value = scene
+    taken.value = air.value && sameScene(scene, air.value) ? null : scene
     link.send({ ...link.cue.value, scene, sceneId: crypto.randomUUID() })
   }
   /** The first press prepares, the second puts it on air. */
@@ -114,6 +124,10 @@ export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['
   }
   function setAutoReplay(autoReplay: boolean) {
     link.send({ ...link.cue.value, autoReplay })
+  }
+  /** Everywhere at once: the stars in the list, the reel of the desk and that of the big screen. */
+  function setReelRules(reel: ReelRules) {
+    link.send({ ...link.cue.value, reel })
   }
   function setPlayback(change: Partial<StagePlayback>) {
     const { cue } = link
@@ -257,6 +271,7 @@ export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['
     setAutoReplay,
     setCorner,
     setPlayback,
+    setReelRules,
     startFrom,
     setColor,
     cueState,

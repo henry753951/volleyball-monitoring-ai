@@ -3,7 +3,9 @@ import type { PrismaClient } from '@volleyball-monitoring/db'
 import type { Prisma } from '@volleyball-monitoring/db/client'
 import { JobStatus, UserRole } from '@volleyball-monitoring/db/client'
 import { loadCanonicalMatchProjection } from './canonical-match-projection.js'
-import { resolveEffectiveContactFrame } from './effective-contact-frame.js'
+import { displayResult } from './display-result.js'
+import { effectiveContactTimeUs, resolveEffectiveContactFrame } from './effective-contact-frame.js'
+import { markOfContact } from './effective-contact-mark.js'
 
 const replayClipSelect = {
   id: true,
@@ -16,6 +18,7 @@ const replayClipSelect = {
 
 const replayAnalysisSelect = {
   id: true,
+  status: true,
   analysisId: true,
   analysisVersion: true,
   producerName: true,
@@ -328,20 +331,11 @@ export function projectEffectiveReplayEvents(
       .filter(edit => edit.deleted && edit.baseKeyPointId)
       .map(edit => edit.baseKeyPointId!),
   )
-  const fpsNum = BigInt(analysis.analysisDataManifest?.fpsNum ?? 60)
-  const fpsDen = BigInt(analysis.analysisDataManifest?.fpsDen ?? 1)
-  const timeOf = (frame: bigint) => ((frame * 1_000_000n * fpsDen) / fpsNum).toString()
+  const markOf = markOfContact(analysis.contactEvents, ballEvents)
   const baseEvents = analysis.contactEvents
     .filter(event => !deletedBasePoints.has(event.keyPointId))
     .map(event => {
-      const semantic =
-        ballEvents.find(
-          item =>
-            item.submissionKeyPointId === event.sourceKeyPointId ||
-            item.submissionKeyPointId === event.keyPointId,
-        ) ??
-        ballEvents.find(item => item.ordinal === event.sequenceIndex + 1) ??
-        null
+      const semantic = markOf(event)
       const submissionFrame = submissionFrameByOrdinal.get(
         semantic?.ordinal ?? event.sequenceIndex + 1,
       )
@@ -357,8 +351,20 @@ export function projectEffectiveReplayEvents(
         latestAssociationByPoint.get(event.keyPointId)
       const associationProjection =
         associationJob?.status === JobStatus.COMPLETED ? associationJob.projection : null
+      const seenTrackId =
+        event.associationState === 'RESOLVED_SINGLE'
+          ? (event.actors
+              .toSorted(
+                (left, right) =>
+                  (right.associationConfidence ?? -1) - (left.associationConfidence ?? -1),
+              )
+              .at(0)?.trackId ?? null)
+          : null
+      // The number of the named player may not have been read on any track yet. Whoever was seen at
+      // the ball is shown then, unless that figure is known to be somebody else.
       const semanticTrackId = semantic?.actorRosterEntryId
-        ? (rosterEntryTrackIds.get(semantic.actorRosterEntryId) ?? null)
+        ? (rosterEntryTrackIds.get(semantic.actorRosterEntryId) ??
+          (seenTrackId !== null && !rosterEntryByTrackId.get(seenTrackId) ? seenTrackId : null))
         : null
       // A keypoint's explicit player ownership is the canonical source for
       // replay. Never replace it with a pose/bbox association merely because
@@ -375,14 +381,7 @@ export function projectEffectiveReplayEvents(
           ? semanticTrackId
           : associationProjection
             ? associationProjection.trackId
-            : event.associationState === 'RESOLVED_SINGLE'
-              ? (event.actors
-                  .toSorted(
-                    (left, right) =>
-                      (right.associationConfidence ?? -1) - (left.associationConfidence ?? -1),
-                  )
-                  .at(0)?.trackId ?? null)
-              : null
+            : seenTrackId
       const matchedActor =
         effectiveTrackId === null || submissionFrame !== undefined
           ? null
@@ -435,9 +434,11 @@ export function projectEffectiveReplayEvents(
           is_terminal: event.isTerminal,
           anchor_frame_index: event.anchorFrameIndex.toString(),
           resolved_frame_index: effectiveFrame.toString(),
-          anchor_time_us: timeByPoint.has(event.keyPointId)
-            ? timeOf(effectiveFrame)
-            : event.anchorTimeUs.toString(),
+          anchor_time_us: effectiveContactTimeUs(
+            event.anchorTimeUs,
+            submissionFrame ?? timeByPoint.get(event.keyPointId),
+            analysis.analysisDataManifest,
+          ).toString(),
           association_state:
             hasExplicitKeypointOwner || associationProjection
               ? effectiveTrackId === null
@@ -545,7 +546,11 @@ export function projectEffectiveReplayEvents(
           is_terminal: false,
           anchor_frame_index: edit.frameIndex.toString(),
           resolved_frame_index: edit.frameIndex.toString(),
-          anchor_time_us: timeOf(edit.frameIndex),
+          anchor_time_us: effectiveContactTimeUs(
+            null,
+            edit.frameIndex,
+            analysis.analysisDataManifest,
+          ).toString(),
           association_state: effectiveTrackId === null ? 'no_player' : 'resolved_single',
           ball_event: null,
           ball: { state: 'missing', frame_index: null, frame_pos: null },
@@ -698,17 +703,12 @@ export async function getCoachRallyReplay(
         ? effectiveRightTeam
         : submission.scoringTeam
   const effectiveScoringCourtSide = projection?.scoringCourtSide ?? null
-  const activeAnalysis = submission.analysisRuns[0] ?? null
-  const clip = activeAnalysis
-    ? (submission.clipJobs[0] ?? null)
-    : (submission.clipJobs[0] ?? submission.supersedes?.clipJobs[0] ?? null)
+  const { analysis, clip, source } = displayResult(submission)
   const mappingByPoint = new Map(
     (clip?.keyPointMappings ?? []).map(mapping => [mapping.submissionKeyPointId, mapping]),
   )
-  const analysis =
-    activeAnalysis ?? submission.analysisSourceRun ?? submission.supersedes?.analysisRuns[0] ?? null
   const sourceProjectionFrames = new Map(
-    activeAnalysis
+    source !== 'reused'
       ? []
       : submission.keyPoints.flatMap(point => {
           const mapping = mappingByPoint.get(point.id)

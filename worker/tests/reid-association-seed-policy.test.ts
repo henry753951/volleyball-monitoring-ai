@@ -1,7 +1,6 @@
-import { JobStatus, ReidEvidenceState } from '@volleyball-monitoring/db/client'
+import { ReidEvidenceState } from '@volleyball-monitoring/db/client'
 import { describe, expect, it } from 'vitest'
 import {
-  hasReidAssociationRevision,
   isReidBankSeedMembership,
   maximumSameFrameTeamCount,
   planCappedGidResolutions,
@@ -63,25 +62,6 @@ describe('ReID bank seed membership policy', () => {
         ],
       ),
     ).toBe(13n)
-  })
-
-  it('does not let cancelled work block the corrected bank revision', () => {
-    expect(
-      hasReidAssociationRevision(
-        [
-          {
-            status: JobStatus.CANCELLED,
-            bankSnapshot: {
-              teamId: 'team-a',
-              revision: 13n,
-              derivationVersion: 'active-history-capped-gid-v5',
-            },
-          },
-        ],
-        'team-a',
-        13n,
-      ),
-    ).toBe(false)
   })
 
   it('does not turn sequential fragments into same-frame overflow capacity', () => {

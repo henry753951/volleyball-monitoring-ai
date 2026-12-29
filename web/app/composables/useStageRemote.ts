@@ -1,4 +1,4 @@
-import { onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import {
   parseStageAir,
   parseStageCue,
@@ -13,7 +13,8 @@ import {
 } from '~/lib/stageLink'
 import { motionDefaults, type MotionOptions } from '~/utils/motionLayers'
 
-type Status = 'idle' | 'connecting' | 'waiting' | 'paired' | 'error'
+/** `away`: paired, but one of the two lines is broken. It comes back by itself. */
+type Status = 'idle' | 'connecting' | 'waiting' | 'paired' | 'away' | 'error'
 interface Snapshot {
   cue: StageCue
   air: StageAir
@@ -34,8 +35,8 @@ interface Peer {
 const commands = new Set(['control', 'prepare', 'cue', 'layers', 'ask'])
 const reports = new Set(['alive', 'health', 'transport', 'ack', 'failed', 'bye'])
 const errors: Record<string, string> = {
-  INVALID_CODE: '配對碼有誤或已失效，請確認使用相同帳號和場次',
-  EXPIRED: '配對碼已過期，請重新取得',
+  INVALID_CODE: '號碼不對或已經用過，請看大螢幕上現在的號碼',
+  EXPIRED: '已經過期，請再連一次',
   RATE_LIMITED: '嘗試次數過多，請稍後再試',
 }
 
@@ -58,7 +59,16 @@ export function stageMotion(value: MotionOptions): MotionOptions {
   return opts
 }
 
-/** Explicit, one-use pairing. A new socket never inherits pending commands from the old one. */
+const CODE_LENGTH = 6
+/** A code that nobody used is replaced by a new one, for as long as the window with it is open. */
+const CODE_MS = 115_000
+const RETRY_MS = [500, 1_000, 2_000, 4_000, 8_000]
+
+/**
+ * One phone and one big screen. The code is used once; after that both find each other again when a
+ * line breaks, a phone was locked or a page was loaded again. A new line never inherits commands
+ * that waited in the old one.
+ */
 export function useStageRemote(matchId: string, role: 'stage' | 'director', peer: Peer) {
   const status = ref<Status>('idle')
   const code = ref('')
@@ -69,24 +79,68 @@ export function useStageRemote(matchId: string, role: 'stage' | 'director', peer
   let pending: ReturnType<typeof setTimeout> | undefined
   let seekTimer: ReturnType<typeof setTimeout> | undefined
   let seekAt: number | null = null
-  const active = () => socket !== null
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let tries = 0
+  let key: string | null = null
+  const keyName = `vollyai-remote:${role}:${matchId}`
+  function remember(value: string | null) {
+    key = value
+    try {
+      if (value) sessionStorage.setItem(keyName, value)
+      else sessionStorage.removeItem(keyName)
+    } catch {
+      // Without storage a page that is loaded again has to be paired again.
+    }
+  }
+  const active = () => socket !== null || key !== null
 
-  function close(reason = '') {
-    clearTimeout(timeout)
+  /** What waited for its turn was meant for the pair as it was. */
+  function forget() {
     clearTimeout(pending)
     pending = undefined
     clearTimeout(seekTimer)
     seekTimer = undefined
     seekAt = null
+  }
+  function drop() {
+    clearTimeout(timeout)
+    forget()
     const old = socket
     socket = null
-    code.value = ''
-    error.value = reason
-    status.value = reason ? 'error' : 'idle'
     if (!old) return
     old.onopen = old.onmessage = old.onerror = old.onclose = null
     old.close()
-    if (!host) peer.leave()
+  }
+  /** For good. */
+  function close(reason = '') {
+    const was = active()
+    clearTimeout(retry)
+    drop()
+    remember(null)
+    code.value = ''
+    error.value = reason
+    status.value = reason ? 'error' : 'idle'
+    if (was && !host) peer.leave()
+  }
+  /** The line broke. What is on air goes on, and the pair is joined again. */
+  function lost() {
+    if (!key) return close('連不上，請再試一次')
+    drop()
+    status.value = 'away'
+    clearTimeout(retry)
+    retry = setTimeout(resume, RETRY_MS[Math.min(tries, RETRY_MS.length - 1)])
+    tries += 1
+  }
+  function resume() {
+    clearTimeout(retry)
+    if (key) connect({ type: 'resume', key, as: host ? 'stage' : 'director' })
+  }
+  /** A phone that is unlocked, or a line that is back, does not wait for the next try. */
+  function wake() {
+    if (key && status.value === 'away' && !document.hidden) {
+      tries = 0
+      resume()
+    }
   }
   function write(message: unknown) {
     if (socket?.readyState === 1) socket.send(JSON.stringify(message))
@@ -121,11 +175,14 @@ export function useStageRemote(matchId: string, role: 'stage' | 'director', peer
       else write({ type: 'motion', motion: peer.snapshot().motion })
     }, 100)
   }
-  function connect(input = '') {
-    close()
-    const pin = input.replace(/[\s-]/g, '')
-    if (!host && !/^\d{8}$/.test(pin)) return close('請輸入 8 位數配對碼')
-    status.value = 'connecting'
+  function connect(hello: Record<string, string>) {
+    const again = hello.type === 'resume'
+    drop()
+    if (!again) {
+      remember(null)
+      error.value = ''
+      status.value = 'connecting'
+    }
     const url = new URL('/ws/stage', window.location.href)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     url.searchParams.set('matchId', matchId)
@@ -133,14 +190,14 @@ export function useStageRemote(matchId: string, role: 'stage' | 'director', peer
     try {
       ws = new WebSocket(url.toString())
     } catch {
-      return close('無法連線至遙控服務')
+      return lost()
     }
     socket = ws
     let linked = false
-    timeout = setTimeout(() => close('連線逾時，請重新配對'), 10000)
-    ws.onopen = () => write(host ? { type: 'host' } : { type: 'join', code: pin })
-    ws.onclose = () => close('遙控已中斷，請重新配對')
-    ws.onerror = () => close('無法連線，請確認已登入')
+    timeout = setTimeout(lost, 10_000)
+    ws.onopen = () => write(hello)
+    ws.onclose = lost
+    ws.onerror = lost
     ws.onmessage = event => {
       if (ws !== socket || typeof event.data !== 'string') return
       let message
@@ -152,29 +209,39 @@ export function useStageRemote(matchId: string, role: 'stage' | 'director', peer
       if (!message || typeof message.type !== 'string') return
       if (message.type === 'error')
         return close(
-          Object.hasOwn(errors, message.code) ? errors[message.code] : '無法配對，請重試',
+          Object.hasOwn(errors, message.code) ? errors[message.code] : '連不上，請再試一次',
         )
+      if (message.type === 'away') {
+        // The other one is gone for now; this line stays and says when it is back.
+        clearTimeout(timeout)
+        forget()
+        linked = true
+        status.value = 'away'
+        return
+      }
       if (
         message.type === 'code' &&
         host &&
         !linked &&
         typeof message.code === 'string' &&
-        /^\d{8}$/.test(message.code)
+        /^\d{6}$/.test(message.code)
       ) {
         clearTimeout(timeout)
         code.value = message.code
         status.value = 'waiting'
-        timeout = setTimeout(() => close(errors.EXPIRED), 120000)
+        timeout = setTimeout(() => connect({ type: 'host' }), CODE_MS)
         return
       }
-      if (message.type === 'paired' && !linked) {
+      if (message.type === 'paired' && typeof message.key === 'string') {
         linked = true
+        tries = 0
+        remember(message.key)
         code.value = ''
         if (host) {
           clearTimeout(timeout)
           status.value = 'paired'
           snapshot()
-        } else status.value = 'waiting'
+        } else if (status.value !== 'away') status.value = 'waiting'
         return
       }
       if (!linked) return
@@ -203,7 +270,12 @@ export function useStageRemote(matchId: string, role: 'stage' | 'director', peer
       if (message.type === 'control' && !validControl(message.control)) return
       if (message.type === 'prepare' && message.scene !== null && !parseStageScene(message.scene))
         return
-      if (message.type === 'bye') return close()
+      // The screen was closed or loaded again. It has some time to come back.
+      if (message.type === 'bye') {
+        forget()
+        status.value = 'away'
+        return
+      }
       peer.receive(message)
     }
   }
@@ -212,20 +284,46 @@ export function useStageRemote(matchId: string, role: 'stage' | 'director', peer
     code,
     error,
     host: () => {
-      if (host) connect()
+      if (host) connect({ type: 'host' })
     },
-    join: (pin: string) => {
-      if (!host) connect(pin)
+    join: (input: string) => {
+      const pin = input.replace(/\D/g, '')
+      if (host) return
+      if (pin.length === CODE_LENGTH) connect({ type: 'join', code: pin })
+      else error.value = '請輸入大螢幕上的 6 位數號碼'
     },
-    disconnect: () => close(),
+    /** By a person: the other one is told, and nothing is joined again. */
+    disconnect: () => {
+      write({ type: 'end' })
+      close()
+    },
   }
-  onUnmounted(remote.disconnect)
+  onMounted(() => {
+    document.addEventListener('visibilitychange', wake)
+    window.addEventListener('online', wake)
+    window.addEventListener('pageshow', wake)
+    try {
+      key = sessionStorage.getItem(keyName)
+    } catch {
+      key = null
+    }
+    if (!key) return
+    status.value = 'away'
+    resume()
+  })
+  onUnmounted(() => {
+    clearTimeout(retry)
+    document.removeEventListener('visibilitychange', wake)
+    window.removeEventListener('online', wake)
+    window.removeEventListener('pageshow', wake)
+    drop()
+  })
   return {
     remote,
     active,
     send,
     snapshot,
     motion,
-    timeoutDesk: () => close('連線逾時，請重新配對'),
+    timeoutDesk: lost,
   }
 }

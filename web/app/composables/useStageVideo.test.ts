@@ -68,3 +68,31 @@ it('empties a video that is removed, once its scene is gone', async () => {
   expect(video.pause).toHaveBeenCalled()
   await vi.waitFor(() => expect(video.hasAttribute('src')).toBe(false), { timeout: 2_000 })
 })
+
+it('gives up a clip that stops after its first data', async () => {
+  vi.useFakeTimers()
+  const { clip, element, view } = open('d', {})
+  await vi.advanceTimersByTimeAsync(500)
+  Object.defineProperty(element.value!, 'readyState', { value: 1 })
+  await vi.advanceTimersByTimeAsync(50_000)
+  expect(clip.state.value).toBe('loading')
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(clip.state.value).toBe('failed')
+  view.unmount()
+  vi.useRealTimers()
+})
+
+it('plays from the address when storing the clip stands still', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => new Promise(() => undefined)),
+  )
+  const { clip, view } = open('e', { stored: true })
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(clip.src.value).toBeNull()
+  await vi.advanceTimersByTimeAsync(15_000)
+  expect(clip.src.value).toBe(url('e'))
+  view.unmount()
+  vi.useRealTimers()
+})

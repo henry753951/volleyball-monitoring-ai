@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  chunkAnalysisData,
+  analysisDataChunks,
   encodeAnalysisFrameChunk,
   parseAnalysisFrameChunk,
   type AnalysisData,
@@ -69,7 +69,7 @@ function analysisData(): AnalysisData {
 
 describe('AnalysisData FlatBuffers boundary', () => {
   it('splits by frame and round-trips strict VFC1 columns without clamping court coordinates', () => {
-    const chunks = chunkAnalysisData(analysisData(), 2)
+    const chunks = [...analysisDataChunks(analysisData(), 2)]
     expect(chunks).toHaveLength(2)
     expect(chunks[0]).toMatchObject({
       chunkIndex: 0,
@@ -107,7 +107,7 @@ describe('AnalysisData FlatBuffers boundary', () => {
   })
 
   it('rejects malformed column lengths before encoding', () => {
-    const chunk = chunkAnalysisData(analysisData(), 2)[0]!
+    const chunk = [...analysisDataChunks(analysisData(), 2)][0]!
     chunk.playerFlags = []
     expect(() => encodeAnalysisFrameChunk(chunk)).toThrow(/playerFlags/)
   })

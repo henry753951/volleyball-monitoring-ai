@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { dataSaverActive } from '~/composables/useDataSaver'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
-import { STAGE_COVER } from '~/lib/stageLink'
+import { STAGE_COVER, STAGE_LEAN } from '~/lib/stageLink'
 import type { StageControl, StageLayers, StageTransport, TeamColors } from '~/lib/stageLink'
 import { liveCaptureId, playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
 
@@ -71,9 +71,16 @@ function playerAt(index: number): Player | null {
 const wanted = computed(() => playerAt(at.value))
 /** The clip on screen. It changes only when the wanted one can play. */
 const shown = shallowRef<Player | null>(null)
+const lean = inject(STAGE_LEAN, ref(false))
+watch(
+  () => (lean.value && !props.paused ? playerAt(at.value + 1)?.url : null),
+  url => url && prefetchClips([url], 'soon'),
+  { immediate: true },
+)
 const players = computed(() => {
   const list: Player[] = []
-  for (const player of [shown.value, wanted.value, playerAt(at.value + 1)])
+  // On a phone the next clip waits in the storage of the device instead of in a second player.
+  for (const player of [shown.value, wanted.value, lean.value ? null : playerAt(at.value + 1)])
     if (player && !list.some(item => item.url === player.url)) list.push(player)
   return list
 })

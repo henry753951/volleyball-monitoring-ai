@@ -347,7 +347,6 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
       channel = new BroadcastChannel(storageKey)
       channel.addEventListener('message', receive)
     }
-    window.addEventListener('pagehide', relay.remote.disconnect)
     if (role === 'stage') {
       post({ type: 'hello' })
       timer = setInterval(alive, ALIVE_INTERVAL_MS)
@@ -381,7 +380,6 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
   onUnmounted(() => {
     if (role === 'stage') goodbye()
     window.removeEventListener('pagehide', goodbye)
-    window.removeEventListener('pagehide', relay.remote.disconnect)
     clearInterval(timer)
     clearTimeout(answerTimer)
     channel?.close()

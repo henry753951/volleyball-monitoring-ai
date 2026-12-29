@@ -59,7 +59,7 @@ const options = () => ({
   clock: { at: 0.1 },
   colors: { home: '#333333', away: '#eeeeee' },
   turned: false,
-  sample,
+  sample: () => sample,
   settings: { ...motionDefaults, phase: true, ballHeight: true },
   showBall: true,
   corner: 'right' as const,
@@ -72,11 +72,11 @@ it('ignores a premature dead-ball prediction while keeping the measured height a
   expect(view.emitted('ready')?.at(-1)).toEqual([true])
   expect(view.text()).toContain('扣球')
   expect(view.text()).toContain('球高2.7 m')
-  await view.setProps({ sample: { ...sample, ball: null } })
+  await view.setProps({ sample: () => ({ ...sample, ball: null }) })
   expect(view.text()).toBe('扣球')
-  await view.setProps({ sample: { ...sample, phase: 'dead' } })
+  await view.setProps({ sample: () => ({ ...sample, phase: 'dead' }) })
   expect(view.text()).toBe('球高2.7 m')
-  await view.setProps({ sample, settings: motionDefaults })
+  await view.setProps({ sample: () => sample, settings: motionDefaults })
   expect(view.text()).toBe('')
   await view.setProps({ settings: { ...motionDefaults, info: true }, showBall: false })
   expect(view.text()).toBe('扣球')
@@ -159,12 +159,12 @@ it('keeps public ball status under the court through replay and removes it with 
     props: {
       ...options(),
       settings: { ...motionDefaults, lift: true, phase: true },
-      sample: stableBallSample(sequence, 5),
+      sample: () => stableBallSample(sequence, 5),
     },
   })
   await vue.nextTick()
   expect(view.text()).toBe('發球')
-  await view.setProps({ sample: { ...sample, phase: null } })
+  await view.setProps({ sample: () => ({ ...sample, phase: null }) })
   expect(view.text()).toBe('飛行中')
   await view.setProps({ over: true })
   expect(view.text()).toBe('死球')

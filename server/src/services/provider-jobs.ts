@@ -155,3 +155,6 @@ export async function createProviderJob(database: PrismaClient, input: CreatePro
   })
   return { created: true as const, job }
 }
+
+/** 2, 4, 8, 16 seconds: a piece of film that is still on its way to the storage has arrived then. */
+export const retryDelayMs = (attemptCount: number) => 1_000 * 2 ** Math.min(attemptCount, 5)

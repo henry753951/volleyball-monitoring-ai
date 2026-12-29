@@ -9,6 +9,7 @@ import {
   ProviderWorkKind,
   UserRole,
 } from '@volleyball-monitoring/db/client'
+import { cancelAnalysisWork } from './analysis-work.js'
 
 const OPERATOR_ROLES = new Set<UserRole>([UserRole.ADMIN, UserRole.OPERATOR])
 const CAPTURE_PATH = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,190}$/
@@ -718,6 +719,7 @@ export async function retryProcessing(
       const token = randomBytes(32).toString('base64url')
       const tokenHash = createHash('sha256').update(token).digest('hex')
       const expiresAt = new Date(Date.now() + 30 * 60_000)
+      await cancelAnalysisWork(tx, [submission.id])
       await tx.aiJob.update({
         where: { id: sourceAi.id },
         data: { status: JobStatus.SUPERSEDED, completedAt: new Date() },

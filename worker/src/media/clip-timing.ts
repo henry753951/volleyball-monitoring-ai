@@ -156,7 +156,9 @@ export function selectCanonicalClipRange(
       // Compute from cumulative epoch-relative PTS once. Summing individually
       // rounded frame durations would create a false 1 µs discontinuity at
       // rates such as 60000/1001, even though the PTS identity is exact.
-      if (sample.captureTimeUs !== expectedCaptureTimeUs) {
+      // This piece may start later than the epoch it is counted from: both ends are rounded then.
+      const apart = sample.captureTimeUs - expectedCaptureTimeUs
+      if (apart > 1n || apart < -1n) {
         throw new Error('canonical sample capture time does not match source PTS')
       }
       const selectedSample = { ...sample, captureEpochId: segment.captureEpochId }
@@ -292,6 +294,22 @@ export function buildCanonicalClipFfmpegArgs(
     outputPath,
   ]
 }
+
+/**
+ * The same clip at half the size for phones: four times less to load and to keep. Every frame keeps
+ * its time, so whatever is drawn over it still fits.
+ */
+export function buildSmallClipFfmpegArgs(sourcePath: string, outputPath: string): string[] {
+  return [
+    ...['-y', '-v', 'error', '-i', sourcePath, '-map', '0:v:0', '-map', '0:a?'],
+    ...['-vf', "scale=-2:'min(540,ih)'", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '25'],
+    // A picture of its own every second at the latest: a jump on a phone is there at once.
+    ...['-g', '60', '-threads', '4', '-pix_fmt', 'yuv420p', '-fps_mode', 'passthrough'],
+    ...['-enc_time_base:v', 'demux', '-c:a', 'copy', '-movflags', '+faststart', outputPath],
+  ]
+}
+/** Where it lies beside the clip that was cut. */
+export const smallClipKey = (clipKey: string) => clipKey.replace(/\.mp4$/, '.small.mp4')
 
 function parseDisplayRate(value: string | undefined, fallback: { fpsNum: number; fpsDen: number }) {
   const match = /^(\d+)\/(\d+)$/.exec(value ?? '')

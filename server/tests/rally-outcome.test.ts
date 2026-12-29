@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  celebratingSide,
   closingSide,
   detectSideChanges,
   inferOutcomes,
@@ -13,10 +12,23 @@ import {
   type OutcomeRally,
 } from '../src/domain/rally-outcome.js'
 import { lastChosenOutcome } from '../src/services/match-automation.js'
-import { inferHitOutcomes, sideOfPosition, winningHit } from '../src/services/coach-analytics.js'
+import type { RallySigns } from '../src/domain/rally-signs.js'
+import {
+  inferHitOutcomes,
+  nameFirstTouches,
+  sideOfPosition,
+  winningHit,
+} from '../src/services/coach-analytics.js'
 
 const SECOND = 1_000_000n
 const serve = (courtX: number) => ({ courtX, isServe: true })
+const signs = (change: Partial<RallySigns> = {}): RallySigns => ({
+  flight: null,
+  serving: { left: 0, right: 0 },
+  celebrating: null,
+  landing: null,
+  ...change,
+})
 const rally = (index: number, change: Partial<OutcomeRally> = {}): OutcomeRally => ({
   id: `r${index}`,
   programId: 'video',
@@ -26,7 +38,7 @@ const rally = (index: number, change: Partial<OutcomeRally> = {}): OutcomeRally 
   human: null,
   firstContact: serve(index % 2 ? 1.03 : -0.04),
   sidesChanged: false,
-  teamActivity: null,
+  signs: null,
   ...change,
 })
 
@@ -58,13 +70,65 @@ describe('who won', () => {
     expect(inferOutcomes([rally(0), late], true).size).toBe(0)
     expect(inferOutcomes([rally(0), rally(1, { programId: 'other' })], true).size).toBe(0)
   })
-  it('waits for the next serve while the match runs, then falls back to the celebration', () => {
-    const last = rally(0, { teamActivity: 'RIGHT' })
+  it('waits for the next serve while the match runs, then trusts only signs that agree', () => {
+    const last = rally(0, { signs: signs({ celebrating: 'RIGHT', landing: 'RIGHT' }) })
     expect(inferOutcomes([last], false).size).toBe(0)
+    expect(inferOutcomes([last, rally(1, { firstContact: null, waiting: true })], true).size).toBe(
+      0,
+    )
     expect(inferOutcomes([last], true).get('r0')).toEqual({
       side: 'RIGHT',
       basis: 'team_activity',
     })
+    for (const alone of [signs({ celebrating: 'RIGHT' }), signs({ landing: 'RIGHT' })])
+      expect(inferOutcomes([rally(0, { signs: alone })], true).size).toBe(0)
+  })
+  it('knows the server from the flight of the ball when nobody was seen at the line', () => {
+    const next = rally(1, { firstContact: null, signs: signs({ flight: 'LEFT' }) })
+    expect(inferOutcomes([rally(0), next], false).get('r0')).toEqual({
+      side: 'LEFT',
+      basis: 'next_serve',
+    })
+  })
+  it('only guesses when the signs of the next serve are weak or speak against each other', () => {
+    const next = rally(1, { signs: signs({ flight: 'LEFT' }) })
+    expect(inferOutcomes([rally(0), next], false).get('r0')).toEqual({
+      side: 'LEFT',
+      basis: 'team_activity',
+    })
+    const named = signs({ serving: { left: 0, right: 1.5 } })
+    expect(
+      inferOutcomes([rally(0), rally(1, { firstContact: null, signs: named })], false).get('r0'),
+    ).toEqual({ side: 'RIGHT', basis: 'team_activity' })
+  })
+  it('trusts a clear next serve also after a long pause, whatever the end looked like', () => {
+    const against = signs({ celebrating: 'LEFT', landing: 'LEFT' })
+    const next = (after: bigint) =>
+      rally(1, { startUs: (10n + after) * SECOND, signs: signs({ flight: 'RIGHT' }) })
+    const winner = (after: bigint, end: RallySigns) =>
+      inferOutcomes([rally(0, { signs: end }), next(after)], false).get('r0')?.side
+    expect(winner(20n, against)).toBe('RIGHT')
+    expect(winner(50n, against)).toBe('RIGHT')
+    expect(winner(50n, signs())).toBe('RIGHT')
+  })
+  it('gives the end of a set to a clear leader and fills what was open', () => {
+    const set = Array.from({ length: 30 }, (_, index) =>
+      rally(
+        index,
+        index === 5
+          ? { noPoint: false, firstContact: null, endUs: 0n }
+          : {
+              human: index < 24 ? 'LEFT' : 'RIGHT',
+            },
+      ),
+    )
+    // Nothing is known about the rally after number 5.
+    set[6] = rally(6, { human: 'LEFT', firstContact: null })
+    const results = inferOutcomes([...set, rally(30), rally(31, { sidesChanged: true })], true)
+    expect(results.has('r5')).toBe(true)
+    expect(results.get('r30')).toEqual({ side: 'LEFT', basis: 'set_point' })
+    // In the middle of a set the recording may just stop.
+    expect(inferOutcomes([...set.slice(0, 15), rally(15)], true).has('r15')).toBe(false)
   })
   it('gives the last point of a set to the only team that could close it', () => {
     const won = (index: number) => rally(index, { human: 'LEFT' })
@@ -87,23 +151,6 @@ describe('who won', () => {
       true,
     )
     expect(results.get('r0')).toEqual({ side: 'LEFT', basis: 'next_serve' })
-  })
-})
-
-describe('celebration', () => {
-  const frames = (label: string, from: number, count = 20) =>
-    Array.from({ length: count }, (_, index) => ({
-      frame_index: from + index * 5,
-      label,
-      confidence: 0.9,
-    }))
-  it('counts only a clear majority at the end of the clip', () => {
-    expect(celebratingSide(frames('r_winpoint', 500), 600, 10)).toBe('RIGHT')
-    expect(celebratingSide(frames('r_winpoint', 0), 600, 10)).toBeNull()
-    expect(
-      celebratingSide([...frames('r_winpoint', 500), ...frames('l_winpoint', 500, 10)], 600, 10),
-    ).toBeNull()
-    expect(celebratingSide([], 0, 0)).toBeNull()
   })
 })
 
@@ -195,6 +242,38 @@ describe('hits nobody judged', () => {
     const timed = [{ ...hit('spike', 'a'), anchor_time_us: '5000000' }]
     expect(inferHitOutcomes(timed, 'a', 8_000_000)[0]!.outcome).toBe('won')
     expect(inferHitOutcomes(timed, 'a', 12_000_000)[0]!.outcome).toBe('unknown')
+  })
+  it('sees that the side that lost gave the point away', () => {
+    const at = (item: ReturnType<typeof hit>, seconds: number) => ({
+      ...item,
+      anchor_time_us: String(seconds * 1_000_000),
+    })
+    const out = [at(hit('spike', 'a'), 5), at(hit('receive', 'b'), 5.5)]
+    expect(inferHitOutcomes(out, 'b', 7_000_000)[0]!.outcome).toBe('lost')
+    // There was more to see: their own attack may be missing.
+    expect(inferHitOutcomes(out, 'b', 9_000_000)[0]!.outcome).toBe('unknown')
+    expect(inferHitOutcomes([out[0]!, at(hit('set', 'b'), 5.5)], 'b', 7_000_000)[0]!.outcome).toBe(
+      'unknown',
+    )
+    const fault = [at(hit('serve', 'a'), 1), at(hit('receive', 'b'), 2)]
+    expect(inferHitOutcomes(fault, 'b', 3_000_000)[0]!.outcome).toBe('lost')
+    expect(inferHitOutcomes(fault, 'a', 3_000_000)[0]!.outcome).toBe('won')
+  })
+  it('credits an attack that was only picked up, and calls that touch a reception', () => {
+    const seen = (action: string, team: string, seconds: number) => ({
+      ...hit(action, team),
+      inferredContact: true,
+      anchor_time_us: String(seconds * 1_000_000),
+    })
+    const named = nameFirstTouches([seen('spike', 'a', 5), seen('set', 'b', 5.4)])
+    expect(named.map(item => item.action_key)).toEqual(['spike', 'receive'])
+    expect(winningHit(named, 'a', 6_500_000)).toBe(0)
+    const twice = [...named, seen('receive', 'b', 6)]
+    expect(winningHit(twice, 'a', 7_000_000)).toBe(0)
+    expect(winningHit(twice, 'a', 10_000_000)).toBe(-1)
+    expect(winningHit([...named, seen('set', 'b', 6)], 'a', 7_000_000)).toBe(-1)
+    const byHand = [seen('spike', 'a', 5), { ...seen('set', 'b', 5.4), inferredContact: false }]
+    expect(nameFirstTouches(byHand)[1]!.action_key).toBe('set')
   })
   it('keeps human results and unknown rallies', () => {
     expect(inferHitOutcomes([hit('spike', 'a', 'lost')], 'a')[0]!.outcome).toBe('lost')
@@ -311,6 +390,25 @@ describe('pieces that are no rally', () => {
       ).toSorted(),
     ).toEqual(['a', 'warm1', 'warm2'])
   })
+  it('leaves out the serves that are practised right before a set', () => {
+    expect(
+      found(
+        piece('last', 0, 10, { touches: 1 }),
+        piece('try1', 100, 104, { touches: 1 }),
+        piece('try2', 125, 129, { touches: 2 }),
+        piece('first', 190, 200, { startsSet: true, touches: 7 }),
+        piece('ace', 220, 224, { touches: 1 }),
+      ),
+    ).toEqual(expect.not.arrayContaining(['last', 'first', 'ace']))
+    expect(
+      found(
+        piece('last', 0, 10, { touches: 1 }),
+        piece('try1', 100, 104, { touches: 1 }),
+        piece('try2', 125, 129, { touches: 2 }),
+        piece('first', 190, 200, { startsSet: true, touches: 7 }),
+      ).toSorted(),
+    ).toEqual(['try1', 'try2'])
+  })
   it('gives the point by the next real serve and keeps the side change', () => {
     const rally = (id: string, courtX: number, sidesChanged = false) => ({
       id,
@@ -321,7 +419,7 @@ describe('pieces that are no rally', () => {
       human: null,
       firstContact: { courtX, isServe: true },
       sidesChanged,
-      teamActivity: null,
+      signs: null,
     })
     const all = [rally('a', 0), rally('practice', 0, true), rally('b', 1)]
     const played = playedRallies(all, new Set(['practice']))

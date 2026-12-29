@@ -5,6 +5,7 @@ import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageScene } from '~/lib/stageLink'
 import { ENOUGH_BALLS, isIn, sceneSpots } from '~/utils/courtZones'
 import { cueWord } from '~/utils/cueWord'
+import type { ReelRules } from '~/utils/reelRules'
 import { MOMENT_LABELS, reelSeconds, stageReel, type StageMoment } from '~/utils/stageHighlights'
 import { stagePlayer, stageTeams } from '~/utils/stagePresentation'
 
@@ -44,7 +45,7 @@ const squad = computed(() => {
         rosterEntryId: player.id,
         show: 'attack',
       } as const
-      const clips = stageReel(props.moments, reel)
+      const clips = stageReel(props.moments, reel, link.cue.value.reel as ReelRules)
       const spots = sceneSpots(props.analytics, teams.value!, zones).filter(isIn).length
       const boards: { label: string; icon: typeof Play; scene: StageScene }[] = [
         { label: '介紹', icon: UserRound, scene: { kind: 'player', rosterEntryId: player.id } },

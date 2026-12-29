@@ -97,7 +97,7 @@ class WorkerConfig:
 
 class ClipDownloader:
     def __init__(self, *, timeout: httpx.Timeout | None = None) -> None:
-        self.timeout = timeout or httpx.Timeout(connect=30, read=None, write=30, pool=30)
+        self.timeout = timeout or httpx.Timeout(30)
 
     async def download(
         self,

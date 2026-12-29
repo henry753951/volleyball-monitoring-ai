@@ -34,6 +34,8 @@ const TAKE_OFF_S = 0.45
 const TWIN_S = 0.2
 const RETURN_S = 0.3
 const AFTER_DEAD_S = 1.2
+/** A film that stops sooner than this after the hit stays slow, so the ball can be followed. */
+const SHORT_FILM_S = 1.6
 /** However close the two contacts are, the way of the ball between them can be seen. */
 const PASSAGE_S = 0.5
 const SLOWEST = 0.08
@@ -73,7 +75,7 @@ function ramp(at: number, from: number, to: number) {
 
 /** The speed of the film: normal, slow around the contact, slower from the spike to its block. */
 export function tempoAt(script: HighlightScript, at: number, rates: HighlightRates) {
-  const { slow, hit, last, back } = script
+  const { slow, hit, last, back, end } = script
   const real = Math.min(1, rates.real)
   const calm = Math.min(rates.slow, real)
   const close = last > hit ? Math.min(calm, Math.max(SLOWEST, (last - hit) / PASSAGE_S)) : calm
@@ -84,7 +86,9 @@ export function tempoAt(script: HighlightScript, at: number, rates: HighlightRat
   if (at <= last) return close
   return at < back
     ? mix(close, calm, ramp(at, last, last + 0.06))
-    : mix(calm, real, ramp(at, back, back + 0.35))
+    : end - last < SHORT_FILM_S
+      ? calm
+      : mix(calm, real, ramp(at, back, back + 0.35))
 }
 
 const STEP_S = 1 / 240

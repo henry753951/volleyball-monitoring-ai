@@ -1,3 +1,4 @@
+import { rescalePtsToUs } from '@volleyball-monitoring/media/sample-index'
 import { describe, expect, it } from 'vitest'
 import {
   buildCanonicalClipFfmpegArgs,
@@ -247,6 +248,37 @@ describe('canonical clip timing', () => {
     const selected = selectCanonicalClipRange([source], 0n, 50_000n, [])
 
     expect(selected.sourceSamples).toHaveLength(3)
+  })
+
+  it('accepts a piece that starts later than its epoch, where both ends are rounded', () => {
+    const at = (frame: bigint) => rescalePtsToUs(frame * 1_001n, { num: 1n, den: 60_000n })
+    const samples = [901n, 902n, 903n].map(frame => ({
+      sourcePts: frame * 1_001n,
+      durationPts: 1_001n,
+      captureTimeUs: at(frame),
+      captureFrameIndex: frame,
+      keyframe: frame === 901n,
+    }))
+    const source: ClipSourceSegment = {
+      id: 'later-piece',
+      captureEpochId: 'epoch-60fps',
+      captureStartUs: at(901n),
+      captureEndUs: at(904n),
+      sourcePtsStart: 901n * 1_001n,
+      sourcePtsEnd: 904n * 1_001n,
+      firstFrameIndex: 901n,
+      frameCount: 3n,
+      index: {
+        epochId: 'epoch-60fps',
+        timeBase: { num: 1n, den: 60_000n },
+        samples,
+        availableStartUs: at(901n),
+        availableEndUs: at(904n),
+      },
+    }
+    expect(
+      selectCanonicalClipRange([source], at(901n), at(903n), []).sourceSamples.length,
+    ).toBeGreaterThan(1)
   })
 
   it('still rejects a real timestamp discontinuity', () => {

@@ -84,6 +84,8 @@ export function drawAnnotations(
     if (masks.ball) polygon(seg.ball, '#ffe186', false)
   }
   function person(person: MotionPerson) {
+    // Nobody is to be seen there in the picture.
+    if (person.held) return
     const selected = person.sourceId === p?.sourceId
     const color = selected ? '#ffe58d' : '#7fffe1'
     if (masks.people && seg && o.view === 'video') {

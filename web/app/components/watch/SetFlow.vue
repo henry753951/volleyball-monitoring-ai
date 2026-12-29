@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rallyName } from '~/utils/rallyName'
 import { setLead, storyTitle, type RallyStory } from '~/utils/rallyStory'
 
 /**
@@ -21,8 +22,26 @@ const leads = (index: number) => {
 const by = (index: number) => Math.abs(flow.value.steps[index]?.lead ?? 0) / flow.value.scale
 const across = (at: number) =>
   Math.min(86, Math.max(14, ((at + 0.5) / Math.max(1, props.stories.length)) * 100))
+/** Where the drawing leaves room for the words: over or under the middle, or nowhere. */
+const HALF_WORDS = 0.13
+const MOST_UNDER_WORDS = 0.6
+const words = computed(() => {
+  const { run } = flow.value
+  if (!run) return null
+  const count = Math.max(1, props.stories.length)
+  const middle = across((run.from + run.to) / 2) / 100
+  const reach = (side: 'home' | 'away') =>
+    props.stories.reduce((most, _, index) => {
+      const near = Math.abs((index + 0.5) / count - middle) <= HALF_WORDS + 0.5 / count
+      return near && leads(index) === side ? Math.max(most, by(index)) : most
+    }, 0)
+  const above = reach('home')
+  const below = reach('away')
+  if (Math.min(above, below) > MOST_UNDER_WORDS) return null
+  return above < below || (above === below && run.side === 'away') ? 'above' : 'below'
+})
 const label = (story: RallyStory) =>
-  `第 ${story.ordinal} 球，${story.home} 比 ${story.away}，${storyTitle(story, props.names)}`
+  `${rallyName(story.ordinal)}，${story.home} 比 ${story.away}，${storyTitle(story, props.names)}`
 
 const root = useTemplateRef<HTMLElement>('root')
 /** One stop for the Tab key; the arrows walk through the points. */
@@ -70,9 +89,9 @@ function step(event: KeyboardEvent, by: number) {
         <i />
       </button>
       <p
-        v-if="flow.run"
+        v-if="flow.run && words"
         class="flow__run"
-        :class="flow.run.side === 'home' ? 'below' : 'above'"
+        :class="words"
         :style="{ left: `${across((flow.run.from + flow.run.to) / 2)}%` }"
       >
         {{ names[flow.run.side] }} 連得 {{ flow.run.points }} 分
@@ -152,7 +171,6 @@ function step(event: KeyboardEvent, by: number) {
 .flow .open i {
   top: calc(50% - 1px);
 }
-/* On the side of the other team, where the drawing is empty during a run more often than not. */
 .flow__run {
   position: absolute;
   margin: 0;

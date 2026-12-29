@@ -6,6 +6,7 @@ import type { PrismaClient } from '@volleyball-monitoring/db'
 import {
   JobStatus,
   MediaAssetKind,
+  type Prisma,
   ProcessingStatus,
   ProviderArtifactDirection,
   ProviderWorkKind,
@@ -13,9 +14,11 @@ import {
 import { parseSampleIndexDocument } from '@volleyball-monitoring/media/sample-index'
 import {
   buildCanonicalClipFfmpegArgs,
+  buildSmallClipFfmpegArgs,
   mapClipKeyPoint,
   parseCanonicalClipProbe,
   selectCanonicalClipRange,
+  smallClipKey,
   type OutputProbePayload,
 } from '../media/clip-timing.js'
 import { resolveClipSources } from '../media/clip-source.js'
@@ -31,7 +34,8 @@ import { createPollingLifecycle } from '../workflow/poller.js'
 import { lockedCourt } from '../services/court-lines.js'
 
 const runner = createNodeProbeRunner()
-const leaseMs = 5 * 60_000
+/** Renewed while the work goes on, so a clip whose worker ended is soon taken up again. */
+const leaseMs = 2 * 60_000
 const AI_JOB_SCHEMA_VERSION = '3.0.0'
 
 async function runCommand(executable: string, args: string[], signal: AbortSignal) {
@@ -85,17 +89,22 @@ async function sourceTransfer(filePath: string, signal: AbortSignal) {
   return output.trim().split('\n')[0] ?? null
 }
 
-async function claimClipJob(database: PrismaClient) {
+export async function claimClipJob(database: PrismaClient) {
   return database.$transaction(async tx => {
-    const rows = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM "ClipJob"
-      WHERE ((status = 'QUEUED' AND "availableAt" <= NOW()) OR (status = 'RUNNING' AND "leasedUntil" < NOW()))
-        AND "attemptCount" < "maxAttempts"
+    const rows = await tx.$queryRaw<Array<{ id: string; exhausted: boolean }>>`
+      SELECT id, "attemptCount" >= "maxAttempts" AS exhausted FROM "ClipJob"
+      WHERE (status = 'QUEUED' AND "availableAt" <= NOW() AND "attemptCount" < "maxAttempts")
+        OR (status = 'RUNNING' AND "leasedUntil" < NOW())
       ORDER BY "availableAt", "createdAt", id
       FOR UPDATE SKIP LOCKED LIMIT 1
     `
-    const id = rows[0]?.id
+    const { id, exhausted } = rows[0] ?? {}
     if (!id) return null
+    // The program ended during the last try. The rally says so, and a person can ask again.
+    if (exhausted) {
+      await failClipJob(tx, id, new Error('clip generation was interrupted on its last try'))
+      return null
+    }
     return tx.clipJob.update({
       where: { id },
       data: {
@@ -110,14 +119,18 @@ async function claimClipJob(database: PrismaClient) {
   })
 }
 
-async function failClipJob(database: PrismaClient, jobId: string, error: unknown) {
+async function failClipJob(
+  database: PrismaClient | Prisma.TransactionClient,
+  jobId: string,
+  error: unknown,
+) {
   const current = await database.clipJob.findUnique({
     where: { id: jobId },
-    select: { attemptCount: true, maxAttempts: true, submission: { select: { rallyId: true } } },
+    select: { attemptCount: true, maxAttempts: true, submissionId: true },
   })
   if (!current) return
   const terminal = current.attemptCount >= current.maxAttempts
-  await database.$transaction([
+  await Promise.all([
     database.clipJob.update({
       where: { id: jobId },
       data: {
@@ -129,8 +142,8 @@ async function failClipJob(database: PrismaClient, jobId: string, error: unknown
           error instanceof Error ? error.message.slice(0, 500) : 'clip generation failed',
       },
     }),
-    database.rally.update({
-      where: { id: current.submission.rallyId },
+    database.rally.updateMany({
+      where: { activeSubmissionId: current.submissionId, voidedAt: null },
       data: { processingStatus: terminal ? ProcessingStatus.FAILED : ProcessingStatus.CLIP_QUEUED },
     }),
   ])
@@ -170,6 +183,14 @@ export function createClipWorker(
           checkingCancellation = false
         })
     }, 500)
+    const leaseRenewal = setInterval(() => {
+      void database.clipJob
+        .updateMany({
+          where: { id: claimed.id, status: JobStatus.RUNNING },
+          data: { leasedUntil: new Date(Date.now() + leaseMs) },
+        })
+        .catch(() => undefined)
+    }, leaseMs / 4)
     const jobSignal = AbortSignal.any([signal, cancellation.signal])
     const ensureActive = async () => {
       const current = await database.clipJob.findUnique({
@@ -591,6 +612,21 @@ export function createClipWorker(
           data: { processingStatus: ProcessingStatus.AI_QUEUED },
         })
       })
+      // The analysis is on its way already. Without this one a phone gets the clip itself.
+      try {
+        const smallPath = join(directory, 'small.mp4')
+        await runCommand('ffmpeg', buildSmallClipFfmpegArgs(outputPath, smallPath), jobSignal)
+        await uploadFile(
+          storage.client,
+          storage.rallyBucket,
+          smallClipKey(clipKey),
+          smallPath,
+          'video/mp4',
+          { 'x-amz-meta-artifact-kind': 'small-clip' },
+        )
+      } catch (error) {
+        console.error('small clip not made', { clipJobId: job.id, error })
+      }
       return true
     } catch (error) {
       if (
@@ -598,11 +634,12 @@ export function createClipWorker(
         !(error instanceof Error && error.message === 'PROCESSING_CANCELLED')
       ) {
         console.error('clip-worker job failed', { clipJobId: claimed.id, error })
-        await failClipJob(database, claimed.id, error)
+        await database.$transaction(tx => failClipJob(tx, claimed.id, error))
       }
       return true
     } finally {
       clearInterval(cancellationMonitor)
+      clearInterval(leaseRenewal)
       await rm(directory, { recursive: true, force: true })
     }
   }

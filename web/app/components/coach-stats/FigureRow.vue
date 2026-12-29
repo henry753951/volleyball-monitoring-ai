@@ -106,12 +106,16 @@ const emit = defineEmits<{ pick: [key: string] }>()
     background: var(--surface-2);
   }
 }
-@media (max-width: 620px) {
+@media (max-width: 760px) {
   .figures {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .figures button {
-    min-height: 96px;
+    min-height: 82px;
+    padding-left: var(--s3);
+  }
+  .figures b {
+    font-size: var(--text-2xl);
   }
 }
 </style>

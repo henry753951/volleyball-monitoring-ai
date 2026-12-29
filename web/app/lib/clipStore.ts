@@ -32,6 +32,8 @@ interface ClipJob {
 const RANK: Record<ClipPriority, number> = { air: 0, next: 1, soon: 2 }
 const MAX_FAILURES = 6
 const MAX_WAITING = 40
+/** Pieces of clips that wait to go on. More of them would only take memory from the picture. */
+const MOST_PAUSED_BYTES = 40_000_000
 /** Above 8 Mbps two downloads at once still leave room for the picture that is playing. */
 const TWO_AT_ONCE_BPS = 1_000_000
 const RATE_WINDOW_MS = 1_000
@@ -219,6 +221,17 @@ export function createClipStore(options: ClipStoreOptions) {
     job.running = false
     job.controller?.abort()
     job.controller = null
+    const paused = [...jobs.values()]
+      .filter(item => !item.running && item.received)
+      .toSorted((left, right) => left.rank - right.rank || left.order - right.order)
+    let bytes = 0
+    for (const item of paused) {
+      bytes += item.received
+      if (bytes <= MOST_PAUSED_BYTES) continue
+      bytes -= item.received
+      item.pieces = []
+      item.received = 0
+    }
   }
 
   async function run(job: ClipJob) {
@@ -263,6 +276,9 @@ export function createClipStore(options: ClipStoreOptions) {
   async function download(job: ClipJob, controller: AbortController, current: () => boolean) {
     const { url } = job
     const startedAt = generation
+    const place = deviceRefuses ? memory : options.storage
+    const room = (await place.capacity?.().catch(() => null)) ?? Infinity
+    if (!current()) return
     const headers: Record<string, string> = {}
     if (job.received) headers.Range = `bytes=${job.received}-`
     const restart = () => {
@@ -288,6 +304,8 @@ export function createClipStore(options: ClipStoreOptions) {
               ![408, 429].includes(response.status)
             throw refused ? new ClipRefused() : new ServerError(String(response.status))
           }
+          // The small film is not made yet and the large one came: that one must not stay for it.
+          if (response.headers.get('cache-control')?.includes('no-cache')) throw new ClipRefused()
           const etag = response.headers.get('etag')
           const range = /^bytes (\d+)-\d+\/(\d+)$/.exec(response.headers.get('content-range') ?? '')
           if (job.received && response.status === 206) {
@@ -299,6 +317,8 @@ export function createClipStore(options: ClipStoreOptions) {
             restart()
             job.total = Number(response.headers.get('content-length')) || null
           }
+          // It would be thrown away once it is here; it plays from its address instead.
+          if (job.total && job.total > room) throw new ClipRefused()
           job.etag = etag
         },
         onPiece(piece) {

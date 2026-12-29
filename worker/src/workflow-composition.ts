@@ -1,6 +1,5 @@
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import type { PollingLifecycle } from './workflow/poller.js'
-import { createAnalysisIngestWorker } from './roles/analysis-ingest.js'
 import { createClipWorker } from './roles/clip-worker.js'
 import { createContactAssociationWorker } from './roles/contact-association-worker.js'
 import { createIdentityPreviewWorker } from './roles/identity-preview-worker.js'
@@ -12,6 +11,7 @@ import {
 } from './roles/outbox-publisher.js'
 import { createPlaybackPackagerWorker } from './roles/playback-packager.js'
 import { createProviderAnalysisMaterializerWorker } from './roles/provider-analysis-materializer.js'
+import { createOldResultsCleaner } from './roles/old-results-cleaner.js'
 import { createRallyScanWorker } from './roles/rally-scan-worker.js'
 import { createReidAssociationWorker } from './roles/reid-association-worker.js'
 import { createReidFeatureWorker } from './roles/reid-feature-worker.js'
@@ -20,7 +20,6 @@ import type { WorkerComponentHealth } from './runtime-health.js'
 export const workflowModuleNames = [
   'clip',
   'playback-cleanup',
-  'analysis-convergence',
   'provider-analysis-materializer',
   'contact-association',
   'reid-feature',
@@ -29,6 +28,7 @@ export const workflowModuleNames = [
   'rally-scan',
   'highlight-export',
   'jersey-suggestion',
+  'old-results-cleaner',
   'outbox',
 ] as const
 
@@ -207,13 +207,6 @@ export function createWorkflowComposition(
         }),
       },
       {
-        name: 'analysis-convergence',
-        lifecycle: createAnalysisIngestWorker(database, {
-          ...sharedOptions,
-          onError: report('analysis-convergence'),
-        }),
-      },
-      {
         name: 'provider-analysis-materializer',
         lifecycle: createProviderAnalysisMaterializerWorker(database, {
           ...sharedOptions,
@@ -268,6 +261,10 @@ export function createWorkflowComposition(
           ...sharedOptions,
           onError: report('jersey-suggestion'),
         }),
+      },
+      {
+        name: 'old-results-cleaner',
+        lifecycle: createOldResultsCleaner(database, { onError: report('old-results-cleaner') }),
       },
       {
         name: 'outbox',

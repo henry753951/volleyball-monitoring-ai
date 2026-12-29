@@ -14,7 +14,7 @@ import {
   trailAt,
   type StageBox,
 } from '~/utils/stageOverlay'
-import { resolveVideoContentRect } from '~/utils/volleyballOverlayRenderer'
+import { resolveVideoContentRect } from '~/utils/videoContentRect'
 
 /** Drawn like the big screen: the way of the ball, and only the one who plays it. */
 export interface OverlayHit {

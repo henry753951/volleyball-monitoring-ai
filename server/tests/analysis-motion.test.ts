@@ -58,6 +58,41 @@ describe('optional analysis motion media', () => {
     )
   })
 
+  it('sends the small form when there is one, and else the long one', async () => {
+    const small = await app.inject({
+      url: url + '?format=pack',
+      headers: { 'accept-encoding': 'gzip' },
+    })
+    expect(small.headers['content-type']).toContain('octet-stream')
+    expect(getObject).toHaveBeenLastCalledWith(
+      'analysis-artifacts',
+      `motion/v2/${id}/${hash}.bin.gz`,
+    )
+    getObject.mockRejectedValueOnce({ code: 'NoSuchKey' })
+    const long = await app.inject({
+      url: url + '?format=pack',
+      headers: { 'accept-encoding': 'gzip' },
+    })
+    expect(long.headers['content-type']).toContain('application/json')
+    expect(getObject).toHaveBeenLastCalledWith(
+      'analysis-artifacts',
+      `motion/v1/${id}/${hash}.json.gz`,
+    )
+  })
+
+  it('sends nothing again to whoever has the same data already', async () => {
+    getObject.mockImplementation(async () =>
+      Object.assign(Readable.from([packed]), { headers: { etag: '"abc"' } }),
+    )
+    const first = await app.inject({ url, headers: { 'accept-encoding': 'gzip' } })
+    expect(first.headers).toMatchObject({ etag: 'W/"abc"', 'cache-control': 'private, no-cache' })
+    const again = await app.inject({ url, headers: { 'if-none-match': 'W/"abc"' } })
+    expect(again.statusCode).toBe(304)
+    expect(again.body).toBe('')
+    const other = await app.inject({ url, headers: { 'if-none-match': 'W/"old"' } })
+    expect(other.statusCode).toBe(200)
+  })
+
   it('requires a session before reading database or storage', async () => {
     authenticate.mockResolvedValue(null)
     expect((await app.inject(url)).statusCode).toBe(401)

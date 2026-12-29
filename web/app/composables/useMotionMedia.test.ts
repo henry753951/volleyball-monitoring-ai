@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
-import { useMotionMedia } from './useMotionMedia'
+import { prefetchMotion, useMotionMedia } from './useMotionMedia'
 
 const missing = (hint?: string) =>
   new Response(null, { status: 404, headers: hint ? { 'Retry-After': hint } : {} })
@@ -28,6 +28,16 @@ describe('motion media after the main analysis', () => {
     vi.resetAllMocks()
   })
 
+  it('stops the downloads of rallies that were stepped over', () => {
+    const signals: AbortSignal[] = []
+    request.mockImplementation((_url, init) => {
+      signals.push(init!.signal!)
+      return new Promise(() => undefined)
+    })
+    for (const run of ['p1', 'p2', 'p3', 'p4', 'p5']) prefetchMotion(run)
+    expect(signals.map(signal => signal.aborted)).toEqual([true, true, false, false, false])
+  })
+
   it.each([true, false])(
     'retrieves media that arrives later without changing the rally, segmentation=%s',
     async segments => {
@@ -39,8 +49,8 @@ describe('motion media after the main analysis', () => {
       expect(availability.mock.calls).toEqual([[undefined]])
       await vi.advanceTimersByTimeAsync(1)
       expect(request).toHaveBeenLastCalledWith(
-        '/api/v1/analysis-runs/a/motion' + (segments ? '?layer=segments' : ''),
-        expect.objectContaining({ cache: 'no-store', credentials: 'include' }),
+        '/api/v1/analysis-runs/a/motion' + (segments ? '?layer=segments' : '?format=pack'),
+        expect.objectContaining({ cache: 'no-cache', credentials: 'include' }),
       )
       expect(media.value?.runId).toBe('a')
       expect(status.value).toBe('')
@@ -49,6 +59,30 @@ describe('motion media after the main analysis', () => {
       expect(request).toHaveBeenCalledTimes(2)
     },
   )
+
+  it('uses what was loaded ahead once, and asks again when that failed', async () => {
+    vi.useRealTimers()
+    request.mockImplementation(async url => {
+      const run = String(url).split('/')[4]!
+      if (run === 'c' && request.mock.calls.length < 3) throw new Error('line')
+      return ready(run)
+    })
+    prefetchMotion('b')
+    prefetchMotion('b')
+    prefetchMotion('c')
+    prefetchMotion(null)
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+    await new Promise(resolve => setTimeout(resolve, 5))
+    const { media, run } = view()
+    run.value = 'b'
+    await vi.waitFor(() => expect(media.value?.runId).toBe('b'))
+    const asked = (id: string) =>
+      request.mock.calls.filter(([url]) => String(url).split('/')[4] === id).length
+    expect(asked('b')).toBe(1)
+    run.value = 'c'
+    await vi.waitFor(() => expect(media.value?.runId).toBe('c'))
+    expect(asked('c')).toBe(2)
+  })
 
   it('backs off and makes at most four retries', async () => {
     request.mockImplementation(async () => missing('4'))

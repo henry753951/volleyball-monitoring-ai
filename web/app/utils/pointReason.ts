@@ -76,8 +76,7 @@ export function pointReasons(
       const winner = name(rally.scoring_team_id)
       const how = ending(rally, winner)
       const reason = (who: string, short: string): PointReason => ({ who, how, short })
-      if (rally.point_by_hand)
-        return [rally.id, winner ? reason('人工指定', '人工指定') : reason('人工指定', '人工指定')]
+      if (rally.point_by_hand) return [rally.id, reason('這分是手動改的', '手動改的')]
       const next = nextServe(index)
       if (!winner) {
         if (rally.submission.analysis?.status !== 'completed')
@@ -88,9 +87,9 @@ export function pointReasons(
         case 'next_serve':
           return [rally.id, reason(next.text, next.text)]
         case 'set_point':
-          return [rally.id, reason(`${winner} 局點，打完換邊`, `${winner} 局點，打完換邊`)]
+          return [rally.id, reason(`整局比分對得上，${winner} 得分`, '整局比分對得上')]
         case 'team_activity':
-          return [rally.id, reason(`${winner} 在慶祝`, `${winner} 在慶祝`)]
+          return [rally.id, reason(`線索不夠，從整局比分推算 ${winner} 得分`, '從整局比分推算')]
         default:
           // Came with the imported match: no rule of the system decided it.
           return [rally.id, reason('', how ?? '')]

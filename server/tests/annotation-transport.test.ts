@@ -4,11 +4,12 @@ import {
   parseAnnotationServerMessage,
   parseAnnotationSoftLockIntent,
   type AnnotationCommandResponse,
+  type AnnotationRallySnapshot,
 } from '@volleyball-monitoring/contracts'
 import websocket from '@fastify/websocket'
 import Fastify from 'fastify'
 import { createYoga } from 'graphql-yoga'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { annotationWebSocketRoutes } from '../src/realtime/annotation-ws.js'
 import { parseAnnotationRoomId } from '../src/domain/annotation/room.js'
 import type { AnnotationPresenceService } from '../src/realtime/annotation-presence.js'
@@ -456,6 +457,63 @@ describe('annotation transport adapters', () => {
     expect(activeLoads).toEqual([roomId])
     expect(messages.map(message => message.type)).toEqual(['rally_snapshot', 'connection_ready'])
     expect(messages[1]).toMatchObject({ server_sequence: '11' })
+  })
+
+  it('still looks for a missed change when a later one was already sent', async () => {
+    const seenAfter: bigint[] = []
+    let sequence = 10n
+    let announce: ((snapshot: AnnotationRallySnapshot) => void) | undefined
+    const app = Fastify({ logger: false })
+    await app.register(websocket)
+    await app.register(
+      annotationWebSocketRoutes({
+        authenticate: async () => identity,
+        reconcileIntervalMs: 500,
+        service: {
+          ...fakeService([]),
+          async roomChangesAfter(_roomId, afterSequence) {
+            seenAfter.push(afterSequence)
+            return {
+              currentSequence: sequence,
+              hasMore: false,
+              rallyIds: [],
+              throughSequence: sequence,
+            }
+          },
+          async roomSequence() {
+            return sequence
+          },
+        },
+        snapshot: async () => null,
+        events: {
+          publish: async () => undefined,
+          subscribe: async (
+            _roomId: string,
+            listener: (snapshot: AnnotationRallySnapshot) => void,
+          ) => {
+            announce = listener
+            return () => undefined
+          },
+        } as never,
+      }),
+    )
+    await app.listen({ host: '127.0.0.1', port: 0 })
+    closeApp = () => app.close()
+    const address = app.server.address()
+    if (!address || typeof address === 'string') throw new Error('missing test listener')
+    const client = new WebSocket(
+      `ws://127.0.0.1:${address.port}/ws/annotations?room_id=${encodeURIComponent(roomId)}`,
+    )
+    await new Promise<void>(resolve =>
+      client.addEventListener('message', event => {
+        if (JSON.parse(String(event.data)).type === 'connection_ready') resolve()
+      }),
+    )
+    // 11 was stored by the automation and told to nobody; 12 comes over the event stream.
+    sequence = 12n
+    announce!({ ...(rallySnapshot as AnnotationRallySnapshot), server_sequence: '12' })
+    await vi.waitFor(() => expect(seenAfter).toContain(10n), 3_000)
+    client.close()
   })
 
   it('replays committed rally snapshots after the client resume sequence before ready', async () => {

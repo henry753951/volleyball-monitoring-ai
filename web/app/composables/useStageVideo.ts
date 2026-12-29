@@ -10,7 +10,10 @@ const DEVICE_ERRORS = 2
 const RETRY_MS = 1_000
 /** Asking the device for a clip takes a moment; then the normal address is used. */
 const DEVICE_MS = 350
+/** With nothing new for this long, neither data nor a better state, the clip will not come. */
 const FAILED_AFTER_MS = 60_000
+/** The same while it is stored first; then its address is tried instead. */
+const STORE_STALLED_MS = 20_000
 /** A clip that the store does not start to load is there already, or is played from its address. */
 const STORE_STARTS_MS = 300
 
@@ -50,6 +53,8 @@ export function useStageVideo(
   let deviceErrors = 0
   let held: { url: string; leave: () => void } | null = null
   let startedAt = 0
+  let movedAt = 0
+  let moved = ''
   let firstData: { at: number; ahead: number } | null = null
 
   function hold(value: string | null) {
@@ -58,7 +63,7 @@ export function useStageVideo(
     held = value ? { url: value, leave: holdClip(value) } : null
   }
   /** Whether the player may have the clip now. */
-  function release(waited: number) {
+  function release(waited: number, stalled: boolean) {
     const { state: known } = copy.value
     if (known !== 'ready') {
       if (wait()) {
@@ -70,8 +75,8 @@ export function useStageVideo(
         hold(url())
         return
       }
-      if (options.stored && known !== 'failed' && (known !== 'idle' || waited <= STORE_STARTS_MS))
-        return
+      const coming = known !== 'failed' && (known !== 'idle' || waited <= STORE_STARTS_MS)
+      if (options.stored && coming && !stalled) return
     }
     startedAt = Date.now()
     released.value = true
@@ -83,9 +88,14 @@ export function useStageVideo(
   }
   function check() {
     const element = video()
-    const waited = Date.now() - startedAt
-    if (!released.value) return release(waited)
-    if (waited > FAILED_AFTER_MS && !element?.readyState) return settle('failed')
+    const now = Date.now()
+    const { buffered, readyState: known, seeking } = element ?? {}
+    const loadedTo = buffered?.length ? buffered.end(buffered.length - 1) : 0
+    const sign = [released.value, wait(), copy.value.progress, known, seeking, loadedTo].join()
+    if (sign !== moved) [moved, movedAt] = [sign, now]
+    const still = now - movedAt
+    if (!released.value) return release(now - startedAt, !wait() && still > STORE_STALLED_MS)
+    if (still > FAILED_AFTER_MS) return settle('failed')
     if (!element || element.readyState < 1 || element.seeking) return
     const { from, to } = options.part()
     const at = element.currentTime
@@ -105,7 +115,7 @@ export function useStageVideo(
     clearInterval(timer)
     state.value = 'loading'
     firstData = null
-    startedAt = Date.now()
+    startedAt = movedAt = Date.now()
     timer = setInterval(check, CHECK_MS)
   }
   /** The element could not read the clip. */

@@ -7,6 +7,7 @@ type Contact = NonNullable<CoachRallyReplay['analysis']>['contact_events'][numbe
 function contactOfEvent(event: CoachPlayerActionEvent | null, replay: CoachRallyReplay | null) {
   const contacts = replay?.analysis?.contact_events ?? []
   if (!event || !contacts.length) return null
+  if (event.contactId) return contacts.find(item => item.key_point_id === event.contactId) ?? null
   const target = BigInt(event.anchorTimeUs)
   const distance = (contact: Contact) => {
     const difference = BigInt(contact.anchor_time_us) - target

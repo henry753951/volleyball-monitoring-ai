@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -125,6 +126,42 @@ async def test_provider_discard_does_not_acknowledge_a_stale_delivery(tmp_path: 
     )
 
     assert not client._stop.is_set()
+
+
+@pytest.mark.asyncio
+async def test_a_new_delivery_of_running_work_waits_for_the_end_of_the_old_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = provider_worker_client(tmp_path)
+    sent: list[object] = []
+
+    async def send(message: object) -> None:
+        sent.append(message)
+
+    monkeypatch.setattr(client, "_send", send)
+    client._active["job"] = SimpleNamespace(context=SimpleNamespace(delivery_id="first"))
+    for delivery_id in ("first", "second"):
+        offer = SimpleNamespace(
+            provider_job_id="job", work_kind="ANALYSIS", delivery_id=delivery_id
+        )
+        monkeypatch.setattr(
+            provider_worker_module, "ProviderWorkAccepted", lambda **values: ("accepted", values)
+        )
+        monkeypatch.setattr(
+            provider_worker_module, "ProviderWorkFailure", lambda **values: ("rejected", values)
+        )
+        await client._accept_offer(offer, {})
+
+    assert [(kind, values["delivery_id"]) for kind, values in sent] == [
+        ("accepted", "first"),
+        ("rejected", "second"),
+    ]
+    assert sent[1][1]["code"] == "WORKER_AT_CAPACITY"
+    assert sent[1][1]["retryable"] is True
+
+
+def test_a_download_that_stops_does_not_wait_for_ever() -> None:
+    assert provider_worker_module.ProviderArtifactDownloader().timeout.read == 30
 
 
 @pytest.mark.asyncio

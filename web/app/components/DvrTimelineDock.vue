@@ -104,6 +104,7 @@ interface TimelineHit {
   jersey: string | null
   color: string
   open: boolean
+  doubtful?: boolean
 }
 
 const workstation = useAnnotationWorkstationService()
@@ -367,6 +368,7 @@ const currentMaskGeometry = computed(() => {
     density: segmentDensityClass(range),
   }
 })
+const currentDensity = computed(() => currentMaskGeometry.value?.density ?? '')
 const segmentStatusLabel = (
   status: 'draft' | 'idle' | 'failed' | 'processing' | 'analyzed' | 'mapped',
 ) =>
@@ -383,15 +385,23 @@ const segmentStatusLabel = (
             : '分析中'
 // A live/correction draft is the active representation of its time range.
 // Suppress historical revisions rather than painting multiple masks together.
-const displaySegments = computed(() =>
-  selectNonOverlappingRanges(
-    props.segments ?? [],
-    maskStart.value && maskEnd.value
-      ? { startCaptureTimeUs: maskStart.value, endCaptureTimeUs: maskEnd.value }
-      : null,
+/** The mask grows with every picture; the list only changes when it reaches another segment. */
+const underMask = computed(() => {
+  if (!maskStart.value || !maskEnd.value) return ''
+  const [start, end] = [BigInt(maskStart.value), BigInt(maskEnd.value)]
+  return (props.segments ?? [])
+    .filter(item => BigInt(item.startCaptureTimeUs) < end && BigInt(item.endCaptureTimeUs) > start)
+    .map(item => item.id)
+    .join()
+})
+const displaySegments = computed(() => {
+  const hidden = new Set(underMask.value.split(','))
+  return selectNonOverlappingRanges(
+    (props.segments ?? []).filter(item => !hidden.has(item.id)),
+    null,
     props.selectedSegmentId,
-  ),
-)
+  )
+})
 // Analysis coverage is an independent timeline layer. Do not derive it from
 // displaySegments: that list intentionally removes the current segment mask to
 // avoid painting it twice. The model can omit a predecessor result while a
@@ -473,7 +483,7 @@ const timelinePointItems = computed<TimelinePointItem[]>(() => {
       previousBallEvent: orderedCurrentPoints[index - 1]?.ball_event ?? null,
       current: true,
       editable: Boolean(props.editable && !immutable.value && !isPendingPoint(point.key_point_id)),
-      density: currentMaskGeometry.value?.density ?? '',
+      density: currentDensity.value,
       hit: null,
     })
   }
@@ -909,8 +919,10 @@ async function clickSegment(segment: Segment, event: MouseEvent) {
   if (!moved) requestSeek(segment.startCaptureTimeUs)
 }
 function pointLabel(point: TimelinePointItem) {
-  if (point.hit)
-    return point.hit.jersey ? `${point.hit.label} ${point.hit.jersey} 號` : point.hit.label
+  if (point.hit) {
+    const { label, jersey, doubtful } = point.hit
+    return `${label}${jersey ? ` ${jersey} 號` : ''}${doubtful ? '，不確定' : ''}`
+  }
   const kind = ballEventLabel(point.ballEvent, {
     isTerminal: point.isTerminal,
     markerKind: point.markerKind,
@@ -1243,6 +1255,7 @@ defineExpose({ focusCursor, focusRange, resetView, reveal, placeOfPoint })
               'point-dragging': pointDrag?.keyPointId === point.id,
               hit: point.hit,
               open: point.hit?.open,
+              doubtful: point.hit?.doubtful,
             },
             point.density,
           ]"
@@ -1742,6 +1755,11 @@ defineExpose({ focusCursor, focusRange, resetView, reveal, placeOfPoint })
     sans-serif;
   opacity: 1;
   cursor: pointer;
+}
+/* The colour that doubts have in the list of points. */
+.timeline-surface .keypoint-dot.hit.doubtful {
+  outline: 2px dashed #f0b95a;
+  outline-offset: 2px;
 }
 .timeline-surface .keypoint-dot.hit:hover,
 .timeline-surface .keypoint-dot.hit.open {

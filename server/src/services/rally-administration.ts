@@ -4,6 +4,7 @@ import { segmentStartCaptureTimeUs } from '../domain/rally-display-order.js'
 import type { AuthenticatedUser } from '../graphql/context.js'
 import { domainError } from '../graphql/errors.js'
 import type { MediaObjectLocation, MediaObjectRemover } from '../media/media-object-remover.js'
+import { cancelAnalysisWork } from './analysis-work.js'
 import { projectCanonicalMatch } from './canonical-match-projection.js'
 
 const EDIT_ROLES = new Set<UserRole>([UserRole.ADMIN, UserRole.OPERATOR, UserRole.ANNOTATOR])
@@ -542,6 +543,8 @@ async function purgeRallyWithMedia(
         })
       }
 
+      // Also what is still running and has no analysis yet.
+      await cancelAnalysisWork(tx, submissionIds)
       await tx.rally.update({ data: { activeSubmissionId: null }, where: { id: rally.id } })
       if (analysisRunIds.length) {
         const providerCancellationAt = new Date()

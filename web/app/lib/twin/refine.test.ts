@@ -63,7 +63,7 @@ it('uses a bounded arm reach only for a matching wrist and never changes recorde
   for (const other of [
     { ...hit, trackId: 3 },
     { ...hit, group: 'receive' },
-    { ...hit, ball: { x: 1, y: 0.8 } },
+    { ...hit, ball: { x: 3, y: 2.4 } },
   ]) {
     expect(alignedPose(frames, 0, p, other, 200, 200)).toBe(stablePose(frames, 0, p))
   }

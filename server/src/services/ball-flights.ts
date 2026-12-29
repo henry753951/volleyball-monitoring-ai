@@ -1,10 +1,10 @@
-import type { BallTrackPoint } from './ball-track.js'
+import type { BallPath, BallPathPoint } from '@volleyball-monitoring/contracts'
 
 /** A serve or an attack in the air: its points from the hit until the next touch or the floor. */
 export interface BallFlight {
   /** The hit, as in the analytics of the match. */
   id: string
-  points: BallTrackPoint[]
+  points: BallPathPoint[]
 }
 interface Hit {
   id: string
@@ -22,7 +22,7 @@ const STEP_S = 1 / 17
 const AT_ONCE = 3
 
 /** The flights of one rally, thin enough to send those of a whole match at once. */
-export function flightsOf(hits: readonly Hit[], track: readonly BallTrackPoint[]): BallFlight[] {
+export function flightsOf(hits: readonly Hit[], path: BallPath): BallFlight[] {
   const ordered = hits.toSorted(
     (left, right) => Number(left.anchor_time_us) - Number(right.anchor_time_us),
   )
@@ -30,9 +30,11 @@ export function flightsOf(hits: readonly Hit[], track: readonly BallTrackPoint[]
     if (!FLIES.has(hit.action_key)) return []
     const from = Number(hit.anchor_time_us) / 1_000_000
     const next = ordered[index + 1]
-    const to = Math.min(from + LONGEST_S, next ? Number(next.anchor_time_us) / 1_000_000 : Infinity)
-    const points: BallTrackPoint[] = []
-    for (const point of track) {
+    // The same end as everywhere: the next touch, or the place where the ball came down.
+    const end = next ? Number(next.anchor_time_us) / 1_000_000 : (path.landing?.at ?? Infinity)
+    const to = Math.min(from + LONGEST_S, end)
+    const points: BallPathPoint[] = []
+    for (const point of path.points) {
       const [at, , , height] = point
       if (at < from - 0.02 || at > to + 0.02) continue
       const down = height <= DOWN_M && at > from + 0.1
@@ -48,7 +50,7 @@ export function flightsOf(hits: readonly Hit[], track: readonly BallTrackPoint[]
 /** Those of all rallies. A rally whose track cannot be read is left out. */
 export async function matchFlights(
   hits: readonly Hit[],
-  read: (analysisRunId: string) => Promise<BallTrackPoint[] | null>,
+  read: (analysisRunId: string) => Promise<BallPath | null>,
 ): Promise<BallFlight[]> {
   const rallies = new Map<string, Hit[]>()
   for (const hit of hits) {
@@ -63,8 +65,8 @@ export async function matchFlights(
     Array.from({ length: AT_ONCE }, async () => {
       for (let entry = waiting.shift(); entry; entry = waiting.shift()) {
         const [run, own] = entry
-        const track = await read(run).catch(() => null)
-        if (track) found.push(...flightsOf(own, track))
+        const path = await read(run).catch(() => null)
+        if (path) found.push(...flightsOf(own, path))
       }
     }),
   )

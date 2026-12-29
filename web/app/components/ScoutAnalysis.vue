@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePhone } from '~/composables/usePhone'
 import { ChevronRight, ListFilter, RotateCcw } from 'lucide-vue-next'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { filterScouting, type ScoutFilter, type ScoutNote, type ScoutRow } from '~/utils/scouting'
@@ -137,9 +138,8 @@ const shown = computed(() =>
   matches.value.filter(row => !subset.value || subset.value.ids.has(row.rallyId)),
 )
 const current = computed(() => rows.value.find(r => r.rallyId === editor.value))
-const nextRow = computed(
-  () => shown.value[shown.value.findIndex(r => r.rallyId === editor.value) + 1],
-)
+const place = computed(() => shown.value.findIndex(r => r.rallyId === editor.value))
+const rowBy = (by: 1 | -1) => (place.value < 0 ? undefined : shown.value[place.value + by])
 const notice = ref('')
 function inspect(title: string, items: ScoutRow[]) {
   subset.value = { title, ids: new Set(items.map(r => r.rallyId)) }
@@ -157,10 +157,10 @@ function open(row?: ScoutRow) {
   message.value = ''
   editor.value = row?.rallyId ?? null
 }
-async function store(teamId: string, note: ScoutNote, version: number, next: boolean) {
+async function store(teamId: string, note: ScoutNote, version: number, next: 1 | -1 | null) {
   const r = current.value
   if (!r) return
-  const following = next ? nextRow.value : undefined
+  const following = next ? rowBy(next) : undefined
   if (await save(r.rallyId, teamId, note, version)) {
     notice.value =
       '第 ' +
@@ -187,6 +187,7 @@ const certainty = (r: ScoutRow) =>
       : r.source === 'manual'
         ? '人補過'
         : '可以補上'
+const phone = usePhone()
 </script>
 <template>
   <section
@@ -202,8 +203,11 @@ const certainty = (r: ScoutRow) =>
         /></UiIconButton>
       </div>
       <UiTabs v-model="team" class="teams" :options="choices" as="filter" aria-label="哪一隊接發" />
+      <div v-if="phone && setOptions.length > 2" class="scope__set">
+        <UiSelect v-model="set" :options="setOptions" aria-label="看哪一局" />
+      </div>
       <UiTabs
-        v-if="setOptions.length > 2"
+        v-else-if="setOptions.length > 2"
         v-model="set"
         :options="setOptions"
         as="filter"
@@ -212,10 +216,11 @@ const certainty = (r: ScoutRow) =>
       <button
         type="button"
         class="toggle advanced"
+        :aria-label="advanced ? '收起篩選' : '篩選'"
         :aria-expanded="advanced"
         @click="advanced = !advanced"
       >
-        <ListFilter :size="18" />{{ advanced ? '收起篩選' : '篩選' }}
+        <ListFilter :size="18" /><span>{{ advanced ? '收起篩選' : '篩選' }}</span>
       </button>
     </div>
     <UiState
@@ -327,14 +332,18 @@ const certainty = (r: ScoutRow) =>
       :key="current.rallyId"
       :match="match"
       :analytics="analytics"
+      :rows="teamRows"
       :row="current"
+      :place="place < 0 ? undefined : `${place + 1} / ${shown.length}`"
       :stored="notes[current.rallyId] ?? {}"
       :version="entries.get(current.rallyId)?.version ?? 0"
       :editable="canEdit"
       :busy="busy"
       :error="message"
-      :can-next="!!nextRow"
+      :can-next="!!rowBy(1)"
+      :can-previous="!!rowBy(-1)"
       @close="open()"
+      @go="open(rowBy($event))"
       @save="store"
     />
   </section>
@@ -480,6 +489,28 @@ button.record {
 button.record:hover,
 .toggle:hover {
   background: var(--surface-2);
+}
+@media (max-width: 760px) {
+  .scope {
+    flex-wrap: nowrap;
+    gap: var(--s2);
+  }
+  .scope > div:first-child,
+  .scope .advanced span {
+    display: none;
+  }
+  .scope .teams {
+    flex: 1;
+  }
+  .scope__set {
+    width: 104px;
+    flex: none;
+  }
+  .scope .advanced {
+    width: var(--tap);
+    flex: none;
+    padding: 0;
+  }
 }
 @media (max-width: 720px) {
   .record {

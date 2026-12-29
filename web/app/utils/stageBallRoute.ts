@@ -1,3 +1,4 @@
+import type { BallPathLanding } from '@volleyball-monitoring/contracts'
 import type { CoachRallyReplay } from '~/lib/coachDomain'
 import { courtSpot, HALF_LENGTH, HALF_WIDTH, type Spot } from '~/lib/courtCamera'
 import { replayBallEventKindKey } from './replayBallEventPresentation'
@@ -26,6 +27,8 @@ export interface BallRoute {
   track: RouteStop[] | null
   /** Where the ball first touched the floor after the last hit; `guessed` when it was lost before. */
   landing: RouteStop | null
+  /** How it bounced and rolled on from there. The line ends on the floor, the ball does not. */
+  after?: RouteStop[]
 }
 
 const HAND = 2
@@ -214,41 +217,72 @@ function fliesOver(hits: Hits, ball: RouteStop) {
   return (kind === 'serve' || kind === 'spike') && courtSpot(stood).x * ball.x < 0
 }
 
-/**
- * The way of the ball over the court. With `estimate`, a serve or an attack that was lost just above
- * the floor on the other side is followed down to it. That is for looking at only: it says nothing
- * about who won the point. After a dig or a set, or when the ball was touched on its way, the data
- * does not say what happened, so then there is no landing.
- */
-export function ballRoute(
-  replay: CoachRallyReplay | null,
-  { estimate = false }: { estimate?: boolean } = {},
+/** The engine's own way: complete, so nothing is joined or guessed here. */
+function wholeRoute(
+  points: readonly RouteStop[],
+  hits: readonly number[],
+  landing: BallPathLanding | null | undefined,
 ): BallRoute | null {
+  const down = landing ? landing.at : Infinity
+  const track = points.filter(point => point.at >= hits[0]! - TOSS_S && point.at <= down + 0.001)
+  const stops = hits.flatMap(at => {
+    const spot = trackSpot(track, at)
+    return spot && spot.strength === 1 ? [{ x: spot.x, y: spot.y, z: spot.z, at }] : []
+  })
+  if (!stops.length || track.length < 2) return null
+  return {
+    kind: 'space',
+    stops,
+    track,
+    landing: landing
+      ? {
+          at: landing.at,
+          x: landing.along - HALF_LENGTH,
+          y: HALF_WIDTH - landing.across,
+          z: 0,
+          ...(landing.seen ? {} : { guessed: true }),
+        }
+      : null,
+    after: points.filter(point => point.at > down + 0.001),
+  }
+}
+
+/**
+ * The way of the ball over the court, for every picture that shows it. The engine works it out from
+ * its 3D model and the film; that way is taken as it is. Only for analyses from before that are the
+ * holes filled here, and a serve or an attack that was lost just above the floor on the other side
+ * is followed down to it. That says nothing about who won the point.
+ */
+export function ballRoute(replay: CoachRallyReplay | null): BallRoute | null {
   const analysis = replay?.analysis
   if (!analysis) return null
   const seconds = (time: string) => Number(time) / 1_000_000
-  const points = (analysis.ball_track ?? []).map(([at, along, across, z]) => ({
+  const points = (analysis.ball_track ?? []).map(([at, along, across, z, unseen]): RouteStop => ({
     at,
     x: along - HALF_LENGTH,
     y: HALF_WIDTH - across,
     z: Math.max(0, z),
+    ...(unseen ? { guessed: true } : {}),
   }))
   const events = analysis.contact_events.toSorted(
     (a, b) => seconds(a.anchor_time_us) - seconds(b.anchor_time_us),
   )
   const hits = events.map(event => seconds(event.anchor_time_us))
+  if (analysis.ball_whole && points.length > 1 && hits.length) {
+    const route = wholeRoute(points, hits, analysis.ball_landing)
+    if (route) return route
+  }
   if (points.length > 1 && hits.length) {
     const first = hits[0]!
     const last = hits.at(-1)!
     const final = events.at(-1)!
     const defended = (final.actors[0]?.association_confidence ?? 0) >= 0.5
     const unassigned = final.ball_event?.kind === 'contact' && !final.ball_event.actor
-    const floorWindow =
-      estimate && unassigned
-        ? Math.max(last - JOINED_S, (hits.at(-2) ?? -Infinity) + 0.03)
-        : undefined
+    const floorWindow = unassigned
+      ? Math.max(last - JOINED_S, (hits.at(-2) ?? -Infinity) + 0.03)
+      : undefined
     const { down, end, touched } = fall(points, last, floorWindow)
-    const lost = estimate && down < 0 && end >= 0 && !touched
+    const lost = down < 0 && end >= 0 && !touched
     let added =
       lost && fliesOver(events, points[end]!)
         ? rest(points.slice(0, end + 1).filter(point => point.at >= last + 0.03))
@@ -257,7 +291,6 @@ export function ballRoute(
     // the uninterrupted incoming flight of the preceding serve or attack.
     const tail = points.at(-1)!
     if (
-      estimate &&
       down < 0 &&
       !touched &&
       !added.length &&
@@ -274,7 +307,7 @@ export function ballRoute(
     }
     const observed = points[down]
     let landing: RouteStop | null = observed ?? added.at(-1) ?? null
-    if (estimate && observed && observed.z > DOWN_M) {
+    if (observed && observed.z > DOWN_M) {
       // A rebound near a likely defender can be a dig. Without a floor sample
       // the mini court only marks low, uncontested rebounds, as estimates.
       const contested = Math.abs(observed.at - last) <= JOINED_S && defended
@@ -302,7 +335,8 @@ export function ballRoute(
   }
   const stops = analysis.contact_events
     .flatMap(event => {
-      const stood = event.actors[0]?.court_pos ?? event.representative_court_positions[0]?.court_pos
+      const stood =
+        event.actors[0]?.court_pos ?? event.representative_court_positions?.[0]?.court_pos
       return stood ? [{ ...courtSpot(stood), z: HAND, at: seconds(event.anchor_time_us) }] : []
     })
     .toSorted((left, right) => left.at - right.at)
@@ -353,7 +387,8 @@ function trackSpot(track: readonly RouteStop[], at: number): BallPlace | null {
 
 /** Null while nothing is known about the ball. */
 export function ballSpot(route: BallRoute, at: number): BallPlace | null {
-  const { landing } = route
+  const { landing, after } = route
+  if (landing && after?.length && at > landing.at) return trackSpot([landing, ...after], at)
   if (landing && at > landing.at + FADE_S) return null
   // It fades where it came down; flying on, it would point at another place.
   if (landing && at >= landing.at)
@@ -377,20 +412,65 @@ export function lineStrength(route: BallRoute, at: number) {
   return from ? Math.max(0, 1 - Math.max(0, at - from.at - JOINED_S) / (FADE_S * 3)) : 1
 }
 
+/** The drawn way between two moments; whatever is lit on it can never lie beside it. */
+export function flownBetween(route: BallRoute, from: number, to: number): Required<Spot>[] {
+  if (to <= from) return []
+  const ends = [ballSpot(route, from), ballSpot(route, to - 0.0001)]
+  const way = [
+    ends[0],
+    ...(route.track ?? []).filter(point => point.at > from && point.at < to),
+    ends[1],
+  ]
+  return way.flatMap(spot => (spot ? [{ x: spot.x, y: spot.y, z: spot.z }] : []))
+}
+
+interface Flight {
+  /** When it is over: the next touch, or the floor. */
+  until: number
+  /** The touch and every place measured after it, and when. */
+  spots: FlownSpot[]
+  at: number[]
+  /** With the place where it ends. */
+  whole: FlownSpot[]
+}
+/** A route never changes, so its flights are taken apart once and not for every picture. */
+const flightsOf = new WeakMap<BallRoute, Flight[]>()
+const endOf = (route: BallRoute, at: number): FlownSpot[] => {
+  const end = ballSpot(route, at - 0.0001)
+  return end ? [{ x: end.x, y: end.y, z: end.z, guessed: end.guessed }] : []
+}
+function flights(route: BallRoute) {
+  const known = flightsOf.get(route)
+  if (known) return known
+  const track = route.track ?? []
+  const all = route.stops.map((from, index): Flight => {
+    const until = route.stops[index + 1]?.at ?? route.landing?.at ?? Infinity
+    const first = indexAfter(track, from.at)
+    const points = track.slice(first).filter(point => point.at < until)
+    const spots = [
+      { x: from.x, y: from.y, z: from.z, guessed: false },
+      ...points.map(({ x, y, z, guessed }) => ({ x, y, z, guessed: Boolean(guessed) })),
+    ]
+    return {
+      until,
+      spots,
+      at: [from.at, ...points.map(point => point.at)],
+      whole: until === Infinity ? spots : [...spots, ...endOf(route, until)],
+    }
+  })
+  flightsOf.set(route, all)
+  return all
+}
+
 /** What was flown up to this moment, one list per flight; the last one is the newest. */
-export function flownUntil(route: BallRoute, at: number): FlownSpot[][] {
+export function flownUntil(route: BallRoute, at: number): readonly (readonly FlownSpot[])[] {
   const now = route.stops.findLastIndex(stop => stop.at <= at)
-  const flights: FlownSpot[][] = []
-  for (let index = 0; index <= now; index += 1) {
-    const from = route.stops[index]!
-    const until = Math.min(at, route.stops[index + 1]?.at ?? Infinity)
-    const spots: FlownSpot[] = [{ x: from.x, y: from.y, z: from.z, guessed: false }]
-    for (const point of route.track ?? [])
-      if (point.at > from.at && point.at < until)
-        spots.push({ x: point.x, y: point.y, z: point.z, guessed: Boolean(point.guessed) })
-    const end = ballSpot(route, until - 0.0001)
-    if (end) spots.push({ x: end.x, y: end.y, z: end.z, guessed: end.guessed })
-    flights.push(spots)
-  }
-  return flights
+  return flights(route)
+    .slice(0, now + 1)
+    .map(flight => {
+      if (at >= flight.until) return flight.whole
+      const later = flight.at.findIndex(time => time >= at)
+      const seen = later < 0 ? flight.spots : flight.spots.slice(0, Math.max(1, later))
+      return [...seen, ...endOf(route, at)]
+    })
 }

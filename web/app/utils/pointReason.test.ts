@@ -62,11 +62,11 @@ describe('what a point is based on', () => {
       who: '下一球 Iran 接發',
       how: '對手發球失誤',
     })
-    expect(reasons.get('r3')!.who).toBe('Iran 在慶祝')
+    expect(reasons.get('r3')!.who).toBe('線索不夠，從整局比分推算 Iran 得分')
   })
   it('says why nobody can tell, and what a person decided', () => {
     expect(reasons.get('r4')!.who).toBe('看不出誰得分：下一球沒抓到擊球')
-    expect(reasons.get('r5')!.short).toBe('人工指定')
+    expect(reasons.get('r5')!.short).toBe('手動改的')
     expect(reasons.get('r6')!.short).toBe('最後一球')
   })
 })

@@ -5,6 +5,8 @@ export interface ClipStorage {
   get(url: string): Promise<Blob | null>
   /** Makes room first. False when the clip does not fit; it throws when the device refuses it. */
   put(url: string, clip: Blob, inUse: ReadonlySet<string>): Promise<string[] | false>
+  /** The largest clip that is ever kept. */
+  capacity?(): Promise<number>
   clear(): Promise<void>
 }
 
@@ -55,6 +57,7 @@ export function createMemoryClips(cap = MEMORY_CAP, now: () => number = Date.now
   const clips = new Map<string, { blob: Blob; usedAt: number }>()
   return {
     list: async () => [...clips.keys()],
+    capacity: async () => cap,
     async get(url) {
       const clip = clips.get(url)
       if (clip) clip.usedAt = now()
@@ -137,7 +140,14 @@ export function createCacheClips(
     })
   }
 
+  // Two windows that make room at the same time would both count on it.
+  const alone = <T>(work: () => Promise<T>): Promise<T> =>
+    typeof navigator !== 'undefined' && navigator.locks
+      ? (navigator.locks.request(CACHE, work) as Promise<T>)
+      : work()
+
   return {
+    capacity: cap,
     async list() {
       return (await (await open()).keys()).map(pathOf)
     },
@@ -150,36 +160,37 @@ export function createCacheClips(
       })
       return blob
     },
-    async put(url, blob, inUse) {
-      const cache = await open()
-      const clips = (await stored(cache)).filter(clip => clip.url !== url)
-      const dropped = clipsToDrop(clips, blob.size, await cap(), inUse)
-      if (!dropped) return false
-      await drop(cache, dropped)
-      const write = () =>
-        cache.put(
-          url,
-          new Response(blob, {
-            headers: { 'content-length': String(blob.size), 'content-type': 'video/mp4' },
-          }),
-        )
-      try {
-        await write()
-      } catch (cause) {
-        // The browser gives less than it promised: free as much again and try once more.
-        const left = clips.filter(clip => !dropped.includes(clip.url))
-        const total = left.reduce((sum, clip) => sum + clip.bytes, 0)
-        const more = clipsToDrop(left, blob.size, Math.max(blob.size, total), inUse)
-        if (!more?.length) throw cause
-        await drop(cache, more)
-        dropped.push(...more)
-        await write()
-      }
-      changeIndex(value => {
-        value[url] = [blob.size, now()]
-      })
-      return dropped
-    },
+    put: (url, blob, inUse) =>
+      alone(async () => {
+        const cache = await open()
+        const clips = (await stored(cache)).filter(clip => clip.url !== url)
+        const dropped = clipsToDrop(clips, blob.size, await cap(), inUse)
+        if (!dropped) return false
+        await drop(cache, dropped)
+        const write = () =>
+          cache.put(
+            url,
+            new Response(blob, {
+              headers: { 'content-length': String(blob.size), 'content-type': 'video/mp4' },
+            }),
+          )
+        try {
+          await write()
+        } catch (cause) {
+          // The browser gives less than it promised: free as much again and try once more.
+          const left = clips.filter(clip => !dropped.includes(clip.url))
+          const total = left.reduce((sum, clip) => sum + clip.bytes, 0)
+          const more = clipsToDrop(left, blob.size, Math.max(blob.size, total), inUse)
+          if (!more?.length) throw cause
+          await drop(cache, more)
+          dropped.push(...more)
+          await write()
+        }
+        changeIndex(value => {
+          value[url] = [blob.size, now()]
+        })
+        return dropped
+      }),
     async clear() {
       index.removeItem(INDEX)
       await cacheStorage.delete(CACHE)

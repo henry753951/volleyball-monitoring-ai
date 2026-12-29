@@ -10,11 +10,17 @@ import {
   showsOriginalView,
   type MotionFrame,
 } from '~/utils/motionLayers'
-import { pickRallyHighlight, isAttackBlock, type RallyHighlight } from '~/utils/rallyHighlight'
+import {
+  pickRallyHighlight,
+  isAttackBlock,
+  withHitters,
+  type RallyHighlight,
+} from '~/utils/rallyHighlight'
 import type { StageCloseUp } from '~/utils/stageCloseUp'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
+import { drawingWidth } from '~/utils/smallScreen'
 import { prefersStill, STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stageMotion'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import {
@@ -35,8 +41,9 @@ import type { Anchor } from '~/utils/stageLayout'
 import { callLifetime, pendingCalls, stageCallLayout, playerCredit } from '~/utils/stageCallLayout'
 import { useStagePlaying } from '~/composables/useStagePlaying'
 import { arcHeat } from '~/utils/hitSpeed'
+import { ballRoute } from '~/utils/stageBallRoute'
 import { rallyHits } from '~/utils/stageRally'
-import { stageTeams } from '~/utils/stagePresentation'
+import { rallyEdition, stageTeams } from '~/utils/stagePresentation'
 import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN } from '~/lib/stageLink'
 import type StageCall from './StageCall.vue'
 import type StageSpeed from './StageSpeed.vue'
@@ -111,6 +118,9 @@ const motionActive = computed(
   () => props.layers.on && (motionEnabled(motionSettings.value) || auto.value),
 )
 const motionFrame = ref(-1)
+/* Read where they are drawn, so that a picture does not render this whole layer again. */
+const motionNow = () => motionFrame.value
+const ballSample = () => stableBallSample(frames.value, motionFrame.value)
 const needsData = computed(
   () =>
     props.wanted &&
@@ -120,19 +130,34 @@ const needsData = computed(
 )
 /** The model of the court is there for the whole rally, or not at all: that is a switch. */
 const showCourt = computed(() => props.layers.on && props.layers.court)
-const replay = useStageReplay(() => (props.wanted && props.layers.on ? props.rallyId : null))
-/** Only the start of a block, so nothing is worked out again on every frame. */
-const motionHits = computed(() => replayTouches(replay.value))
-const block = ref(0)
 const rally = computed(() => props.match.rallies.find(r => r.id === props.rallyId) ?? null)
+const replay = useStageReplay(
+  () => (props.wanted && props.layers.on ? props.rallyId : null),
+  () => rallyEdition(rally.value),
+)
+const motionHits = computed(() => replayTouches(replay.value))
+const route3d = computed(() => ballRoute(replay.value))
+/** The same touches with whoever is seen at the ball; the light and the camera go by these. */
+const seenHits = computed(() =>
+  withHitters(
+    motionHits.value,
+    frames.value,
+    {
+      // Of the film that was analysed; a phone plays a smaller one.
+      width: data.manifest.value?.video.width || STAGE_WIDTH,
+      height: data.manifest.value?.video.height || STAGE_HEIGHT,
+    },
+    // Whoever won the point hit it: the hands of a block beside the ball belong to the others.
+    touch => (focusHit.value?.({ ...touch, trackId: null }) ? winnerSide.value : touch.side),
+  ),
+)
+/** Only the start of a block, so nothing is worked out again on every frame. */
+const block = ref(0)
 const runId = computed(() => {
   if (!props.wanted || !props.layers.on) return null
   const known = rally.value?.submission?.analysis
-  return replay.value
-    ? (replay.value.analysis?.id ?? null)
-    : known?.status === 'completed'
-      ? known.id
-      : null
+  // An answer from before the analysis was ready knows less than the match does by now.
+  return replay.value?.analysis?.id ?? (known?.status === 'completed' ? known.id : null)
 })
 const data = useAnalysisFrameChunks(() => runId.value, block, needsData)
 const frames = shallowRef<MotionFrame[]>([])
@@ -154,7 +179,11 @@ const heroKmh = computed(() => {
 /** The key player on the film itself: who it is has to be seen before the ball is hit. */
 const heroMark = computed(() => {
   const color = props.colors[heroSide.value] ?? '#ffffff'
-  const own = hero.value?.player
+  // Somebody else at the ball than the analysis named: then the light alone, without a name.
+  const at = props.highlight?.hitFrame
+  const named = motionHits.value.find(item => item.frame === at && !item.landing)?.trackId
+  const seen = seenHits.value.find(item => item.frame === at && !item.landing)?.trackId
+  const own = named == null || named === seen ? hero.value?.player : null
   return {
     color,
     ink: inkOn(color),
@@ -162,18 +191,24 @@ const heroMark = computed(() => {
     name: (props.layers.names && own?.name.trim().split(/\s+/).at(-1)) || null,
   }
 })
+const winnerSide = computed(() => {
+  const winner = rally.value?.scoring_team_id
+  if (!winner || !replay.value) return null
+  return replay.value.rally.left_team.id === winner ? 'left' : 'right'
+})
 const candidate = computed(() => {
   if (!auto.value || !props.wanted || !data.manifest.value || !frames.value.length) return null
   const fps = data.manifest.value.video.fps
   return pickRallyHighlight(
-    motionHits.value,
+    seenHits.value,
     frames.value,
     fps.num / fps.den,
     data.manifest.value.frame_timing?.clip_time_us,
     touch =>
       touch.seconds >= (props.clipFrom ?? 0) &&
       touch.seconds <= (props.clipTo ?? Infinity) &&
-      !!focusHit.value?.(touch),
+      // Which touch it was is a matter of the analysis, not of who is seen there.
+      motionHits.value.some(item => item.id === touch.id && !!focusHit.value?.(item)),
   )
 })
 watch(candidate, value => emit('candidate', value))
@@ -241,11 +276,10 @@ const count = ref(0)
 const current = computed(() => hits.value[count.value - 1] ?? null)
 const hitSide = (hit: (typeof hits.value)[number]) =>
   hit.teamId ? (hit.teamId === teams.value?.home.id ? 'home' : 'away') : null
-const pixels = computed(() =>
-  props.level >= STAGE_LEVEL.smallCanvas
-    ? { width: 1280, height: 720 }
-    : { width: STAGE_WIDTH, height: STAGE_HEIGHT },
-)
+const pixels = computed(() => {
+  const width = Math.min(drawingWidth(), props.level >= STAGE_LEVEL.smallCanvas ? 1280 : Infinity)
+  return { width, height: (width * STAGE_HEIGHT) / STAGE_WIDTH }
+})
 
 let sourceBoxes = new Map<number, StageBox>()
 let boxes = new Map<number, StageBox>()
@@ -575,7 +609,6 @@ function paintSource(
 ) {
   const { width, height } = context.canvas
   context.setTransform(width / STAGE_WIDTH, 0, 0, height / STAGE_HEIGHT, 0, 0)
-  const trail = trailAt(chunks, frame, rect)
   if (showLines.value)
     drawFoundCourt(
       context,
@@ -619,7 +652,7 @@ function paintSource(
     context.globalAlpha = 1
   }
   if (showTrail.value) {
-    drawTrail(context, trail, frame)
+    drawTrail(context, trailAt(chunks, frame, rect), frame)
     const arc = speedArc.value
     if (arc?.length) {
       const [from, to] = [frameAt(arc[0]![0]), frameAt(arc.at(-1)![0])]
@@ -775,7 +808,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :announcing="!!((calls.length || virtualHit) && showCalls)"
     :run-id="runId"
     :video="video"
-    :frame="motionFrame"
+    :frame="motionNow"
     :suspended="hidden"
     :wide="wide"
     :clip-from="clipFrom"
@@ -786,7 +819,8 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         : undefined
     "
     :timeline="data.manifest.value?.frame_timing?.clip_time_us"
-    :hits="motionHits"
+    :hits="seenHits"
+    :route="route3d"
     :score-corner="corner === 'right' ? 'right' : 'left'"
     :kits="kits"
     :focus="only?.trackId"
@@ -866,7 +900,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         ><StageMiniCourt
           :replay="replay"
           :highlight="highlight"
-          :sample="stableBallSample(frames, motionFrame)"
+          :sample="ballSample"
           :speed-arc="speedArc"
           :over="over"
           :turning="layers.courtTurn"

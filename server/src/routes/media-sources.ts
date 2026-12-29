@@ -93,8 +93,9 @@ function rtmpPublicBase(value: string): string {
   return url.toString().replace(/\/+$/, '')
 }
 
-function rtmpStreamKey(): string {
-  return randomBytes(24).toString('base64url')
+/** Letters and digits only: a key that begins with a dash is no valid path of a stream. */
+export function rtmpStreamKey(): string {
+  return randomBytes(16).toString('hex')
 }
 
 function rtmpCredentials(streamKey: string, publicBase: string) {

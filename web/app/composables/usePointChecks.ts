@@ -25,10 +25,15 @@ export function usePointChecks(match: Readonly<Ref<CoachMatchState['match'] | nu
   }
   // Several rallies may come back at the same time.
   const later = useDebounceFn(read, WAIT_MS)
-  const analysed = computed(
-    () =>
-      `${match.value?.id}:${match.value?.rallies.filter(rally => rally.submission.analysis?.status === 'completed').length ?? 0}`,
-  )
+  /** Changes when a rally is analysed, analysed again, or a hit in it is moved. */
+  const analysed = computed(() => {
+    const done = match.value?.rallies.flatMap(({ submission: { analysis } }) =>
+      analysis?.status === 'completed'
+        ? [`${analysis.id}/${analysis.version}/${analysis.contact_count}`]
+        : [],
+    )
+    return `${match.value?.id}:${done?.join() ?? ''}`
+  })
   watch(
     analysed,
     (_now, before) => {

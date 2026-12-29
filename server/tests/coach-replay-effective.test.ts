@@ -32,6 +32,7 @@ describe('coach replay effective contact projection', () => {
         analysisRuns: [
           {
             id: 'analysis-1',
+            status: 'COMPLETED',
             analysisId: 'provider-analysis-1',
             analysisVersion: '1.0.0',
             producerName: 'fixture',
@@ -490,6 +491,28 @@ describe('coach replay effective contact projection', () => {
       ball_event: { actor: { track_id: 7 } },
       quality_flags: ['contact_association_projection'],
     })
+
+    // Nobody read a number on a track yet: the figure at the ball belongs to the name.
+    const unread = {
+      ...analysis,
+      reidEvidenceSets: [],
+      contactAssociationJobs: [],
+      contactEvents: [{ ...analysis.contactEvents[0]!, associationState: 'RESOLVED_SINGLE' }],
+    } as unknown as typeof analysis
+    expect(projectEffectiveReplayEvents(unread, semantics)[0]?.wire).toMatchObject({
+      association_state: 'resolved_single',
+      actors: [{ track_id: 4 }],
+      ball_event: { actor: { jersey_number: '11', track_id: 4 } },
+    })
+    // Known to be somebody else: then no figure is better than a wrong one.
+    const other = {
+      ...unread,
+      tracks: [
+        { trackId: 4, identityAssignments: [{ rosterEntry: { id: 'roster-3' } }] },
+        { trackId: 7, identityAssignments: [] },
+      ],
+    } as unknown as typeof analysis
+    expect(projectEffectiveReplayEvents(other, semantics)[0]?.wire.actors).toEqual([])
   })
 
   it('uses only the latest completed pose-first actor projection for an ambiguous contact', () => {

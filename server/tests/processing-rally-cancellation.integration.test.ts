@@ -374,12 +374,34 @@ describe('processing rally cancellation', () => {
   })
 
   it('restores the previous completed submission when a processing correction is cancelled', async () => {
+    const work = await db.providerJob.create({
+      data: {
+        workKind: 'ANALYSIS',
+        status: 'RUNNING',
+        idempotencyKey: randomUUID(),
+        requestSchemaVersion: '1.0.0',
+        resultSchemaVersion: '1.0.0',
+        requestPayload: {},
+        requestPayloadHash: 'a'.repeat(64),
+        callbackTokenHash: 'b'.repeat(64),
+        callbackTokenExpiresAt: new Date(Date.now() + 60_000),
+      },
+    })
+    await db.aiJob.update({
+      where: { id: ids.correctionAiJob },
+      data: { providerJobId: work.id },
+    })
     await cancelProcessingRally(db, ids.correctionRally, {
       deviceSessionId: ids.device,
       role: UserRole.OPERATOR,
       userId: ids.operator,
     })
 
+    // The engine is told to stop: a late result would replace the restored one.
+    expect(await db.providerJob.findUniqueOrThrow({ where: { id: work.id } })).toMatchObject({
+      status: 'CANCELLED',
+      cancelRequestedAt: expect.any(Date),
+    })
     const rally = await db.rally.findUniqueOrThrow({ where: { id: ids.correctionRally } })
     expect(rally.processingStatus).toBe('COMPLETED')
     expect(rally.voidedAt).toBeNull()

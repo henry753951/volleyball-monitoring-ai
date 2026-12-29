@@ -11,6 +11,8 @@ export interface MotionPerson {
   airborne: boolean
   /** Place, joints and height went through the engine's pass over the whole track. */
   steady?: boolean
+  /** Out of sight: where they are is remembered. For the 3D view only, nothing is read from it. */
+  held?: boolean
   action: string
   body: string
   detail: string
@@ -37,7 +39,6 @@ export interface MotionOptions {
   view: 'video' | 'follow' | 'figure' | 'split' | 'window'
   reprise?: 'off' | 'slow' | 'orbit'
   autoOrbit?: boolean
-  closeView?: boolean
   autoHighlight: boolean
   /** Cut to the orbit at contact during a stage highlight. */
   orbitHighlight?: boolean
@@ -70,6 +71,7 @@ export interface MotionOptions {
 }
 export const motionDefaults: MotionOptions = {
   view: 'video',
+  autoOrbit: true,
   autoHighlight: true,
   orbitHighlight: true,
   skeleton: false,
@@ -103,7 +105,6 @@ export const coachDefaults: MotionOptions = {
   ...motionDefaults,
   autoHighlight: false,
   autoOrbit: true,
-  closeView: false,
   reprise: 'off',
 }
 /** Source-space graphics are valid only while the original camera fills the picture. */

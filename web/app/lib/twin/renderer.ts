@@ -1,3 +1,4 @@
+import { directedCamera } from './direction'
 import { broadcastBall, broadcastCamera } from './director'
 import { blockPair, rallyCrop } from './framing'
 import type { BallPlace } from '../../utils/stageBallRoute'
@@ -357,7 +358,7 @@ export function courtView(
     const wide = courts[target]
     if (!wide) return false
     wide.cameraAt(
-      new T.Vector3(9 + (cam.look?.x ?? 0), 0, 4.5 - (cam.look?.y ?? 0)),
+      new T.Vector3(9 + (cam.look?.x ?? 0), cam.look?.z ?? 0, 4.5 - (cam.look?.y ?? 0)),
       cam.turn,
       cam.height,
       cam.distance,
@@ -372,7 +373,7 @@ export function courtView(
       // with the much larger tactical marker used on a flat map.
       const mesh = wide.orb.mesh
       const depth = -mesh.position.clone().applyMatrix4(wide.camera.matrixWorldInverse).z
-      mesh.scale.setScalar(Math.max(1, (3.5 * depth) / (1700 * 0.105)))
+      mesh.scale.setScalar(Math.max(1, ((target === 'rail' ? 3.5 : 9) * depth) / (1700 * 0.105)))
       mesh.material.transparent = true
       mesh.material.opacity = ball.strength
     }
@@ -469,25 +470,29 @@ function bodyAnchor(joints: number[][]) {
     .lerp(world(joints[5]!).lerp(world(joints[6]!), 0.5), 0.42)
 }
 
-export function canOrbit(
+/** Null when the twin can be shown, otherwise what is missing. */
+export function orbitLack(
   media: MotionMedia,
   hit: Contact,
   chunk: AnalysisFrameChunk | null | undefined,
   reduced: boolean,
   /** A block that decides the point has to be seen as well. */
   winningBlock?: { flight: HighlightFlight; contact?: Contact } | null,
-): boolean {
-  if (reduced || typeof document === 'undefined') return false
+): string | null {
+  if (reduced || typeof document === 'undefined') return 'still'
   try {
     if (winningBlock) {
       const { flight, contact } = winningBlock
-      if (!contact || !blockPair(media, flight) || !handAtBall(media, contact)) return false
+      if (!contact || !blockPair(media, flight) || !handAtBall(media, contact)) return 'block'
     }
-    return !!orbitLens(media, hit, chunk) && !!closeUp()
+    if (!handAtBall(media, hit)) return 'hand'
+    if (!orbitLens(media, hit, chunk)) return chunk ? 'court' : 'chunk'
+    return closeUp() ? null : 'graphics'
   } catch {
-    return false
+    return 'error'
   }
 }
+export const canOrbit = (...given: Parameters<typeof orbitLack>) => orbitLack(...given) === null
 
 interface Playback {
   seg?: Segments | null
@@ -639,6 +644,13 @@ function duplicate(a: MotionPerson, b: MotionPerson, threshold = 0.8) {
   return intersection > threshold * (area(x) + area(y) - intersection)
 }
 
+/** From where the picture was taken, for lines that are drawn over it. */
+export interface BroadcastView {
+  camera: CourtCamera
+  width: number
+  height: number
+}
+
 /** The same virtual court can fill the player or run in a draggable inset.
  * The projection uses a fixed 1080p reference even in the small window. */
 export function broadcast(
@@ -654,10 +666,11 @@ export function broadcast(
   auto: boolean,
   zoom: boolean,
   showBall: boolean,
-) {
+  fps = 60,
+): BroadcastView | null {
   const frames = media.frames
   const frame = frames[index]
-  if (!frame) return false
+  if (!frame) return null
   const players: Player[] = []
   // Prefer linked roster tracks. An unlinked observation is still a real
   // pose, but must not inherit a jersey or touch from another player.
@@ -694,10 +707,12 @@ export function broadcast(
       })
     }
   }
-  if (!players.length) return false
+  if (!players.length) return null
   const width = 1920,
     height = (width * h) / w
-  const camera = broadcastCamera(media, at, hits, width, height, angle, auto, zoom)
+  const camera =
+    (auto && directedCamera(media, at, hits, width, height, zoom, fps)) ||
+    broadcastCamera(width, height, angle, zoom)
   const q = showBall && broadcastBall(media, at)
   ctx.save()
   ctx.scale(w / width, h / height)
@@ -716,5 +731,5 @@ export function broadcast(
     w,
   )
   ctx.restore()
-  return rendered
+  return rendered ? { camera, width, height } : null
 }

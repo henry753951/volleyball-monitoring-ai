@@ -19,16 +19,22 @@ function ask(id: string) {
   return answer
 }
 
-/** The touches and the player tracks of one rally. The picture plays without them. */
-export function useStageReplay(rallyId: () => string | null) {
+/**
+ * The touches and the player tracks of one rally. The picture plays without them. When `edition`
+ * changes there is something new, see `rallyEdition`.
+ */
+export function useStageReplay(rallyId: () => string | null, edition: () => string = () => '') {
   const replay = shallowRef<CoachRallyReplay | null>(null)
   let generation = 0
   watch(
-    rallyId,
-    async id => {
+    [rallyId, edition] as const,
+    async ([id], [before]) => {
       const current = ++generation
-      replay.value = (id && answers.get(id)) || null
+      if (id !== before) replay.value = (id && answers.get(id)) || null
       if (!id) return
+      // Asked before the news came, it does not know them.
+      if (id === before) await asked.get(id)
+      if (current !== generation) return
       // What is known is shown at once; a name may have been corrected since.
       for (const wait of RETRY_MS) {
         if (wait) await new Promise(resolve => setTimeout(resolve, wait))

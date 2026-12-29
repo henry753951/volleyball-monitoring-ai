@@ -43,6 +43,15 @@ function step(by: 1 | -1) {
   const next = props.balls[place.value + by]
   if (next) play(next)
 }
+/** Several balls in a row can come from one rally. */
+const AHEAD = 2
+useNextClips(
+  () => props.match,
+  () => {
+    const later = props.balls.slice(place.value + 1).map(item => item.rallyId)
+    return [...new Set(later)].filter(id => id !== ball.value?.rallyId).slice(0, AHEAD)
+  },
+)
 const goesOn = useLocalStorage('vollyai-plays-on', true, { initOnMounted: true })
 const playing = ref(false)
 /** Another selection starts at its first ball; the same balls in a new answer change nothing. */
@@ -401,7 +410,7 @@ onBeforeUnmount(() => {
     margin: 0;
   }
   .film__body {
-    grid-template-rows: calc(100vw * 0.5625 + 156px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
   }
   .film__side {
@@ -409,9 +418,21 @@ onBeforeUnmount(() => {
     border-left: 0;
   }
 }
-@media (max-width: 620px) {
+@media (min-width: 761px) and (max-width: 900px) and (orientation: portrait) {
+  .film__body {
+    grid-template-rows: calc(100vw * 0.5625 + 156px) minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
   .film__head {
+    min-height: 0;
     padding-right: 0;
+  }
+  .film h2 {
+    line-height: 48px;
+  }
+  .film__foot {
+    padding: var(--s2) var(--s3);
   }
 }
 </style>

@@ -13,6 +13,8 @@ const track = useTemplateRef<HTMLElement>('track')
 const fill = useTemplateRef<HTMLElement>('fill')
 const knob = useTemplateRef<HTMLElement>('knob')
 const width = ref(0)
+/** So little room that the words of all touches would be a row of noise. */
+const tight = computed(() => width.value > 0 && width.value < 340)
 const second = computed(() => Math.floor(props.clock.seconds.value))
 const active = computed(() => touchIndexAt(props.touches, props.clock.frame.value))
 
@@ -55,7 +57,7 @@ onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
-  <section class="replay-timeline" aria-label="擊球時間線">
+  <section class="replay-timeline" :class="{ tight }" aria-label="擊球時間線">
     <time>{{ formatClock(second) }}</time>
     <div ref="track" class="replay-timeline__track">
       <div class="replay-timeline__line"><i ref="fill" /></div>
@@ -91,7 +93,9 @@ onBeforeUnmount(() => observer?.disconnect())
         "
         @click="emit('pick', mark.touch)"
       >
-        <span v-if="mark.labelled">{{ mark.touch.label }}</span
+        <span v-if="tight ? mark.touch.index === active : mark.labelled">{{
+          mark.touch.label
+        }}</span
         ><i />
       </button>
     </div>
@@ -212,5 +216,30 @@ onBeforeUnmount(() => observer?.disconnect())
 }
 .replay-timeline__mark:focus-visible {
   outline-offset: -2px;
+}
+.tight {
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  gap: var(--s2);
+}
+.tight .replay-timeline__track,
+.tight .replay-timeline__mark {
+  height: 52px;
+}
+.tight time {
+  font-size: var(--text-sm);
+}
+.tight .replay-timeline__mark i {
+  bottom: 17px;
+  width: 9px;
+  height: 9px;
+  box-shadow: 0 0 0 1.5px var(--bg);
+}
+.tight .replay-timeline__mark.is-now i {
+  z-index: 1;
+  transform: translateX(-50%) scale(1.6);
+}
+.tight .replay-timeline__mark span {
+  top: 0;
+  color: var(--text);
 }
 </style>

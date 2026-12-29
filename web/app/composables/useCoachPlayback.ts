@@ -10,6 +10,7 @@ import {
   type MotionFrame,
 } from '~/utils/motionLayers'
 import { requestMediaPlay } from '~/utils/mediaPlaybackIntent'
+import type { BallRoute } from '~/utils/stageBallRoute'
 import { replayVideoLayers } from '~/utils/replayOverlay'
 import { personLabel, type ReplayTouch } from '~/utils/replayTouches'
 import { providePictureLayout } from './usePictureLayout'
@@ -22,6 +23,7 @@ interface CoachPlayback extends Omit<HighlightPlayer, 'reprise'> {
   layers: Readonly<Ref<ReplayLayers>>
   motion: Readonly<Ref<MotionOptions>>
   chunk: Readonly<Ref<AnalysisFrameChunk | null>>
+  route?: Readonly<Ref<BallRoute | null>>
   kits: Readonly<Ref<{ left: string; right: string }>>
   /** A player page can lock a single track and stop after one contact. */
   focus?: () => number | null | undefined
@@ -138,16 +140,19 @@ export function useCoachPlayback(player: CoachPlayback) {
   function onAvailability(value: boolean | undefined) {
     hasMotion.value = value
   }
+  // The page must not render again for every picture.
+  const frameNow = () => clock.frame.value
   const motionProps = computed(() => ({
     scope: 'coach' as const,
     wide: wide.value,
     runId: run.value,
-    frame: clock.frame.value,
+    frame: frameNow,
     hits: player.touches.value,
     video: player.video.value,
     timeline: player.clipTimeUs?.(),
     fps: player.fps.value,
     chunk: player.chunk.value,
+    route: player.route?.value,
     kits: player.kits.value,
     focus: player.focus?.(),
     forCourt: !!court,

@@ -6,6 +6,7 @@ import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coa
 import {
   STAGE_CORNER,
   STAGE_COVER,
+  STAGE_LEAN,
   DEFAULT_LAYERS,
   isPictureScene,
   NO_TRANSPORT,
@@ -29,6 +30,7 @@ import {
   stageSheets,
   type StageMoment,
 } from '~/utils/stageHighlights'
+import { AUTO_WITHIN_MS, createAutoReplay, stillOpen } from '~/utils/autoReplay'
 import { pointHero } from '~/utils/pointPlay'
 import { scoreProgressText } from '~/utils/scoreProgress'
 import { afterFor, rallyAfter, restScene } from '~/utils/stageAfter'
@@ -254,12 +256,6 @@ function forgetWanted() {
   wanted.value = null
   if (id !== preparedId.value) dropOverlays(overlay => overlay.id === id)
 }
-/** By itself nothing comes before what is on screen has been told to its end. */
-async function showInTurn(next: StageScene) {
-  const now = onAir.value
-  await gate.settled()
-  if (onAir.value === now && !wanted.value) show(next, true)
-}
 function show(next: StageScene, auto = false) {
   if (sameScene(next, wanted.value?.scene ?? onAir.value)) return
   lastFailed.value = false
@@ -281,8 +277,12 @@ function show(next: StageScene, auto = false) {
   if (url && overlay.stored) prefetchClips([url], 'air')
   settleWanted()
 }
-/** An automatic replay that comes too late would show an old point. */
-const AUTO_WITHIN_MS = 40_000
+watch(wanted, (now, _before, clean) => {
+  if (!now?.auto) return
+  // Also when nothing is heard of its clip any more.
+  const timer = setTimeout(() => wanted.value === now && forgetWanted(), AUTO_WITHIN_MS)
+  clean(() => clearTimeout(timer))
+})
 function settleWanted() {
   const now = wanted.value
   if (!now) return
@@ -335,7 +335,7 @@ function faceOf(next: StageScene, rally: CoachRally | null): StingerFace {
 /** Highlights open with a title of their own: whose they are, or what kind, and how many. */
 function titleOf(next: StageScene): StingerFace['title'] {
   if (next.kind !== 'reel' || !props.analytics) return undefined
-  const count = stageReel(stageMoments(props.match, props.analytics), next).length
+  const count = stageReel(stageMoments(props.match, props.analytics), next, props.cue.reel).length
   const sub = `${next.setNumber === null ? '全場' : `第 ${next.setNumber} 局`} · ${count} 球`
   const own = next.rosterEntryId ? stagePlayer(props.analytics, next.rosterEntryId) : null
   return own
@@ -503,6 +503,17 @@ watch(
   () => props.prepare,
   next => load(next ?? null),
 )
+// A reel is fixed when it is loaded; one that nobody has seen yet follows the new rules.
+watch(
+  () => JSON.stringify(props.cue.reel),
+  () => {
+    const old = (item: Overlay) =>
+      item.scene.kind === 'reel' && !played.has(item.id) && item.id !== wanted.value?.id
+    if (!overlays.value.some(old)) return
+    dropOverlays(old)
+    load(props.prepare ?? null)
+  },
+)
 onUnmounted(() => (turn += 1))
 
 const live = ref(false)
@@ -511,13 +522,29 @@ const delay = ref<number | null>(null)
 const small = computed(() => Boolean(props.still || props.mirror))
 const holdLive = computed(() => !small.value && liveCaptureId(props.match) !== null)
 const liveMounted = ref(false)
+const lean = inject(STAGE_LEAN, ref(false))
 watch(
-  () => holdLive.value || isPictureScene(onAir.value),
+  () => holdLive.value || (lean.value ? onAir.value.kind === 'live' : isPictureScene(onAir.value)),
   needed => {
     if (needed) liveMounted.value = true
   },
   { immediate: true },
 )
+/** A scene that lies over the match has come in by then; the match goes on where it was. */
+const COVERED_MS = 1_500
+let covering: ReturnType<typeof setTimeout> | undefined
+watch(
+  () => lean.value && !holdLive.value && onAir.value.kind !== 'live' && !moving.value,
+  covered => {
+    clearTimeout(covering)
+    if (covered)
+      covering = setTimeout(() => {
+        liveMounted.value = false
+        livePicture.value = false
+      }, COVERED_MS)
+  },
+)
+onBeforeUnmount(() => clearTimeout(covering))
 /** The live scene has something to show. Until then the audience sees the two teams. */
 const livePicture = ref(small.value)
 watch(livePicture, async shown => {
@@ -655,7 +682,9 @@ const intoReel = computed(
   () =>
     Boolean(pointWinner.value && scoreAbout.value && props.analytics) &&
     scene.value.kind !== 'reel' &&
-    highlightedRallies(stageMoments(props.match, props.analytics!)).has(scoreAbout.value!),
+    highlightedRallies(stageMoments(props.match, props.analytics!), props.cue.reel).has(
+      scoreAbout.value!,
+    ),
 )
 const caption = computed(() => {
   if (!score.value) return null
@@ -707,12 +736,20 @@ watch(
 )
 /** The big screen plays every newly analysed rally once; only it decides that. */
 const known = new Set<string>()
+const autoReplay = createAutoReplay({
+  free: () => props.cue.autoReplay && !wanted.value && onAir.value.kind === 'live',
+  settled: gate.settled,
+  play: rallyId => show({ kind: 'rally', rallyId }, true),
+})
+watch([onAir, wanted, () => props.cue.autoReplay], () => void autoReplay.go(), { flush: 'post' })
+onUnmounted(autoReplay.clear)
 watch(
   [() => playableRallies(props.match), () => props.catchUp ?? 0] as const,
   ([rallies, turn], before) => {
     if (small.value || !turn) return
     if (turn !== before[1]) {
-      for (const rally of rallies) known.add(rally.id)
+      const open = holdLive.value ? stillOpen(rallies) : []
+      for (const rally of rallies) if (!open.includes(rally)) known.add(rally.id)
       return
     }
     const cut = rallies.filter(rally => !known.has(rally.id))
@@ -723,9 +760,7 @@ watch(
     const url = newest && rallyClipUrl(newest)
     // Its analysis takes a little longer than the clip, so the clip is here by then.
     if (url) prefetchClips([url], 'soon')
-    const latest = fresh.at(-1)
-    if (latest && !wanted.value && onAir.value.kind === 'live')
-      void showInTurn({ kind: 'rally', rallyId: latest.id })
+    autoReplay.add(fresh.map(rally => rally.id))
   },
   { immediate: true },
 )
@@ -946,6 +981,7 @@ defineExpose({
           :match="match"
           :analytics="analytics"
           :scene="overlay.scene"
+          :rules="cue.reel"
           :rate="cue.playback.rate"
           :again="repeats(overlay)"
           :playing="played.has(overlay.id) && !still"

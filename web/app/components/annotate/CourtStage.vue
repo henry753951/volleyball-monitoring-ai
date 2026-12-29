@@ -4,7 +4,7 @@ import { computed, ref, shallowRef, useTemplateRef } from 'vue'
 import type { CourtEditor } from '~/composables/useCourtEditor'
 import { COURT_LINES, project, type Place } from '~/utils/courtFit'
 import { drawCourtClose } from '~/utils/courtClose'
-import { resolveVideoContentRect } from '~/utils/volleyballOverlayRenderer'
+import { resolveVideoContentRect } from '~/utils/videoContentRect'
 
 /**
  * The court over the picture, to be placed and corrected. The name of the point goes with the

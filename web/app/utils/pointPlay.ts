@@ -18,6 +18,9 @@ const seconds = (hit: Hit) => Number(hit.anchor_time_us) / 1_000_000
 /** What the attackers may still have tried under the block. */
 const SAVES = new Set(['receive', 'hit'])
 const MOST_SAVES = 2
+/** Touches after an attack that still won the point; one more when a person said that it did. */
+const MOST_AFTER = 2
+const MOST_AFTER_TOLD = 3
 const failed = (hit: Hit) => hit.outcome === 'lost' || hit.result_key === 'failure'
 
 /** A successful serve may just start a rally. An unlabelled landing can follow a fault. */
@@ -51,6 +54,34 @@ export function pointPlays(analytics: CoachMatchAnalytics | null) {
     return after.length <= MOST_SAVES &&
       after.every(hit => opponent(hit) && SAVES.has(hit.action_key))
       ? block
+      : null
+  }
+  /**
+   * The last attack decides, also when the others still get a hand on it: a ball that is touched and
+   * lost was hit well. As soon as they build an attack of their own, it did not.
+   */
+  function lastAttack(hits: Hit[], opponent: (hit: Hit) => unknown) {
+    const at = hits.findLastIndex(hit => hit.action_key === 'spike')
+    const attack = hits[at]
+    if (!attack || !side(attack)) return null
+    const after = hits.slice(at + 1)
+    if (opponent(attack)) {
+      // Theirs, and judged lost: whoever touched it afterwards only picked it up. With a block in
+      // between nobody can tell whose doing it was.
+      const blocked = after.some(hit => hit.action_key === 'block')
+      return failed(attack) && !blocked && after.length <= MOST_AFTER
+        ? { attack, own: false }
+        : null
+    }
+    if (failed(attack)) return null
+    const told = attack.result_key === 'success' || attack.outcome === 'won'
+    const built = after.some(
+      hit =>
+        (opponent(hit) && hit.action_key === 'set') ||
+        (!opponent(hit) && hit.action_key === 'block'),
+    )
+    return !built && after.length <= (told ? MOST_AFTER_TOLD : MOST_AFTER)
+      ? { attack, own: true }
       : null
   }
   function resolve(rally: CoachRally) {
@@ -93,11 +124,22 @@ export function pointPlays(analytics: CoachMatchAnalytics | null) {
       )
         return result('ace', hit)
     }
+    // A serve that was touched and lost: nobody got to set it.
+    const [serve, pass, ...rest] = hits
+    if (
+      serve?.action_key === 'serve' &&
+      side(serve) === winner &&
+      !failed(serve) &&
+      pass?.action_key === 'receive' &&
+      failed(pass) &&
+      rest.length < MOST_AFTER &&
+      rest.every(item => SAVES.has(item.action_key))
+    )
+      return result('ace', serve)
     const block = blockPoint(hits, winner, opponent)
     if (block) return result('block', block)
-    const last = hits.findLast(h => side(h))
-    if (last?.action_key === 'spike' && failed(last) && opponent(last))
-      return result('spike_error', last)
+    const decided = lastAttack(hits, opponent)
+    if (decided) return result(decided.own ? 'spike' : 'spike_error', decided.attack)
     return result('point')
   }
   return { resolve, rallies }
@@ -115,7 +157,7 @@ export function pointFocus(
   return (touch: ReplayTouch) =>
     touch.result !== '失敗' &&
     touch.group === (winning.action_key === 'spike' ? 'attack' : winning.action_key) &&
-    (winning.track_id == null || touch.trackId === winning.track_id) &&
+    (winning.track_id == null || touch.trackId == null || touch.trackId === winning.track_id) &&
     Math.abs(touch.seconds - seconds(winning)) < 0.08
 }
 
@@ -127,6 +169,43 @@ export const POINT_WORDS: Record<PlayKind, string> = {
   spike_error: '對手殺球失誤',
   point: '得分',
   unknown: '不知道誰得分',
+}
+/** Lower than this nobody plays the ball: it has come down. */
+const DOWN_M = 0.8
+const GROUND_M = 0.25
+/** Shares of the court. The place of the ball is not exact enough to call a line. */
+const CLEARLY_OUT = { x: 0.03, y: 0.06 }
+const TOUCHED_S = 0.35
+
+/** What everybody in the hall saw, so nobody wonders why they got the point. */
+export function pointWords(play: { kind: PlayKind; hits: readonly Hit[]; decisive?: Hit | null }) {
+  const { kind, hits, decisive } = play
+  const last = hits.at(-1)
+  const at = last?.ball_3d
+  // Marked as a touch, but it is the ball on the floor. What it does after that is a bounce.
+  const down = last !== decisive && at?.height_m != null && at.height_m < GROUND_M
+  const onFloor =
+    down || (last !== decisive && !at?.lands && at?.height_m != null && at.height_m < DOWN_M)
+  const spot = onFloor ? at?.court : at?.lands
+  const out =
+    !!spot &&
+    (spot.x < -CLEARLY_OUT.x ||
+      spot.x > 1 + CLEARLY_OUT.x ||
+      spot.y < -CLEARLY_OUT.y ||
+      spot.y > 1 + CLEARLY_OUT.y)
+  const between = decisive ? hits.slice(hits.indexOf(decisive) + 1, onFloor ? -1 : undefined) : []
+  if (kind === 'spike' && decisive) {
+    // Only the hands at the net; a ball that was dug and flew out is another story.
+    const block =
+      between.length < 2 && between.every(hit => seconds(hit) - seconds(decisive) < TOUCHED_S)
+    if (block && out) return '打手出界得分'
+    if (block && spot && between[0]) return '打穿攔網得分'
+  }
+  if (!between.length && out) {
+    if (kind === 'spike_error') return '對手殺球出界'
+    if (kind === 'serve_error') return '對手發球出界'
+  }
+  return POINT_WORDS[kind]
 }
 export interface PointHero {
   kind: PlayKind
@@ -144,12 +223,13 @@ export function pointHero(
   rally?: CoachRally | null,
 ): PointHero | null {
   if (!rally?.scoring_team_id) return null
-  const { kind, winning } = pointPlays(analytics).resolve(rally)
+  const play = pointPlays(analytics).resolve(rally)
+  const { kind, winning } = play
   const own = analytics?.players.find(p => p.roster_entry_id === winning?.roster_entry_id)
   return {
     kind,
     action: ACTIONS[kind] ?? null,
-    words: POINT_WORDS[kind],
+    words: pointWords(play),
     player: own ? { id: own.roster_entry_id, jersey: own.jersey_number, name: own.name } : null,
   }
 }

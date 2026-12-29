@@ -1,3 +1,5 @@
+import { smallScreen } from '~/utils/smallScreen'
+import type { BallPathLanding, BallPathPoint } from '@volleyball-monitoring/contracts'
 import { CLIP_EDITION } from './clipEdition'
 import type {
   AnnotationRallyProcessingUpdate,
@@ -88,10 +90,18 @@ export interface CoachRally {
   winner_side: 'left' | 'right' | null
   /** How the system knew the winner; null when a person decided it. */
   scoring_basis?: string | null
+  /** Who won the rally right after this one that was not filmed; its point counts too. */
+  missed_point_team_id?: string | null
   /** A person chose the team, or that nobody got it. */
   point_by_hand?: boolean
   /** The AI takes it for a pause or for warming up: it does not count. */
   not_played?: boolean
+  /** Null when nothing is on its way any more. */
+  work?: {
+    step: 'clip' | 'queue' | 'analysis' | 'winner'
+    left_s: number | null
+    total_s: number | null
+  } | null
   submission: {
     id: string
     supersedes_submission_id: string | null
@@ -362,8 +372,10 @@ export interface CoachRallyReplay {
     }>
     contact_events: ReplayContactEvent[]
     paths: ReplayPath[]
-    /** Seconds, then metres along, across and above the court. */
-    ball_track?: Array<[number, number, number, number]> | null
+    /** The one way of the ball, see `BallPath` of the contracts. */
+    ball_track?: BallPathPoint[] | null
+    ball_whole?: boolean
+    ball_landing?: BallPathLanding | null
   } | null
 }
 
@@ -455,6 +467,8 @@ export interface CoachMatchAnalytics {
   }>
   action_events?: Array<{
     id: string
+    /** The hit in the analysis, to change exactly this one. */
+    contact_id?: string | null
     rally_id: string
     set_number: number
     rally_ordinal: number
@@ -467,7 +481,14 @@ export interface CoachMatchAnalytics {
     action_label: string
     action_confidence: number | null
     result_key: string | null
-    ball_3d?: { height_m: number | null; speed_mps: number | null }
+    ball_3d?: {
+      height_m: number | null
+      speed_mps: number | null
+      /** From the pictures right after the hit, not from the smoothed way. */
+      speed_measured?: boolean
+      court?: { x: number; y: number } | null
+      lands?: { x: number; y: number } | null
+    }
     route_start: { x: number; y: number } | null
     route_end: { x: number; y: number } | null
     court_side: string | null
@@ -647,7 +668,13 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
       return replay?.clip
         ? {
             ...replay,
-            clip: { ...replay.clip, url: replay.clip.url.replace(/&r=\d+$/, `&r=${CLIP_EDITION}`) },
+            clip: {
+              ...replay.clip,
+              url: replay.clip.url.replace(
+                /&r=\d+$/,
+                `&r=${CLIP_EDITION}${smallScreen() ? '&size=small' : ''}`,
+              ),
+            },
           }
         : replay
     },

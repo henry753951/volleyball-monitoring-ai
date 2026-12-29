@@ -63,6 +63,9 @@ export function matchFlights(analytics: CoachMatchAnalytics, raw: readonly RawFl
   })
 }
 function attackKmh(hit: Hit, next: Hit | undefined, way: readonly FlightPoint[], from: number) {
+  // The same figure as in the replay: measured on the film, and only without it from the way.
+  const measured = hit.ball_3d?.speed_measured ? eventSpeedKmh(hit) : null
+  if (measured) return measured
   if (!hit.route_start || next?.action_key === 'block') return null
   const start = courtSpot(hit.route_start)
   if (next?.route_start)

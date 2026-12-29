@@ -2,7 +2,6 @@ import { JobStatus } from '@volleyball-monitoring/db/client'
 import { describe, expect, it } from 'vitest'
 import {
   hasReidAssociationRerun,
-  hasReidAssociationRevision,
   planReidAssociationDecisions,
   reidAssociationIdempotencyKey,
   ReidAssociationMaterializationError,
@@ -38,31 +37,6 @@ const decision = (trackletId: string) => ({
 })
 
 describe('ReID association materialization boundary', () => {
-  it('requires a new immutable run when a correction advances the bank revision', () => {
-    const runs = [
-      {
-        status: JobStatus.COMPLETED,
-        bankSnapshot: {
-          teamId: 'team-a',
-          revision: 7n,
-          derivationVersion: 'active-history-capped-gid-v5',
-        },
-      },
-      {
-        status: JobStatus.COMPLETED,
-        bankSnapshot: {
-          teamId: 'team-b',
-          revision: 9n,
-          derivationVersion: 'active-history-capped-gid-v5',
-        },
-      },
-    ]
-
-    expect(hasReidAssociationRevision(runs, 'team-a', 7n)).toBe(true)
-    expect(hasReidAssociationRevision(runs, 'team-a', 8n)).toBe(false)
-    expect(hasReidAssociationRevision(runs, 'team-b', 9n)).toBe(true)
-  })
-
   it('deduplicates each team independently for an explicit rerun request', () => {
     const runs = [
       {

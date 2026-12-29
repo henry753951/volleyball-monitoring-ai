@@ -321,21 +321,6 @@ export function planCappedGidResolutions(input: {
   return { allowedCount, resolutions }
 }
 
-export function hasReidAssociationRevision(
-  runs: AssociationRevisionRun[],
-  teamId: string,
-  revision: bigint,
-) {
-  return runs.some(
-    run =>
-      run.status !== JobStatus.CANCELLED &&
-      run.status !== JobStatus.FAILED &&
-      run.bankSnapshot.teamId === teamId &&
-      run.bankSnapshot.revision === revision &&
-      run.bankSnapshot.derivationVersion === REID_BANK_DERIVATION_VERSION,
-  )
-}
-
 export function hasReidAssociationRerun(
   runs: AssociationRevisionRun[],
   teamId: string,
@@ -597,14 +582,15 @@ export async function scheduleReidAssociation(
     return [...expectedTeams].some(teamId => !scheduledTeams.has(teamId))
   })
   const rerunRequest = queuedRerunRequest ?? actionableRunningRequest
+  // Shirt numbers name the players. People are only matched by their looks when somebody asks.
+  if (!rerunRequest) return false
   const candidates = await database.reidEvidenceSet.findMany({
     where: {
       status: ArtifactState.READY,
       supersededAt: null,
-      ...(rerunRequest ? { analysisRunId: rerunRequest.analysisRunId } : {}),
+      analysisRunId: rerunRequest.analysisRunId,
     },
     orderBy: { createdAt: 'asc' },
-    take: 20,
     include: {
       resultAsset: true,
       descriptorBundleAsset: true,
@@ -639,9 +625,6 @@ export async function scheduleReidAssociation(
     | undefined
   for (const evidenceSet of candidates) {
     const submission = evidenceSet.analysisRun.submission
-    const matchId = submission.rally.matchId
-    const setNumber = submission.rally.displaySetNumber
-    const rallyOrdinal = submission.rally.ordinal
     for (const candidate of [
       { teamId: submission.leftTeamId, side: TrackCourtSide.LEFT },
       { teamId: submission.rightTeamId, side: TrackCourtSide.RIGHT },
@@ -654,24 +637,15 @@ export async function scheduleReidAssociation(
         )
         .map(tracklet => tracklet.id)
       if (eligibleTrackletIds.length === 0) continue
-      const revision = await latestApplicableBankRevision(
-        database,
-        matchId,
-        candidate.teamId,
-        setNumber,
-        rallyOrdinal,
-      )
-      const alreadyScheduled = rerunRequest
-        ? hasReidAssociationRerun(evidenceSet.associationRuns, candidate.teamId, rerunRequest.id)
-        : hasReidAssociationRevision(evidenceSet.associationRuns, candidate.teamId, revision)
-      if (alreadyScheduled) continue
+      if (hasReidAssociationRerun(evidenceSet.associationRuns, candidate.teamId, rerunRequest.id))
+        continue
       selected = { evidenceSet, teamId: candidate.teamId, eligibleTrackletIds }
       break
     }
     if (selected) break
   }
   if (!selected) {
-    if (rerunRequest) {
+    {
       const incompleteRuns = await database.reidAssociationRun.count({
         where: { rerunRequestId: rerunRequest.id, status: { not: JobStatus.COMPLETED } },
       })
@@ -1589,6 +1563,7 @@ export function createReidAssociationWorker(
       where: {
         workKind: ProviderWorkKind.REID_ASSOCIATION,
         status: JobStatus.COMPLETED,
+        availableAt: { lte: currentTime },
         OR: [
           { stage: 'completed' },
           { stage: 'association_materializing', leasedUntil: { lt: currentTime } },
@@ -1608,6 +1583,7 @@ export function createReidAssociationWorker(
       where: {
         id: candidate.id,
         status: JobStatus.COMPLETED,
+        availableAt: { lte: currentTime },
         OR: [
           { stage: 'completed' },
           { stage: 'association_materializing', leasedUntil: { lt: currentTime } },

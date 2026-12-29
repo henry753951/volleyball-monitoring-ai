@@ -35,9 +35,11 @@ let app: FastifyInstance
 let db: typeof DatabaseClient
 let createdDatabase = false
 const stored = new Map<string, Buffer>()
+let whileStoring: (() => Promise<void>) | null = null
 const storage: ProviderResultStorage = {
   bucket: 'provider-test',
   put: async (path, objectKey) => {
+    await whileStoring?.()
     stored.set(objectKey, await readFile(path))
   },
   remove: async objectKey => {
@@ -321,6 +323,55 @@ describe('generic provider callback', () => {
     await expect(db.providerJobArtifact.count({ where: { providerJobId: job.id } })).resolves.toBe(
       0,
     )
+  })
+
+  it('refuses a result whose job was cancelled or given away during the upload', async () => {
+    for (const change of [
+      { callbackTokenHash: 'f'.repeat(64) },
+      { status: 'CANCELLED' as const, completedAt: new Date() },
+    ]) {
+      const job = await createJob('RUNNING', 'IDENTITY_PREVIEW_GENERATION')
+      const files = { result: Buffer.from('{"schema_version":"1.0.0"}'), media: Buffer.from('gif') }
+      const kinds = { result: 'IDENTITY_PREVIEW_RESULT', media: 'IDENTITY_PREVIEW' }
+      const types = { result: 'application/json', media: 'image/webp' }
+      const { body, contentType } = multipartBody(
+        {
+          schema_version: '1.0.0',
+          callback_id: `late-${job.id}`,
+          provider_job_id: job.id,
+          work_kind: 'IDENTITY_PREVIEW_GENERATION',
+          kind: 'completed',
+          result_schema_version: '1.0.0',
+          artifacts: (['result', 'media'] as const).map(name => ({
+            part_name: name,
+            kind: kinds[name],
+            schema_version: '1.0.0',
+            sha256: sha256(files[name]),
+            byte_length: String(files[name].byteLength),
+            content_type: types[name],
+          })),
+        },
+        files,
+        types,
+      )
+      const before = stored.size
+      whileStoring = async () => {
+        whileStoring = null
+        await db.providerJob.update({ where: { id: job.id }, data: change })
+      }
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/v1/provider-jobs/${job.id}/callback`,
+        headers: { authorization: `Bearer ${callbackToken}`, 'content-type': contentType },
+        payload: body,
+      })
+      expect(response.statusCode, response.body).toBe(409)
+      expect(stored.size).toBe(before)
+      expect(await db.providerJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({
+        status: 'RUNNING',
+        ...change,
+      })
+    }
   })
 
   it('hands a complete base-analysis artifact set to the durable materializer', async () => {

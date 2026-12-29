@@ -241,12 +241,18 @@ describe('opt-in technical details', () => {
     const trigger = picker.get('.picker-trigger')
     await trigger.trigger('click')
     expect(picker.find('table').exists()).toBe(false)
-    await picker.get('.technical button').trigger('click')
+    // The window floats over the page, outside of the player.
+    const floating = () => document.body.querySelector('.look-dialog')!
+    const tab = [...floating().querySelectorAll<HTMLElement>('button')].find(
+      button => button.textContent?.trim() === '數值',
+    )!
+    tab.click()
+    await nextTick()
     expect(player.motionProps.value.inspect).toBe(true)
     player.motionProps.value.onReady([sample])
     await picker.setProps(player.pickerProps.value)
-    expect(picker.findAll('table')).toHaveLength(3)
-    expect(picker.get('.measurements').text()).toContain('發球 84%')
+    expect(floating().querySelectorAll('table')).toHaveLength(3)
+    expect(floating().querySelector('.measurements')!.textContent).toContain('發球 84%')
     await trigger.trigger('click')
     expect(player.motionProps.value.inspect).toBe(false)
     expect(picker.emitted('apply')).toBeUndefined()

@@ -174,6 +174,8 @@ function frameBall(job: LoadedAssociationJob, chunk: AnalysisFrameChunk) {
       : null
   const localFrame = Number(job.frameIndex - chunk.startFrameIndex)
   if (!((chunk.ballFlags[localFrame] ?? 0) & ANALYSIS_BALL_FLAG.framePosition)) return null
+  // Worked out for drawing, not seen: that is no evidence for who touched the ball.
+  if (chunk.ballConfidences[localFrame] === 0) return null
   const position = chunk.ballFramePositions[localFrame]
   return position ? { x: position.x / QUANTIZED_MAX, y: position.y / QUANTIZED_MAX } : null
 }

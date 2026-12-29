@@ -38,6 +38,7 @@ const props = defineProps<{
   weak: ZoneSpot[] | null
 }>()
 const emit = defineEmits<{ film: [key: string]; set: [number: number] }>()
+const page = ref('sum')
 
 const keys = computed(() => reportFigureKeys(props.subject.hits, props.endings))
 const figures = computed(() =>
@@ -160,29 +161,48 @@ const sideLabels = computed<{ left: CoachRouteMapSideLabel; right: CoachRouteMap
     },
   }),
 )
+const pages = computed(() => [
+  { value: 'sum', label: '重點' },
+  ...(routes.value.length ? [{ value: 'routes', label: '球路' }] : []),
+  { value: 'kinds', label: '每一種球' },
+])
 </script>
 
 <template>
   <article class="report">
-    <div v-if="verdict.good || verdict.bad" class="report__verdict">
-      <button
-        v-if="verdict.good"
-        type="button"
-        class="good"
-        @click="emit('film', verdict.good.key)"
-      >
-        <ThumbsUp :size="20" aria-hidden="true" /><span class="sr-only">做得好：</span
-        >{{ verdict.good.text }}
-      </button>
-      <button v-if="verdict.bad" type="button" class="bad" @click="emit('film', verdict.bad.key)">
-        <TriangleAlert :size="20" aria-hidden="true" /><span class="sr-only">要注意：</span
-        >{{ verdict.bad.text }}
-      </button>
+    <div class="report__top">
+      <UiTabs
+        v-model="page"
+        class="report__pages"
+        variant="line"
+        as="filter"
+        :options="pages"
+        aria-label="看什麼"
+      />
+      <div v-if="page === 'sum' && (verdict.good || verdict.bad)" class="report__verdict">
+        <button
+          v-if="verdict.good"
+          type="button"
+          class="good"
+          @click="emit('film', verdict.good.key)"
+        >
+          <ThumbsUp :size="20" aria-hidden="true" /><span class="sr-only">做得好：</span
+          >{{ verdict.good.text }}
+        </button>
+        <button v-if="verdict.bad" type="button" class="bad" @click="emit('film', verdict.bad.key)">
+          <TriangleAlert :size="20" aria-hidden="true" /><span class="sr-only">要注意：</span
+          >{{ verdict.bad.text }}
+        </button>
+      </div>
     </div>
 
-    <CoachStatsFigureRow v-if="figures.length" :figures="figures" @pick="emit('film', $event)" />
+    <CoachStatsFigureRow
+      v-if="page === 'sum' && figures.length"
+      :figures="figures"
+      @pick="emit('film', $event)"
+    />
 
-    <div class="report__board" :class="{ single: !views.length }">
+    <div v-if="page === 'sum'" class="report__board" :class="{ single: !views.length }">
       <CoachStatsLandingCourt
         v-if="views.length"
         :views="views"
@@ -222,7 +242,7 @@ const sideLabels = computed<{ left: CoachRouteMapSideLabel; right: CoachRouteMap
       </div>
     </div>
 
-    <CoachStatsMoreSection>
+    <template v-if="page === 'kinds'">
       <section>
         <h3>每一種球</h3>
         <div class="kinds">
@@ -247,26 +267,26 @@ const sideLabels = computed<{ left: CoachRouteMapSideLabel; right: CoachRouteMap
         :player-of="playerOf"
         @pick="emit('film', `${group.role}:${$event}`)"
       />
-      <section v-if="routes.length">
-        <header class="routes">
-          <h3>球的路線</h3>
-          <UiTabs
-            v-model="route"
-            as="filter"
-            :options="routeKinds.map(item => ({ value: item.key, label: item.label }))"
-            aria-label="哪些球的路線"
-          />
-        </header>
-        <CoachBallRouteMap
-          :events="routes"
-          label="球的路線"
-          :side-labels="sideLabels"
-          :start-with="routes.length > 60 ? 'landings' : 'routes'"
-          @select="emit('film', `hit:${$event.id}`)"
-        />
-      </section>
       <slot name="more" />
-    </CoachStatsMoreSection>
+    </template>
+    <section v-if="page === 'routes' && routes.length">
+      <header class="routes">
+        <h3>球的路線</h3>
+        <UiTabs
+          v-model="route"
+          as="filter"
+          :options="routeKinds.map(item => ({ value: item.key, label: item.label }))"
+          aria-label="哪些球的路線"
+        />
+      </header>
+      <CoachBallRouteMap
+        :events="routes"
+        label="球的路線"
+        :side-labels="sideLabels"
+        :start-with="routes.length > 60 ? 'landings' : 'routes'"
+        @select="emit('film', `hit:${$event.id}`)"
+      />
+    </section>
   </article>
 </template>
 
@@ -275,6 +295,12 @@ const sideLabels = computed<{ left: CoachRouteMapSideLabel; right: CoachRouteMap
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s4);
+}
+.report__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s6);
 }
 .report__verdict {
   display: flex;
@@ -428,15 +454,28 @@ const sideLabels = computed<{ left: CoachRouteMapSideLabel; right: CoachRouteMap
     transform: translateY(8px);
   }
 }
-@media (max-width: 620px) {
+@media (max-width: 760px) {
+  .report {
+    gap: var(--s3);
+  }
   .report__board {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .report__top {
+    display: contents;
+  }
+  .report__pages {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    background: var(--bg);
   }
   .report__verdict {
     display: grid;
   }
   .report__verdict button {
-    font-size: var(--text-lg);
+    min-height: 34px;
+    font-size: var(--text-base);
   }
 }
 </style>

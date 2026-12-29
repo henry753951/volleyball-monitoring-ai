@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePhone } from '~/composables/usePhone'
 import type { CoachRouteMapSideLabel } from '~/components/CoachBallRouteMap.vue'
 import { ChevronRight, UserRoundPen } from 'lucide-vue-next'
 import { ROSTER_POSITION_OPTIONS } from '~/lib/rosterPositions'
@@ -488,6 +489,7 @@ watch([detail, subjectKey], () => {
   shownSubject.value = subjectKey.value
 })
 const canCorrect = (ball: FilmBall) => ball.hitId !== null
+const phone = usePhone()
 </script>
 
 <template>
@@ -518,8 +520,11 @@ const canCorrect = (ball: FilmBall) => ball.hitId !== null
           @team="openTeam"
           @pick="openPlayer"
         />
+        <div v-if="phone && setTabs.length > 1" class="players__sets">
+          <UiSelect v-model="setTab" :options="setTabs" aria-label="看哪一局" />
+        </div>
         <UiTabs
-          v-if="setTabs.length > 1"
+          v-else-if="setTabs.length > 1"
           v-model="setTab"
           class="players__sets"
           :options="setTabs"
@@ -827,23 +832,38 @@ const canCorrect = (ball: FilmBall) => ball.hitId !== null
     padding-right: var(--s5);
   }
 }
-@media (max-width: 620px) {
-  .players__page {
-    grid-template-rows: auto auto minmax(0, 1fr);
-  }
+/* A phone: who and which set in one row, the people in the next, and the rest is theirs. */
+@media (max-width: 760px) {
   .players__picker :deep(.picker__teams) {
-    width: 100%;
+    width: calc(100% - 124px);
+    padding-right: 0;
   }
   .players__sets {
-    position: static;
-    margin: var(--s2) var(--s3) 0;
+    top: var(--s2);
+    right: var(--s3);
+    width: 112px;
   }
-  .players__detail,
   .players__who {
-    padding-inline: var(--s4);
+    gap: var(--s3);
+    padding: var(--s2) var(--s4) 0;
+  }
+  .players__who > i {
+    height: 26px;
+  }
+  .players__who p {
+    display: none;
   }
   .players__who h2 {
-    font-size: var(--text-xl);
+    font-size: var(--text-lg);
+  }
+  .players__who :deep(.shirt) {
+    width: 40px;
+    height: 32px;
+    font-size: var(--text-lg);
+    line-height: 32px;
+  }
+  .players__detail {
+    padding: 0 var(--s4) var(--s4);
   }
 }
 </style>

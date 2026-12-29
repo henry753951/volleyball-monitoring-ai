@@ -2,6 +2,7 @@
 import type { DirectorDesk } from '~/composables/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
 import type { StageReelKind } from '~/lib/stageLink'
+import { reelLength, type ReelRules } from '~/utils/reelRules'
 import { cueWord } from '~/utils/cueWord'
 import { pointReasons } from '~/utils/pointReason'
 import { doubtsOf } from '~/utils/rallyReview'
@@ -18,6 +19,8 @@ import {
 /** Where the director looks for footage: one list, in the order of the match, one kind at a time. */
 const props = defineProps<{
   compact?: boolean
+  /** Under the picture all the time; then the look is one of the lists. */
+  stacked?: boolean
   desk: DirectorDesk
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
@@ -27,7 +30,7 @@ const props = defineProps<{
   playable: readonly CoachRally[]
   moments: readonly StageMoment[]
 }>()
-const emit = defineEmits<{ latest: []; retry: [] }>()
+const emit = defineEmits<{ latest: []; retry: []; look: [open: boolean] }>()
 const { cueState, pick, reelSet } = props.desk
 const TABS = [
   { value: 'rallies', label: '每一球' },
@@ -36,7 +39,19 @@ const TABS = [
 ]
 const tab = useState('desk-library', () => 'rallies')
 
-const tabs = computed(() => (props.compact ? [...TABS, { value: 'boards', label: '畫面' }] : TABS))
+const tabs = computed(() => [
+  ...TABS,
+  ...(props.compact ? [{ value: 'boards', label: '場景' }] : []),
+  ...(props.stacked ? [{ value: 'look', label: '圖層' }] : []),
+])
+watch(
+  [tab, () => props.stacked],
+  ([value, stacked]) => {
+    if (value === 'look' && !stacked) tab.value = 'rallies'
+    else emit('look', value === 'look')
+  },
+  { immediate: true },
+)
 watch(
   () => props.compact,
   value => {
@@ -60,7 +75,8 @@ const teamName = (id: string) => {
   const team = props.match.teams.find(item => item.id === id)
   return team?.shortName || team?.name || '—'
 }
-const starred = computed(() => highlightedRallies(props.moments))
+const rules = computed(() => props.desk.link.cue.value.reel as ReelRules)
+const starred = computed(() => highlightedRallies(props.moments, rules.value))
 const names = computed(() => ({
   home: props.match.teams[0]?.name ?? '',
   away: props.match.teams[1]?.name ?? '',
@@ -94,7 +110,7 @@ const reelOf = computed({
 const reels = computed(() =>
   (Object.keys(REEL_LABELS) as StageReelKind[]).map(reel => {
     const scene = { kind: 'reel', reel, setNumber: reelSet.value, rosterEntryId: null } as const
-    const picked = stageReel(props.moments, scene)
+    const picked = stageReel(props.moments, scene, rules.value)
     return { scene, label: REEL_LABELS[reel], count: picked.length, seconds: reelSeconds(picked) }
   }),
 )
@@ -134,7 +150,7 @@ const reels = computed(() =>
         />
       </div>
       <UiButton
-        v-if="playable.length"
+        v-if="playable.length && !stacked"
         variant="secondary"
         block
         class="library__latest"
@@ -153,6 +169,12 @@ const reels = computed(() =>
           aria-label="集錦取哪一局"
         />
       </div>
+      <DirectorReelRules
+        :rules="rules"
+        :count="reels[0]?.count ?? 0"
+        :seconds="reels[0]?.seconds ?? 0"
+        @change="desk.setReelRules($event)"
+      />
       <div class="library__list reels">
         <button
           v-for="item in reels"
@@ -164,11 +186,14 @@ const reels = computed(() =>
         >
           <strong>{{ item.label }}</strong
           ><i v-if="item.count">{{ cueWord(cueState(item.scene)) }}</i
-          ><span>{{ item.count ? `${item.count} 段 · ${item.seconds} 秒` : '還沒有' }}</span>
+          ><span>{{
+            item.count ? `${item.count} 球 · ${reelLength(item.seconds)}` : '還沒有'
+          }}</span>
         </button>
       </div>
     </template>
     <div v-else-if="tab === 'boards'" class="library__list"><slot /></div>
+    <div v-else-if="tab === 'look'" class="library__list library__look"><slot name="look" /></div>
     <div v-else class="library__list">
       <DirectorPlayers
         v-if="analytics"
@@ -246,6 +271,7 @@ const reels = computed(() =>
 }
 .reels button {
   --mark: var(--text);
+  position: relative;
   width: 100%;
   min-height: 60px;
   display: flex;
@@ -262,8 +288,11 @@ const reels = computed(() =>
 }
 .reels strong {
   font-weight: var(--weight-strong);
+  white-space: nowrap;
 }
 .reels i {
+  position: absolute;
+  right: var(--s4);
   padding: 1px 8px;
   background: var(--mark);
   color: var(--ink);
@@ -281,6 +310,13 @@ const reels = computed(() =>
 }
 .reels .air i {
   color: #fff;
+}
+/* The word of the button takes the place of the length. */
+.reels .next span,
+.reels .air span,
+.reels button:hover:not(:disabled) span,
+.reels button:focus-visible span {
+  opacity: 0;
 }
 .reels span {
   margin-left: auto;
@@ -325,5 +361,23 @@ const reels = computed(() =>
 }
 .compact .library__list {
   scrollbar-width: thin;
+}
+.library__look {
+  padding: 0 var(--side) var(--s3);
+}
+@media (orientation: portrait) {
+  .compact .library__pick {
+    padding: var(--s2) var(--s3);
+  }
+  .compact .library__pick :deep(:is(.ui-select__trigger, .ui-tabs__list)) {
+    min-height: 40px;
+    height: 40px;
+  }
+  .compact .library__pick :deep(.ui-tabs__trigger) {
+    min-height: 36px;
+  }
+  .compact .library__list :deep(.rallies button) {
+    min-height: 54px;
+  }
 }
 </style>

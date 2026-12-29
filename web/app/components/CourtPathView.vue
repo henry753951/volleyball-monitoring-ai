@@ -578,7 +578,7 @@ onBeforeUnmount(() => {
           @dblclick="reset"
           @keydown="turnByKey"
         />
-        <p v-if="inSpace && !byHand" class="court-view__hint">拖曳旋轉 · 滾輪縮放</p>
+        <p v-if="inSpace && !byHand" class="court-view__hint">拖曳旋轉<span> · 滾輪縮放</span></p>
         <p v-if="!routes.length && !loading && !measured" class="court-view__empty">
           只有一次擊球，連不成線
         </p>
@@ -654,6 +654,29 @@ onBeforeUnmount(() => {
   font-size: var(--text-xs);
   line-height: 1.4;
   text-align: center;
+}
+@media (hover: none) {
+  .court-view__hint span {
+    display: none;
+  }
+}
+/* On a phone the touch and the place to look from share one line; the court gets the rest. */
+@media (max-width: 760px) {
+  .court-view {
+    grid-template-rows: 50px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .court-view__view {
+    min-height: 0;
+    padding: 0 var(--s2);
+    border-bottom: 1px solid var(--line);
+  }
+  .court-view__view p {
+    max-width: 130px;
+  }
+  .court-view__floor {
+    grid-column: 1 / -1;
+  }
 }
 /* The flat floor and its names make room for the ones in 3D. */
 .court-view__floor.space :deep(svg),

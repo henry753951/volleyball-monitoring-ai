@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useCinema } from '~/composables/useCinema'
+import { usePhone } from '~/composables/usePhone'
 import { pointFocus } from '~/utils/pointPlay'
 import { pointReasons } from '~/utils/pointReason'
 import { rallyStories, storyTitle } from '~/utils/rallyStory'
@@ -16,6 +18,7 @@ import {
 } from 'lucide-vue-next'
 import { useLocalStorage } from '@vueuse/core'
 import type { ReplayLayers } from '~/composables/useReplayLayers'
+import { emptyVideo } from '~/utils/emptyVideo'
 import { requestMediaPause } from '~/utils/mediaPlaybackIntent'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import { createReplayClock, formatClock } from '~/utils/replayClock'
@@ -29,14 +32,12 @@ import {
   type ReplayTouch,
 } from '~/utils/replayTouches'
 import { ballRoute } from '~/utils/stageBallRoute'
-import { rallyClipUrl } from '~/utils/stagePresentation'
+import { rallyClipUrl, rallyEdition } from '~/utils/stagePresentation'
 import { MOMENT_LABELS, stageMoments, type StageMoment } from '~/utils/stageHighlights'
-import { resolveVideoContentRect } from '~/utils/volleyballOverlayRenderer'
+import { resolveVideoContentRect } from '~/utils/videoContentRect'
 
 // The same page for every rally of a match: full screen, speed and sound survive the next one.
 definePageMeta({ key: route => `replay-${String(route.params.matchId)}` })
-
-type SafariVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void }
 
 const STEP_S = 5
 /** A touch is shown with the moment before it. */
@@ -47,9 +48,11 @@ const RATES = ['0.25', '0.5', '0.75', '1', '1.5', '2'].map(value => ({ value, la
 const route = useRoute()
 const matchId = computed(() => String(route.params.matchId))
 const rallyId = computed(() => String(route.params.rallyId))
-const { replay, pending, error, retry } = useRallyReplay(rallyId)
 const matchState = useCoachMatchState(matchId, { refreshIntervalMs: 0 })
 const match = computed(() => matchState.data.value?.match ?? null)
+const { replay, pending, error, retry } = useRallyReplay(rallyId, () =>
+  rallyEdition(match.value?.rallies.find(item => item.id === rallyId.value)),
+)
 
 /* The clip */
 const video = useTemplateRef<HTMLVideoElement>('video')
@@ -243,6 +246,7 @@ const {
   fps,
   clipTimeUs: () => overlay.manifest.value?.frame_timing?.clip_time_us,
   chunk: overlay.currentChunk,
+  route: route3d,
   kits: colors,
   layers,
   motion,
@@ -358,6 +362,11 @@ watch(overlay.manifest, () => video.value && showFrame(video.value.currentTime))
 /* Room */
 const rateOpen = ref(false)
 const hitsOpen = useState('coach-replay-timeline-details-open', () => false)
+const phone = usePhone()
+const { cinema, spread, quiet, tap, call } = useCinema(
+  () => playing.value,
+  () => togglePlayback(),
+)
 const large = ref(false)
 const picture = computed(() => {
   const rect = resolveVideoContentRect(
@@ -374,6 +383,7 @@ const picture = computed(() => {
 })
 /** The whole document goes full screen, because menus and the list of hits live under <body>. */
 async function toggleLarge() {
+  if (spread.value) return void (spread.value = false)
   if (large.value) {
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined)
     large.value = false
@@ -381,10 +391,7 @@ async function toggleLarge() {
   }
   const page = document.documentElement
   if (page.requestFullscreen) await page.requestFullscreen().catch(() => undefined)
-  else if (window.innerWidth < 700) {
-    ;(video.value as SafariVideo | null)?.webkitEnterFullscreen?.()
-    return
-  }
+  else if (window.innerWidth < 700) return void (spread.value = true)
   large.value = true
 }
 function onFullscreen() {
@@ -443,6 +450,7 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   clearTimeout(clipTimer)
   if (video.value && callback) video.value.cancelVideoFrameCallback(callback)
+  if (video.value) emptyVideo(video.value)
   rallyStatus.value = null
   hitsOpen.value = false
 })
@@ -462,7 +470,7 @@ const touchDetail = (touch: ReplayTouch) =>
 </script>
 
 <template>
-  <section class="surface-dark replay" :class="{ 'is-large': large }">
+  <section class="surface-dark replay" :class="{ 'is-large': large, cinema, quiet }">
     <h1 class="page-heading" tabindex="-1">
       {{
         replay
@@ -482,7 +490,7 @@ const touchDetail = (touch: ReplayTouch) =>
             playsinline
             :preload="saver.active.value ? 'metadata' : 'auto'"
             aria-label="這個回合的影片"
-            @click="togglePlayback"
+            @click="tap"
             @loadedmetadata="onMetadata"
             @loadeddata="onPicture"
             @canplaythrough="smooth = true"
@@ -582,7 +590,7 @@ const touchDetail = (touch: ReplayTouch) =>
           :show-names="layers.names"
           :fps="fps"
           :loading="!replay"
-          :large="courtLarge"
+          :large="phone ? undefined : courtLarge"
           @enlarge="courtLarge = $event"
           @pick="pickTouch"
         />
@@ -593,7 +601,7 @@ const touchDetail = (touch: ReplayTouch) =>
         :clock="clock"
         :duration="duration"
         :touches="touches"
-        @seek="seek"
+        @seek="(call(), seek($event))"
         @pick="pickTouch"
       />
 
@@ -664,13 +672,28 @@ const touchDetail = (touch: ReplayTouch) =>
           <UiIconButton size="lg" :label="muted ? '開啟聲音' : '靜音'" @click="muted = !muted"
             ><VolumeX v-if="muted" :size="21" /><Volume2 v-else :size="21"
           /></UiIconButton>
-          <UiIconButton size="lg" :label="large ? '離開全螢幕' : '全螢幕'" @click="toggleLarge"
-            ><Minimize2 v-if="large" :size="21" /><Maximize2 v-else :size="21"
+          <ReplayLayerPicker
+            v-if="phone && !cinema"
+            v-model:motion="motion"
+            v-bind="pickerProps"
+            compact
+            @apply="updateLayers"
+          >
+            <label class="all-players"
+              >球場上的其他球員<UiSwitch v-model="allPlayers" aria-label="球場上的其他球員"
+            /></label>
+          </ReplayLayerPicker>
+          <UiIconButton
+            size="lg"
+            :label="large || spread ? '離開全螢幕' : '全螢幕'"
+            @click="toggleLarge"
+            ><Minimize2 v-if="large || spread" :size="21" /><Maximize2 v-else :size="21"
           /></UiIconButton>
         </div>
       </div>
 
       <div
+        v-if="!phone && !cinema"
         class="replay__picker"
         @keydown.left.stop
         @keydown.right.stop
@@ -946,34 +969,123 @@ const touchDetail = (touch: ReplayTouch) =>
     display: none;
   }
 }
+/* A phone held upright: the film as wide as the screen, and the court fills all that is left. */
 @media (max-width: 760px) {
-  .replay__highlight span,
-  .replay__controls > span,
-  .replay__result {
-    display: none;
+  .replay__top {
+    display: contents;
+  }
+  .replay__media {
+    flex: none;
+    aspect-ratio: 16 / 9;
+  }
+  .replay__time {
+    order: 1;
+    padding: 0 var(--s3);
   }
   .replay__controls {
+    order: 2;
+    min-height: 0;
     grid-template-columns: auto auto;
     justify-content: space-between;
-  }
-}
-@media (max-width: 450px) {
-  .replay__controls {
     gap: 0;
-    padding-inline: var(--s1);
-  }
-  .replay__group {
-    gap: 0;
+    padding: 0 var(--s1);
   }
   .replay__controls :deep(.ui-button--icon-lg) {
     width: 42px;
+    height: var(--tap);
+  }
+  .replay__group {
+    gap: 0;
   }
   .replay__rate {
     min-width: 44px;
     padding-inline: var(--s1);
   }
-  .replay__rate :deep(svg) {
+  .replay__rate :deep(svg),
+  .replay__highlight span,
+  .replay__controls > span {
     display: none;
   }
+  .replay__result {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    min-height: 34px;
+    padding: 0 var(--s2);
+  }
+  .replay__court {
+    order: 3;
+    min-height: 250px;
+    flex: 1;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+}
+/* The film alone: the line of time and the buttons lie on it. */
+.replay.cinema {
+  position: fixed;
+  z-index: var(--z-guard);
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+}
+.replay.cinema .replay__media {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+}
+.replay.cinema :is(.replay__time, .replay__controls) {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  left: 0;
+  transition: opacity var(--t-base) var(--ease-out);
+}
+.replay.cinema .replay__time {
+  bottom: calc(50px + env(safe-area-inset-bottom));
+  padding: 0 max(var(--s4), env(safe-area-inset-right)) 0 max(var(--s4), env(safe-area-inset-left));
+  --bg: transparent;
+}
+.replay.cinema .replay__controls {
+  bottom: 0;
+  padding: 0 max(var(--s3), env(safe-area-inset-right)) env(safe-area-inset-bottom)
+    max(var(--s3), env(safe-area-inset-left));
+}
+.replay.cinema::after {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 150px;
+  background: linear-gradient(transparent, #000000d9);
+  content: '';
+  pointer-events: none;
+  transition: opacity var(--t-base) var(--ease-out);
+}
+.replay.quiet::after,
+.replay.quiet :is(.replay__time, .replay__controls) {
+  opacity: 0;
+  pointer-events: none;
+}
+/* The page plays the film as large as the screen; a phone held upright is meant to be turned. */
+@media (orientation: portrait) {
+  .replay.cinema {
+    inset: 0 auto auto 100%;
+    width: 100dvh;
+    height: 100vw;
+    transform: rotate(90deg);
+    transform-origin: 0 0;
+  }
+  .replay.cinema .replay__time {
+    padding: 0 max(var(--s4), env(safe-area-inset-bottom)) 0
+      max(var(--s4), env(safe-area-inset-top));
+  }
+  .replay.cinema .replay__controls {
+    padding: 0 max(var(--s3), env(safe-area-inset-bottom)) var(--s1)
+      max(var(--s3), env(safe-area-inset-top));
+  }
+}
+.replay.cinema .replay__court {
+  display: none;
 }
 </style>

@@ -68,7 +68,7 @@ export function createAnalysisReviewService(
   let socket: WebSocket | null = null
   let reconnect: RealtimeReconnectScheduler | null = null
   let generation = 0
-  let flushing = false
+  let sending: Promise<void> | null = null
   let projectionPoll: ReturnType<typeof setTimeout> | null = null
 
   function frameTrackKey(frameIndex: string | number, trackId: number) {
@@ -259,10 +259,14 @@ export function createAnalysisReviewService(
     loadedAnalysisRunId.value = null
   }
 
-  async function flush() {
+  function flush() {
     const id = toValue(analysisRunId)
-    if (!id || flushing || !queued.size || !browserAllowsRealtimeConnection()) return
-    flushing = true
+    if (!id || !queued.size) return Promise.resolve()
+    sending = send(id).finally(() => (sending = null))
+    return sending
+  }
+
+  async function send(id: string) {
     pending.value = true
     const operations = [...queued.values()].slice(0, 32)
     operations.forEach(operation => queued.delete(operationKey(operation)))
@@ -289,13 +293,20 @@ export function createAnalysisReviewService(
       error.value = cause instanceof Error ? cause : new Error('分析修正儲存失敗')
       throw error.value
     } finally {
-      flushing = false
       pending.value = false
     }
   }
 
   async function applyChanges() {
-    while (queued.size) await flush()
+    const id = toValue(analysisRunId)
+    while (queued.size) {
+      // Without a line nothing leaves the queue, and asking again at once would never end.
+      if (!id || id !== toValue(analysisRunId) || !browserAllowsRealtimeConnection())
+        throw new Error('分析修正還沒送出')
+      // Somebody else is sending: their answer first, then what is left.
+      if (sending) await sending.catch(() => undefined)
+      else await flush()
+    }
     await refresh()
   }
 

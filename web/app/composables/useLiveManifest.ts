@@ -9,11 +9,12 @@ export function useLiveManifest(captureId: MaybeRefOrGetter<string | null>) {
   const url = ref<string | null>(null)
   const id = computed(() => toValue(captureId))
   let retry: ReturnType<typeof setTimeout> | undefined
+  let stopped = false
   async function open(capture: string) {
     const session = await useCoreDomain()
       .captureSession(capture)
       .catch(() => null)
-    if (capture !== id.value) return
+    if (stopped || capture !== id.value) return
     if (session?.ingestPath)
       url.value = omeLiveManifestUrl(endpoints.liveHlsBaseUrl.value, session.ingestPath)
     else retry = setTimeout(() => void open(capture), RETRY_MS)
@@ -27,6 +28,9 @@ export function useLiveManifest(captureId: MaybeRefOrGetter<string | null>) {
     },
     { immediate: true },
   )
-  onBeforeUnmount(() => clearTimeout(retry))
+  onBeforeUnmount(() => {
+    stopped = true
+    clearTimeout(retry)
+  })
   return url
 }

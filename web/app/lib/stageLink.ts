@@ -1,3 +1,4 @@
+import { DEFAULT_REEL_RULES, parseReelRules, type ReelRules } from '~/utils/reelRules'
 import type { InjectionKey, Ref } from 'vue'
 import {
   validDistribution,
@@ -81,6 +82,11 @@ export const STAGE_CORNER: InjectionKey<Ref<string>> = Symbol('stage-corner')
 /** Local to a director's on-air player while the queued monitor covers it. */
 export const STAGE_PREVIEW_HIDDEN: InjectionKey<Readonly<Ref<boolean>>> =
   Symbol('stage-preview-hidden')
+/**
+ * A phone shows the programme in a small picture and gives a page little memory; Safari loads it
+ * anew when that is used up. Then only the film that is seen is loaded, and nothing stands ready.
+ */
+export const STAGE_LEAN: InjectionKey<Readonly<Ref<boolean>>> = Symbol('stage-lean')
 
 export interface StageCue {
   id: string
@@ -96,6 +102,8 @@ export interface StageCue {
   colors: TeamColors
   layers: StageLayers
   playback: StagePlayback
+  /** Which rallies are kept for the best-of reel. */
+  reel: ReelRules
   /** The match that is played back goes on from this rally; a new id asks for it again. */
   start: { rallyId: string; id: string } | null
   /** When the scene was put on air, so a replay is not played again long after it. */
@@ -265,6 +273,7 @@ export const DEFAULT_CUE: StageCue = {
   colors: DEFAULT_COLORS,
   layers: DEFAULT_LAYERS,
   playback: DEFAULT_PLAYBACK,
+  reel: DEFAULT_REEL_RULES,
   start: null,
   takenAt: 0,
 }
@@ -388,6 +397,7 @@ export function parseStageCue(value: unknown): StageCue | null {
     },
     layers: parseStageLayers(cue.layers),
     playback: parsePlayback(cue.playback),
+    reel: parseReelRules(cue.reel),
     start:
       typeof cue.start?.rallyId === 'string' && typeof cue.start.id === 'string'
         ? { rallyId: cue.start.rallyId, id: cue.start.id }

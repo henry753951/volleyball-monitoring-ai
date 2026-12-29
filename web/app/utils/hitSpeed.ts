@@ -199,7 +199,10 @@ export function hitReadings(
     const at = Number(event.anchor_time_us) / 1_000_000
     const next = events[index + 1]
     const nextAt = next ? Number(next.anchor_time_us) / 1_000_000 : Infinity
-    const track = analysis.ball_track ?? []
+    // Only what the film shows can tell a speed.
+    const track = (analysis.ball_track ?? []).flatMap(([at, x, y, z, unseen]): Sample[] =>
+      unseen ? [] : [[at, x, y, z]],
+    )
     const reading =
       launch(event, at, nextAt, track, kind === 'spike') ??
       (kind === 'serve' ? serveInFlight(track, at, nextAt) : null)

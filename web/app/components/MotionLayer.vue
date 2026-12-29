@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { drawingWidth, smallScreen } from '~/utils/smallScreen'
+import { tieBall } from '~/lib/twin/tie'
 import { useMotionPaint, motionFrameTime } from '~/composables/useMotionPaint'
 import type { StageCloseUp } from '~/utils/stageCloseUp'
 import { drawAnnotations } from '~/lib/twin/annotations'
@@ -12,12 +14,10 @@ import type { HeroMark } from '~/lib/twin/aura'
 import { film } from '~/lib/twin/graphics'
 import { chunkAt, videoBall } from '~/lib/twin/tracks'
 import { useElementSize, useEventListener, usePreferredReducedMotion } from '@vueuse/core'
-import { drawMotionFigure } from '~/utils/motionFigure'
 import {
   motionEnabled,
   motionFocus,
   motionPerson,
-  monoTrail,
   motionPanels,
   programmePanels,
   needsSegments,
@@ -25,10 +25,21 @@ import {
   type MotionFrame,
   type MotionMedia,
 } from '~/utils/motionLayers'
+import { HALF_LENGTH, HALF_WIDTH } from '~/lib/courtCamera'
+import { drawBallCourt } from '~/utils/ballCourtDrawing'
+import type { SpeedReading } from '~/utils/hitSpeed'
+import type { BallRoute } from '~/utils/stageBallRoute'
+
+/** How long a measured stretch can be seen, and how strong lines are on a picture 1920 wide. */
+const SPEED_ARC_S = 1.4
+const LINE_SIZE = 1.7
+const LINES_STAY_S = 1.3
+const HAND_REACH_M = 3
 const props = defineProps<{
   scope: MotionScope
   runId: string | null
-  frame: number
+  /** A function when it changes with every picture: then only this layer follows, not its parent. */
+  frame: number | (() => number)
   video: HTMLVideoElement | null
   hits: readonly {
     frame: number
@@ -38,8 +49,11 @@ const props = defineProps<{
     group?: string
     label?: string
     ball?: { x: number; y: number } | null
+    samples?: SpeedReading['samples']
   }[]
   focus?: number | null
+  /** The way of the ball, the same as on every court. */
+  route?: BallRoute | null
   /** Whom a replay is about, for the light and the name on the film. */
   hero?: HeroMark
   color?: string
@@ -68,6 +82,7 @@ const props = defineProps<{
   forCourt?: boolean
   showBall?: boolean
 }>()
+const frameNow = computed(() => (typeof props.frame === 'function' ? props.frame() : props.frame))
 const opts = useMotionSettings(props.scope)
 const view = computed(() => (props.wide ? 'video' : opts.value.view))
 const replaySettings = props.scope === 'coach' ? useReplayLayers() : null
@@ -93,7 +108,7 @@ const floating = computed(() => view.value === 'window' && !props.highlight && !
 const wideRenderer = shallowRef<typeof import('~/lib/twin/renderer').broadcast>()
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const size = useElementSize(canvas)
-const { media, status } = useMotionMedia<MotionMedia>(
+const { media: measured, status } = useMotionMedia<MotionMedia>(
   () => (enabled.value || preload.value ? props.runId : null),
   false,
   value => emit('availability', value),
@@ -102,6 +117,8 @@ const reduced = usePreferredReducedMotion()
 const prepareCutout = computed(
   () =>
     !dataSaverActive.value &&
+    // The outlines of a rally are tens of megabytes, for an edge that a phone hardly shows.
+    !smallScreen() &&
     reduced.value !== 'reduce' &&
     (props.prepareImpact || !!props.highlight || !!props.cameraShot),
 )
@@ -113,7 +130,9 @@ usePictureZone('inset', () => {
   const b = mini.box.value
   return floating.value && media.value ? [{ x: b.left, y: b.top, width: b.w, height: b.h }] : []
 })
-watch(media, m => emit('ready', m?.frames ?? []))
+/** As it is drawn: the ball is at the hand when it is touched. */
+const media = computed(() => measured.value && tieBall(measured.value, props.hits))
+watch(measured, m => emit('ready', m?.frames ?? []))
 const followIn = followEntry()
 watch([media, view, () => props.video], followIn.reset)
 useEventListener(
@@ -125,16 +144,16 @@ const info = ref('')
 // Keep labels and raw analysis on the presented sample. Only geometry runs at display rate.
 const selected = computed(() => {
   const m = media.value
-  if (!m || m.runId !== props.runId || !m.frames[props.frame] || props.cameraShot) return null
-  const id = motionFocus(props.hits, props.frame, props.highlight?.trackId ?? props.focus)
-  const raw = motionPerson(m.frames, props.frame, id)
-  const person = raw && opts.value.smooth ? stablePose(m.frames, props.frame, raw) : raw
+  if (!m || m.runId !== props.runId || !m.frames[frameNow.value] || props.cameraShot) return null
+  const id = motionFocus(props.hits, frameNow.value, props.highlight?.trackId ?? props.focus)
+  const raw = motionPerson(m.frames, frameNow.value, id)
+  const person = raw && opts.value.smooth ? stablePose(m.frames, frameNow.value, raw) : raw
   const contact = props.hits.find(q => q.trackId === id)
   return { id, person, contact }
 })
 const playerSide = computed(() => selected.value?.contact?.side)
 const panels = computed(() => {
-  const fr = media.value?.frames[props.frame]
+  const fr = media.value?.frames[frameNow.value]
   const who = selected.value
   if (!fr || !who || props.highlight || (props.wide && props.scope === 'stage')) return []
   const rows = motionPanels(
@@ -147,7 +166,7 @@ const panels = computed(() => {
   return programmePanels(rows, !!props.ballOnCourt, !!props.announcing, props.scope)
 })
 const insetReady = ref(false)
-const canOrbit = shallowRef<typeof import('~/lib/twin/renderer').canOrbit>()
+const orbitLack = shallowRef<typeof import('~/lib/twin/renderer').orbitLack>()
 const hitFrame = computed(() => props.highlight?.hitFrame)
 const hitTrack = computed(() => props.highlight?.trackId)
 const hitScript = computed(() => props.highlight?.script)
@@ -158,9 +177,9 @@ const hitChunk = computed(() =>
 const shotCheck = computed(() => {
   const m = media.value
   const script = hitScript.value
-  if (!m || hitFrame.value == null || !script || !canOrbit.value) return false
+  if (!m || hitFrame.value == null || !script || !orbitLack.value) return 'loading'
   const hit = props.hits.find(h => h.frame === hitFrame.value && h.trackId === hitTrack.value)
-  if (!hit) return false
+  if (!hit) return 'nobody'
   const block = hitBlock.value
   const winningBlock =
     block && script.decide > script.hit
@@ -169,9 +188,9 @@ const shotCheck = computed(() => {
           contact: props.hits.find(h => h.frame === block.frame && h.trackId === block.trackId),
         }
       : null
-  return canOrbit.value(m, hit, hitChunk.value, reduced.value === 'reduce', winningBlock)
+  return orbitLack.value(m, hit, hitChunk.value, reduced.value === 'reduce', winningBlock)
 })
-watch(shotCheck, v => emit('orbitReady', v))
+watch(shotCheck, lack => emit('orbitReady', lack === null))
 
 const renderer = shallowRef<typeof import('~/lib/twin/renderer').render>()
 const virtualView = computed(
@@ -189,7 +208,7 @@ watchEffect(() => {
     .then(module => {
       renderer.value = module.render
       wideRenderer.value = module.broadcast
-      canOrbit.value = module.canOrbit
+      orbitLack.value = module.orbitLack
     })
     .catch(() => {
       /* Keep Canvas 2D available offline. */
@@ -206,6 +225,54 @@ const sampleShot = (shot: StageCloseUp, time: number, frameTime: number): Edit =
   at: props.video ? time : shot.at,
   frameTime,
 })
+/**
+ * At a touch the ball is put into the hands of the figure, so its line has to go there as well. The
+ * same way as on every court, with the places that the figures give it.
+ */
+const drawnRoute = computed<BallRoute | null>(() => {
+  const { route, fps = 60 } = props
+  const frames = media.value?.frames
+  if (route?.kind !== 'space' || !route.track || !frames) return null
+  const inHand = <T extends { at: number; x: number; y: number; z: number }>(spot: T): T => {
+    const ball = frames[Math.round(spot.at * fps)]?.ball
+    if (!ball) return spot
+    const [x, y, z] = [ball[0]! - HALF_LENGTH, HALF_WIDTH - ball[1]!, Math.max(0, ball[2]!)]
+    return Math.hypot(x - spot.x, y - spot.y, z - spot.z) < HAND_REACH_M
+      ? { ...spot, x, y, z }
+      : spot
+  }
+  return { ...route, track: route.track.map(inHand), stops: route.stops.map(inHand) }
+})
+/** The virtual court with the way of the ball in it. */
+function drawWide(
+  ...[context, width, height, media_, index, at, hits, kits, ...rest]: Parameters<
+    typeof import('~/lib/twin/renderer').broadcast
+  >
+) {
+  const view = wideRenderer.value?.(context, width, height, media_, index, at, hits, kits, ...rest)
+  if (!view) return false
+  const route = drawnRoute.value
+  if (!route || props.showBall === false) return true
+  const seconds = at / (props.fps ?? 60)
+  // Then the picture belongs to the player who made the point.
+  if (route.landing && seconds > route.landing.at + LINES_STAY_S) return true
+  const hit = props.hits.findLast(item => item.frame <= at)
+  const samples = hit && at - hit.frame < SPEED_ARC_S * (props.fps ?? 60) ? hit.samples : undefined
+  context.save()
+  context.scale(width / view.width, height / view.height)
+  drawBallCourt(context, {
+    route,
+    speedArc: samples,
+    at: seconds,
+    camera: view.camera,
+    rendered: true,
+    size: LINE_SIZE,
+    left: kits?.left ?? '',
+    right: kits?.right ?? '',
+  })
+  context.restore()
+  return true
+}
 function paint() {
   if (props.suspended) return
   const c = canvas.value,
@@ -219,7 +286,11 @@ function paint() {
     (props.video.seeking || props.video.readyState < 2)
   )
     return
-  const ratio = Math.min(2, window.devicePixelRatio || 1, 1920 / Math.max(1, size.width.value))
+  const ratio = Math.min(
+    2,
+    window.devicePixelRatio || 1,
+    drawingWidth() / Math.max(1, size.width.value),
+  )
   const w = Math.round(size.width.value * ratio),
     h = Math.round(size.height.value * ratio)
   if (c.width !== w) c.width = w
@@ -230,7 +301,7 @@ function paint() {
   if (!floating.value || !media.value) insetReady.value = false
 
   const m = media.value,
-    idx = props.frame,
+    idx = frameNow.value,
     o =
       floating.value || view.value !== opts.value.view
         ? { ...opts.value, view: 'video' as const }
@@ -296,7 +367,8 @@ function paint() {
   const id = selected.value?.id ?? null
   const p = selected.value?.person ?? null
   const tone = props.color ?? '#29b18c'
-  const orbit = !!o.autoOrbit && reduced.value !== 'reduce'
+  // The camera directs itself until somebody turns it by hand.
+  const orbit = o.autoOrbit !== false && reduced.value !== 'reduce'
   if (floating.value) {
     const miniCanvas = inset.value,
       context = miniCanvas?.getContext('2d')
@@ -307,7 +379,7 @@ function paint() {
       if (miniCanvas.height !== height) miniCanvas.height = height
       context.clearRect(0, 0, width, height)
       if (width && height)
-        insetReady.value = !!wideRenderer.value?.(
+        insetReady.value = drawWide(
           context,
           width,
           height,
@@ -320,12 +392,13 @@ function paint() {
           orbit,
           o.zoom,
           props.showBall !== false,
+          props.fps,
         )
     }
   }
-  if (!props.highlight && props.scope === 'coach' && o.view === 'figure' && !o.closeView) {
+  if (!props.highlight && virtualView.value) {
     if (
-      !wideRenderer.value?.(
+      !drawWide(
         ctx,
         w,
         h,
@@ -338,27 +411,18 @@ function paint() {
         orbit,
         o.zoom,
         props.showBall !== false,
-      )
+        props.fps,
+      ) &&
+      props.scope !== 'stage'
     )
       info.value = wideRenderer.value ? '這一幀無法顯示 3D 全場，顯示原片' : '3D 載入中'
     return
   }
-  if (
-    !props.highlight &&
-    props.scope !== 'stage' &&
-    virtualView.value &&
-    (!p || (virtualView.value && (!p.xyz || !p.ground)))
-  ) {
-    info.value = id === null ? '這段沒有對應的擊球球員，顯示原片' : '這一幀缺少球員資料，顯示原片'
-  }
-  if (virtualView.value) {
-    const edit = props.highlight ? sampleShot(props.highlight, time, at) : null
+  if (props.highlight) {
+    const edit = sampleShot(props.highlight, time, at)
     const hit = props.hits
       .filter(q => q.trackId === id)
-      .sort(
-        (a, b) =>
-          Math.abs(a.frame - (edit?.hitFrame ?? idx)) - Math.abs(b.frame - (edit?.hitFrame ?? idx)),
-      )[0]
+      .sort((a, b) => Math.abs(a.frame - edit.hitFrame) - Math.abs(b.frame - edit.hitFrame))[0]
     if (
       renderer.value?.(ctx, w, h, {
         media: m,
@@ -368,7 +432,7 @@ function paint() {
         frameTime: at,
         edit,
         hit,
-        blocker: edit?.block
+        blocker: edit.block
           ? props.hits.find(
               q =>
                 q.frame === edit.block?.frame &&
@@ -380,14 +444,14 @@ function paint() {
         color: tone,
         track: id,
         video: props.video,
-        mode: !edit && orbit ? { ...o, angle: o.angle + 48 * Math.sin(time * 0.52) } : o,
+        mode: o,
         ball: props.showBall !== false,
         reduced: reduced.value === 'reduce',
         imageBall,
         seg,
         hero: props.hero,
-        destination: edit ? destination(edit) : undefined,
-        landing: edit?.landed
+        destination: destination(edit),
+        landing: edit.landed
           ? (ballAt(edit.flightEndFrame) ??
             props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ??
             undefined)
@@ -395,29 +459,13 @@ function paint() {
       })
     )
       return
-    if (edit) {
-      // A slow WebGL import must not force a wide frame mid-approach.
-      if (props.video && reduced.value !== 'reduce') {
-        const crop = rallyCrop(m, at, edit, true, destination(edit), props.nearby ?? props.chunk)
-        const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
-        filmImpact(ctx, framing, m, idx, edit, seg, imageBall, props.hero)
-      }
-      return
+    // A slow WebGL import must not force a wide frame mid-approach.
+    if (props.video && reduced.value !== 'reduce') {
+      const crop = rallyCrop(m, at, edit, true, destination(edit), props.nearby ?? props.chunk)
+      const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
+      filmImpact(ctx, framing, m, idx, edit, seg, imageBall, props.hero)
     }
-    if (p?.xyz && p.ground) {
-      drawMotionFigure(ctx, w, h, {
-        joints: p.xyz,
-        ground: p.ground,
-        angle: o.angle,
-        zoom: o.zoom ? 1.27 : 1,
-        skeleton: o.skeleton,
-        projection: o.projection,
-        ball: props.showBall === false ? null : fr.ball,
-        trail: props.showBall === false ? [] : monoTrail(m.frames, idx),
-        color: (hit?.side && props.kits?.[hit.side]) || tone,
-      })
-      return
-    }
+    return
   }
   const factor = props.scope === 'stage' ? Math.max : Math.min
   let scale = factor(w / m.width, h / m.height),
@@ -516,7 +564,7 @@ watch(
     size.height,
     media,
     segments,
-    () => props.frame,
+    frameNow,
     () => props.timeline,
     () => props.fps,
     () => props.suspended,
@@ -529,6 +577,7 @@ watch(
     () => props.cameraShot,
     () => props.focus,
     () => props.hits,
+    () => props.route,
     () => props.color,
     () => props.kits,
     () => props.scoreCorner,
@@ -553,6 +602,7 @@ watch(
     :data-view="cameraShot ? 'slow' : highlight ? 'replay' : view"
     :data-impact="highlight?.impact"
     :data-ready="!!media"
+    :data-twin="shotCheck ?? 'ready'"
     :data-frame="frame"
     :data-renderer="(virtualView || floating) && renderer ? 'mesh' : undefined"
   >

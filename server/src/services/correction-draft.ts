@@ -4,6 +4,7 @@ import { Prisma, TimingPrecision, UserRole } from '@volleyball-monitoring/db/cli
 import { normalizeDraftBallEvents } from '../domain/annotation/ball-event-normalization.js'
 import { readClipFrameTimeline, timingManifestIdentity } from '../media/clip-timing-coverage.js'
 import type { MediaObjectReader } from '../media/playback-domain.js'
+import { cancelAnalysisWork } from './analysis-work.js'
 import {
   resolveEffectiveContactActorRosterEntryId,
   type EffectiveContactActorAnalysis,
@@ -1003,6 +1004,7 @@ export async function cancelCorrectionDraft(
                 where: { submissionId: submission.id, status: { not: 'COMPLETED' } },
                 data: { status: 'CANCELLED', leasedUntil: null },
               }),
+              cancelAnalysisWork(tx, [submission.id]),
               tx.analysisRun.updateMany({
                 where: { submissionId: submission.id },
                 data: { status: 'SUPERSEDED' },

@@ -76,6 +76,20 @@ describe('a point of the block', () => {
   })
 })
 
+it('credits an attack or a serve that was touched and lost', () => {
+  const own: Row = ['spike', 'us', 5]
+  const told: Row = ['spike', 'us', 5, { outcome: 'won', result_key: 'success' }]
+  expect(kind(own, ['receive', 'them', 5.4], ['hit', 'them', 6])).toBe('spike')
+  expect(kind(own, ['receive', 'them', 5.4], ['hit', 'them', 6], ['hit', 'them', 7])).toBe('point')
+  expect(kind(told, ['block', 'them', 5.1], ['hit', 'us', 5.5], ['hit', 'them', 6])).toBe('spike')
+  // They built an attack of their own from it.
+  expect(kind(told, ['receive', 'them', 5.4], ['set', 'them', 6.4])).toBe('point')
+  const serve: Row = ['serve', 'us', 1]
+  const lost: Row = ['receive', 'them', 1.8, { outcome: 'lost', result_key: 'failure' }]
+  expect(kind(serve, lost, ['receive', 'them', 2.5])).toBe('ace')
+  expect(kind(serve, lost, ['set', 'them', 2.5])).toBe('point')
+})
+
 it('gives an error to the other team, without a hero or a highlight', () => {
   const serve = input(['serve', 'them', 1, { outcome: 'lost', roster_entry_id: 's' }])
   expect(pointHero(serve, rally)).toEqual({
@@ -87,4 +101,34 @@ it('gives an error to the other team, without a hero or a highlight', () => {
   expect(pointFocus(serve, rally)).toBeNull()
   expect(pointHero(input(attack), rally)).toMatchObject({ words: '對手殺球失誤', player: null })
   expect(pointHero(serve, { ...rally, scoring_team_id: null } as CoachRally)).toBeNull()
+})
+
+it('says what happened when the ball was seen to come down', () => {
+  const down = (x: number, y: number) => ({
+    ball_3d: { height_m: 0.4, speed_mps: null, court: { x, y } },
+  })
+  const words = (...rows: Row[]) => pointHero(input(...rows), rally)!.words
+  const own: Row = ['spike', 'us', 5]
+  expect(words(own, ['block', 'them', 5.1], ['hit', null, 6, down(0.7, -0.2)])).toBe('打手出界得分')
+  expect(words(own, ['block', 'them', 5.1], ['hit', null, 6, down(0.7, 0.4)])).toBe('打穿攔網得分')
+  expect(words(own, ['hit', null, 6, down(0.7, 0.4)])).toBe('殺球得分')
+  expect(words(attack, ['hit', null, 6, down(1.2, 0.4)])).toBe('對手殺球出界')
+  const lands = (x: number, y: number) => ({
+    ball_3d: { height_m: 2.9, speed_mps: null, lands: { x, y } },
+  })
+  expect(words(own, ['block', 'them', 5.1, lands(0.7, -0.2)])).toBe('打手出界得分')
+  expect(words(['spike', 'them', 5, { outcome: 'lost', ...lands(1.2, 0.4) }])).toBe('對手殺球出界')
+  expect(words(own, ['receive', 'them', 5.6, lands(1.2, 0.4)])).toBe('殺球得分')
+  // It fell inside and only bounced out.
+  const bounce = {
+    ball_3d: {
+      height_m: 0.1,
+      speed_mps: null,
+      court: { x: 0.3, y: 0.7 },
+      lands: { x: 0.25, y: 1.2 },
+    },
+  }
+  expect(words(own, ['block', 'them', 5.1], ['hit', 'them', 5.5, bounce])).toBe('打穿攔網得分')
+  // Close to the line nobody can tell from this.
+  expect(words(attack, ['hit', null, 6, down(1.01, 0.4)])).toBe('對手殺球失誤')
 })

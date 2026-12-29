@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import type { StagePictureMessage } from '~/lib/stageLink'
+import { STAGE_LEAN, type StagePictureMessage } from '~/lib/stageLink'
+import { emptyVideo } from '~/utils/emptyVideo'
 import { stageMoments } from '~/utils/stageHighlights'
 import { playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
 
@@ -39,6 +40,8 @@ function choose() {
   const rally = rallies.find(item => item.id === longest) ?? rallies.at(-1)
   return rally ? rallyClipUrl(rally) : null
 }
+/** Behind the figures a phone needs no moving picture. */
+const quiet = props.still || inject(STAGE_LEAN, ref(false)).value
 const url = shallowRef(props.mirror ? null : choose())
 watch([() => props.match, () => props.analytics], () => {
   if (!props.mirror) url.value ??= choose()
@@ -47,7 +50,7 @@ const video = useTemplateRef<HTMLVideoElement>('video')
 const shown = ref(false)
 /** A still picture needs no player: all of them share one small copy of the frame. */
 const frozen = shallowRef<string | null>(null)
-if (props.still)
+if (quiet)
   watch(
     url,
     async address => {
@@ -56,7 +59,7 @@ if (props.still)
     },
     { immediate: true },
   )
-const clip = useClipSource(() => (props.still ? null : url.value))
+const clip = useClipSource(() => (quiet ? null : url.value))
 function begin() {
   const element = video.value
   if (!element) return
@@ -71,6 +74,7 @@ function run() {
 }
 watch(() => [props.calm, props.active], run)
 defineExpose({ video })
+onBeforeUnmount(() => video.value && emptyVideo(video.value))
 </script>
 
 <template>

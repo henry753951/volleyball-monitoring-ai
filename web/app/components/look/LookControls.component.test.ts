@@ -61,7 +61,8 @@ describe('the scenario cards', () => {
     live.value = { ...live.value, motion: { ...live.value.motion, view: 'figure' } }
     await nextTick()
     expect(view.get('button[aria-label="球網"]').attributes('disabled')).toBeDefined()
-    expect(view.get('button[aria-label="骨架"]').attributes('disabled')).toBeUndefined()
+    // Bones belong to one player; the camera shows the whole court and directs itself.
+    expect(view.get('button[aria-label="骨架"]').attributes('disabled')).toBeDefined()
     view.unmount()
   })
 })

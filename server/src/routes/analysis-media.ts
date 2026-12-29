@@ -64,7 +64,7 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
 }): FastifyPluginAsync {
   return async app => {
     const storage = client()
-    app.get<{ Params: { rallyId: string }; Querystring: { clipJobId?: string } }>(
+    app.get<{ Params: { rallyId: string }; Querystring: { clipJobId?: string; size?: string } }>(
       '/api/v1/analysis/rallies/:rallyId/clip',
       async (request, reply) => {
         if (!UUID.test(request.params.rallyId)) return reply.status(404).send({ code: 'NOT_FOUND' })
@@ -108,15 +108,28 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
           asset.byteLength > BigInt(Number.MAX_SAFE_INTEGER)
         )
           return reply.status(404).send({ code: 'NOT_FOUND' })
-        const total = Number(asset.byteLength)
-        const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '')
-        const etag = `"${asset.sha256}"`
+        // For a phone the same clip at half the size lies beside it. Until it is made the clip itself
+        // is sent, and is not kept under this address.
+        const smallKey = asset.objectKey.replace(/\.mp4$/, '.small.mp4')
+        const wantsSmall = request.query.size === 'small'
+        const small =
+          wantsSmall && smallKey !== asset.objectKey
+            ? await storage.statObject(asset.bucket, smallKey).catch(() => null)
+            : null
+        const objectKey = small ? smallKey : asset.objectKey
+        const total = small ? small.size : Number(asset.byteLength)
+        const etag = small ? `"${asset.sha256}-small"` : `"${asset.sha256}"`
+        // The rest of the large film does not fit the beginning of the small one, nor the other way.
+        const sameFilm = [undefined, etag].includes(request.headers['if-range']?.toString())
+        const range = sameFilm ? /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '') : null
         reply
           .header('Accept-Ranges', 'bytes')
           // A finished clip never changes; without its id the address means "the latest one".
           .header(
             'Cache-Control',
-            request.query.clipJobId ? 'private, max-age=31536000, immutable' : 'private, no-cache',
+            request.query.clipJobId && (small || !wantsSmall)
+              ? 'private, max-age=31536000, immutable'
+              : 'private, no-cache',
           )
           .header('ETag', etag)
           .type(asset.contentType)
@@ -138,11 +151,11 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
             .header('Content-Range', `bytes ${start}-${end}/${total}`)
             .header('Content-Length', String(end - start + 1))
           return reply.send(
-            await storage.getPartialObject(asset.bucket, asset.objectKey, start, end - start + 1),
+            await storage.getPartialObject(asset.bucket, objectKey, start, end - start + 1),
           )
         }
         reply.header('Content-Length', String(total))
-        return reply.send(await storage.getObject(asset.bucket, asset.objectKey))
+        return reply.send(await storage.getObject(asset.bucket, objectKey))
       },
     )
 
@@ -1026,13 +1039,20 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
 
         const layer =
           (request.query as { layer?: string }).layer === 'segments' ? 'segments' : 'motion'
+        const bucket = process.env.MINIO_ANALYSIS_BUCKET ?? 'analysis-artifacts'
         const key = `${layer}/v1/${run.id}/${run.inputClipSha256}.json.gz`
+        const wantsPack =
+          layer === 'motion' && (request.query as { format?: string }).format === 'pack'
         let source
+        let packed = false
         try {
-          source = await storage.getObject(
-            process.env.MINIO_ANALYSIS_BUCKET ?? 'analysis-artifacts',
-            key,
-          )
+          if (wantsPack)
+            source = await storage
+              .getObject(bucket, `motion/v2/${run.id}/${run.inputClipSha256}.bin.gz`)
+              // An older rally only has the long form, and the reader knows both.
+              .catch(() => null)
+          packed = Boolean(source)
+          source ??= await storage.getObject(bucket, key)
         } catch (error) {
           if (
             isRecord(error) &&
@@ -1046,7 +1066,19 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
           }
           return reply.status(503).send({ code: 'MEDIA_UNAVAILABLE' })
         }
-        reply.type('application/json; charset=utf-8').header('Vary', 'accept-encoding')
+        // Megabytes for every rally: whoever watches one again only asks whether it is still the same.
+        const etag = (source as { headers?: Record<string, unknown> }).headers?.etag
+        if (typeof etag === 'string' && etag) {
+          const tag = `W/"${etag.replaceAll('"', '')}"`
+          reply.header('Cache-Control', 'private, no-cache').header('ETag', tag)
+          if (request.headers['if-none-match'] === tag) {
+            source.destroy()
+            return reply.status(304).send()
+          }
+        }
+        reply
+          .type(packed ? 'application/octet-stream' : 'application/json; charset=utf-8')
+          .header('Vary', 'accept-encoding')
         const acceptsGzip = request.headers['accept-encoding']?.split(',').some(value => {
           const [encoding, quality = '1'] = value
             .trim()

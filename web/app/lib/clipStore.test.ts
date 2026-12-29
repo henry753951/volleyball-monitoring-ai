@@ -405,4 +405,15 @@ describe('createClipStore', () => {
     await settle()
     expect(line.requests.map(item => item.id)).toEqual(['a', 'b'])
   })
+
+  it('does not load a clip that has no room anyway', async () => {
+    const { line, store } = setup({ storage: createMemoryClips(50) })
+    store.prefetch([url('a')], 'air')
+    await settle()
+    expect(line.requests).toHaveLength(1)
+    expect(line.requests[0]!.aborted()).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(line.requests).toHaveLength(1)
+    expect(store.status(url('a')).state).toBe('failed')
+  })
 })

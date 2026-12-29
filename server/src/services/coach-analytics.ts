@@ -4,8 +4,11 @@ import { IdentitySource, JobStatus, Prisma, UserRole } from '@volleyball-monitor
 import { GraphQLError } from 'graphql'
 import {
   projectCanonicalMatch,
+  submittedSegment,
   loadCanonicalMatchProjection,
 } from './canonical-match-projection.js'
+import { effectiveContactTimeUs } from './effective-contact-frame.js'
+import { markOfContact } from './effective-contact-mark.js'
 
 const quality = (entries: Iterable<string>) => {
   const counts: Record<string, number> = {}
@@ -152,6 +155,48 @@ type ScoredHit = {
 /** A dead ball ends the rally this soon after the last touch; later, touches were not seen. */
 const DEAD_BALL_US = 4_500_000
 
+/** The picture ends this soon after a ball that nobody plays on; later there was more to see. */
+const OVER_US = 2_500_000
+
+const isOver = (hits: readonly ScoredHit[], rallyEndUs: number | null) =>
+  rallyEndUs !== null && rallyEndUs - Number(hits.at(-1)?.anchor_time_us ?? Number.NaN) <= OVER_US
+
+/**
+ * By the rules of the game the first touch after a serve or an attack of the others receives it,
+ * also with both hands overhead. Only what a model named is put right.
+ */
+export function nameFirstTouches<T extends ScoredHit>(hits: readonly T[]): T[] {
+  return hits.map((hit, index) => {
+    const before = hits[index - 1]
+    const answers =
+      (before?.action_key === 'spike' || before?.action_key === 'serve') &&
+      before.team_id !== null &&
+      hit.team_id !== null &&
+      hit.team_id !== before.team_id
+    return answers && hit.inferredContact && hit.action_key === 'set'
+      ? { ...hit, action_key: 'receive' }
+      : hit
+  })
+}
+
+/**
+ * The last serve or attack of the side that lost, when nothing was made of it afterwards: a ball
+ * that goes out or into the net, or comes back from the hands of the others. At most one touch of
+ * them may follow, and the rally must be over then, or their own attack was not seen.
+ */
+function losingHit(hits: readonly ScoredHit[], winnerId: string, rallyEndUs: number | null) {
+  const index = hits.findLastIndex(hit => hit.action_key === 'spike' || hit.action_key === 'serve')
+  const hit = hits[index]
+  if (!hit?.team_id || hit.team_id === winnerId) return -1
+  const after = hits.slice(index + 1)
+  if (!after.length) return index
+  return after.length === 1 &&
+    ['receive', 'hit', 'block'].includes(after[0]!.action_key) &&
+    isOver(hits, rallyEndUs)
+    ? index
+    : -1
+}
+
 /** A block-out can leave the last point on the attacker's side. Only discount a guessed contact
  * close to the floor (about one ball diameter) with a weak association to a nearby track. */
 function isLikelyLanding(end: ScoredHit, attack: ScoredHit) {
@@ -235,6 +280,23 @@ export function winningHit(
     end.outcome === 'unknown'
   )
     after = [receive]
+  // An attack that the others only picked up, or that came back from their block and was over: the
+  // same as `lastAttack` of the web app, for touches that nobody but the model named.
+  if (
+    hit.action_key === 'spike' &&
+    hits[index - 1]?.action_key !== 'serve' &&
+    after.length <= 2 &&
+    after.every(
+      item =>
+        item.inferredContact &&
+        !item.result_key &&
+        item.outcome === 'unknown' &&
+        item.action_key !== 'set' &&
+        !(item.action_key === 'block' && item.team_id === winnerId),
+    ) &&
+    isOver(hits, rallyEndUs)
+  )
+    return index
   if (
     after.some(
       item =>
@@ -263,12 +325,12 @@ export function inferHitOutcomes<T extends ScoredHit>(
 ): T[] {
   if (!winnerId) return [...hits]
   const winning = winningHit(hits, winnerId, rallyEndUs)
-  const attack = hits.findLastIndex(hit => hit.action_key === 'spike' || hit.action_key === 'serve')
+  const losing = losingHit(hits, winnerId, rallyEndUs)
   return hits.map((hit, index) => {
     if (hit.outcome !== 'unknown' || !hit.team_id) return hit
     const next = hits[index + 1]
     if (index === winning) return { ...hit, outcome: 'won' }
-    if (index === attack && !next && hit.team_id !== winnerId) return { ...hit, outcome: 'lost' }
+    if (index === losing) return { ...hit, outcome: 'lost' }
     if (hit.action_key !== 'receive') return hit
     if (next?.team_id === hit.team_id) return { ...hit, outcome: 'won' }
     return !next && hit.team_id !== winnerId ? { ...hit, outcome: 'lost' } : hit
@@ -284,7 +346,21 @@ export function contactBall3d(evidence: unknown) {
       : {}
   const number = (value: unknown) =>
     typeof value === 'number' && Number.isFinite(value) ? value : null
-  return { height_m: number(ball.height_m), speed_mps: number(ball.speed_after_mps) }
+  // Shares of the court: below 0 or above 1 is outside.
+  const place = (value: unknown) => {
+    const at = (value ?? {}) as { x?: unknown; y?: unknown }
+    const x = number(at.x)
+    const y = number(at.y)
+    return x !== null && y !== null ? { x, y } : null
+  }
+  return {
+    height_m: number(ball.height_m),
+    speed_mps: number(ball.speed_after_mps),
+    speed_measured: ball.speed_method === 'sight_lines_v1',
+    court: place(ball.court_pos),
+    /** Where it came down after the last touch. */
+    lands: place((ball.lands as { court_pos?: unknown } | null | undefined)?.court_pos),
+  }
 }
 
 const coachAnalysisRunSelect = {
@@ -346,6 +422,7 @@ const coachAnalysisRunSelect = {
       },
     },
   },
+  analysisDataManifest: { select: { fpsNum: true, fpsDen: true } },
   contactActorCorrections: { select: { keyPointId: true, trackId: true } },
   contactAssociationJobs: {
     where: {
@@ -372,6 +449,7 @@ const coachAnalysisRunSelect = {
   contactEvents: {
     select: {
       keyPointId: true,
+      sourceKeyPointId: true,
       sequenceIndex: true,
       detectionEvidence: true,
       anchorFrameIndex: true,
@@ -503,6 +581,8 @@ export async function getCoachMatchAnalytics(
           scoreResolutionState: true,
           scoringCourtSide: true,
           scoringTeamId: true,
+          sideAssignmentReversed: true,
+          sideAssignment: { select: { leftTeamId: true, rightTeamId: true } },
           set: { select: { setNumber: true } },
           activeSubmission: {
             select: {
@@ -563,39 +643,10 @@ export async function getCoachMatchAnalytics(
   const rallies = match.rallies.flatMap(rally =>
     rally.activeSubmission ? [{ ...rally, submission: rally.activeSubmission }] : [],
   )
-  const rallyStartTimeUs = (rally: (typeof rallies)[number]) => {
-    const startBoundary = (rally.submission.boundaries ?? []).find(
-      boundary => boundary.kind.toUpperCase() === 'START',
-    )
-    if (startBoundary) return startBoundary.captureTimeUs
-    const servicePoint = (rally.submission.keyPoints ?? []).find(
-      point => point.markerKind.toUpperCase() === 'SERVICE',
-    )
-    if (servicePoint) return servicePoint.captureTimeUs
-    return (rally.submission.keyPoints ?? []).reduce<bigint | null>(
-      (earliest, point) =>
-        earliest === null || point.captureTimeUs < earliest ? point.captureTimeUs : earliest,
-      null,
-    )
-  }
   const matchProjection = projectCanonicalMatch({
     sets: match.sets,
     courtSideBoundaries: match.courtSideSwapMarkers ?? [],
-    segments: rallies.map(rally => ({
-      id: rally.id,
-      rawSetNumber: rally.set.setNumber,
-      rawOrdinal: rally.ordinal,
-      startCaptureTimeUs: rallyStartTimeUs(rally),
-      createdAt: rally.createdAt,
-      submitted: true,
-      scoreResolutionState: rally.scoreResolutionState ?? rally.submission.scoreResolutionState,
-      scoringCourtSide: rally.scoringCourtSide ?? rally.submission.scoringCourtSide,
-      scoringTeamId: rally.scoringTeamId ?? rally.submission.scoringTeamId,
-      autoScoringCourtSide: rally.submission.autoScoringCourtSide,
-      autoScoringBasis: rally.submission.autoScoringBasis,
-      baseLeftTeamId: rally.submission.leftTeamId,
-      baseRightTeamId: rally.submission.rightTeamId,
-    })),
+    segments: rallies.map(rally => submittedSegment(rally, rally.submission)),
   })
   /** Teams change sides during a match, so the stored submission alone is not enough. */
   const sidesForRally = (rally: (typeof rallies)[number]) => {
@@ -622,9 +673,7 @@ export async function getCoachMatchAnalytics(
     analyzed.map(entry => entry.run.id),
   )
   const events = analyzed.flatMap(entry => {
-    const explicitByOrdinal = new Map(
-      entry.rally.submission.ballEvents.map(event => [event.ordinal, event]),
-    )
+    const markOf = markOfContact(entry.run.contactEvents, entry.rally.submission.ballEvents)
     const submissionFrameByPoint = new Map(
       entry.rally.submission.clipJobs?.[0]?.keyPointMappings.map(mapping => [
         mapping.submissionKeyPointId,
@@ -660,14 +709,14 @@ export async function getCoachMatchAnalytics(
     const baseEvents = entry.run.contactEvents
       .filter(event => !edits.get(event.keyPointId)?.deleted)
       .map(event => {
-        const explicit = explicitByOrdinal.get(event.sequenceIndex + 1)
+        const mark = markOf(event)
         const submissionFrame = entry.usesSourceAnalysis
-          ? submissionFrameByPoint.get(explicit?.submissionKeyPointId ?? '')
+          ? submissionFrameByPoint.get(mark?.submissionKeyPointId ?? '')
           : undefined
         const correctedTrackId = corrections.get(event.keyPointId)
         const hasCorrection = corrections.has(event.keyPointId)
         const associationJob =
-          (explicit ? latestAssociationByPoint.get(explicit.submissionKeyPointId) : undefined) ??
+          (mark ? latestAssociationByPoint.get(mark.submissionKeyPointId) : undefined) ??
           latestAssociationByPoint.get(event.keyPointId)
         const associationProjection =
           associationJob?.status === JobStatus.COMPLETED ? associationJob.projection : null
@@ -708,7 +757,13 @@ export async function getCoachMatchAnalytics(
         }))
         return {
           ...event,
+          mark,
           frameIndex,
+          timeUs: effectiveContactTimeUs(
+            event.anchorTimeUs,
+            submissionFrame ?? timeCorrections.get(event.keyPointId),
+            entry.run.analysisDataManifest,
+          ),
           actors,
           actorCorrected: hasCorrection,
           representativePositions:
@@ -747,7 +802,8 @@ export async function getCoachMatchAnalytics(
         const effectiveTrackId = edit.trackId ?? associationProjection?.trackId ?? null
         return {
           keyPointId: edit.contactId,
-          sequenceIndex: null,
+          mark: null,
+          timeUs: effectiveContactTimeUs(null, edit.frameIndex, entry.run.analysisDataManifest),
           actorCorrected: false,
           detectionEvidence: null,
           anchorFrameIndex: edit.frameIndex,
@@ -803,28 +859,21 @@ export async function getCoachMatchAnalytics(
         submission: rally.submission,
       }))
     return effectiveEvents.map((sourceEvent, index) => {
-      const explicit =
-        sourceEvent.sequenceIndex === null
-          ? undefined
-          : rally.submission.ballEvents.find(
-              event => event.ordinal === sourceEvent.sequenceIndex! + 1,
-            )
+      const { mark } = sourceEvent
       return {
         ordinal: index + 1,
         // What the engine saw beats the place in the order: a serve can be missed.
         kind:
-          explicit?.kind ??
+          mark?.kind ??
           (hitterActionKey(sourceEvent.actors[0]?.action)
             ? ('CONTACT' as const)
             : index === 0
               ? ('SERVE' as const)
               : ('CONTACT' as const)),
-        result: explicit?.result ?? null,
-        actorRosterEntryId: explicit?.actorRosterEntryId ?? null,
-        submissionKeyPointId: explicit?.submissionKeyPointId ?? null,
-        submissionKeyPoint: explicit?.submissionKeyPoint ?? {
-          captureTimeUs: sourceEvent.frameIndex,
-        },
+        result: mark?.result ?? null,
+        actorRosterEntryId: mark?.actorRosterEntryId ?? null,
+        submissionKeyPointId: mark?.submissionKeyPointId ?? null,
+        submissionKeyPoint: mark?.submissionKeyPoint ?? null,
         rallyId: rally.id,
         setNumber: setNumberForRally(rally.id),
         submission: rally.submission,
@@ -954,17 +1003,19 @@ export async function getCoachMatchAnalytics(
         ? trackSide
         : (providerSemantic?.courtSide ?? sideOfPosition(sourceEvent?.actors[0]?.courtX)))
     const teamId = (courtSide && sides?.[courtSide]) ?? null
-    const sourceAnchorTimeUs =
-      sourceEvent && 'anchorTimeUs' in sourceEvent ? sourceEvent.anchorTimeUs : null
     // A cut may already be playable while its analysis is still queued.
     const anchor =
-      sourceAnchorTimeUs ??
+      sourceEvent?.timeUs ??
       rally?.submission.clipJobs?.[0]?.keyPointMappings.find(
         mapping => mapping.submissionKeyPointId === submissionKeyPointId,
       )?.clipTimeUs ??
-      event.submissionKeyPoint.captureTimeUs
+      event.submissionKeyPoint?.captureTimeUs ??
+      0n
     return {
-      id: `ball:${event.rallyId}:${event.ordinal}`,
+      // A hit keeps its name when another one is added or taken out before it.
+      id: `ball:${event.rallyId}:${sourceEvent?.keyPointId ?? event.ordinal}`,
+      /** For changing just this hit; null before the analysis is there. */
+      contact_id: sourceEvent?.keyPointId ?? null,
       inferredContact:
         event.kind === 'CONTACT' &&
         !correctedKind &&
@@ -991,7 +1042,7 @@ export async function getCoachMatchAnalytics(
     }
   })
   const scoredEvents = played.flatMap(rally => {
-    const hits = actionEvents.filter(event => event.rally_id === rally.id)
+    const hits = nameFirstTouches(actionEvents.filter(event => event.rally_id === rally.id))
     const winnerId = matchProjection.segmentById.get(rally.id)?.scoringTeamId ?? null
     const times = (rally.submission.boundaries ?? []).map(boundary => boundary.captureTimeUs)
     const endUs =

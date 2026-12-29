@@ -1,3 +1,4 @@
+import { rallyWork } from '../domain/rally-work.js'
 import { readMatchKits } from './match-kits.js'
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import { AnnotationStatus, type Prisma, UserRole } from '@volleyball-monitoring/db/client'
@@ -9,22 +10,12 @@ import {
   type ClipFrameTimeline,
 } from '../media/clip-timing-coverage.js'
 import type { MediaObjectReader } from '../media/playback-domain.js'
+import { displayResult } from './display-result.js'
 import { resolveEffectiveContactFrame } from './effective-contact-frame.js'
 import { isDecidedByHand, projectCanonicalMatch } from './canonical-match-projection.js'
 
 interface CoachDashboardDependencies {
   timingManifestReader?: MediaObjectReader
-}
-
-export function selectDisplayAnalysis<T extends { status: string }>(
-  current: T | null | undefined,
-  previous: T | null | undefined,
-  reused: T | null | undefined = null,
-) {
-  if (current?.status === 'COMPLETED') return { analysis: current, source: 'current' as const }
-  if (reused?.status === 'COMPLETED') return { analysis: reused, source: 'reused' as const }
-  if (previous?.status === 'COMPLETED') return { analysis: previous, source: 'previous' as const }
-  return { analysis: null, source: null }
 }
 
 const dashboardClipSelect = {
@@ -286,14 +277,16 @@ export async function getCoachMatchState(
     },
   })
   if (!match) return null
-  const providerJobIds = match.rallies.flatMap(
-    rally =>
-      rally.activeSubmission?.aiJobs.flatMap(job =>
-        job.providerJobId ? [job.providerJobId] : [],
-      ) ?? [],
+  const providerJobIds = match.rallies.flatMap(rally =>
+    // The coach pages only ask how far the new rallies are.
+    coachPage && rally.processingStatus === 'COMPLETED'
+      ? []
+      : (rally.activeSubmission?.aiJobs.flatMap(job =>
+          job.providerJobId ? [job.providerJobId] : [],
+        ) ?? []),
   )
   const providerJobs =
-    providerJobIds.length === 0 || coachPage
+    providerJobIds.length === 0
       ? []
       : await database.providerJob.findMany({
           where: { id: { in: providerJobIds } },
@@ -306,6 +299,8 @@ export async function getCoachMatchState(
             maxAttempts: true,
             errorCode: true,
             errorMessage: true,
+            createdAt: true,
+            startedAt: true,
             updatedAt: true,
             providerInstance: { select: { instanceKey: true, providerBuildId: true } },
           },
@@ -405,24 +400,46 @@ export async function getCoachMatchState(
     match.rallies.flatMap(rally => {
       const submission = rally.activeSubmission
       if (!submission) return []
-      const displayAnalysis = selectDisplayAnalysis(
-        submission.analysisRuns[0],
-        submission.supersedes?.analysisRuns[0],
-        submission.analysisSourceRun,
-      )
-      return [
-        [
-          submission.id,
-          {
-            analysis: displayAnalysis.analysis,
-            clip:
-              displayAnalysis.source === 'previous'
-                ? (submission.supersedes?.clipJobs[0] ?? submission.clipJobs[0] ?? null)
-                : (submission.clipJobs[0] ?? submission.supersedes?.clipJobs[0] ?? null),
-          },
-        ] as const,
-      ]
+      return [[submission.id, displayResult(submission)] as const]
     }),
+  )
+  const clipUs = (rally: (typeof match.rallies)[number]) => {
+    const clip = rally.activeSubmission?.clipJobs[0]
+    return clip
+      ? {
+          start: clip.actualStartCaptureUs ?? clip.requestedStartCaptureUs,
+          end: clip.actualEndCaptureUs ?? clip.requestedEndCaptureUs,
+        }
+      : null
+  }
+  const workByRally = rallyWork(
+    match.rallies
+      .filter(rally => rally.activeSubmission)
+      .toSorted((a, b) => Number((clipUs(a)?.start ?? 0n) - (clipUs(b)?.start ?? 0n)))
+      .map(rally => {
+        const submission = rally.activeSubmission!
+        const clip = clipUs(rally)
+        const aiJob = submission.aiJobs[0]
+        const job = aiJob?.providerJobId ? providerJobById.get(aiJob.providerJobId) : null
+        const projection = officialProjection.segmentById.get(rally.id)
+        const analysed = rally.processingStatus === 'COMPLETED'
+        return {
+          id: rally.id,
+          analysedAt: analysed
+            ? (aiJob?.completedAt ?? aiJob?.updatedAt ?? submission.submittedAt)
+            : null,
+          failed: rally.processingStatus === 'FAILED' || rally.processingStatus === 'CANCELLED',
+          clipReady: submission.clipJobs[0]?.status === 'COMPLETED',
+          clipSeconds: clip ? Number(clip.end - clip.start) / 1_000_000 : 0,
+          queuedAt: job?.createdAt ?? null,
+          startedAt: job?.status === 'RUNNING' ? (job.startedAt ?? job.updatedAt) : null,
+          settled:
+            Boolean(projection?.scoringTeamId) || isDecidedByHand(submission.autoScoringBasis),
+          notPlayed: projection?.notPlayed ?? false,
+        }
+      }),
+    match.captureSessions.some(capture => capture.status === 'LIVE'),
+    new Date(),
   )
   const coverageByAnalysisId = new Map<string, CaptureCoverage | null>()
   const timelineByAnalysisId = new Map<string, ClipFrameTimeline>()
@@ -492,6 +509,8 @@ export async function getCoachMatchState(
         const lastRally = lastRallyId ? match.rallies.find(rally => rally.id === lastRallyId) : null
         const set =
           (projectedSet.winnerSetId ? setById.get(projectedSet.winnerSetId) : null) ??
+          // A scanned match has all its rallies on the row of the first set, which may be over.
+          openSetRows.find(row => row.setNumber === projectedSet.setNumber) ??
           (lastRally ? setById.get(lastRally.set.id) : null) ??
           openSetRows.at(-1) ??
           match.sets.at(-1)!
@@ -583,6 +602,7 @@ export async function getCoachMatchState(
                   scoring_court_side: projection?.scoringCourtSide ?? null,
                   scoring_team_id: projection?.scoringTeamId ?? null,
                   scoring_basis: projection?.scoringBasis ?? null,
+                  missed_point_team_id: projection?.missedPointTeamId ?? null,
                   not_played: projection?.notPlayed ?? false,
                   point_by_hand: isDecidedByHand(rally.activeSubmission.autoScoringBasis),
                   set_id: rally.set.id,
@@ -590,6 +610,7 @@ export async function getCoachMatchState(
                   left_score_after: projection?.officialLeftScoreAfter ?? 0,
                   right_score_after: projection?.officialRightScoreAfter ?? 0,
                   winner_side: projection?.winnerSide ?? null,
+                  work: workByRally.get(rally.id) ?? null,
                   submission: {
                     id: rally.activeSubmission.id,
                     supersedes_submission_id: rally.activeSubmission.supersedesSubmissionId,

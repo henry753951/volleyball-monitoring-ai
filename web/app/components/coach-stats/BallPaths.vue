@@ -53,12 +53,7 @@ const speeds = computed(() =>
 </script>
 
 <template>
-  <section class="paths">
-    <header>
-      <h3>球在空中的路線</h3>
-      <UiTabs v-model="side" as="filter" :options="sides" aria-label="哪一隊" />
-      <UiTabs v-model="kind" as="filter" :options="KINDS" aria-label="哪些球" />
-    </header>
+  <section class="paths" aria-label="球在空中的路線">
     <div class="paths__court">
       <FlightsCourt
         :flights="shown"
@@ -69,14 +64,16 @@ const speeds = computed(() =>
         interactive
         @pick="pickedId = pickedId === $event ? null : $event"
       />
-      <UiButton v-if="picked" variant="secondary" class="paths__play" @click="emit('film', picked)"
+      <UiButton v-if="picked" class="paths__play" @click="emit('film', picked)"
         >看這一球{{ picked.kmh ? `，約 ${picked.kmh} km/h` : ''
         }}<ChevronRight :size="18" aria-hidden="true"
       /></UiButton>
-      <p v-else>拖曳可以轉動，點一條線看那一球</p>
+      <p v-else>拖曳轉動，點一條線看那一球</p>
     </div>
-    <h3>球速<small>由球在空中的路線估算</small></h3>
-    <div class="paths__speeds">
+    <aside>
+      <UiTabs v-model="kind" as="filter" fill :options="KINDS" aria-label="哪些球" />
+      <UiTabs v-model="side" as="filter" fill :options="sides" aria-label="哪一隊" />
+      <p class="paths__count">{{ shown.length }} 球</p>
       <div v-for="team in speeds" :key="team.side" :style="{ '--kit': `var(--${team.side})` }">
         <strong>{{ team.name }}</strong>
         <button
@@ -91,45 +88,29 @@ const speeds = computed(() =>
           ><small v-if="row.average">平均 {{ row.average }}</small>
         </button>
       </div>
-    </div>
+      <small>球速由影片裡的球路估算</small>
+    </aside>
   </section>
 </template>
 
 <style scoped>
-.paths header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2) var(--s3);
-  margin-bottom: var(--s3);
-}
-.paths h3 {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: var(--weight-strong);
-}
-.paths header h3 {
-  flex: 1;
-}
-.paths h3 small {
-  margin-left: var(--s3);
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  font-weight: var(--weight);
+.paths {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(280px, 26vw, 340px);
 }
 .paths__court {
   position: relative;
-  height: clamp(320px, 54vh, 560px);
-  margin-bottom: var(--s5);
-  border-radius: var(--r2);
-  background: var(--court-out);
+  min-height: 0;
   overflow: hidden;
+  background: var(--court-out);
 }
 .paths__court p,
 .paths__play {
   position: absolute;
-  bottom: var(--s3);
-  left: var(--s4);
+  bottom: var(--s4);
+  left: var(--s5);
 }
 .paths__court p {
   margin: 0;
@@ -139,22 +120,32 @@ const speeds = computed(() =>
   font-size: var(--text-sm);
   pointer-events: none;
 }
-.paths__speeds {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: var(--s5);
-  margin-top: var(--s3);
+.paths aside {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4);
+  overflow: hidden auto;
+  border-left: 1px solid var(--line);
 }
-.paths__speeds > div {
+.paths__count {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.paths aside > div:not(.ui-tabs) {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  gap: 0 var(--s3);
+  margin-top: var(--s2);
   border-top: 3px solid var(--kit);
 }
 .paths strong {
   grid-column: 1 / -1;
   padding: var(--s2) 0;
 }
-.paths__speeds button {
+.paths aside > div button:not([role]) {
   display: grid;
   align-content: start;
   justify-items: start;
@@ -166,20 +157,76 @@ const speeds = computed(() =>
   text-align: left;
   cursor: pointer;
 }
-.paths__speeds span,
-.paths__speeds small {
+.paths aside :is(span, small) {
   color: var(--text-2);
   font-size: var(--text-sm);
 }
-.paths__speeds b {
+.paths aside > small {
+  margin-top: auto;
+}
+.paths b {
   font-family: var(--figures);
   font-size: var(--text-3xl);
   line-height: 1.15;
 }
-.paths__speeds em {
+.paths em {
   margin-left: 6px;
   color: var(--text-2);
   font-size: var(--text-md);
   font-style: normal;
+}
+@media (max-width: 860px) {
+  .paths {
+    grid-template-rows: minmax(200px, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .paths aside {
+    gap: var(--s2);
+    padding: var(--s2) var(--s3) var(--s3);
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+  .paths aside > * {
+    flex: none;
+  }
+  .paths__court p,
+  .paths__play {
+    bottom: var(--s2);
+    left: var(--s3);
+  }
+  .paths__count,
+  .paths aside > small {
+    display: none;
+  }
+  /* A team is one line: its name and its two fastest balls. */
+  .paths aside > div:not(.ui-tabs) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0 var(--s4);
+    margin: 0;
+    padding-left: var(--s3);
+    border-top: 0;
+    border-left: 4px solid var(--kit);
+  }
+  .paths strong {
+    grid-column: 1;
+    overflow: hidden;
+    padding: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .paths aside > div button:not([role]) {
+    min-width: 92px;
+  }
+  .paths b {
+    font-size: var(--text-2xl);
+  }
+  .paths em {
+    margin-left: 3px;
+    font-size: var(--text-xs);
+  }
+  .paths aside div small {
+    display: none;
+  }
 }
 </style>

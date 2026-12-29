@@ -2,7 +2,8 @@ import type { PrismaClient } from '@volleyball-monitoring/db'
 import { UserRole } from '@volleyball-monitoring/db/client'
 import { describe, expect, it, vi } from 'vitest'
 import { segmentStartCaptureTimeUs } from '../src/domain/rally-display-order.js'
-import { getCoachMatchState, selectDisplayAnalysis } from '../src/services/coach-dashboard.js'
+import { getCoachMatchState } from '../src/services/coach-dashboard.js'
+import { selectDisplayAnalysis } from '../src/services/display-result.js'
 import { resolveEffectiveContactFrame } from '../src/services/effective-contact-frame.js'
 
 describe('coach dashboard analysis failover', () => {
