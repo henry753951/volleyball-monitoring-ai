@@ -24,26 +24,38 @@ const blur = `
   }
 `
 
+interface Marked {
+  /** The parts of one figure. */
+  meshes: readonly T.SkinnedMesh[] | null | undefined
+  strength: number
+}
+
 /** A figure that shares the vertices and the bones of another, for the mask alone. */
 function silhouette(scene: T.Scene) {
   // Red is the glow of this figure, green cuts out everybody who is marked.
   const paint = new T.MeshBasicMaterial({ depthTest: false, depthWrite: false })
-  let mesh: T.SkinnedMesh | null = null
-  function follow(actor: T.SkinnedMesh | null | undefined, strength: number) {
-    if (mesh) mesh.visible = false
+  const copies: T.SkinnedMesh[] = []
+  function follow(actor: Marked['meshes'], strength: number) {
+    for (const copy of copies) copy.visible = false
     if (!actor || !(strength > 0)) return false
-    if (!mesh) {
-      mesh = new T.SkinnedMesh(actor.geometry, paint)
-      mesh.frustumCulled = false
-      mesh.matrixAutoUpdate = false
-      scene.add(mesh)
-    }
-    mesh.visible = true
-    mesh.geometry = actor.geometry
-    mesh.bindMode = actor.bindMode
-    if (mesh.skeleton !== actor.skeleton) mesh.bind(actor.skeleton, actor.bindMatrix)
-    mesh.matrix.copy(actor.matrixWorld)
-    mesh.matrixWorldNeedsUpdate = true
+    actor.forEach((part, i) => {
+      let copy = copies[i]
+      if (!copy) {
+        copy = new T.SkinnedMesh(part.geometry, paint)
+        copy.frustumCulled = false
+        copy.matrixAutoUpdate = false
+        copies.push(copy)
+        scene.add(copy)
+      }
+      copy.visible = true
+      copy.geometry = part.geometry
+      // Those who bring their own bones know how far they reach; three cannot work it out.
+      copy.boundingSphere = part.boundingSphere
+      copy.bindMode = part.bindMode
+      if (copy.skeleton !== part.skeleton) copy.bind(part.skeleton, part.bindMatrix)
+      copy.matrix.copy(part.matrixWorld)
+      copy.matrixWorldNeedsUpdate = true
+    })
     paint.color.setRGB(Math.min(1, strength), 1, 0)
     return true
   }
@@ -106,13 +118,9 @@ export function createHalo() {
   const clearColor = new T.Color()
 
   /** The outline goes from one figure to the next: each has its own strength. */
-  function draw(
-    renderer: T.WebGLRenderer,
-    camera: T.Camera,
-    marked: readonly { mesh: T.SkinnedMesh | null | undefined; strength: number }[],
-  ) {
+  function draw(renderer: T.WebGLRenderer, camera: T.Camera, marked: readonly Marked[]) {
     const shown = [first, second].map((figure, i) =>
-      figure.follow(marked[i]?.mesh, marked[i]?.strength ?? 0),
+      figure.follow(marked[i]?.meshes, marked[i]?.strength ?? 0),
     )
     if (!shown.some(Boolean)) return
     const prior = renderer.getRenderTarget()

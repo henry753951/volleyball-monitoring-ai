@@ -10,16 +10,18 @@ export interface Quality {
   mirror: boolean
   /** Side of the shadow map; 0 leaves only the dark under the shoes. */
   shadow: number
+  /** Which shape the players have, from 0 for the finest to 2. */
+  shape: number
 }
 
 /** Light goes first. How sharp the players are goes last. */
 export const STEPS: readonly Quality[] = [
-  { sharp: 1, mirror: true, shadow: 2048 },
-  { sharp: 1, mirror: false, shadow: 2048 },
-  { sharp: 1, mirror: false, shadow: 1024 },
-  { sharp: 1, mirror: false, shadow: 0 },
-  { sharp: 0.85, mirror: false, shadow: 0 },
-  { sharp: 0.7, mirror: false, shadow: 0 },
+  { sharp: 1, mirror: true, shadow: 2048, shape: 0 },
+  { sharp: 1, mirror: false, shadow: 2048, shape: 0 },
+  { sharp: 1, mirror: false, shadow: 1024, shape: 1 },
+  { sharp: 1, mirror: false, shadow: 0, shape: 1 },
+  { sharp: 0.85, mirror: false, shadow: 0, shape: 1 },
+  { sharp: 0.7, mirror: false, shadow: 0, shape: 2 },
 ]
 
 /** A screen of 60 pictures a second has 16.7 ms for each. */
@@ -87,6 +89,9 @@ export function createPace(step: number) {
     },
   }
 }
+
+/** Side of the picture that covers one player. Fixed for a device: it is painted only once. */
+export const pictureSize = (close: boolean) => (thisDevice().phone ? 512 : 1024) * (close ? 2 : 1)
 
 let pace: ReturnType<typeof createPace> | undefined
 let watching = false

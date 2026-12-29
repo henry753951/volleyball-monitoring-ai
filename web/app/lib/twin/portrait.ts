@@ -1,6 +1,12 @@
 import * as T from 'three'
+import { HALF_LENGTH, HALF_WIDTH } from '../court/courtCamera'
+import { hallLight } from './light'
+import { filmTone } from './tone'
 import { createAthlete } from './rig'
 import { print } from './figure'
+import { createActor, lend } from './people/actor'
+import { callPeople, people, type Player } from './people/cast'
+import { pictureSize } from './quality'
 import { alignedPose, type Contact } from './refine'
 import { volleyball } from '~/utils/replay/motionFigure'
 import type { MotionMedia } from '~/utils/replay/motionLayers'
@@ -33,8 +39,31 @@ export function portraitPose(media: MotionMedia, contact: PortraitContact) {
   return { pose, joints, ball: showBall ? ball : null }
 }
 
+/** One person, or the figure of old where the people are missing. */
+async function sitter(player: Player) {
+  await callPeople()
+  const studio = people()
+  const shared = await studio?.dressed(player, pictureSize(true)).catch(() => null)
+  if (studio && shared) {
+    const actor = createActor(studio.bones)
+    const { look, free } = lend(shared)
+    actor.wear(look, 0)
+    return { ...actor, free }
+  }
+  const { group, pose, mesh, kit } = createAthlete('#07ae81')
+  kit(player.color)
+  if (player.jersey) mesh.material.map = print(Number(player.jersey))
+  function free() {
+    mesh.material.map?.dispose()
+    mesh.material.dispose()
+    mesh.geometry.dispose()
+    mesh.skeleton.dispose()
+  }
+  return { group, pose, free }
+}
+
 /** Bake a single, transparent cutout. No render loop or live WebGL context remains on a board. */
-export function paintPortrait(
+export async function paintPortrait(
   canvas: HTMLCanvasElement,
   media: MotionMedia,
   contact: PortraitContact,
@@ -45,19 +74,23 @@ export function paintPortrait(
   const ctx = canvas.getContext('2d')
   if (!hero || !ctx || !/^#[0-9a-f]{6}$/i.test(color)) return false
   const { pose, joints, ball } = hero
+  const actor = await sitter({ color, jersey: /^[1-9]\d?$/.test(jersey) ? jersey : null })
   const target = document.createElement('canvas')
   const context = target.getContext('webgl2', { alpha: true, antialias: true })
-  if (!context) return false
+  if (!context) {
+    actor.free()
+    return false
+  }
   const renderer = new T.WebGLRenderer({ canvas: target, context, alpha: true, antialias: true })
-  const actor = createAthlete('#07ae81')
   try {
     const w = canvas.width,
       h = canvas.height
     renderer.setSize(w, h, false)
     const scene = new T.Scene()
-    scene.add(actor.group)
-    actor.kit(color)
-    if (/^[1-9]\d?$/.test(jersey)) actor.mesh.material.map = print(Number(jersey))
+    const light = hallLight()
+    light.group.position.set(-HALF_LENGTH, 0, -HALF_WIDTH)
+    scene.add(actor.group, light.group)
+    filmTone(renderer)
     actor.pose(pose.xyz!, pose.ground!)
     // Turn a little towards the near shoulder to keep the reaching arm clear of the torso.
     const shoulders = joints[5]!.clone().sub(joints[6]!)
@@ -88,10 +121,7 @@ export function paintPortrait(
     }
     return true
   } finally {
-    actor.mesh.material.map?.dispose()
-    actor.mesh.material.dispose()
-    actor.mesh.geometry.dispose()
-    actor.mesh.skeleton.dispose()
+    actor.free()
     renderer.dispose()
     renderer.forceContextLoss()
   }

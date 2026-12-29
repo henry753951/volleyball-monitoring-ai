@@ -126,7 +126,8 @@ watch(
       const { paintPortrait } = await import('~/lib/twin/portrait')
       if (request.signal.aborted) return
       const kit = getComputedStyle(canvas).getPropertyValue('--kit').trim()
-      featured.value = paintPortrait(canvas, media, hit, kit, props.player.jersey)
+      const painted = await paintPortrait(canvas, media, hit, kit, props.player.jersey)
+      if (!request.signal.aborted) featured.value = painted
     } catch {
       // Missing pose data or WebGL support leaves the existing video and statistics intact.
     }

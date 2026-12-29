@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { createArena } from './arena'
 import { createBeams } from './beams'
+import { createRipples, hallMoment } from './show'
 import { createSigns, DUSK, type Kits } from './signs'
 import { createMirror } from './mirror'
 import type { Quality } from './quality'
@@ -228,7 +229,8 @@ export function createCourt(hall = true) {
   const arena = hall ? createArena() : null
   const beams = createBeams()
   group.add(ground, net, tape, ...posts)
-  if (arena) group.add(arena.group, signs.group, beams.group)
+  const ripples = createRipples()
+  if (arena) group.add(arena.group, signs.group, beams.group, ripples.mesh)
   /** Before the picture itself: what the floor mirrors. */
   function reflect(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
     glass.draw(renderer, scene, camera, arena ? [ground, arena.lamps, beams.group] : [ground])
@@ -271,10 +273,18 @@ export function createCourt(hall = true) {
         close * 0.92 * (1 - T.MathUtils.smoothstep(distance(index ? 9 + POST : -POST), 0.15, 0.78))
     })
   }
-  const write = (kits: Kits | undefined) => {
-    if (!arena || !signs.write(kits)) return
-    arena.write(kits)
-    beams.write(kits)
+  /** `frame`: the picture that is shown. */
+  const write = (kits: Kits | undefined, frame: number) => {
+    if (!arena) return
+    if (signs.write(kits)) {
+      arena.write(kits)
+      beams.write(kits)
+    }
+    const moment = kits?.show ? hallMoment(kits.show, frame) : null
+    signs.cry(moment)
+    arena.say(moment?.words ?? null)
+    beams.take(moment?.point ?? null)
+    ripples.update(moment?.ripples ?? [], kits ?? { left: '#ffffff', right: '#ffffff' })
   }
   return { group, update, reflect, set, write }
 }

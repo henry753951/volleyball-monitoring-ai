@@ -218,6 +218,8 @@ const invalidate = useMotionPaint({
   continuous: () => measured.value && size.value.width > 0 && size.value.height > 0,
   paint: draw,
 })
+let stopWaiting: (() => void) | undefined
+onBeforeUnmount(() => stopWaiting?.())
 const studio = shallowRef<typeof import('~/lib/twin/renderer').courtView>()
 watch(
   inSpace,
@@ -226,6 +228,7 @@ watch(
       void import('~/lib/twin/renderer')
         .then(module => {
           studio.value = module.courtView
+          stopWaiting = module.onDressed(() => invalidate())
           invalidate()
         })
         .catch(() => {})
