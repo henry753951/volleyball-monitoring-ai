@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.10.1](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.10.0...v2.10.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* a steady camera at the hit, and a hall that answers with light ([56cfa1a](https://github.com/henry753951/volleyball-monitoring-ai/commit/56cfa1a06ba574316030cae28021c2f3fa307d25))
+* **web:** the camera no longer leaps when a hit is held, and the hall answers with light ([5d115f7](https://github.com/henry753951/volleyball-monitoring-ai/commit/5d115f7479182695f3c74cdcf462deacb4065a66))
+
 ## [2.10.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.9.0...v2.10.0) (2026-12-29)
 
 
