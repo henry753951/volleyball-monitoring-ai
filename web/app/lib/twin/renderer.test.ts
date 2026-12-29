@@ -11,6 +11,7 @@ vi.mock('three', async importOriginal => {
     ...real,
     WebGLRenderer: class {
       canvas: HTMLCanvasElement
+      shadowMap = { enabled: false }
       constructor({ canvas }: { canvas: HTMLCanvasElement }) {
         this.canvas = canvas
       }
@@ -26,7 +27,9 @@ vi.mock('three', async importOriginal => {
     },
   }
 })
-vi.mock('./court', () => ({ createCourt: () => ({ group: new T.Group(), update: vi.fn() }) }))
+vi.mock('./court', () => ({
+  createCourt: () => ({ group: new T.Group(), update: vi.fn(), set: vi.fn(), reflect: vi.fn() }),
+}))
 vi.mock('./ball', () => ({
   matchBall: () => ({ group: new T.Group(), mesh: new T.Mesh(), draw: vi.fn() }),
 }))

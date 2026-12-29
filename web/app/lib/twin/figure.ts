@@ -1,9 +1,9 @@
 // Adapted from henry753951/volley-sim2real, web/src/features/lab/court, revision eef23f6.
-/** The player of the page: one plain figure with few flat faces, made here from numbers.
+/** The player of the page, made here from numbers.
  *
- * It has no face. The number, the shirt and the hands are what a viewer has to read. Every
- * limb is a closed shape that starts inside the one above it, so no pose can open a joint.
- * The realistic players belong to Unreal, see docs/unreal.md. */
+ * The number, the shirt and the hands are what a viewer has to read; the face only has to be one.
+ * Every limb is a closed shape that starts inside the one above it, so no pose can open a joint.
+ * `loft` rounds the few rings that are given here. */
 import * as T from 'three'
 import type { Vec, XYZ } from './dress'
 import { CENTRES, HINGES, onHand, SIDES, TIPS, WAIST, type Skeleton } from './bones'
@@ -224,6 +224,7 @@ export function sculpt({ rest, size }: Skeleton, dress: Dress) {
         0.5 + ((z - hips.z) / size - PRINT_Z) / PRINT,
       ]
     },
+    'cloth',
   )
   loft(
     'neck',
@@ -245,6 +246,8 @@ export function sculpt({ rest, size }: Skeleton, dress: Dress) {
       from(hips, [0, -0.014, -0.172], [0.055, 0.07], [[0, 1]], TRUNK),
     ],
     shorts,
+    undefined,
+    'cloth',
   )
 
   function skull() {
@@ -285,7 +288,14 @@ export function sculpt({ rest, size }: Skeleton, dress: Dress) {
       })
       return made
     })
-    loft('head', rings, r => (r < LINE ? skin : hair))
+    loft(
+      'head',
+      rings,
+      r => (r < LINE ? skin : hair),
+      undefined,
+      r => (r < LINE ? 'skin' : 'hair'),
+    )
+    face()
     const tail = TAILS[dress.style]
     if (!tail) return
     loft(
@@ -297,7 +307,51 @@ export function sculpt({ rest, size }: Skeleton, dress: Dress) {
         return from(head, [0, y, z], [w, d], on, hexagon, [X, up])
       }),
       hair,
+      undefined,
+      'hair',
     )
+  }
+
+  /** Nose, ears, eyes, brows and mouth. They are small, and tell where a player looks. */
+  function face() {
+    const on: Follow = [[6, 1]]
+    const spot = (
+      name: string,
+      [x, y, z]: XYZ,
+      [w, d, h]: XYZ,
+      paint: T.Color,
+      stuff: 'skin' | 'hair' | 'rubber' = 'skin',
+    ) =>
+      loft(
+        name,
+        [-1, -0.7, 0, 0.7, 1].map(t => {
+          const wide = Math.max(0.08, Math.sqrt(1 - t * t))
+          return from(head, [x, y, z + t * h], [w * wide, d * wide], on, hexagon)
+        }),
+        paint,
+        undefined,
+        stuff,
+      )
+    loft(
+      'nose',
+      [
+        from(head, [0, -0.104, 0.052], [0.006, 0.008], on, hexagon),
+        from(head, [0, -0.112, 0.034], [0.009, 0.012], on, hexagon),
+        from(head, [0, -0.119, 0.018], [0.0135, 0.015], on, hexagon),
+        from(head, [0, -0.108, 0.009], [0.01, 0.01], on, hexagon),
+      ],
+      skin,
+    )
+    const white = ink('#f1efe9')
+    const iris = ink('#2a1c16')
+    const lips = skin.clone().multiply(ink('#d98f86'))
+    for (const sign of [-1, 1]) {
+      spot('ear', [sign * 0.079, -0.006, 0.028], [0.008, 0.017, 0.027], skin)
+      spot('eye', [sign * 0.031, -0.0985, 0.048], [0.0135, 0.0075, 0.0068], white, 'rubber')
+      spot('iris', [sign * 0.031, -0.1045, 0.048], [0.0058, 0.0035, 0.0058], iris, 'rubber')
+      spot('brow', [sign * 0.032, -0.1, 0.065], [0.0185, 0.007, 0.0036], hair, 'hair')
+    }
+    spot('mouth', [0, -0.101, -0.014], [0.021, 0.007, 0.005], lips)
   }
 
   for (const side of SIDES) {
@@ -378,6 +432,8 @@ export function sculpt({ rest, size }: Skeleton, dress: Dress) {
             ]),
       ],
       r => ((dress.sleeves ? r === 4 || r === 5 : r >= 2) ? trim : shirt),
+      undefined,
+      'cloth',
     )
     const bend: Follow = [[halves.elbow, 1]]
     loft(
@@ -526,6 +582,8 @@ export function sculpt({ rest, size }: Skeleton, dress: Dress) {
           at(hip, -0.19 - hem, 0.055, 0.06, thigh, 0.008, 0),
         ],
         r => (r === 3 ? trim : shorts),
+        undefined,
+        'cloth',
       )
       loft(
         name('leg'),
@@ -602,6 +660,8 @@ export function sculpt({ rest, size }: Skeleton, dress: Dress) {
             at(knee, -0.036, 0.024, 0.027, shin, 0.004),
           ],
           pad,
+          undefined,
+          'cloth',
         )
       const foot: Follow = [[side.foot, 1]]
       const front: Follow = [[side.toe, 1]]
@@ -646,6 +706,8 @@ export function sculpt({ rest, size }: Skeleton, dress: Dress) {
           step(-reach - 0.105, 0.02, 0.022, front, 0.009, -0.002),
         ],
         (_, c) => (c === 0 || c === 1 || c >= 7 ? sole : shoe),
+        undefined,
+        'rubber',
       )
     }
   }

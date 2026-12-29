@@ -10,7 +10,7 @@ import { squad } from './squad'
 const first = { trackId: 18, x: -3, y: 2, color: '#009d77', active: true }
 const second = { trackId: 22, x: 4, y: -1, color: '#eeeeee' }
 const actors = (group: T.Group) => {
-  const meshes: T.SkinnedMesh<T.BufferGeometry, T.MeshLambertMaterial>[] = []
+  const meshes: T.SkinnedMesh<T.BufferGeometry, T.MeshStandardMaterial>[] = []
   group.traverseVisible(item => {
     if (item instanceof T.SkinnedMesh) meshes.push(item)
   })
@@ -69,7 +69,7 @@ it('uses the same skinned model and pose as the close-up, translated only by the
     expect(b.matrixWorld.equals(original.mesh.skeleton.bones[i]!.matrixWorld)).toBe(true),
   )
   expect(mesh.material.customProgramCacheKey()).toBe(original.mesh.material.customProgramCacheKey())
-  for (const key of ['position', 'color', 'uv', 'skinIndex', 'skinWeight']) {
+  for (const key of ['position', 'normal', 'color', 'stuff', 'uv', 'skinIndex', 'skinWeight']) {
     const attr = mesh.geometry.getAttribute(key)
     const expected = original.mesh.geometry.getAttribute(key)
     expect(attr.count).toEqual(expected.count)

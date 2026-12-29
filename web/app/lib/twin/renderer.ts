@@ -24,6 +24,8 @@ import * as T from 'three'
 import { createAthlete } from './rig'
 import { print } from './figure'
 import { createCourt } from './court'
+import { hallLight } from './light'
+import { quality } from './quality'
 import { squad, type Player } from './squad'
 import type { CourtCamera } from '../court/courtCamera'
 import {
@@ -62,18 +64,22 @@ type ReplayTake = Take & {
   block?: { hit: Participant; anchor: T.Vector3; sourceId: number }
 }
 const world = (p: number[]) => new T.Vector3(p[0]!, p[2]!, p[1]!)
-function surface() {
+function surface(stands = true) {
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('webgl2', { alpha: true, antialias: true })
   if (!context) return null
   const renderer = new T.WebGLRenderer({ canvas, context, antialias: true, alpha: true })
   const scene = new T.Scene()
-  scene.background = new T.Color('#102838')
-  const court = createCourt()
+  scene.background = new T.Color('#0a121a')
+  renderer.toneMapping = T.NeutralToneMapping
+  renderer.toneMappingExposure = 1.22
+  renderer.shadowMap.enabled = true
+  const court = createCourt(stands)
+  const light = hallLight()
   const team = squad()
   const orb = matchBall()
   scene.add(orb.group)
-  scene.add(court.group, team.group)
+  scene.add(court.group, team.group, light.group)
   const camera = new T.PerspectiveCamera(40, 16 / 9, 0.05, 400)
   const cameraAt = (
     target: T.Vector3,
@@ -101,9 +107,13 @@ function surface() {
   }
   function draw(ctx: Ctx, w: number, h: number, ratio: number, overlay?: () => void) {
     if (renderer.getContext().isContextLost()) return false
-    const width = Math.max(1, Math.round(w * ratio)),
-      height = Math.max(1, Math.round(h * ratio))
+    const now = quality()
+    court.set(now)
+    light.set(now)
+    const width = Math.max(1, Math.round(w * ratio * now.sharp)),
+      height = Math.max(1, Math.round(h * ratio * now.sharp))
     if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false)
+    if (stands && now.mirror) court.reflect(renderer, scene, camera)
     renderer.render(scene, camera)
     overlay?.()
     ctx.drawImage(canvas, 0, 0, w, h)
@@ -356,7 +366,7 @@ export function courtView(
   outputWidth = w,
 ) {
   try {
-    if (courts[target] === undefined) courts[target] = surface()
+    if (courts[target] === undefined) courts[target] = surface(target === 'programme')
     const wide = courts[target]
     if (!wide) return false
     wide.cameraAt(
