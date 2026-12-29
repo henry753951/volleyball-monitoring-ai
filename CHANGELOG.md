@@ -1,5 +1,51 @@
 # Changelog
 
+## [2.10.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.9.0...v2.10.0) (2026-12-29)
+
+
+### Features
+
+* a big screen that runs by itself, new boards and a real 3D hall ([3c89057](https://github.com/henry753951/volleyball-monitoring-ai/commit/3c89057fa54fb4990414714fe0c183aa456b1396))
+* a planned camera, reels that play once and the serve on the scoreboard ([0916a19](https://github.com/henry753951/volleyball-monitoring-ai/commit/0916a196bd80f5fb80ee349cc9568854d79234fc))
+* boards are pictures, and the big screen runs a live match by itself ([78c5ecc](https://github.com/henry753951/volleyball-monitoring-ai/commit/78c5eccaa83b49f135e8dd08d31c90eacc4064ce))
+* every rally says what the system waits for or does with it ([a02fc47](https://github.com/henry753951/volleyball-monitoring-ai/commit/a02fc472ca8f7418a8e5f5810d18835e7bab8679))
+* real people and a hall that answers the play ([5728d0e](https://github.com/henry753951/volleyball-monitoring-ai/commit/5728d0e76e3952ce3ec705a60c510da4d42c6299))
+* **web:** a camera that is planned with the ball, and reels that play every point once ([9156c92](https://github.com/henry753951/volleyball-monitoring-ai/commit/9156c92d81e720970753ddbd8769842249eff26c))
+* **web:** a match is set up with shirt numbers alone, for now, and leads to its lines ([dd1ce8e](https://github.com/henry753951/volleyball-monitoring-ai/commit/dd1ce8ee710546685dc831d8224ad024514c8755))
+* **web:** a matt floor, the colours of a camera and empty seats in the 3D hall ([0414428](https://github.com/henry753951/volleyball-monitoring-ai/commit/04144284d181bf476a27f9d2e949fae8ac69ca9e))
+* **web:** a real hall, round players and a quality that finds itself ([f5933ed](https://github.com/henry753951/volleyball-monitoring-ai/commit/f5933ed8d5cdbc5d5b40ad56b81f27ab9747003d))
+* **web:** all setters, one set or one of them, a set as a race, and honest bars ([cf78833](https://github.com/henry753951/volleyball-monitoring-ai/commit/cf788339c1373ee09618089ff11a1fd97bdfb063))
+* **web:** an arena with light, screens and the team names in it ([f8c1d97](https://github.com/henry753951/volleyball-monitoring-ai/commit/f8c1d97cf0fbf228a470a4924139bd7c56afc3b5))
+* **web:** boards that can be asked, flights instead of bars and shorter words ([4b4cdeb](https://github.com/henry753951/volleyball-monitoring-ai/commit/4b4cdebe01d0a3f1fcc771a57caa86b022ff1a8f))
+* **web:** every ball of the other setters as a cell with a number ([bffaf13](https://github.com/henry753951/volleyball-monitoring-ai/commit/bffaf1396d399636838a4742b0da5746809a9ea6))
+* **web:** every ball of the other setters on the setter board ([344cad7](https://github.com/henry753951/volleyball-monitoring-ai/commit/344cad79b4bce5ed4edecab0669c425f4fd32359))
+* **web:** one setter large with the others below, and a lane for every way of the ball ([cf4a25a](https://github.com/henry753951/volleyball-monitoring-ai/commit/cf4a25a057e61a47207587d551e67e2ed1f65913))
+* **web:** people with real bodies, skin and hair in the virtual hall ([0f35203](https://github.com/henry753951/volleyball-monitoring-ai/commit/0f35203b5cf536417dc9bfecdc4d2157b2ef91f2))
+* **web:** team names around the 3D court, and outlines while the lines are not found ([6ed7dab](https://github.com/henry753951/volleyball-monitoring-ai/commit/6ed7dab5b4beee03c9a20aefce6985b630e5b721))
+* **web:** the ball on the scoreboard lies with the team that serves ([347ce29](https://github.com/henry753951/volleyball-monitoring-ai/commit/347ce297981587d0340ee05628311c8a7a4ec43e))
+* **web:** the floor is off unless somebody asks for it ([9604b0b](https://github.com/henry753951/volleyball-monitoring-ai/commit/9604b0b1c9798fbfee5dc6a3fe772bcd65916821))
+* **web:** the virtual hall answers the play ([80173a6](https://github.com/henry753951/volleyball-monitoring-ai/commit/80173a6b9a44f8e4cfd2d649514962f172a85af6))
+* **web:** the way of the ball has the colours of the timeline, the floor is a calm area ([42d4fda](https://github.com/henry753951/volleyball-monitoring-ai/commit/42d4fda44ac96b69e3e0839546c1c17c19cadcf0))
+* **web:** words and speeds in the virtual hall, the net of a setter, and boards that come on with the doors ([14e9d54](https://github.com/henry753951/volleyball-monitoring-ai/commit/14e9d54c0b9ac064a2c0fdb757e2ef1e56a458a8))
+* words and speeds in the virtual hall, a clearer setter board ([7250f65](https://github.com/henry753951/volleyball-monitoring-ai/commit/7250f65d8bf5960502e142b1b00d4a45e7431b81))
+
+
+### Bug Fixes
+
+* a player who is only a number reads 8 號, and a stream is stopped only once it came ([064af80](https://github.com/henry753951/volleyball-monitoring-ai/commit/064af80cd385103321fcd5632b6ea8322e43e49b))
+* **media:** a later piece of a film never overtakes an earlier one ([5650f4e](https://github.com/henry753951/volleyball-monitoring-ai/commit/5650f4eeed62e69cf4ed7653d19a0bf7666ea009))
+* **media:** only a person ends a match, and a lost line is told ([df63bd1](https://github.com/henry753951/volleyball-monitoring-ai/commit/df63bd1af84540afbdb161411d9b0fe2ae163f3e))
+* **server:** counting the sets of a long match does not hold up the server ([dd6887b](https://github.com/henry753951/volleyball-monitoring-ai/commit/dd6887b521531e0417c32df0861945de07711af2))
+* **web:** no second count beside a setter ([cc6dcc1](https://github.com/henry753951/volleyball-monitoring-ai/commit/cc6dcc1dd77a5c7cf3a8f3928f3454748928da3e))
+* **web:** the live picture names the sides as the teams stand now ([122a5f5](https://github.com/henry753951/volleyball-monitoring-ai/commit/122a5f5acfa0a7e15d096a6a5b0e8b6cd10ecf7f))
+* **web:** the virtual hall no longer flashes up between two close-ups ([29d6be8](https://github.com/henry753951/volleyball-monitoring-ai/commit/29d6be81abfbe61b0ff12b06149e632fbb3c269f))
+
+
+### Maintenance
+
+* refresh checksums ([794aee8](https://github.com/henry753951/volleyball-monitoring-ai/commit/794aee855a9422f3b9dc6d67edea094ad4940e04))
+* refresh checksums ([03e3c73](https://github.com/henry753951/volleyball-monitoring-ai/commit/03e3c73a90049ee4088e40fc48293ccfedbdf045))
+
 ## [2.9.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.8.0...v2.9.0) (2026-12-29)
 
 
