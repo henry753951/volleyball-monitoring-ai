@@ -41,8 +41,6 @@ args = parser.parse_args()
 
 REQUIRED = [
     "bun.lock",
-    "docs/MASTER_IMPLEMENTATION_SPEC.md",
-    "docs/MAIN_AGENT_PROMPT.md",
     "packages/contracts/ai/job.schema.json",
     "packages/contracts/ai/analysis-data-domain.schema.json",
     "packages/contracts/ai/analysis-data-manifest.schema.json",
@@ -130,21 +128,6 @@ if not args.skip_checksums:
         assert path.is_file(), f"checksum target is missing: {relative}"
         actual_digest = hashlib.sha256(canonical_checksum_bytes(path)).hexdigest()
         assert actual_digest == expected_digest, f"checksum mismatch: {relative}"
-
-spec = (ROOT / "docs/MASTER_IMPLEMENTATION_SPEC.md").read_text(encoding="utf-8")
-assert "`START_RALLY`" in spec and "`END_RALLY`" in spec and "`SET_RALLY_OUTCOME`" in spec
-assert "Annotation Realtime Schema v3.0" in spec
-assert (
-    "正式 registry 版本為 `3.0.0`" in spec
-    and "Canonical Rally command、ACK 與 snapshot 都使用 `3.0.0`" in spec
-)
-assert "`soft_lock_intent`" in spec and "revision/CAS" in spec
-assert "`? 未知`" in spec and "pending`、`resolved` 或 `unknown" in spec
-assert "GraphQL Yoga" in spec and "Pothos" in spec and "Prisma" in spec
-assert "full-session" in spec.lower() or "完整 DVR" in spec
-assert (ROOT / "docs/SYSTEM_SPEC_V3_2.md").read_text(encoding="utf-8") == (
-    ROOT / "docs/MASTER_IMPLEMENTATION_SPEC.md"
-).read_text(encoding="utf-8")
 
 annotation_page = (ROOT / "web/app/pages/annotate/[matchId].vue").read_text(encoding="utf-8")
 annotation_room_composable = (ROOT / "web/app/composables/annotate/useAnnotationRoom.ts").read_text(
@@ -246,9 +229,7 @@ for route in ("Path(`/graphql`)", "PathPrefix(`/api/`)", "PathPrefix(`/ws/`)"):
 
 active_annotation_sources = [
     ROOT / "AGENTS.md",
-    ROOT / "CODEX_SOL_PROMPT.txt",
     ROOT / "README.md",
-    ROOT / "docs/MAIN_AGENT_PROMPT.md",
     ROOT / "packages/contracts/README.md",
     ROOT / "server/src/realtime/README.md",
     ROOT / "web/app/pages/annotate/[matchId].vue",

@@ -1,6 +1,6 @@
 # Architecture map
 
-This document is the fast orientation layer for contributors and agents. Product rules remain authoritative in `SYSTEM_SPEC_V3_2.md`; wire details remain authoritative in `packages/contracts/`.
+How the processes work together. Where code lives is in `../AGENTS.md`, wire details in `packages/contracts/`.
 
 ## Runtime topology
 
@@ -102,4 +102,3 @@ restart, or delete a live capture; recording continues independently through the
 - Run `bun run graphql:codegen` after GraphQL operation/schema changes consumed by web.
 - Run `bun run db:generate` after Prisma changes.
 - Run `bun run checksums:refresh` after tracked source or documentation changes.
-- `docs/SYSTEM_SPEC_V3_2.md` and `docs/MASTER_IMPLEMENTATION_SPEC.md` are intentionally separate named authorities even when largely synchronized; never overwrite one blindly from the other.

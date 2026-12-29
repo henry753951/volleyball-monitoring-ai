@@ -33,7 +33,6 @@ The concise current operational guide is
 
 Product and contract authorities still take precedence:
 
-- [`SYSTEM_SPEC_V3_2.md`](./SYSTEM_SPEC_V3_2.md)
 - [`ADR 0030`](./adr/0030-coalesced-frame-navigation-and-analysis-export.md)
 - [`ADR 0031`](./adr/0031-rally-boundaries-and-effective-contact-analysis.md)
 - [`ADR 0032`](./adr/0032-reviewed-analysis-and-timeline-side-swaps.md)

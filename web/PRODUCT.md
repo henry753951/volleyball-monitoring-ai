@@ -47,7 +47,6 @@ web
 
 ## Evidence on Hand
 
-- 產品與系統規格：`../docs/SYSTEM_SPEC_V3_2.md`。
 - 參考編輯器：`H:/Repos/volleyball-ai-contract-lab`。
 - 參考輸入與 AI 輸出：`H:/Repos/volleyball-ai-contract-lab/.data/exports`。
 - 現有 repo 已具備 Nuxt、GraphQL/REST/WebSocket、Prisma、媒體 worker、YouTube relay、Fake AI provider 與 Docker Compose runtime。
