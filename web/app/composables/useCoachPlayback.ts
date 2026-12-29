@@ -140,11 +140,13 @@ export function useCoachPlayback(player: CoachPlayback) {
   function onAvailability(value: boolean | undefined) {
     hasMotion.value = value
   }
+  // The page must not render again for every picture.
+  const frameNow = () => clock.frame.value
   const motionProps = computed(() => ({
     scope: 'coach' as const,
     wide: wide.value,
     runId: run.value,
-    frame: clock.frame.value,
+    frame: frameNow,
     hits: player.touches.value,
     video: player.video.value,
     timeline: player.clipTimeUs?.(),

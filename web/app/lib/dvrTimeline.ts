@@ -319,12 +319,12 @@ export function selectNonOverlappingRanges<
     const end = BigInt(candidate.endCaptureTimeUs)
     if (activeStart !== null && activeEnd !== null && start < activeEnd && end > activeStart)
       continue
-    const overlapIndex = accepted.findIndex(
-      existing =>
-        start < BigInt(existing.endCaptureTimeUs) && end > BigInt(existing.startCaptureTimeUs),
-    )
-    if (overlapIndex < 0) accepted.push(candidate)
-    else if (candidate.id === preferredId) accepted.splice(overlapIndex, 1, candidate)
+    // They come in order and none overlaps another, so only the last one can reach this far.
+    const last = accepted.at(-1)
+    const overlaps =
+      last && start < BigInt(last.endCaptureTimeUs) && end > BigInt(last.startCaptureTimeUs)
+    if (!overlaps) accepted.push(candidate)
+    else if (candidate.id === preferredId) accepted.splice(-1, 1, candidate)
   }
   return accepted
 }

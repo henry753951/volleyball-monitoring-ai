@@ -38,7 +38,8 @@ const HAND_REACH_M = 3
 const props = defineProps<{
   scope: MotionScope
   runId: string | null
-  frame: number
+  /** A function when it changes with every picture: then only this layer follows, not its parent. */
+  frame: number | (() => number)
   video: HTMLVideoElement | null
   hits: readonly {
     frame: number
@@ -81,6 +82,7 @@ const props = defineProps<{
   forCourt?: boolean
   showBall?: boolean
 }>()
+const frameNow = computed(() => (typeof props.frame === 'function' ? props.frame() : props.frame))
 const opts = useMotionSettings(props.scope)
 const view = computed(() => (props.wide ? 'video' : opts.value.view))
 const replaySettings = props.scope === 'coach' ? useReplayLayers() : null
@@ -142,16 +144,16 @@ const info = ref('')
 // Keep labels and raw analysis on the presented sample. Only geometry runs at display rate.
 const selected = computed(() => {
   const m = media.value
-  if (!m || m.runId !== props.runId || !m.frames[props.frame] || props.cameraShot) return null
-  const id = motionFocus(props.hits, props.frame, props.highlight?.trackId ?? props.focus)
-  const raw = motionPerson(m.frames, props.frame, id)
-  const person = raw && opts.value.smooth ? stablePose(m.frames, props.frame, raw) : raw
+  if (!m || m.runId !== props.runId || !m.frames[frameNow.value] || props.cameraShot) return null
+  const id = motionFocus(props.hits, frameNow.value, props.highlight?.trackId ?? props.focus)
+  const raw = motionPerson(m.frames, frameNow.value, id)
+  const person = raw && opts.value.smooth ? stablePose(m.frames, frameNow.value, raw) : raw
   const contact = props.hits.find(q => q.trackId === id)
   return { id, person, contact }
 })
 const playerSide = computed(() => selected.value?.contact?.side)
 const panels = computed(() => {
-  const fr = media.value?.frames[props.frame]
+  const fr = media.value?.frames[frameNow.value]
   const who = selected.value
   if (!fr || !who || props.highlight || (props.wide && props.scope === 'stage')) return []
   const rows = motionPanels(
@@ -299,7 +301,7 @@ function paint() {
   if (!floating.value || !media.value) insetReady.value = false
 
   const m = media.value,
-    idx = props.frame,
+    idx = frameNow.value,
     o =
       floating.value || view.value !== opts.value.view
         ? { ...opts.value, view: 'video' as const }
@@ -562,7 +564,7 @@ watch(
     size.height,
     media,
     segments,
-    () => props.frame,
+    frameNow,
     () => props.timeline,
     () => props.fps,
     () => props.suspended,

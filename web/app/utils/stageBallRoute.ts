@@ -424,20 +424,53 @@ export function flownBetween(route: BallRoute, from: number, to: number): Requir
   return way.flatMap(spot => (spot ? [{ x: spot.x, y: spot.y, z: spot.z }] : []))
 }
 
+interface Flight {
+  /** When it is over: the next touch, or the floor. */
+  until: number
+  /** The touch and every place measured after it, and when. */
+  spots: FlownSpot[]
+  at: number[]
+  /** With the place where it ends. */
+  whole: FlownSpot[]
+}
+/** A route never changes, so its flights are taken apart once and not for every picture. */
+const flightsOf = new WeakMap<BallRoute, Flight[]>()
+const endOf = (route: BallRoute, at: number): FlownSpot[] => {
+  const end = ballSpot(route, at - 0.0001)
+  return end ? [{ x: end.x, y: end.y, z: end.z, guessed: end.guessed }] : []
+}
+function flights(route: BallRoute) {
+  const known = flightsOf.get(route)
+  if (known) return known
+  const track = route.track ?? []
+  const all = route.stops.map((from, index): Flight => {
+    const until = route.stops[index + 1]?.at ?? route.landing?.at ?? Infinity
+    const first = indexAfter(track, from.at)
+    const points = track.slice(first).filter(point => point.at < until)
+    const spots = [
+      { x: from.x, y: from.y, z: from.z, guessed: false },
+      ...points.map(({ x, y, z, guessed }) => ({ x, y, z, guessed: Boolean(guessed) })),
+    ]
+    return {
+      until,
+      spots,
+      at: [from.at, ...points.map(point => point.at)],
+      whole: until === Infinity ? spots : [...spots, ...endOf(route, until)],
+    }
+  })
+  flightsOf.set(route, all)
+  return all
+}
+
 /** What was flown up to this moment, one list per flight; the last one is the newest. */
-export function flownUntil(route: BallRoute, at: number): FlownSpot[][] {
+export function flownUntil(route: BallRoute, at: number): readonly (readonly FlownSpot[])[] {
   const now = route.stops.findLastIndex(stop => stop.at <= at)
-  const flights: FlownSpot[][] = []
-  for (let index = 0; index <= now; index += 1) {
-    const from = route.stops[index]!
-    const until = Math.min(at, route.stops[index + 1]?.at ?? Infinity)
-    const spots: FlownSpot[] = [{ x: from.x, y: from.y, z: from.z, guessed: false }]
-    for (const point of route.track ?? [])
-      if (point.at > from.at && point.at < until)
-        spots.push({ x: point.x, y: point.y, z: point.z, guessed: Boolean(point.guessed) })
-    const end = ballSpot(route, until - 0.0001)
-    if (end) spots.push({ x: end.x, y: end.y, z: end.z, guessed: end.guessed })
-    flights.push(spots)
-  }
-  return flights
+  return flights(route)
+    .slice(0, now + 1)
+    .map(flight => {
+      if (at >= flight.until) return flight.whole
+      const later = flight.at.findIndex(time => time >= at)
+      const seen = later < 0 ? flight.spots : flight.spots.slice(0, Math.max(1, later))
+      return [...seen, ...endOf(route, at)]
+    })
 }

@@ -43,7 +43,7 @@ import { useStagePlaying } from '~/composables/useStagePlaying'
 import { arcHeat } from '~/utils/hitSpeed'
 import { ballRoute } from '~/utils/stageBallRoute'
 import { rallyHits } from '~/utils/stageRally'
-import { stageTeams } from '~/utils/stagePresentation'
+import { rallyEdition, stageTeams } from '~/utils/stagePresentation'
 import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN } from '~/lib/stageLink'
 import type StageCall from './StageCall.vue'
 import type StageSpeed from './StageSpeed.vue'
@@ -118,6 +118,9 @@ const motionActive = computed(
   () => props.layers.on && (motionEnabled(motionSettings.value) || auto.value),
 )
 const motionFrame = ref(-1)
+/* Read where they are drawn, so that a picture does not render this whole layer again. */
+const motionNow = () => motionFrame.value
+const ballSample = () => stableBallSample(frames.value, motionFrame.value)
 const needsData = computed(
   () =>
     props.wanted &&
@@ -127,7 +130,11 @@ const needsData = computed(
 )
 /** The model of the court is there for the whole rally, or not at all: that is a switch. */
 const showCourt = computed(() => props.layers.on && props.layers.court)
-const replay = useStageReplay(() => (props.wanted && props.layers.on ? props.rallyId : null))
+const rally = computed(() => props.match.rallies.find(r => r.id === props.rallyId) ?? null)
+const replay = useStageReplay(
+  () => (props.wanted && props.layers.on ? props.rallyId : null),
+  () => rallyEdition(rally.value),
+)
 const motionHits = computed(() => replayTouches(replay.value))
 const route3d = computed(() => ballRoute(replay.value))
 /** The same touches with whoever is seen at the ball; the light and the camera go by these. */
@@ -146,15 +153,11 @@ const seenHits = computed(() =>
 )
 /** Only the start of a block, so nothing is worked out again on every frame. */
 const block = ref(0)
-const rally = computed(() => props.match.rallies.find(r => r.id === props.rallyId) ?? null)
 const runId = computed(() => {
   if (!props.wanted || !props.layers.on) return null
   const known = rally.value?.submission?.analysis
-  return replay.value
-    ? (replay.value.analysis?.id ?? null)
-    : known?.status === 'completed'
-      ? known.id
-      : null
+  // An answer from before the analysis was ready knows less than the match does by now.
+  return replay.value?.analysis?.id ?? (known?.status === 'completed' ? known.id : null)
 })
 const data = useAnalysisFrameChunks(() => runId.value, block, needsData)
 const frames = shallowRef<MotionFrame[]>([])
@@ -606,7 +609,6 @@ function paintSource(
 ) {
   const { width, height } = context.canvas
   context.setTransform(width / STAGE_WIDTH, 0, 0, height / STAGE_HEIGHT, 0, 0)
-  const trail = trailAt(chunks, frame, rect)
   if (showLines.value)
     drawFoundCourt(
       context,
@@ -650,7 +652,7 @@ function paintSource(
     context.globalAlpha = 1
   }
   if (showTrail.value) {
-    drawTrail(context, trail, frame)
+    drawTrail(context, trailAt(chunks, frame, rect), frame)
     const arc = speedArc.value
     if (arc?.length) {
       const [from, to] = [frameAt(arc[0]![0]), frameAt(arc.at(-1)![0])]
@@ -806,7 +808,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :announcing="!!((calls.length || virtualHit) && showCalls)"
     :run-id="runId"
     :video="video"
-    :frame="motionFrame"
+    :frame="motionNow"
     :suspended="hidden"
     :wide="wide"
     :clip-from="clipFrom"
@@ -898,7 +900,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         ><StageMiniCourt
           :replay="replay"
           :highlight="highlight"
-          :sample="stableBallSample(frames, motionFrame)"
+          :sample="ballSample"
           :speed-arc="speedArc"
           :over="over"
           :turning="layers.courtTurn"

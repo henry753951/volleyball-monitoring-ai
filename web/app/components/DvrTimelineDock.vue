@@ -367,6 +367,7 @@ const currentMaskGeometry = computed(() => {
     density: segmentDensityClass(range),
   }
 })
+const currentDensity = computed(() => currentMaskGeometry.value?.density ?? '')
 const segmentStatusLabel = (
   status: 'draft' | 'idle' | 'failed' | 'processing' | 'analyzed' | 'mapped',
 ) =>
@@ -383,15 +384,23 @@ const segmentStatusLabel = (
             : '分析中'
 // A live/correction draft is the active representation of its time range.
 // Suppress historical revisions rather than painting multiple masks together.
-const displaySegments = computed(() =>
-  selectNonOverlappingRanges(
-    props.segments ?? [],
-    maskStart.value && maskEnd.value
-      ? { startCaptureTimeUs: maskStart.value, endCaptureTimeUs: maskEnd.value }
-      : null,
+/** The mask grows with every picture; the list only changes when it reaches another segment. */
+const underMask = computed(() => {
+  if (!maskStart.value || !maskEnd.value) return ''
+  const [start, end] = [BigInt(maskStart.value), BigInt(maskEnd.value)]
+  return (props.segments ?? [])
+    .filter(item => BigInt(item.startCaptureTimeUs) < end && BigInt(item.endCaptureTimeUs) > start)
+    .map(item => item.id)
+    .join()
+})
+const displaySegments = computed(() => {
+  const hidden = new Set(underMask.value.split(','))
+  return selectNonOverlappingRanges(
+    (props.segments ?? []).filter(item => !hidden.has(item.id)),
+    null,
     props.selectedSegmentId,
-  ),
-)
+  )
+})
 // Analysis coverage is an independent timeline layer. Do not derive it from
 // displaySegments: that list intentionally removes the current segment mask to
 // avoid painting it twice. The model can omit a predecessor result while a
@@ -473,7 +482,7 @@ const timelinePointItems = computed<TimelinePointItem[]>(() => {
       previousBallEvent: orderedCurrentPoints[index - 1]?.ball_event ?? null,
       current: true,
       editable: Boolean(props.editable && !immutable.value && !isPendingPoint(point.key_point_id)),
-      density: currentMaskGeometry.value?.density ?? '',
+      density: currentDensity.value,
       hit: null,
     })
   }

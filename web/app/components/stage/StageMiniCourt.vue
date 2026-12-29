@@ -27,7 +27,8 @@ const props = defineProps<{
   turned: boolean
   /** The camera walks around the court with the ball. */
   turning?: boolean
-  sample?: MotionFrame
+  /** The picture on screen; read here, so that nobody else renders for it. */
+  sample?: () => MotionFrame | undefined
   speedArc?: SpeedReading['samples']
   settings: MotionOptions
   showBall: boolean
@@ -45,7 +46,8 @@ function courtTime() {
   return props.over && down && down.at >= at && down.at - at <= 0.05 ? down.at : at
 }
 const readout = computed(() => {
-  const { sample, settings, showBall } = props
+  const { settings, showBall } = props
+  const sample = props.sample?.()
   if (
     !settings.phase &&
     !settings.info &&

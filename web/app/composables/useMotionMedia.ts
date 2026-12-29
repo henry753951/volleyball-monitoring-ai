@@ -29,25 +29,30 @@ export const readMotion = async (response: Response): Promise<unknown> =>
 
 /** The next clips, as they came: reading them waits until they are shown, so nothing stutters. */
 const KEPT = 3
-const ahead = new Map<string, Promise<Response | null>>()
+const ahead = new Map<string, { answer: Promise<Response | null>; stop: () => void }>()
 /** Loads the players of a rally that comes next. A failure does not matter here. */
 export function prefetchMotion(run: string | null | undefined, segments = false) {
   if (!run || typeof window === 'undefined') return
   const url = motionAddress(run, segments)
   if (ahead.has(url)) return
-  ahead.set(
-    url,
-    fetch(url, { credentials: 'include', cache: 'no-cache', priority: 'low' })
-      .then(async response => {
-        if (!response.ok) throw new Error('motion')
-        return new Response(await response.arrayBuffer(), { headers: response.headers })
-      })
-      .catch(() => {
-        ahead.delete(url)
-        return null
-      }),
-  )
-  while (ahead.size > KEPT) ahead.delete(ahead.keys().next().value!)
+  const abort = new AbortController()
+  const { signal } = abort
+  const answer = fetch(url, { credentials: 'include', cache: 'no-cache', priority: 'low', signal })
+    .then(async response => {
+      if (!response.ok) throw new Error('motion')
+      return new Response(await response.arrayBuffer(), { headers: response.headers })
+    })
+    .catch(() => {
+      if (ahead.get(url)?.answer === answer) ahead.delete(url)
+      return null
+    })
+  ahead.set(url, { answer, stop: () => abort.abort() })
+  for (const [old, { stop }] of ahead) {
+    if (ahead.size <= KEPT) break
+    // Somebody who steps on quickly leaves no downloads behind.
+    stop()
+    ahead.delete(old)
+  }
 }
 
 export function useMotionMedia<T extends MotionMedia | SegmentMedia>(
@@ -75,7 +80,7 @@ export function useMotionMedia<T extends MotionMedia | SegmentMedia>(
       const url = motionAddress(id, segments)
       const load = async (attempt: number) => {
         try {
-          const early = attempt ? null : await ahead.get(url)
+          const early = attempt ? null : await ahead.get(url)?.answer
           ahead.delete(url)
           if (abort.signal.aborted) return
           const response =

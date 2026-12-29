@@ -28,6 +28,16 @@ describe('motion media after the main analysis', () => {
     vi.resetAllMocks()
   })
 
+  it('stops the downloads of rallies that were stepped over', () => {
+    const signals: AbortSignal[] = []
+    request.mockImplementation((_url, init) => {
+      signals.push(init!.signal!)
+      return new Promise(() => undefined)
+    })
+    for (const run of ['p1', 'p2', 'p3', 'p4', 'p5']) prefetchMotion(run)
+    expect(signals.map(signal => signal.aborted)).toEqual([true, true, false, false, false])
+  })
+
   it.each([true, false])(
     'retrieves media that arrives later without changing the rally, segmentation=%s',
     async segments => {

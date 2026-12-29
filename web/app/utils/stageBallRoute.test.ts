@@ -188,3 +188,28 @@ describe('final contacts in the mini court', () => {
     expect(show(track.slice(0, 6).concat(track.slice(12)))).toBeNull()
   })
 })
+
+describe('the flights of a route', () => {
+  const stop = (at: number, x: number, z = 2) => ({ at, x, y: 0, z })
+  const route = {
+    kind: 'space' as const,
+    stops: [stop(0, 0), stop(1, 2)],
+    track: Array.from({ length: 31 }, (_, i) => stop(i / 15, i / 15, i === 30 ? 0 : 2)),
+    landing: stop(2, 2, 0),
+    after: [stop(2.2, 3, 0.4), stop(2.6, 5, 0.1)],
+  }
+  it('ends the line where the ball came down while the ball rolls on', () => {
+    expect(ballSpot(route, 2.6)!.x).toBeCloseTo(5)
+    const last = flownUntil(route, 2.6).at(-1)!.at(-1)!
+    expect(last.x).toBeCloseTo(2, 2)
+    expect(last.z).toBeCloseTo(0, 1)
+  })
+  it('takes a route apart once, and only the newest flight grows', () => {
+    const early = flownUntil(route, 1.5)
+    const late = flownUntil(route, 1.8)
+    expect(late[0]).toBe(early[0])
+    expect(late[1]!.length).toBeGreaterThan(early[1]!.length)
+    expect(late[1]!.at(-1)!.x).toBeCloseTo(1.8, 2)
+    expect(flownUntil(route, 0)).toEqual([[expect.objectContaining({ x: 0 })]])
+  })
+})
