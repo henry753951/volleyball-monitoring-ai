@@ -167,11 +167,11 @@ workflow_composition = (ROOT / "worker/src/workflow-composition.ts").read_text(e
 for factory in [
     "createClipWorker",
     "createPlaybackPackagerWorker",
-    "createAnalysisIngestWorker",
+    "createProviderAnalysisMaterializerWorker",
     "createOutboxPublisherWorker",
 ]:
     assert factory in workflow_composition, f"workflow composition missing module: {factory}"
-for role_file in ["playback-packager.ts", "analysis-ingest.ts", "outbox-publisher.ts"]:
+for role_file in ["playback-packager.ts", "provider-analysis-materializer.ts", "outbox-publisher.ts"]:
     source = (ROOT / "worker/src/roles" / role_file).read_text(encoding="utf-8")
     assert "TODO" not in source and "createPollingLifecycle" in source, (
         f"worker role remains a scaffold: {role_file}"
