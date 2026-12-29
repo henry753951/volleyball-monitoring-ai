@@ -86,6 +86,15 @@ describe('packed motion', () => {
     expect(tied[1]!.people).toBe(frames[1]!.people)
     expect(tied).toHaveLength(5)
   })
+  it('refuses what was cut off instead of reading on for ever', () => {
+    const whole = packMotion(media)
+    for (const length of [whole.length - 1, whole.length - 200, 9])
+      expect(() => unpackMotion(whole.slice(0, length))).toThrow()
+    // The last number goes on where nothing follows.
+    const open = whole.slice()
+    open[open.length - 1] = 255
+    expect(() => unpackMotion(open)).toThrow('cut off')
+  })
   it('refuses a person of another shape instead of writing nonsense', () => {
     const odd = {
       ...media,

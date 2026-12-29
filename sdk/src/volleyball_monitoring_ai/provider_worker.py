@@ -65,7 +65,9 @@ class ProviderWorkerConfig:
 
 class ProviderArtifactDownloader:
     def __init__(self, *, timeout: httpx.Timeout | None = None) -> None:
-        self.timeout = timeout or httpx.Timeout(connect=30, read=None, write=30, pool=30)
+        # Between two pieces of a file, not for the whole of it. Without a limit a storage that stops
+        # answering would hold the only place for scans, while the heartbeats keep its lease.
+        self.timeout = timeout or httpx.Timeout(30)
 
     async def download(
         self,
@@ -349,8 +351,15 @@ class ProviderWorkerClient:
         offer: ProviderWorkOffer,
         handlers: Mapping[ProviderWorkKind, ProviderWorkHandler],
     ) -> None:
-        if offer.provider_job_id in self._active:
-            await self._send_acceptance(offer)
+        running = self._active.get(offer.provider_job_id)
+        if running is not None:
+            if running.context.delivery_id == offer.delivery_id:
+                await self._send_acceptance(offer)
+            else:
+                # Its results go out under the earlier delivery, which nobody accepts any more.
+                await self._reject(
+                    offer, "WORKER_AT_CAPACITY", "an earlier delivery still ends", True
+                )
             return
         capability = self._capabilities.get(offer.work_kind)
         handler = handlers.get(offer.work_kind)

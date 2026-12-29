@@ -126,8 +126,7 @@ export const annotationWebSocketRoutes =
     const broadcastSnapshot = (snapshot: AnnotationRallySnapshot) => {
       const state = rooms.get(snapshot.room_id)
       if (!state) return
-      const sequence = BigInt(snapshot.server_sequence)
-      if (sequence > state.lastSequence) state.lastSequence = sequence
+      // What reconciling has read decides what it reads next: this one says nothing about the others.
       for (const peer of state.peers) sendSnapshot(peer, snapshot)
     }
 
@@ -294,11 +293,9 @@ export const annotationWebSocketRoutes =
 
         if (deps.events) {
           try {
-            unsubscribeEvents = await deps.events.subscribe(room.roomId, snapshot => {
-              const sequence = BigInt(snapshot.server_sequence)
-              if (sequence > state.lastSequence) state.lastSequence = sequence
-              sendSnapshot(peer, snapshot)
-            })
+            unsubscribeEvents = await deps.events.subscribe(room.roomId, snapshot =>
+              sendSnapshot(peer, snapshot),
+            )
           } catch {
             await cleanupPresence()
             socket.close(1011, 'annotation event stream unavailable')

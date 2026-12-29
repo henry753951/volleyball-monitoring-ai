@@ -229,14 +229,24 @@ export function unpackMotion(source: ArrayBuffer | Uint8Array): PackedMotionMedi
     PackedMotionMedia,
     'frames'
   > & { frames: number; words: string[]; lengths: number[] }
+  const broken = () => new Error('packed motion is cut off')
   let start = 8 + size
+  // Every frame and every person takes at least one byte, so nothing larger is ever set aside.
+  if (
+    lengths.length !== 2 + 3 + FACTS + VALUES ||
+    lengths.reduce((sum, length) => sum + length, start) !== bytes.length ||
+    !(count >= 0 && count <= lengths[0]!)
+  )
+    throw broken()
   const readers = lengths.map(length => {
     let at = start
     start += length
+    const end = start
     return () => {
       let value = 0
       let place = 1
       for (;;) {
+        if (at >= end) throw broken()
         const byte = bytes[at++]!
         value += (byte & 127) * place
         if (byte < 128) break
@@ -252,6 +262,7 @@ export function unpackMotion(source: ArrayBuffer | Uint8Array): PackedMotionMedi
   const first = new Int32Array(count + 1)
   for (let index = 0; index < count; index += 1) first[index + 1] = first[index]! + counts()
   const total = first[count]!
+  if (total > lengths[5]!) throw broken()
   const scenes = new Int16Array(count * 3)
   const balls = new Int32Array(count * 3)
   const facts = new Int32Array(total * FACTS)

@@ -628,7 +628,8 @@ export const providerWorkWebSocketRoutes =
             supportedWorkKinds.includes(ProviderWorkKind.IDENTITY_PREVIEW_GENERATION)
               ? await nextReady([ProviderWorkKind.IDENTITY_PREVIEW_GENERATION])
               : undefined) ??
-            (supportedWorkKinds.includes(ProviderWorkKind.RALLY_SCAN)
+            // One look at five minutes of another film would hold up the next look at the match.
+            (!live.length && supportedWorkKinds.includes(ProviderWorkKind.RALLY_SCAN)
               ? (
                   await database.providerJob.findMany(
                     queuedCandidates({ equals: ProviderWorkKind.RALLY_SCAN }),

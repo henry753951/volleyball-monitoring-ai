@@ -118,8 +118,10 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
             : null
         const objectKey = small ? smallKey : asset.objectKey
         const total = small ? small.size : Number(asset.byteLength)
-        const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '')
         const etag = small ? `"${asset.sha256}-small"` : `"${asset.sha256}"`
+        // The rest of the large film does not fit the beginning of the small one, nor the other way.
+        const sameFilm = [undefined, etag].includes(request.headers['if-range']?.toString())
+        const range = sameFilm ? /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '') : null
         reply
           .header('Accept-Ranges', 'bytes')
           // A finished clip never changes; without its id the address means "the latest one".

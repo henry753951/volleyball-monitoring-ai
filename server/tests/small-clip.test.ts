@@ -66,6 +66,15 @@ describe('the film of a rally for a phone', () => {
     expect(whole.headers['cache-control']).toBe('private, no-cache')
     expect(getObject).toHaveBeenCalledWith('rally-media', 'clips/a/b.mp4')
   })
+  it('starts again when the film under the address has changed since the first part', async () => {
+    statObject.mockResolvedValue({ size: 250 })
+    const headers = { range: 'bytes=100-', 'if-range': '"ab"' }
+    const answer = await app.inject({ url: `${url}&size=small`, headers })
+    expect(answer.statusCode).toBe(200)
+    expect(answer.headers['content-length']).toBe('250')
+    headers['if-range'] = '"ab-small"'
+    expect((await app.inject({ url: `${url}&size=small`, headers })).statusCode).toBe(206)
+  })
   it('does not even look for it when the clip itself was asked for', async () => {
     await app.inject({ url })
     expect(statObject).not.toHaveBeenCalled()
