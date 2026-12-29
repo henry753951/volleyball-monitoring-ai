@@ -40,6 +40,8 @@ import {
 } from './rally-scan.js'
 
 export const MATCH_AUTOMATION_INTERVAL_MS = 3_000
+/** Every rally of a live match waits for this twice: to be looked for and to be cut out. */
+const FOLLOW_INTERVAL_MS = 1_000
 /** After a failed read or a database error the same work waits this long. */
 const RETRY_MS = 30_000
 const ACCEPT_TRIES = 5
@@ -636,16 +638,38 @@ export async function automateMatch(
 
 const READY: AnnotationStatus = 'READY'
 
-function loadAutomaticScans(database: PrismaClient) {
+/** Rallies that the automation marked and nobody has submitted or touched since. */
+async function openDrafts(database: PrismaClient) {
+  const drafts = await database.rally.findMany({
+    where: {
+      annotationStatus: READY,
+      activeSubmissionId: null,
+      voidedAt: null,
+      // Any later revision means a person is working on this rally.
+      annotationRevision: 2n,
+      match: { deletionRequestedAt: null },
+    },
+    select: { id: true },
+  })
+  return drafts.map(rally => rally.id)
+}
+
+async function loadAutomaticScans(database: PrismaClient) {
+  const drafts = await openDrafts(database)
+  /** Of a match that is done nothing is left to do, however many rallies were found in it. */
+  const open: Prisma.RallyProposalWhereInput = {
+    OR: [
+      { status: RallyProposalStatus.PENDING },
+      { status: RallyProposalStatus.ACCEPTED, acceptedRallyId: { in: drafts } },
+    ],
+  }
   return database.rallyScanRun.findMany({
     where: {
       automaticDeviceSessionId: { not: null },
       status: { not: JobStatus.CANCELLED },
       match: { deletionRequestedAt: null },
       OR: [{ live: false }, { dvrProgram: { captureSession: { autoScan: true } } }],
-      proposals: {
-        some: { status: { in: [RallyProposalStatus.PENDING, RallyProposalStatus.ACCEPTED] } },
-      },
+      proposals: { some: open },
       createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) },
     },
     select: {
@@ -657,9 +681,9 @@ function loadAutomaticScans(database: PrismaClient) {
       automaticRole: true,
       dvrProgram: { select: { captureSessionId: true } },
       proposals: {
-        where: { status: { in: [RallyProposalStatus.PENDING, RallyProposalStatus.ACCEPTED] } },
+        where: { status: RallyProposalStatus.PENDING },
         orderBy: { startUs: 'asc' },
-        select: { id: true, status: true, acceptedRallyId: true },
+        select: { id: true },
       },
     },
   })
@@ -730,9 +754,7 @@ async function advanceScan(
   const { database } = deps
   const { refused } = memory
   const pending = run.proposals
-    .filter(
-      proposal => proposal.status === RallyProposalStatus.PENDING && !refused.has(proposal.id),
-    )
+    .filter(proposal => !refused.has(proposal.id))
     .slice(0, ACCEPT_BATCH)
     .map(proposal => proposal.id)
   const drafts = async () => {
@@ -740,26 +762,12 @@ async function advanceScan(
       where: {
         scanRunId: run.id,
         status: RallyProposalStatus.ACCEPTED,
-        acceptedRallyId: { not: null },
+        acceptedRallyId: { in: await openDrafts(database) },
       },
       orderBy: { startUs: 'asc' },
       select: { id: true, acceptedRallyId: true },
     })
-    const rallies = await database.rally.findMany({
-      where: {
-        id: { in: accepted.map(proposal => proposal.acceptedRallyId!) },
-        annotationStatus: READY,
-        activeSubmissionId: null,
-        voidedAt: null,
-        // Any later revision means a person is working on this rally.
-        annotationRevision: 2n,
-      },
-      select: { id: true },
-    })
-    const open = new Set(rallies.map(rally => rally.id))
-    return accepted.filter(
-      proposal => open.has(proposal.acceptedRallyId!) && !refused.has(proposal.id),
-    )
+    return accepted.filter(proposal => !refused.has(proposal.id))
   }
   if (!pending.length && !(await drafts()).length) return false
 
@@ -857,11 +865,8 @@ export function createMatchAutomation(
   const signs: RallySignsMemory = new Map()
   const scans = newScanMemory()
   const names = newJerseyNameMemory()
-  let stopped = true
-  let timer: ReturnType<typeof setTimeout> | null = null
-  let running: Promise<void> = Promise.resolve()
-
-  async function tick() {
+  /** Finds rallies in what just arrived and has them cut. Nothing slower may hold this up. */
+  async function follow() {
     try {
       for (const matchId of await followCaptures(deps.database, deps.onError)) deps.publish(matchId)
     } catch (error) {
@@ -872,6 +877,10 @@ export function createMatchAutomation(
     } catch (error) {
       deps.onError(error, null)
     }
+  }
+
+  /** Names, points and sides, once there are analyses. */
+  async function judge() {
     try {
       for (const matchId of await nameByNumbers(deps, names)) deps.publish(matchId)
     } catch (error) {
@@ -893,26 +902,43 @@ export function createMatchAutomation(
     }
   }
 
-  function schedule(delay: number) {
-    if (stopped) return
-    timer = setTimeout(() => {
-      running = tick()
-        .catch(error => deps.onError(error, null))
-        .finally(() => schedule(intervalMs))
-    }, delay)
-  }
+  const loops = [
+    { work: follow, pauseMs: Math.min(FOLLOW_INTERVAL_MS, intervalMs) },
+    { work: judge, pauseMs: intervalMs },
+  ].map(({ work, pauseMs }) => {
+    let stopped = true
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let running: Promise<void> = Promise.resolve()
+    const schedule = (delay: number) => {
+      if (stopped) return
+      timer = setTimeout(() => {
+        running = work()
+          .catch(error => deps.onError(error, null))
+          .finally(() => schedule(pauseMs))
+      }, delay)
+    }
+    return {
+      start() {
+        if (!stopped) return
+        stopped = false
+        schedule(0)
+      },
+      async stop() {
+        stopped = true
+        if (timer) clearTimeout(timer)
+        await running
+      },
+    }
+  })
 
   return {
-    start() {
-      if (!stopped) return
-      stopped = false
-      schedule(0)
-    },
+    start: () => loops.forEach(loop => loop.start()),
     async stop() {
-      stopped = true
-      if (timer) clearTimeout(timer)
-      await running
+      await Promise.all(loops.map(loop => loop.stop()))
     },
-    tick,
+    async tick() {
+      await follow()
+      await judge()
+    },
   }
 }

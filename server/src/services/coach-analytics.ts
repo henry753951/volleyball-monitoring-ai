@@ -1012,8 +1012,9 @@ export async function getCoachMatchAnalytics(
       event.submissionKeyPoint?.captureTimeUs ??
       0n
     return {
-      id: `ball:${event.rallyId}:${event.ordinal}`,
-      /** Stays with the hit, while `id` counts places. Null before the analysis is there. */
+      // A hit keeps its name when another one is added or taken out before it.
+      id: `ball:${event.rallyId}:${sourceEvent?.keyPointId ?? event.ordinal}`,
+      /** For changing just this hit; null before the analysis is there. */
       contact_id: sourceEvent?.keyPointId ?? null,
       inferredContact:
         event.kind === 'CONTACT' &&

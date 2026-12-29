@@ -1,4 +1,4 @@
-import { JobStatus, ReidEvidenceState } from '@volleyball-monitoring/db/client'
+import { ReidEvidenceState } from '@volleyball-monitoring/db/client'
 import { describe, expect, it } from 'vitest'
 import {
   isReidBankSeedMembership,

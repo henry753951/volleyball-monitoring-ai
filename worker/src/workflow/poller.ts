@@ -14,9 +14,9 @@ export type PollingLifecycle = {
   runtimeSnapshot?(): PollingLifecycleSnapshot
 }
 
-const RECENT_MS = 2 * 86_400_000
+const RECENT_MS = 6 * 3_600_000
 /**
- * Once everything was looked at and nothing was left to do, only the last days can bring more. Every
+ * Once everything was looked at and nothing was left to do, only the last hours can bring more. Every
  * tracklet of every match was read again each second otherwise.
  */
 export const recently = (now: Date) => new Date(now.getTime() - RECENT_MS)
