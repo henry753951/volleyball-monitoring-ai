@@ -21,8 +21,7 @@ import {
   type Lens,
 } from './lens'
 import * as T from 'three'
-import { createAthlete } from './rig'
-import { print } from './figure'
+import { createPlayers, dressFor } from './players'
 import { createCourt } from './court'
 import { hallLight } from './light'
 import { quality } from './quality'
@@ -54,6 +53,8 @@ import {
 } from '~/utils/replay/motionLayers'
 import type { HighlightFlight } from '~/utils/replay/rallyHighlight'
 import type { MotionFigureInput } from '~/utils/replay/motionFigure'
+
+export { onDressed } from './people/cast'
 
 type Ctx = CanvasRenderingContext2D
 type Participant = Contact & {
@@ -129,15 +130,25 @@ function surface(hall = true) {
 type View = NonNullable<ReturnType<typeof surface>>
 /** How far the camera travels along the net, in degrees. */
 const TURN = 40
+/** Without a kit of their own. */
+const COLOURS = { left: '#edf2f8', right: '#088566' }
+/** Everybody around a hit, before the camera leaves the film. */
+function dressScene(people: readonly MotionPerson[], star: number | null, kits: Kits | undefined) {
+  for (const { id, ground } of people)
+    if (id !== null && ground && id !== star)
+      dressFor({
+        who: id,
+        color: ground[0]! < 9 ? (kits?.left ?? COLOURS.left) : (kits?.right ?? COLOURS.right),
+      })
+}
 function cinema(view: View) {
-  const actor = createAthlete('#009d77')
+  const actor = createPlayers(true)
+  const position = new T.Vector3()
   const { orb } = view
   const shade = createShadows(1)
   const halo = createHalo()
   const { cameraAt, camera, draw, project, scene } = view
   scene.add(actor.group, shade.mesh)
-  let jersey = ''
-  let lastJoints: number[][] | undefined
   const offsets = new WeakMap<MotionPerson, { lens: Lens; offset: T.Vector3 }>()
   return (
     ctx: Ctx,
@@ -150,24 +161,10 @@ function cinema(view: View) {
     take?: ReplayTake,
     at = index,
   ) => {
-    const next = input.jersey?.match(/^\d{1,2}$/)?.[0] ?? ''
-    if (next !== jersey) {
-      jersey = next
-      const material = actor.mesh.material
-      material.map?.dispose()
-      material.map = jersey ? print(Number(jersey)) : null
-      material.needsUpdate = true
-    }
     const { ground, joints, ball } = input
     const x = ground[0]!,
       z = ground[1]!
-    actor.group.position.set(x, 0, z)
-
-    if (lastJoints !== joints) {
-      actor.pose(joints, ground)
-      lastJoints = joints
-    }
-    actor.kit(input.color)
+    position.set(x, 0, z)
     view.court.write(input.kits)
     const move = edit ? shot(edit) : null
     const orbit = move?.orbit ?? 1
@@ -185,10 +182,15 @@ function cinema(view: View) {
         observed(0) / media.width - 0.5,
         (media.height * 0.5 - observed(1)) / media.width,
       )
-      actor.group.position.addScaledVector(pin, registration)
+      position.addScaledVector(pin, registration)
     }
+    // A close-up of a hit keeps its figure to the end; else people come in as soon as they can.
+    actor.start(edit?.hitFrame ?? {})
+    const { color, jersey } = input
+    const figure = actor.put({ position, color, jersey, who: edit?.trackId, joints, ground })
+    actor.end()
     shade.reset()
-    shade.add(actor.group.position, joints, ground)
+    shade.add(position, joints, ground)
     orb.draw(ball, input.trail, at, registration, input.ballColor, take)
     const side = edit
       ? (motionPerson(media.frames, edit.hitFrame, edit.trackId)?.ground?.[0] ?? x)
@@ -263,7 +265,7 @@ function cinema(view: View) {
         others.push({
           x: q.x - 9,
           y: 4.5 - q.z,
-          color: left ? (input.leftColor ?? '#edf2f8') : (input.rightColor ?? '#088566'),
+          color: left ? (input.leftColor ?? COLOURS.left) : (input.rightColor ?? COLOURS.right),
           trackId: opponent?.trackId ?? p.id,
           jersey: opponent?.person?.jersey,
           marked: !!opponent,
@@ -272,7 +274,7 @@ function cinema(view: View) {
       }
     if (take) {
       if (orbit > 0) {
-        const pin = actor.group.position.clone().sub(world(ground))
+        const pin = position.clone().sub(world(ground))
         for (const joint of joints) guard.push(world(joint).add(pin))
         guardOrbit(camera, guard, ball ? orb.mesh.position : null, orbit)
       }
@@ -283,8 +285,8 @@ function cinema(view: View) {
     if (
       !draw(ctx, w, h, Math.min(1, 1024 / w, 640 / h), () =>
         halo.draw(view.renderer, camera, [
-          { mesh: actor.mesh, strength: edge * (blocker ? 1 - transfer : 1) },
-          { mesh: blocker, strength: edge * transfer },
+          { meshes: figure, strength: edge * (blocker ? 1 - transfer : 1) },
+          { meshes: blocker, strength: edge * transfer },
         ]),
       )
     )
@@ -425,6 +427,7 @@ export function courtView(
       index,
       hits,
     )
+    if (wide.team.waiting) return false
     // The programme may be a 360px inset with a virtual 1920px projection.
     return wide.draw(
       ctx,
@@ -538,6 +541,7 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
   const edit = options.edit?.block && !pair ? { ...options.edit, block: undefined } : options.edit
   const { frames, width, height } = media
   let take: ReplayTake | undefined
+  const color = (hit?.side && kits?.[hit.side]) || options.color
   const move = edit ? shot(edit) : null
   const at = options.frameTime ?? edit?.frameTime ?? index
   const actor = motionPerson(frames, index, track)
@@ -594,6 +598,10 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
         ctx.restore()
       }
     }
+    if (!move.blend) {
+      dressFor({ color, jersey: hit?.person?.jersey, who: edit.trackId }, true)
+      dressScene(frames[edit.hitFrame]?.people ?? [], edit.trackId, kits)
+    }
     if (!move.blend || options.reduced || !pose?.xyz || !pose.ground) return true
     const camera = orbitLens(
       media,
@@ -631,7 +639,7 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
     zoom: edit ? 1 : mode.zoom ? 1.26 : 1,
     angle: mode.angle,
     jersey: hit?.person?.jersey,
-    color: (hit?.side && kits?.[hit.side]) || options.color,
+    color,
     leftColor: kits?.left,
     kits,
     rightColor: kits?.right,

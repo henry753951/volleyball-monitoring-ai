@@ -1,10 +1,11 @@
 import * as T from 'three'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { type MotionFrame, type MotionPerson } from '~/utils/replay/motionLayers'
 import { COUNT, SIDES } from './bones'
 import * as figure from './figure'
 import { alignedPose } from './refine'
 import { createAthlete } from './rig'
+import { callPeople } from './people/cast'
 import { squad } from './squad'
 
 const first = { trackId: 18, x: -3, y: 2, color: '#009d77', active: true }
@@ -16,6 +17,12 @@ const actors = (group: T.Group) => {
   })
   return meshes
 }
+// Without the files of the people the figures made here play.
+beforeAll(async () => {
+  vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }))
+  await callPeople()
+  vi.unstubAllGlobals()
+})
 afterEach(() => vi.restoreAllMocks())
 
 it('uses the same skinned model and pose as the close-up, translated only by the court track', () => {

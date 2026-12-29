@@ -195,6 +195,9 @@ const shotCheck = computed(() => {
 watch(shotCheck, lack => emit('orbitReady', lack === null))
 
 const renderer = shallowRef<typeof import('~/lib/twin/renderer').render>()
+/** The players are dressed one after the other; a picture that stands still is drawn again then. */
+let stopWaiting: (() => void) | undefined
+onBeforeUnmount(() => stopWaiting?.())
 const virtualView = computed(
   () => !!props.highlight || view.value === 'figure' || view.value === 'split',
 )
@@ -211,6 +214,7 @@ watchEffect(() => {
       renderer.value = module.render
       wideRenderer.value = module.broadcast
       orbitLack.value = module.orbitLack
+      stopWaiting = module.onDressed(() => invalidate())
     })
     .catch(() => {
       /* Keep Canvas 2D available offline. */
