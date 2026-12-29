@@ -47,7 +47,8 @@ const YOUTUBE_PREFLIGHT_RANGE_BYTES = 64 * 1024
 const LIVE_RELAY_PROGRESS_TIMEOUT_MS = 20_000
 const RTMP_SOURCE_POLL_MS = 500
 /** An encoder may drop out in the middle of a match; ending the match is the operator's call. */
-const DEFAULT_RTMP_OFFLINE_GRACE_SECONDS = 600
+/** A person ends a match, not a lost line. Only a stream that nobody ever ended stops by itself. */
+const DEFAULT_RTMP_OFFLINE_GRACE_SECONDS = 43_200
 const LOCAL_CHECKPOINT_FILE = '.source-checkpoint-v1.json'
 const LOCAL_PENDING_CHECKPOINT_FILE = '.source-checkpoint-v1.pending.json'
 

@@ -11,6 +11,7 @@ import { Move, X, MoveDiagonal2 } from 'lucide-vue-next'
 import { followCrop, followEntry, frameFollow, rallyCrop } from '~/lib/twin/framing'
 import { filmImpact } from '~/lib/twin/impact'
 import type { HeroMark } from '~/lib/twin/aura'
+import type { BroadcastView } from '~/lib/twin/renderer'
 import type { Kits } from '~/lib/twin/signs'
 import { film } from '~/lib/twin/graphics'
 import { chunkAt, videoBall } from '~/lib/twin/tracks'
@@ -244,6 +245,8 @@ const drawnRoute = computed<BallRoute | null>(() => {
   }
   return { ...route, track: route.track.map(inHand), stops: route.stops.map(inHand) }
 })
+/** How the hall was last seen where it fills the picture: words are put beside its players. */
+let hall: BroadcastView | null = null
 /** The virtual court with the way of the ball in it. */
 function drawWide(
   ...[context, width, height, media_, index, at, hits, kits, ...rest]: Parameters<
@@ -251,12 +254,12 @@ function drawWide(
   >
 ) {
   const view = wideRenderer.value?.(context, width, height, media_, index, at, hits, kits, ...rest)
-  if (!view) return false
+  if (!view) return null
   const route = drawnRoute.value
-  if (!route || props.showBall === false) return true
+  if (!route || props.showBall === false) return view
   const seconds = at / (props.fps ?? 60)
   // Then the picture belongs to the player who made the point.
-  if (route.landing && seconds > route.landing.at + LINES_STAY_S) return true
+  if (route.landing && seconds > route.landing.at + LINES_STAY_S) return view
   const hit = props.hits.findLast(item => item.frame <= at)
   const samples = hit && at - hit.frame < SPEED_ARC_S * (props.fps ?? 60) ? hit.samples : undefined
   context.save()
@@ -272,7 +275,7 @@ function drawWide(
     right: kits?.right ?? '',
   })
   context.restore()
-  return true
+  return view
 }
 function paint() {
   if (props.suspended) return
@@ -380,7 +383,7 @@ function paint() {
       if (miniCanvas.height !== height) miniCanvas.height = height
       context.clearRect(0, 0, width, height)
       if (width && height)
-        insetReady.value = drawWide(
+        insetReady.value = !!drawWide(
           context,
           width,
           height,
@@ -398,24 +401,22 @@ function paint() {
     }
   }
   if (!props.highlight && virtualView.value) {
-    if (
-      !drawWide(
-        ctx,
-        w,
-        h,
-        m,
-        idx,
-        at,
-        props.hits,
-        props.kits,
-        o.angle,
-        orbit,
-        o.zoom,
-        props.showBall !== false,
-        props.fps,
-      ) &&
-      props.scope !== 'stage'
+    hall = drawWide(
+      ctx,
+      w,
+      h,
+      m,
+      idx,
+      at,
+      props.hits,
+      props.kits,
+      o.angle,
+      orbit,
+      o.zoom,
+      props.showBall !== false,
+      props.fps,
     )
+    if (!hall && props.scope !== 'stage')
       info.value = wideRenderer.value ? '這一幀無法顯示 3D 全場，顯示原片' : '3D 載入中'
     return
   }
@@ -549,7 +550,7 @@ const invalidate = useMotionPaint({
     ),
   paint,
 })
-defineExpose({ refresh: () => invalidate() })
+defineExpose({ refresh: () => invalidate(), hall: () => hall })
 watch(
   [
     canvas,

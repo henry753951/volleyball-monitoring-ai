@@ -14,7 +14,7 @@ export interface StingerFace {
   right: { side: Side; name: string; points: number | null }
 }
 const props = defineProps<{ still?: boolean }>()
-const emit = defineEmits<{ covered: [value: boolean] }>()
+const emit = defineEmits<{ covered: [value: boolean]; opens: [] }>()
 const root = useTemplateRef<HTMLDivElement>('root')
 const IN_MS = 420
 const READ_MS = 520
@@ -62,6 +62,7 @@ async function run() {
         await wait(CHECK_MS)
     }
     phase.value = 'out'
+    if (!gone) emit('opens')
     await doors(OUT_MS)
     phase.value = 'off'
     await nextTick()

@@ -186,6 +186,9 @@ const onAir = shallowRef<StageScene>(opening)
 /** What was played to its end just before this. */
 const done = shallowRef<StageScene | null>(null)
 const covered = ref(false)
+/** From closed doors until they begin to open. */
+const shut = ref(false)
+watch(covered, value => (shut.value = value), { flush: 'sync' })
 provide(STAGE_COVERED, covered)
 const moving = ref(false)
 /** The overlay on air. */
@@ -917,8 +920,10 @@ defineExpose({
         :calm="level >= STAGE_LEVEL.calm"
       />
       <Transition name="board">
+        <!-- A board comes on when the doors open; behind them nobody would see it. -->
+        <i v-if="shut" key="doors" />
         <StagePlayer
-          v-if="scene.kind === 'player' && player && analytics"
+          v-else-if="scene.kind === 'player' && player && analytics"
           :key="player.id"
           class="player-scene"
           :match="match"
@@ -1064,7 +1069,12 @@ defineExpose({
         :auto-replay="cue.autoReplay"
         :corner="cue.corner"
       />
-      <StageStinger ref="stinger" @covered="covered = $event" :still="still" />
+      <StageStinger
+        ref="stinger"
+        @covered="covered = $event"
+        @opens="shut = false"
+        :still="still"
+      />
     </div>
   </div>
 </template>

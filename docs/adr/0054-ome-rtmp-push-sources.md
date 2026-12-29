@@ -47,7 +47,7 @@ A rehearsal with a real RTMP push on the deployed system led to these rules:
 
 - `MediaSourceWork` accepts `rtmp` with neither a URL nor an import key. The
   original constraint rejected every RTMP source.
-- An encoder may be away for `RTMP_OFFLINE_GRACE_SECONDS` (600 by default) and
+- An encoder may be away for `RTMP_OFFLINE_GRACE_SECONDS` (12 hours by default) and
   return with the same key. Stopping the capture is how an operator ends it;
   the worker then waits for the recording file that is still open.
 - A clip job retries for about three minutes, because a rally marked live ends

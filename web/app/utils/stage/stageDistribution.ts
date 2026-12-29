@@ -11,6 +11,8 @@ interface Pass {
   manual: number
   /** Of these the attack won the point. */
   won: number
+  /** Where along the net the ball is hit, 0 at the left hand of the team; null if never seen. */
+  along: number | null
 }
 /** Another setter: how many balls, and the three who get most of them. */
 type Target = Pick<Pass, 'target' | 'count'>
@@ -142,7 +144,7 @@ function validTeam(team: unknown): team is TeamPasses | null {
       continue
     }
     if (
-      !exact(p, ['setter', 'target', 'count', 'manual', 'choices', 'won']) ||
+      !exact(p, ['setter', 'target', 'count', 'manual', 'choices', 'won', 'along']) ||
       !identifier(p.setter) ||
       !identifier(p.target) ||
       p.setter === p.target ||
@@ -157,7 +159,8 @@ function validTeam(team: unknown): team is TeamPasses | null {
       !count(p.manual) ||
       p.manual > p.count ||
       !count(p.won) ||
-      p.won > p.count
+      p.won > p.count ||
+      !(p.along === null || (typeof p.along === 'number' && p.along >= 0 && p.along <= 1))
     )
       return false
     if (seen.has(p.target)) return false
@@ -185,6 +188,12 @@ export function validDistribution(scene: unknown): scene is DistributionScene {
     scene.home?.team !== scene.away?.team
   )
 }
+
+/** Both teams look at the net, so the left hand is on the other side for the one across. */
+const alongNet = ({ x, y }: { x: number; y: number }) =>
+  Math.min(1, Math.max(0, x < 0.5 ? y : 1 - y))
+const middle = (values: readonly number[]) =>
+  values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)]!
 
 const winningHits = (analytics: CoachMatchAnalytics) =>
   new Set((analytics.action_events ?? []).filter(hit => hit.wins_rally).map(hit => hit.id))
@@ -231,6 +240,7 @@ export function distributionScene(
     }
     const pairs = new Map<string, Pass>()
     const choices = new Map<string, number>()
+    const spots = new Map<Pass, number[]>()
     let total = 0,
       known = 0,
       manual = 0
@@ -249,10 +259,19 @@ export function distributionScene(
       )
         continue
       const key = setter + '/' + target
-      const pass = pairs.get(key) ?? { setter, target, count: 0, manual: 0, choices: 0, won: 0 }
+      const pass = pairs.get(key) ?? {
+        setter,
+        target,
+        count: 0,
+        manual: 0,
+        choices: 0,
+        won: 0,
+        along: null,
+      }
       choices.set(setter, (choices.get(setter) ?? 0) + 1)
       pass.count++
       if (row.attackId && winners.has(row.attackId)) pass.won++
+      if (row.attackPoint) spots.set(pass, [...(spots.get(pass) ?? []), alongNet(row.attackPoint)])
       known++
       if (confirmedPass(row)) {
         pass.manual++
@@ -262,6 +281,7 @@ export function distributionScene(
     }
     if (!total) return null
     for (const pair of pairs.values()) pair.choices = choices.get(pair.setter)!
+    for (const [pass, along] of spots) pass.along = middle(along)
     const most = [...choices].toSorted((a, b) => b[1] - a[1])
     const main = most.find(([setter]) => setter === chosen) ?? most[0]
     const passes = [...pairs.values()].sort((a, b) => b.count - a.count || b.manual - a.manual)
@@ -320,6 +340,7 @@ export function distributionView(
         id: pass.target,
         setterId: pass.setter,
         won: pass.won,
+        along: pass.along,
         setter,
         target,
         ratio: pass.count / pass.choices,

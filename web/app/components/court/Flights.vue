@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { fitDistance, orbitCamera, turnOrbit, zoomOrbit, type Orbit } from '~/lib/court/ballCamera'
-import { projector } from '~/lib/court/courtCamera'
-import { drawCourt } from '~/utils/court/ballCourtDrawing'
+import { drawCourt, OPEN_S, openCourt } from '~/utils/court/ballCourtDrawing'
 import { flownAt, showSeconds, type Flight } from '~/utils/court/flights'
 
 /**
@@ -47,7 +46,8 @@ function draw() {
   context.setTransform(ratio, 0, 0, ratio, 0, 0)
   context.clearRect(0, 0, size.width, size.height)
   const camera = orbitCamera(orbit, size.width, size.height, fitted)
-  const project = projector(camera)
+  const { project, open } = openCourt(camera, props.still ? OPEN_S : clock)
+  context.globalAlpha = Math.min(1, open * 2)
   const unit = Math.min(2.4, Math.max(0.8, size.height / 520))
   drawCourt(context, project, {
     left: props.colors.home,
@@ -60,7 +60,7 @@ function draw() {
   const crowd = Math.min(1, 46 / Math.max(1, count))
   context.lineCap = context.lineJoin = 'round'
   props.flights.forEach((flight, index) => {
-    const until = props.still ? 99 : flownAt(index, count, clock)
+    const until = props.still ? 99 : flownAt(index, count, clock - OPEN_S)
     if (until <= 0) return
     const chosen = props.active === flight.id
     const spots: { x: number; y: number; at: number }[] = []
@@ -120,7 +120,7 @@ function tick(now: number) {
   if (!held) orbit = { ...orbit, turn: ((orbit.turn + SPIN_DEGREES_S * passed + 540) % 360) - 180 }
   draw()
   // By hand it stands still, so nothing has to be drawn until something changes.
-  if (!held || clock < showSeconds(props.flights)) wake()
+  if (!held || clock < OPEN_S + showSeconds(props.flights)) wake()
 }
 function wake() {
   if (!frame && !props.still) frame = requestAnimationFrame(tick)
