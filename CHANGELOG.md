@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.8.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.7.0...v2.8.0) (2026-12-29)
+
+
+### Features
+
+* films from YouTube come in again, and one page tells where things are ([ba734a3](https://github.com/henry753951/volleyball-monitoring-ai/commit/ba734a3274c25202d978e6bbdec1a2861669faa6))
+
+
+### Bug Fixes
+
+* **worker:** films from YouTube come in again ([533953f](https://github.com/henry753951/volleyball-monitoring-ai/commit/533953fff27ffb65fb2bd206bd9290e7a8d61d7c))
+
+
+### Refactoring
+
+* **web:** every part of the product has the same folder in utils, composables, lib and components ([b6be38a](https://github.com/henry753951/volleyball-monitoring-ai/commit/b6be38a2c48924bb6fa96f8fe10edd7657fc5f1f))
+
+
+### Documentation
+
+* one page tells where things are and how to finish them; hand-over papers are gone ([33e2de1](https://github.com/henry753951/volleyball-monitoring-ai/commit/33e2de15b9a488aa173dfa89eb61cdfb16317f90))
+
 ## [2.7.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.6.0...v2.7.0) (2026-12-29)
 
 
