@@ -10,8 +10,23 @@ const NOISE = 0.002 * MOST
 type Point = { x: number; y: number }
 type Observations = Map<number, { point: Point; confidence: number }>
 
+/**
+ * A block never changes, and the next frame looks at almost the same neighbours: what was read or
+ * worked out once is kept as long as the block itself.
+ */
+function kept<T>(work: (chunk: AnalysisFrameChunk, local: number) => T) {
+  const known = new WeakMap<AnalysisFrameChunk, Map<number, T>>()
+  return (chunk: AnalysisFrameChunk, local: number): T => {
+    let frames = known.get(chunk)
+    if (!frames) known.set(chunk, (frames = new Map()))
+    let value = frames.get(local)
+    if (value === undefined) frames.set(local, (value = work(chunk, local)))
+    return value
+  }
+}
+
 /** Keep landmark ids, never their positions in the variable-length frame arrays. */
-function read(chunk: AnalysisFrameChunk, local: number) {
+const read = kept((chunk, local) => {
   const points: Observations = new Map()
   if (!Number.isInteger(local) || local < 0 || local >= chunk.frameCount) return points
   const start = chunk.courtKeypointFrameOffsets[local] ?? 0
@@ -23,7 +38,7 @@ function read(chunk: AnalysisFrameChunk, local: number) {
     if (id !== undefined && point && confidence >= SURE) points.set(id, { point, confidence })
   }
   return points
-}
+})
 
 /** Compare consecutive frames. A bad corner alone should not split an otherwise steady view. */
 function sameShot(a: Observations, b: Observations) {
@@ -38,11 +53,20 @@ function sameShot(a: Observations, b: Observations) {
   return steady * 2 > common
 }
 
+/* Filled again for every mark of every frame, instead of thousands of small objects a second. */
+const samples = () => Array.from({ length: 2 * RADIUS + 1 }, () => ({ t: 0, v: 0 }))
+const alongX = samples()
+const alongY = samples()
+function put(sample: { t: number; v: number }, t: number, v: number) {
+  sample.t = t
+  sample.v = v
+}
+
 /**
  * Display-only image coordinates in the chunk's 0..65535 units. Keep the current frame's
  * visibility mask and stop at empty frames, shot changes and chunk edges.
  */
-export function stableCourt(chunk: AnalysisFrameChunk, local: number): Map<number, Point> {
+export const stableCourt = kept((chunk, local): Map<number, Point> => {
   const center = read(chunk, local)
   const result = new Map<number, Point>()
   if (!center.size) return result
@@ -58,14 +82,16 @@ export function stableCourt(chunk: AnalysisFrameChunk, local: number): Map<numbe
     }
   }
   for (const [id, { point, confidence }] of center) {
-    const x = [],
-      y = []
+    let count = 0
     for (const { t, points } of window) {
       const sample = points.get(id)
       if (!sample || sample.confidence < confidence / 2) continue
-      x.push({ t, v: sample.point.x })
-      y.push({ t, v: sample.point.y })
+      put(alongX[count]!, t, sample.point.x)
+      put(alongY[count]!, t, sample.point.y)
+      count++
     }
+    const x = alongX.slice(0, count)
+    const y = alongY.slice(0, count)
     // At a cut, fitting just two samples would be indistinguishable from the measurement.
     result.set(
       id,
@@ -78,4 +104,4 @@ export function stableCourt(chunk: AnalysisFrameChunk, local: number): Map<numbe
     )
   }
   return result
-}
+})
