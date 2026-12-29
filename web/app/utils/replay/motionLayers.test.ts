@@ -14,6 +14,7 @@ import {
   smoothedPerson,
   monoTrail,
   type MotionFrame,
+  reelMotion,
   type MotionPerson,
 } from './motionLayers'
 
@@ -24,6 +25,25 @@ const everything = {
   info: true,
   everyone: true,
 }
+
+it('gives a reel settings of its own, whatever the match is shown in', () => {
+  const match = { ...motionDefaults, view: 'figure', autoHighlight: false } as const
+  // A highlight begins on the film: the hall must not flash up before it.
+  expect(reelMotion(match)).toMatchObject({
+    view: 'video',
+    autoHighlight: true,
+    orbitHighlight: true,
+  })
+  expect(reelMotion({ ...match, reel: 'slow' })).toMatchObject({
+    view: 'video',
+    orbitHighlight: false,
+  })
+  // A view stays from the first picture to the last.
+  expect(reelMotion({ ...motionDefaults, reel: 'figure' })).toMatchObject({
+    view: 'figure',
+    autoHighlight: false,
+  })
+})
 
 function person(id: number | null, sourceId: number, x = 0): MotionPerson {
   return {

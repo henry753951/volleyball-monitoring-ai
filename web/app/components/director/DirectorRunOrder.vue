@@ -9,6 +9,7 @@ import type { RallyStory } from '~/utils/match/rallyStory'
 import {
   directorViews,
   lookReplay,
+  reelViews,
   replayChoices,
   withReplay,
   type Replay,
@@ -16,8 +17,8 @@ import {
 import { afterChoices, afterFor } from '~/utils/stage/stageAfter'
 
 /**
- * What the audience will see of the next scene, one step after the other, always in one line. The
- * two steps that can be chosen are chosen right here.
+ * What the audience will see of the next scene, one step after the other, always in one line. A
+ * rally is played and then told again; a reel shows each of its points once.
  */
 const props = defineProps<{
   match: CoachMatchState['match']
@@ -55,6 +56,14 @@ const view = computed({
       motion: { ...look.value.motion, view: value as typeof look.value.motion.view },
     }),
 })
+const reel = computed({
+  get: () => (look.value.layers.on ? (look.value.motion.reel ?? 'orbit') : 'video') as string,
+  set: value =>
+    state.edit({
+      ...look.value,
+      motion: { ...look.value.motion, reel: value as typeof look.value.motion.reel },
+    }),
+})
 const after = computed({
   get: () => afterFor(link.cue.value.playback.after, kind.value, props.live) as string,
   set: value => setPlayback({ after: value as StageAfter }),
@@ -74,20 +83,28 @@ const people = computed(() => {
 </script>
 
 <template>
-  <ol class="run" aria-label="等一下會播" data-own-enter>
-    <li>
+  <ol class="run" :class="{ reel: !story }" aria-label="等一下會播" data-own-enter>
+    <li v-if="!story">
+      <span class="run__when">每球播一次</span>
+      <UiSelect
+        v-model="reel"
+        :options="reelViews"
+        aria-label="集錦畫面"
+        :inert="!look.layers.on"
+      />
+      <ChevronRight class="run__to" :size="14" aria-hidden="true" />
+    </li>
+    <li v-if="story">
       <span class="run__when">第一次</span>
       <UiSelect
-        v-if="story"
         v-model="view"
         :options="directorViews"
         aria-label="第一次播放畫面"
         :inert="!look.layers.on"
       />
-      <strong v-else>精華</strong>
       <ChevronRight class="run__to" :size="14" aria-hidden="true" />
     </li>
-    <li class="run__replay" :class="{ lit, idle: !again }" :inert="!look.layers.on">
+    <li v-if="story" class="run__replay" :class="{ lit, idle: !again }" :inert="!look.layers.on">
       <span class="run__when"
         >第二次<UiSwitch v-model="again" aria-label="得分重播" title="得分重播"
       /></span>
@@ -125,6 +142,9 @@ const people = computed(() => {
   padding: 0;
   list-style: none;
   font-size: var(--text-sm);
+}
+.run.reel {
+  grid-template-columns: minmax(0, 2fr) minmax(82px, 1fr);
 }
 .run li {
   position: relative;

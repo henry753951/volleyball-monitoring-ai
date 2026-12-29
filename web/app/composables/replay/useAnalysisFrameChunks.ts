@@ -10,8 +10,9 @@ export function useAnalysisFrameChunks(
   analysisRunId: MaybeRefOrGetter<string | null>,
   frame: MaybeRefOrGetter<number>,
   enabled: MaybeRefOrGetter<boolean> = true,
+  until?: () => number | null,
 ) {
-  const service = createAnalysisFrameChunksService(analysisRunId, frame, enabled)
+  const service = createAnalysisFrameChunksService(analysisRunId, frame, enabled, until)
   onScopeDispose(service.dispose)
   return service
 }

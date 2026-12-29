@@ -32,7 +32,8 @@ const LONGEST_LEAD_S = 1.7
 const BEFORE_SET_S = 0.2
 const TAKE_OFF_S = 0.45
 const TWIN_S = 0.2
-const RETURN_S = 0.3
+/** The turn back takes as long as the turn before it, so the camera never hurries after the ball. */
+const RETURN_S = 0.5
 const AFTER_DEAD_S = 1.2
 /** A film that stops sooner than this after the hit stays slow, so the ball can be followed. */
 const SHORT_FILM_S = 1.6

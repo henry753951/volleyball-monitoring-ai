@@ -167,7 +167,14 @@ const runId = computed(() => {
   // An answer from before the analysis was ready knows less than the match does by now.
   return replay.value?.analysis?.id ?? (known?.status === 'completed' ? known.id : null)
 })
-const data = useAnalysisFrameChunks(() => runId.value, block, needsData)
+/** The end of the highlight: its camera is planned as a whole, before it begins. */
+const planned = ref<number | null>(null)
+const data = useAnalysisFrameChunks(
+  () => runId.value,
+  block,
+  needsData,
+  () => planned.value,
+)
 const frames = shallowRef<MotionFrame[]>([])
 watch([runId, motionActive, () => props.wanted], () => {
   frames.value = []
@@ -219,7 +226,10 @@ const candidate = computed(() => {
       motionHits.value.some(item => item.id === touch.id && !!focusHit.value?.(item)),
   )
 })
-watch(candidate, value => emit('candidate', value))
+watch(candidate, value => {
+  planned.value = value ? frameAt(value.script.dead) : null
+  emit('candidate', value)
+})
 /** The block before stays, so the trail does not break where a new one begins. */
 let chunks: AnalysisFrameChunk[] = []
 watch(data.currentChunk, chunk => {
@@ -866,6 +876,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :chunk="data.currentChunk.value"
     :nearby="data.nearby?.value"
     :highlight="auto && !highlight?.slow ? (highlight ?? null) : null"
+    :upcoming="motionSettings.orbitHighlight === false ? null : candidate"
     :camera-shot="auto && highlight?.slow ? highlight : null"
     @orbit-ready="emit('orbitReady', $event)"
     @ready="frames = $event"

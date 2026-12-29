@@ -90,39 +90,50 @@ function setup({ auto = true, long = false, loop = false, rate = 1, on = true } 
   }
 }
 
-it.each([false, true])(
-  'plays the whole passage before a highlight that came late (long=%s)',
-  async long => {
-    const { view, video, overlay, at, select } = setup({ long, rate: 0.5 })
-    expect(overlay.props('allowHighlight')).toBe(true)
-    expect(await at(3.85)).toBeNull()
-    select()
-    expect(await at(4)).toBeNull()
-    expect(video.playbackRate).toBe(0.5)
-    expect(await at(6.98)).toBeNull()
-    expect(view.emitted('decided')).toBeUndefined()
-    expect(await at(7)).toMatchObject({ trackId: 0, hitFrame: 120 })
-    expect(view.emitted('decided')).toBeUndefined()
-    expect(video.currentTime).toBeCloseTo(3)
-    expect(video.playbackRate).toBe(0.5)
-    expect(view.emitted('done')).toBeUndefined()
-    overlay.vm.$emit('orbitReady', true)
-    await view.get('video').trigger('ended') // a late event from the first pass
-    expect(await at(3.7)).toMatchObject({ at: 3.7 })
-    expect(video.playbackRate).toBe(0.4)
-    expect(await at(4.06)).toMatchObject({ impact: 0, flightEndFrame: 132, landed: true })
-    expect(video.currentTime).toBe(4)
-    await vi.advanceTimersByTimeAsync(700)
-    expect(await at(6.25)).toBeNull()
-    expect(video.playbackRate).toBe(0.5)
-    expect(overlay.props('wide')).toBe(true)
-    await view.get('video').trigger('ended')
-    expect(view.emitted('decided')).toHaveLength(1)
-    expect(view.emitted('done')).toHaveLength(1)
-    expect(view.emitted('closeUp')).toEqual([[true], [false]])
-    view.unmount()
-  },
-)
+it('plays the whole of a long passage before its highlight', async () => {
+  const { view, video, overlay, at, select } = setup({ long: true, rate: 0.5 })
+  expect(overlay.props('allowHighlight')).toBe(true)
+  expect(await at(3.85)).toBeNull()
+  select()
+  expect(await at(4)).toBeNull()
+  expect(video.playbackRate).toBe(0.5)
+  expect(await at(6.98)).toBeNull()
+  expect(view.emitted('decided')).toBeUndefined()
+  expect(await at(7)).toMatchObject({ trackId: 0, hitFrame: 120 })
+  expect(view.emitted('decided')).toBeUndefined()
+  expect(video.currentTime).toBeCloseTo(3)
+  expect(video.playbackRate).toBe(0.5)
+  expect(view.emitted('done')).toBeUndefined()
+  overlay.vm.$emit('orbitReady', true)
+  await view.get('video').trigger('ended') // a late event from the first pass
+  expect(await at(3.7)).toMatchObject({ at: 3.7 })
+  expect(video.playbackRate).toBe(0.4)
+  expect(await at(4.06)).toMatchObject({ impact: 0, flightEndFrame: 132, landed: true })
+  expect(video.currentTime).toBe(4)
+  await vi.advanceTimersByTimeAsync(700)
+  expect(await at(6.25)).toBeNull()
+  expect(video.playbackRate).toBe(0.5)
+  expect(overlay.props('wide')).toBe(true)
+  await view.get('video').trigger('ended')
+  expect(view.emitted('decided')).toHaveLength(1)
+  expect(view.emitted('done')).toHaveLength(1)
+  expect(view.emitted('closeUp')).toEqual([[true], [false]])
+  view.unmount()
+})
+
+it('shows a point of a reel once, also when its figures come too late', async () => {
+  const { view, at, select, video } = setup()
+  expect(view.emitted('state')).toEqual([['loading']])
+  await vi.advanceTimersByTimeAsync(3_100)
+  expect(view.emitted('state')).toEqual([['loading'], ['ready']])
+  await at(3.85)
+  select()
+  expect(await at(7)).toBeNull()
+  expect(video.currentTime).toBe(7)
+  expect(view.emitted('done')).toHaveLength(1)
+  expect(view.emitted('closeUp')).toBeUndefined()
+  view.unmount()
+})
 
 it.each(['off', 'layers', 'missing', 'outside'] as const)(
   'plays once at normal speed when automatic replay is unavailable (%s)',
@@ -151,7 +162,7 @@ it('announces a short source ending just after the winning contact exactly once'
 })
 
 it('holds the impact for pause and cancels only the reprise on a seek', async () => {
-  const { view, video, overlay, at, select, controls } = setup()
+  const { view, video, overlay, at, select, controls } = setup({ long: true })
   select()
   await at(7)
   overlay.vm.$emit('orbitReady', true)
@@ -173,7 +184,7 @@ it('holds the impact for pause and cancels only the reprise on a seek', async ()
 })
 
 it('ends once when the director switches off the slow fallback', async () => {
-  const { view, at, select, settings } = setup()
+  const { view, at, select, settings } = setup({ long: true })
   select()
   await at(7)
   expect(await at(3.9)).toMatchObject({ slow: true })
@@ -202,8 +213,8 @@ it.each([true, false])(
     const { view, settings, select, overlay, video, at } = setup({ long })
     settings.value.orbitHighlight = false
     select()
-    expect(await at(4)).toBeNull()
-    expect(await at(7)).toMatchObject({ slow: true, trackId: 0 })
+    if (long) expect(await at(4)).toBeNull()
+    expect(await at(long ? 7 : 2.02)).toMatchObject({ slow: true, trackId: 0 })
     overlay.vm.$emit('orbitReady', true)
     expect(await at(3.6)).toMatchObject({ slow: true })
     expect(await at(4.02)).toMatchObject({ slow: true, impact: expect.any(Number) })

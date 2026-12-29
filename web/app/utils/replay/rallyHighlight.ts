@@ -149,6 +149,8 @@ export interface HighlightFlight {
   block?: { frame: number; trackId: number | null; seconds: number }
   flightEndFrame?: number
   landed?: boolean
+  /** Pictures of the film in a second. */
+  fps?: number
 }
 export interface RallyHighlight extends HighlightFlight {
   seconds: number
@@ -257,6 +259,7 @@ export function pickRallyHighlight(
     const flightEndFrame = floor?.frame ?? landing?.frame
     best = {
       trackId: hit.trackId,
+      fps,
       hitFrame: hit.frame,
       ball: hit.ball,
       seconds,
