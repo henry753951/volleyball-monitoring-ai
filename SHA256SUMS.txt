@@ -418,6 +418,8 @@ d1be5213767a4088232f5c1378f73b86cdd781efde8bf370a2c9eb9921131014  ./server/src/d
 ad8bb87a764c67b2d144a7ff8b478c57b49b29414a2b5354d8c7c2a92c497552  ./server/src/domain/annotation/room.ts
 eb8895f173ec8f89e65be447ec412a9ee81d272acd191c7435c55fba71ab5050  ./server/src/domain/annotation/submission-geometry-reuse.ts
 2cd0bd3d212caa811163a829d17d984631182ea0d70367b0a6a75c19e5368812  ./server/src/domain/annotation/submission.ts
+dafd1c77126ae62c1b4ba458baac363f45a0bc6ac77f825b4625a9fb7110684d  ./server/src/domain/player-name.test.ts
+0ee8d85de8603d6bfff99a335dbed16d6dc7f72f615893ac89ffae5aa8eb7ae3  ./server/src/domain/player-name.ts
 55f6697334dc44f5a825ac837a62c242ee85bf9e337d6a48bf315df7eb5e0fa2  ./server/src/domain/rally-display-order.ts
 d169a1366e7a6d55660d40f1613cbd352a8f3bffbf307264998dbe90a78b7c9d  ./server/src/domain/rally-outcome.ts
 32ca7ec7ae5157aef3e9d0873985d72af5b313a6ffc499eeab0b5d1c4b646b4d  ./server/src/domain/rally-signs.ts
@@ -495,10 +497,10 @@ ea47b956cf62cd0f17b72f8fc85a54f6e285d52d9ff5981ebf23e992495b65aa  ./server/src/s
 7bea91af3fe77ef202a8af0c0e65a947e67dd3bdfe32509ae89cbca754e46299  ./server/src/services/ball-track.ts
 bf7e029a9b75a99c87b2679661fe4eec8035187bc460874133e75f940d3dbb3a  ./server/src/services/canonical-match-projection.ts
 a57dcbe10756038d8a185256ee42299595ccc463ee0f04a7451da7aa7a564752  ./server/src/services/capture-processing.ts
-4a1eb493be057a7646875f6d2ebb541c799741de28a430f2a691b53e353b3b64  ./server/src/services/coach-analytics.ts
+ea47b17b3ca5b929662d00eed5a72a1c0a19284a2bf2df78e987e3ae98a2c4b0  ./server/src/services/coach-analytics.ts
 b38cf0102f96a8abd64f0b18ccc54459242675f3095ea1fadc18366667a037b4  ./server/src/services/coach-dashboard.ts
 05759dea675b9e5f9c4c3e1b8304ccc28e61350a40188de12035d708fc6c2831  ./server/src/services/coach-read-cache.ts
-b541b3aca0a6db86eb860d14e68888dde256846be77f95c729e8cef0782ff2ad  ./server/src/services/coach-replay.ts
+71e3988a62768dc7df87f712bf579ea66e9c2a5edeeb0ef4fae67b1f15bfc3c1  ./server/src/services/coach-replay.ts
 a918c1fe7a0e5450e9cd545f06bb3a275162b1fab99cc80a93c53c50ae5cc18b  ./server/src/services/core-domain.ts
 011fbb7c81345f1eaec1f3ff2e4ee1c26639c59223206f2297a795861d40a080  ./server/src/services/correction-draft.ts
 2ae6c331ba3e80224f39b8381c1f246b96c8b90452c015cee095f08802f94f29  ./server/src/services/court-lines.ts
@@ -1029,7 +1031,7 @@ c25d39139f3b1dcfeb8b78dbae730180c2bfb7c620508f14fafa532c2a55e7a0  ./web/app/page
 9b461c0ad34cd435284dbd266707058fd7f5a18f98e71e38584784e936cc90bb  ./web/app/pages/matches/[matchId]/players.vue
 2f77e3a0b9ca75ed27bc72a5dbbf769e6b8fd256a155c750cc86be9e55593f56  ./web/app/pages/matches/[matchId]/rallies.vue
 7b1f64c707928500d36e045f76ed7730e9b560732a4893c04b18fa6925e8286c  ./web/app/pages/matches/[matchId]/replay/[rallyId].vue
-a418cb4b027b1363bbf5df6437de6ddb3025754ba510f6b48285fa1bcbaa3966  ./web/app/pages/matches/[matchId]/setup.vue
+de4ad3f2936146bd97032674c36a58881ff05c0411729156a762bb2bdbd439ef  ./web/app/pages/matches/[matchId]/setup.vue
 718aa356b5191d16791d6d3415f908ec4d42aef892aa5667ab8d537dc0ff1429  ./web/app/pages/matches/[matchId]/stats.vue
 ec97d279db6120dba469f739cba8228a794768e5c5aa4bf0179c3185cfbe695d  ./web/app/pages/matches/new.vue
 30fa2d67f65b6f3dfa97f217ab45adf3c81682e7ee1b83d3fc26e0fa0ffa972b  ./web/app/pages/stage/[matchId].vue

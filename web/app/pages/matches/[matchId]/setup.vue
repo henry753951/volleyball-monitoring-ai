@@ -641,7 +641,7 @@ async function remove() {
           <p v-else-if="credentialsFailed" class="bad">
             推流網址讀不到。<UiButton variant="link" @click="loadCredentials">再試一次</UiButton>
           </p>
-          <div v-if="!capture?.startedAt">
+          <div v-if="!capture || !hasFootage(capture)">
             <UiButton variant="ghost" class="giveup" :loading="working === 'giveup'" @click="giveUp"
               >不推流了，換一個來源</UiButton
             >
@@ -705,7 +705,7 @@ async function remove() {
         </div>
       </section>
 
-      <section v-if="live && active && capture?.startedAt" class="part">
+      <section v-if="live && active && capture && hasFootage(capture)" class="part">
         <h2>球場線</h2>
         <div class="part__body">
           <p class="hint">
