@@ -5,6 +5,7 @@
  * few draw calls. The stand between the camera and the court is left out. */
 import * as T from 'three'
 import { HALF_LENGTH, HALF_WIDTH } from '../court/courtCamera'
+import type { HallMoment } from './show'
 import type { Kits } from './signs'
 
 /** Half length and half width up to the boards, and how much of each corner is cut off. */
@@ -68,18 +69,39 @@ function boards() {
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 8
   map.wrapS = T.RepeatWrapping
+  let shown: Kits | undefined
+  let said: string | null = null
+  /** For a moment all of them say the same, in the colour of the team that it is about. */
+  function say(words: HallMoment['words']) {
+    const next = words ? words.side + words.text : null
+    if (next !== said) {
+      said = next
+      if (words) {
+        const ground = shown?.[words.side] ?? '#1f5fae'
+        const name = words.point ? shown?.signs?.[words.side].name : null
+        const text = name ? `${name} ${words.text}` : words.text
+        paintPanels(
+          [0, 1, 2, 3].map(i => (i % 2 ? ['#0a1626', '#ffffff', text] : [ground, '#ffffff', text])),
+        )
+      } else write(shown)
+    }
+    map.offset.x = words ? words.since * 0.11 : 0
+  }
   function write(kits: Kits | undefined) {
-    if (!ctx) return
+    shown = kits
     const { signs } = kits ?? {}
-    const panels = [
+    paintPanels([
       ['#0a1626', '#cfe4ff', 'VOLLEYBALL'],
       [kits?.left ?? '#1f5fae', '#ffffff', signs?.left.name ?? 'SERVE · SET · SPIKE'],
       ['#0a1626', '#cfe4ff', 'VOLLEYBALL'],
       [kits?.right ?? '#1f5fae', '#ffffff', signs?.right.name ?? 'SERVE · SET · SPIKE'],
-    ] as const
+    ])
+  }
+  function paintPanels(panels: readonly (readonly string[])[]) {
+    if (!ctx) return
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    panels.forEach(([ground, ink, words], i) => {
+    panels.forEach(([ground = '', ink = '', words = ''], i) => {
       ctx.fillStyle = ground
       ctx.fillRect(i * PANEL, 0, PANEL, 128)
       // Slanted bands, as on a real screen between two spots.
@@ -100,7 +122,7 @@ function boards() {
     map.needsUpdate = true
   }
   write(undefined)
-  return { map, write }
+  return { map, write, say }
 }
 
 /** Where a stand is: its direction from the middle, how far, and how far along to its side. */
@@ -310,5 +332,11 @@ export function createArena() {
     for (const item of stands) item.update(eye)
     lamps.visible = eye.y < LAMPS - 1.5
   }
-  return { group, lamps, update, write: (kits: Kits | undefined) => screens?.write(kits) }
+  return {
+    group,
+    lamps,
+    update,
+    write: (kits: Kits | undefined) => screens?.write(kits),
+    say: (words: HallMoment['words']) => screens?.say(words),
+  }
 }

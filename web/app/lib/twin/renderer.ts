@@ -165,7 +165,7 @@ function cinema(view: View) {
     const x = ground[0]!,
       z = ground[1]!
     position.set(x, 0, z)
-    view.court.write(input.kits)
+    view.court.write(input.kits, at)
     const move = edit ? shot(edit) : null
     const orbit = move?.orbit ?? 1
     const registration = 1 - ease(orbit / 0.7)
@@ -374,7 +374,7 @@ export function courtView(
     if (courts[target] === undefined) courts[target] = surface(target === 'programme')
     const wide = courts[target]
     if (!wide) return false
-    wide.court.write(kits)
+    wide.court.write(kits, at)
     wide.cameraAt(
       new T.Vector3(9 + (cam.look?.x ?? 0), cam.look?.z ?? 0, 4.5 - (cam.look?.y ?? 0)),
       cam.turn,

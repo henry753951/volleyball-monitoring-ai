@@ -16,6 +16,7 @@ import {
   withHitters,
   type RallyHighlight,
 } from '~/utils/replay/rallyHighlight'
+import { hallShow } from '~/utils/stage/hallShow'
 import { hallSigns } from '~/utils/stage/hallSigns'
 import type { StageCloseUp } from '~/utils/stage/stageCloseUp'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
@@ -254,7 +255,11 @@ const kits = computed(() => {
     ? { left: props.colors.away, right: props.colors.home }
     : { left: props.colors.home, right: props.colors.away }
   const played = props.match.rallies.find(rally => rally.id === replay.value?.rally.id)
-  return { ...own, signs: hallSigns(props.match, played) }
+  return {
+    ...own,
+    signs: hallSigns(props.match, played),
+    show: hallShow(replay.value, route3d.value, framesPerSecond.value),
+  }
 })
 const hits = computed(() => {
   if (props.quiet) return []

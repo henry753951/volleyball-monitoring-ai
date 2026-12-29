@@ -4,6 +4,7 @@
 import * as T from 'three'
 import { HALF_LENGTH, HALF_WIDTH } from '../court/courtCamera'
 import { LONG, WIDE } from './arena'
+import type { HallMoment, HallShow } from './show'
 
 export interface HallSign {
   name: string
@@ -14,6 +15,8 @@ export interface Kits {
   left: string
   right: string
   signs?: { left: HallSign; right: HallSign } | null
+  /** What happens in this rally, for a hall that answers it. */
+  show?: HallShow | null
 }
 type Side = 'left' | 'right'
 
@@ -24,6 +27,8 @@ export const DUSK = '#11171f'
 const BASE = 1.28
 const TALL = 2.35
 const NOTE = 0.62
+/** A speed stands there for a moment instead of the note, and larger. */
+const CRY = 1.25
 const GAP = 0.34
 /** The letters are thick: so many slices, this far apart. */
 const SLICES = 9
@@ -85,6 +90,7 @@ function word(
   up: number,
   color: T.Color,
   deep: boolean,
+  halo = color,
 ) {
   const group = new T.Group()
   const made = text ? paint(text, tall, longest) : null
@@ -105,7 +111,7 @@ function word(
     group.add(body)
   }
   group.add(new T.Mesh(plane, ink(1)))
-  if (deep) group.add(glow(made.width, tall, up, color))
+  if (deep) group.add(glow(made.width, tall, up, halo))
   return group
 }
 
@@ -124,9 +130,28 @@ const PLACES: { x: number; z: number; far: number; who: { side: Side; along: num
   { x: 1, z: 0, far: LONG + 0.62, who: [{ side: 'right', along: 0 }] },
 ]
 
+function dispose(root: T.Object3D) {
+  root.traverse(item => {
+    if (!(item instanceof T.Mesh)) return
+    item.geometry.dispose()
+    if (item.material instanceof T.MeshBasicMaterial) item.material.map?.dispose()
+    item.material.dispose()
+  })
+  root.clear()
+}
+
 export function createSigns() {
   const group = new T.Group()
   let shown: string | null = null
+  let cried: string | null = null
+  const blocks: {
+    side: Side
+    longest: number
+    ink: T.Color
+    note: T.Object3D
+    cry: T.Group
+    block: T.Group
+  }[] = []
   const walls = PLACES.map(place => {
     const wall = new T.Group()
     wall.position.set(HALF_LENGTH + place.x * place.far, 0, HALF_WIDTH + place.z * place.far)
@@ -134,27 +159,19 @@ export function createSigns() {
     return { ...place, wall }
   })
 
-  function clear() {
-    for (const { wall } of walls) {
-      wall.traverse(item => {
-        if (!(item instanceof T.Mesh)) return
-        item.geometry.dispose()
-        if (item.material instanceof T.MeshBasicMaterial) item.material.map?.dispose()
-        item.material.dispose()
-      })
-      wall.clear()
-    }
-  }
+  const clear = () => walls.forEach(({ wall }) => dispose(wall))
 
   /** False when it is all as before. */
   function write(kits: Kits | undefined): boolean {
     const { signs } = kits ?? {}
     // The letters are measured, so they wait for the typeface of the page.
     const ready = typeof document !== 'undefined' && document.fonts?.status !== 'loading'
-    const next = signs ? JSON.stringify([kits, ready]) : ''
+    const next = signs ? JSON.stringify([kits!.left, kits!.right, signs, ready]) : ''
     if (next === shown) return false
     shown = next
     clear()
+    cried = null
+    blocks.length = 0
     if (!kits || !signs) return true
     for (const { wall, x, who } of walls)
       for (const { side, along } of who) {
@@ -165,9 +182,17 @@ export function createSigns() {
         const block = new T.Group()
         const longest = x ? 10.5 : 9.4
         block.add(word(signs[side].name.toUpperCase(), TALL, longest, BASE, own, true))
-        block.add(
-          word(signs[side].note, NOTE, longest, BASE + TALL + GAP, new T.Color('#7d8791'), false),
+        const note = word(
+          signs[side].note,
+          NOTE,
+          longest,
+          BASE + TALL + GAP,
+          new T.Color('#7d8791'),
+          false,
         )
+        const cry = new T.Group()
+        block.add(note, cry)
+        blocks.push({ side, longest, ink: own, note, cry, block })
         if (x) block.rotation.y = -x * (Math.PI / 2)
         else {
           block.position.x = along
@@ -177,6 +202,32 @@ export function createSigns() {
         wall.add(block)
       }
     return true
+  }
+
+  let point: HallMoment['point'] = null
+  /** The words of the moment stand over the team that they are about. */
+  function cry(moment: HallMoment | null) {
+    point = moment?.point ?? null
+    const { words } = moment ?? {}
+    const next = words ? words.side + words.text : ''
+    if (next !== cried) {
+      cried = next
+      for (const { side, longest, ink, note, cry: own } of blocks) {
+        dispose(own)
+        note.visible = side !== words?.side
+        if (words?.side !== side) continue
+        own.add(
+          word(words.text, CRY, longest, BASE + TALL + GAP, new T.Color('#f4f7fa'), true, ink),
+        )
+      }
+    }
+    if (!words) return
+    // It comes up from behind the name.
+    const up = 1 - (1 - Math.min(1, words.since / 0.28)) ** 3
+    for (const { cry: own } of blocks) {
+      own.position.y = (up - 1) * CRY
+      own.scale.setScalar(0.7 + 0.3 * up)
+    }
   }
 
   const ahead = new T.Vector3()
@@ -190,13 +241,19 @@ export function createSigns() {
       const lit = T.MathUtils.smoothstep(ahead.x * x + ahead.z * z, 0.5, 0.78)
       wall.visible = open && lit > 0
       if (!wall.visible) continue
-      wall.traverse(item => {
-        if (!(item instanceof T.Mesh)) return
-        const { material } = item
-        if (material instanceof T.ShaderMaterial) material.uniforms.lit!.value = lit
-        else material.color.copy(dusk).lerp(material.userData.ink, lit)
-      })
+      for (const { side, block } of blocks) {
+        if (block.parent !== wall) continue
+        // The winner of the point shines, the other side steps back.
+        const share = point?.strength ?? 0
+        const shine = point ? (point.side === side ? 1 + 1.1 * share : 1 - 0.65 * share) : 1
+        block.traverse(item => {
+          if (!(item instanceof T.Mesh)) return
+          const { material } = item
+          if (material instanceof T.ShaderMaterial) material.uniforms.lit!.value = lit * shine
+          else material.color.copy(dusk).lerp(material.userData.ink, lit).multiplyScalar(shine)
+        })
+      }
     }
   }
-  return { group, write, update }
+  return { group, write, cry, update }
 }
