@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.9.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.8.0...v2.9.0) (2026-12-29)
+
+
+### Features
+
+* a point is given when the next serve is seen ([3ed7a14](https://github.com/henry753951/volleyball-monitoring-ai/commit/3ed7a14f4fc5753a567c21bda9e5bfbe8efe4280))
+* a point is given when the next serve is seen, not when its rally is analysed ([3ce5c4a](https://github.com/henry753951/volleyball-monitoring-ai/commit/3ce5c4aa61459ffecfc8010b4e00bff16700b346))
+* **web:** a light in the colour of the hit flies with the ball ([22ae91a](https://github.com/henry753951/volleyball-monitoring-ai/commit/22ae91a213fe6ab1852ef1fd099267a90dd8f266))
+* **web:** the way of the ball takes the colour of a serve, an attack or a block ([d81bea7](https://github.com/henry753951/volleyball-monitoring-ai/commit/d81bea7ab3440e501d638a493c11fce8cd05b55a))
+
+
+### Bug Fixes
+
+* **server:** a set ends by its points when the teams stay on their sides ([5ccf019](https://github.com/henry753951/volleyball-monitoring-ai/commit/5ccf019e6d8055ae0ea956cda6f5b90212713ef2))
+* **web:** the line behind the ball in the film does not tremble ([be2261d](https://github.com/henry753951/volleyball-monitoring-ai/commit/be2261d368bf8b3f0448fdfffaddc71d8c720cc1))
+
+
+### Tests
+
+* **server:** changes of sides say that they are some ([cc90c73](https://github.com/henry753951/volleyball-monitoring-ai/commit/cc90c73c1c5f6daab34dc4d9ddfbfdd62e19c696))
+
 ## [2.8.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.7.0...v2.8.0) (2026-12-29)
 
 
