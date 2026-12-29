@@ -14,12 +14,14 @@ import {
   piecesNotPlayed,
   playedRallies,
   layoutFromChanges,
+  setsWithoutChange,
   setWinnerSide,
   type Outcome,
   type OutcomeRally,
   type Side,
   type TeamLook,
 } from '../domain/rally-outcome.js'
+import { withSeenServes, type SeenServe } from '../domain/seen-serves.js'
 import { readRallySigns, wasPlayed, type RallySigns } from '../domain/rally-signs.js'
 import {
   loadCanonicalMatchProjection,
@@ -50,6 +52,8 @@ const MINIMUM_LOOK_FRAMES = 60
 const MINIMUM_LOOK_PLAYERS = 3
 const LOOK_MODEL = 'sports-osnet/x1/v1'
 const ACCEPT_BATCH = 20
+/** Rallies wait for their analysis for a minute or two. */
+const SERVES_REMEMBERED = 20
 /** A rally in one of these states without an analysis will not get one by itself. */
 const NO_ANALYSIS_COMES = new Set<ProcessingStatus>(['IDLE', 'COMPLETED', 'FAILED', 'CANCELLED'])
 const MAXIMUM_ANALYSIS_BYTES = 128 * 1024 * 1024
@@ -212,6 +216,30 @@ export function reviewedTouches(
   }
 }
 
+/** The serves that the live search saw, also of the rally that is being played. */
+async function loadSeenServes(database: PrismaClient, matchId: string): Promise<SeenServe[]> {
+  const run = await database.rallyScanRun.findFirst({
+    where: { matchId, live: true, status: JobStatus.RUNNING },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      dvrProgramId: true,
+      openStartUs: true,
+      openServingSide: true,
+      proposals: {
+        where: { servingSide: { not: null }, status: { not: RallyProposalStatus.DISMISSED } },
+        orderBy: { startUs: 'desc' },
+        take: SERVES_REMEMBERED,
+        select: { startUs: true, servingSide: true },
+      },
+    },
+  })
+  if (!run) return []
+  const seen = [...run.proposals, { startUs: run.openStartUs, servingSide: run.openServingSide }]
+  return seen.flatMap(({ startUs, servingSide: side }) =>
+    startUs !== null && side ? [{ programId: run.dvrProgramId, startUs, side }] : [],
+  )
+}
+
 /** What the players of each court side wear, averaged per analysis. */
 async function loadLooks(database: PrismaClient, runIds: string[]) {
   const looks = new Map<string, { left: number[] | null; right: number[] | null }>()
@@ -298,6 +326,8 @@ export interface LayoutChange {
   rallyId: string
   leftTeamId: string
   rightTeamId: string
+  /** False when a set begins and the teams stay where they are. */
+  sidesChanged: boolean
   /** The set that ends right before this rally, once its winner is known. */
   ended: { setNumber: number; winningRallyId: string; winningTeamId: string } | null
 }
@@ -332,10 +362,11 @@ export async function writeLayout(
       tx.matchSet.findMany({ where: { matchId }, orderBy: { setNumber: 'asc' } }),
     ])
     const ends = wanted.flatMap(change => change.ended ?? [])
+    const changes = wanted.filter(change => change.sidesChanged)
     const text = (rows: string[]) => rows.toSorted().join()
     const markersMatch =
       text(markers.map(row => `${row.effectiveRallyId}:${row.leftTeamId}`)) ===
-      text(wanted.map(row => `${row.rallyId}:${row.leftTeamId}`))
+      text(changes.map(row => `${row.rallyId}:${row.leftTeamId}`))
     const endsMatch =
       text(
         sets.flatMap(set =>
@@ -352,7 +383,7 @@ export async function writeLayout(
       if (!owner) return false
       await tx.courtSideSwapMarker.deleteMany({ where: { matchId, automatic: true } })
       await tx.courtSideSwapMarker.createMany({
-        data: wanted.map(change => ({
+        data: changes.map(change => ({
           matchId,
           effectiveRallyId: change.rallyId,
           leftTeamId: change.leftTeamId,
@@ -470,22 +501,21 @@ export async function automateMatch(
   /** Rallies whose teams stand elsewhere than recorded: no point is better than a wrong one. */
   const doubtful = new Set<string>()
   let automatic = await layoutIsAutomatic(database, matchId)
+  let changes = new Set<string>()
   if (automatic) {
     const looks = await loadLooks(
       database,
       [...analyses.values()].flatMap(run => (run ? [run.id] : [])),
     )
-    const wanted = layoutFromChanges(
-      rallies,
-      new Set(
-        detectSideChanges(
-          rallies.map((rally): TeamLook => {
-            const look = looks.get(analyses.get(rally.id)?.id ?? '')
-            return { id: rally.id, left: look?.left ?? null, right: look?.right ?? null }
-          }),
-        ),
+    changes = new Set(
+      detectSideChanges(
+        rallies.map((rally): TeamLook => {
+          const look = looks.get(analyses.get(rally.id)?.id ?? '')
+          return { id: rally.id, left: look?.left ?? null, right: look?.right ?? null }
+        }),
       ),
     )
+    const wanted = layoutFromChanges(rallies, changes)
     // Moving a side change would give points a person already awarded to the other team. That match
     // then needs the person's side change; until then nothing is claimed where the two disagree.
     const first = wanted.findIndex(
@@ -577,7 +607,14 @@ export async function automateMatch(
   for (const rally of outcomeRallies) if (!isOpen(rally)) notPlayed.delete(rally.id)
   for (const rally of rallies)
     if (rally.activeSubmission!.autoScoringBasis === NOT_PLAYED_BY_HAND) notPlayed.add(rally.id)
-  const results = inferOutcomes(playedRallies(outcomeRallies, notPlayed), ended)
+  if (automatic) {
+    const starts = new Set(setsWithoutChange(playedRallies(outcomeRallies, notPlayed)))
+    layout = layoutFromChanges(rallies, changes, starts)
+    outcomeRallies.forEach((rally, index) => (rally.setNumber = layout[index]!.setNumber))
+  }
+  const played = playedRallies(outcomeRallies, notPlayed)
+  const serves = ended ? [] : await loadSeenServes(database, matchId)
+  const results = inferOutcomes(withSeenServes(played, serves), ended)
 
   let changed = false
   for (const rally of rallies) {
@@ -619,7 +656,7 @@ export async function automateMatch(
     let left = start.leftTeamId
     let right = start.rightTeamId
     const wanted = layout.flatMap((item, index): LayoutChange[] => {
-      if (!item.sidesChanged) return []
+      if (!item.sidesChanged && !item.startsSet) return []
       const side = item.startsSet ? setWinnerSide(outcomeRallies, results, index - 1) : null
       const end = side
         ? {
@@ -628,8 +665,16 @@ export async function automateMatch(
             winningTeamId: side === 'LEFT' ? left : right,
           }
         : null
-      ;[left, right] = [right, left]
-      return [{ rallyId: item.id, leftTeamId: left, rightTeamId: right, ended: end }]
+      if (item.sidesChanged) [left, right] = [right, left]
+      return [
+        {
+          rallyId: item.id,
+          leftTeamId: left,
+          rightTeamId: right,
+          sidesChanged: item.sidesChanged,
+          ended: end,
+        },
+      ]
     })
     if (await writeLayout(database, matchId, wanted, humanResults(rallies))) changed = true
   }
@@ -849,6 +894,8 @@ async function openMatches(database: PrismaClient) {
           ON evidence."analysisRunId" = run.id AND evidence.status = 'READY'
         WHERE rally."matchId" = open.id AND rally."voidedAt" IS NULL
           AND rally."activeSubmissionId" IS NOT NULL),
+      (SELECT string_agg(concat_ws(':', "openStartUs", "openServingSide"), ',' ORDER BY id)
+        FROM "RallyScanRun" WHERE "matchId" = open.id AND live),
       (SELECT string_agg(concat_ws(':', id, "winningRallyId", "winningTeamId"), ',' ORDER BY id)
         FROM "MatchSet" WHERE "matchId" = open.id AND "winningTeamId" IS NOT NULL),
       (SELECT string_agg(concat_ws(':', "effectiveRallyId", "leftTeamId"), ',' ORDER BY id)

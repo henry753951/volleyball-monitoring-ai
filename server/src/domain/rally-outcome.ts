@@ -3,7 +3,7 @@
  * can be measured against labelled matches.
  */
 import type { RallySigns } from './rally-signs.js'
-import { pointsOfSet, type SetEnd } from './set-points.js'
+import { pointsOfSet, setStarts, type SetEnd, type SetRally } from './set-points.js'
 
 export type Side = 'LEFT' | 'RIGHT'
 export type OutcomeBasis = 'next_serve' | 'set_point' | 'team_activity'
@@ -129,6 +129,8 @@ export interface OutcomeRally {
   signs: RallySigns | null
   /** Its analysis is still to come: the rally before then waits for this serve. */
   waiting?: boolean
+  /** Who served, as the search for rallies saw it; only used until the analysis is there. */
+  seenServing?: Side
 }
 
 /**
@@ -144,6 +146,8 @@ const WEIGHT = {
   reception: 1.5,
   /** Without any other sign a reception still tells who served. */
   receptionAlone: 2.5,
+  /** 103 of 107: four or five seconds after the serve. */
+  seenServing: 2.8,
   serveNamed: 2,
   serveMostlyNamed: 1,
   celebration: 1.3,
@@ -164,7 +168,8 @@ const signed = (side: Side | null, weight: number) =>
 export function serveEvidence({
   firstContact,
   signs,
-}: Pick<OutcomeRally, 'firstContact' | 'signs'>) {
+  seenServing,
+}: Pick<OutcomeRally, 'firstContact' | 'signs' | 'seenServing'>) {
   const server = servingSide(firstContact)
   const received = Boolean(firstContact?.isReception && !firstContact.isServe)
   const place = received
@@ -172,7 +177,10 @@ export function serveEvidence({
       ? WEIGHT.reception
       : WEIGHT.receptionAlone
     : WEIGHT.serverAtLine
-  let sum = signed(server, place) + signed(signs?.flight ?? null, WEIGHT.flight)
+  let sum =
+    signed(server, place) +
+    signed(signs?.flight ?? null, WEIGHT.flight) +
+    signed(seenServing ?? null, WEIGHT.seenServing)
   if (signs?.serving) {
     const { left, right } = signs.serving
     const total = left + right
@@ -216,6 +224,52 @@ function setsOf(rallies: readonly OutcomeRally[]) {
   return sets
 }
 
+const opposed = (side: Side | null, turned: boolean) => (side && turned ? opposite(side) : side)
+
+/** What a set shows, counted for the team that began it on the left. */
+function readSet(set: readonly OutcomeRally[]): { rallies: SetRally[]; turns: boolean[] } {
+  // Inside the fifth set the sides change once.
+  let turned = false
+  const turns = set.map(
+    (rally, index) => (turned = index > 0 && rally.sidesChanged ? !turned : turned),
+  )
+  const rallies = set.map((rally, index) => {
+    const next = set[index + 1]
+    const pause = next ? next.startUs - rally.endUs : 0n
+    const sign = turns[index] ? -1 : 1
+    return {
+      served: sign * serveEvidence(rally),
+      ended: sign * endEvidence(rally.signs),
+      human: rally.noPoint ? null : opposed(rally.human ?? rally.setWinner ?? null, turns[index]!),
+      noPoint: Boolean(rally.noPoint),
+      pauseS:
+        next && next.programId === rally.programId && pause <= MAX_GAP_US
+          ? Number(pause) / 1_000_000
+          : null,
+    }
+  })
+  return { rallies, turns }
+}
+
+/**
+ * The rallies with which a set begins although the teams stay on their sides, as some competitions
+ * have it. `rallies` are numbered by the changes of sides alone.
+ */
+export function setsWithoutChange(rallies: readonly OutcomeRally[]): string[] {
+  const sets = setsOf(rallies)
+  let more = 0
+  return sets.flatMap((set, position) => {
+    const first = set[0]!.setNumber + more
+    const starts = setStarts(
+      readSet(set).rallies,
+      played => target(first + played),
+      position < sets.length - 1,
+    )
+    more += starts.length
+    return starts.map(index => set[index]!.id)
+  })
+}
+
 /**
  * The team that wins a rally serves the next one. All rallies of a set are read together with that,
  * with how each of them ended and with the rule that ends a set, see `set-points.ts`. `ended` is
@@ -226,37 +280,10 @@ export function inferOutcomes(rallies: readonly OutcomeRally[], ended: boolean) 
   const sets = setsOf(rallies)
   sets.forEach((set, position) => {
     const finished: SetEnd =
-      position < sets.length - 1
-        ? 'by the change of sides'
-        : ended
-          ? 'by the end of the match'
-          : null
-    // In the fifth set the sides change once: count for the team that began on the left.
-    let turned = false
-    const turns = set.map(
-      (rally, index) => (turned = index > 0 && rally.sidesChanged ? !turned : turned),
-    )
-    const own = (side: Side | null, index: number) => (side && turns[index] ? opposite(side) : side)
-    const { points, complete } = pointsOfSet(
-      set.map((rally, index) => {
-        const next = set[index + 1]
-        const pause = next ? next.startUs - rally.endUs : 0n
-        const sign = turns[index] ? -1 : 1
-        const named = rally.human ?? rally.setWinner ?? null
-        return {
-          served: sign * serveEvidence(rally),
-          ended: sign * endEvidence(rally.signs),
-          human: rally.noPoint ? null : own(named, index),
-          noPoint: Boolean(rally.noPoint),
-          pauseS:
-            next && next.programId === rally.programId && pause <= MAX_GAP_US
-              ? Number(pause) / 1_000_000
-              : null,
-        }
-      }),
-      target(set[0]!.setNumber),
-      finished,
-    )
+      position < sets.length - 1 ? 'by the next set' : ended ? 'by the end of the match' : null
+    const { rallies: shown, turns } = readSet(set)
+    const own = (side: Side | null, index: number) => opposed(side, turns[index]!)
+    const { points, complete } = pointsOfSet(shown, target(set[0]!.setNumber), finished)
     set.forEach((rally, index) => {
       const point = points[index]
       const last = index === set.length - 1
@@ -326,15 +353,18 @@ export function detectSideChanges(looks: readonly TeamLook[]): string[] {
   return changes
 }
 
-/** Set number and side change of every rally when only the detected changes decide them. */
+/** Set number and side change of every rally when only what was detected decides them. */
 export function layoutFromChanges(
   rallies: readonly { id: string }[],
   changes: ReadonlySet<string>,
+  /** Sets that begin without a change of sides. */
+  starts: ReadonlySet<string> = new Set(),
 ) {
   let setNumber = 1
   return rallies.map((rally, index) => {
     const sidesChanged = index > 0 && changes.has(rally.id)
-    const startsSet = sidesChanged && setNumber < DECIDING_SET
+    const startsSet =
+      index > 0 && (sidesChanged || starts.has(rally.id)) && setNumber < DECIDING_SET
     if (startsSet) setNumber += 1
     return { id: rally.id, setNumber, sidesChanged, startsSet }
   })

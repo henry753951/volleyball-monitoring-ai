@@ -127,7 +127,7 @@ describe('coach replay overlay controls', () => {
   it('keeps the ball trail, contact ring and event text separate', () => {
     const ball = draw({ ball: true })
     expect(ball.arc).toHaveBeenCalledTimes(1)
-    expect(ball.lineTo).toHaveBeenCalledOnce()
+    expect(ball.lineTo).toHaveBeenCalled()
     expect(ball.text).toEqual([])
     const event = draw({ actions: true })
     expect(event.arc).toHaveBeenCalledTimes(1)

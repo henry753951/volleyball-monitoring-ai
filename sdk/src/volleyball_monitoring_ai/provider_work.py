@@ -641,6 +641,7 @@ class RallyScanProposal(StrictModel):
     start_capture_time_us: str
     end_capture_time_us: str
     confidence_permille: int = Field(ge=0, le=1000)
+    serving_side: Literal["left", "right"] | None = None
 
     @field_validator("start_capture_time_us", "end_capture_time_us")
     @classmethod

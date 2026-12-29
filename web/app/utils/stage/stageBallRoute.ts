@@ -1,6 +1,7 @@
 import type { BallPathLanding } from '@volleyball-monitoring/contracts'
 import type { CoachRallyReplay } from '~/lib/coach/coachDomain'
 import { courtSpot, HALF_LENGTH, HALF_WIDTH, type Spot } from '~/lib/court/courtCamera'
+import { hitGroup, type HitGroup } from '../replay/hitColors'
 import { replayBallEventKindKey } from '../replay/replayBallEventPresentation'
 
 export interface RouteStop extends Spot {
@@ -9,6 +10,8 @@ export interface RouteStop extends Spot {
   z: number
   /** Not measured: calculated from the places before and after. */
   guessed?: boolean
+  /** The kind of hit here; the way after it takes its colour. */
+  hit?: HitGroup
 }
 /** Where the ball is drawn, and how clearly: it fades where it is lost. */
 export interface BallPlace extends Required<Spot> {
@@ -17,6 +20,7 @@ export interface BallPlace extends Required<Spot> {
 }
 export interface FlownSpot extends Required<Spot> {
   guessed: boolean
+  at: number
 }
 export interface BallRoute {
   /** `space`: the ball was measured in 3D. `floor`: only where the hitters stood is known. */
@@ -254,6 +258,23 @@ function wholeRoute(
  * is followed down to it. That says nothing about who won the point.
  */
 export function ballRoute(replay: CoachRallyReplay | null): BallRoute | null {
+  const route = wayOfBall(replay)
+  if (!route) return null
+  const events = replay?.analysis?.contact_events ?? []
+  const hits = events.map(event => ({
+    at: Number(event.anchor_time_us) / 1_000_000,
+    hit: hitGroup(replayBallEventKindKey(events, event)),
+  }))
+  return {
+    ...route,
+    stops: route.stops.map(stop => {
+      const hit = hits.find(item => Math.abs(item.at - stop.at) < 0.001)?.hit
+      return hit ? { ...stop, hit } : stop
+    }),
+  }
+}
+
+function wayOfBall(replay: CoachRallyReplay | null): BallRoute | null {
   const analysis = replay?.analysis
   if (!analysis) return null
   const seconds = (time: string) => Number(time) / 1_000_000
@@ -412,18 +433,6 @@ export function lineStrength(route: BallRoute, at: number) {
   return from ? Math.max(0, 1 - Math.max(0, at - from.at - JOINED_S) / (FADE_S * 3)) : 1
 }
 
-/** The drawn way between two moments; whatever is lit on it can never lie beside it. */
-export function flownBetween(route: BallRoute, from: number, to: number): Required<Spot>[] {
-  if (to <= from) return []
-  const ends = [ballSpot(route, from), ballSpot(route, to - 0.0001)]
-  const way = [
-    ends[0],
-    ...(route.track ?? []).filter(point => point.at > from && point.at < to),
-    ends[1],
-  ]
-  return way.flatMap(spot => (spot ? [{ x: spot.x, y: spot.y, z: spot.z }] : []))
-}
-
 interface Flight {
   /** When it is over: the next touch, or the floor. */
   until: number
@@ -437,7 +446,7 @@ interface Flight {
 const flightsOf = new WeakMap<BallRoute, Flight[]>()
 const endOf = (route: BallRoute, at: number): FlownSpot[] => {
   const end = ballSpot(route, at - 0.0001)
-  return end ? [{ x: end.x, y: end.y, z: end.z, guessed: end.guessed }] : []
+  return end ? [{ x: end.x, y: end.y, z: end.z, guessed: end.guessed, at }] : []
 }
 function flights(route: BallRoute) {
   const known = flightsOf.get(route)
@@ -448,8 +457,8 @@ function flights(route: BallRoute) {
     const first = indexAfter(track, from.at)
     const points = track.slice(first).filter(point => point.at < until)
     const spots = [
-      { x: from.x, y: from.y, z: from.z, guessed: false },
-      ...points.map(({ x, y, z, guessed }) => ({ x, y, z, guessed: Boolean(guessed) })),
+      { x: from.x, y: from.y, z: from.z, guessed: false, at: from.at },
+      ...points.map(({ x, y, z, at, guessed }) => ({ x, y, z, at, guessed: Boolean(guessed) })),
     ]
     return {
       until,

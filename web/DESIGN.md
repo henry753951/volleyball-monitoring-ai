@@ -29,7 +29,9 @@ The tokens live in `app/assets/css/tokens.css`, and nowhere else. Everything is 
 
 **The Role Rule.** Components use role names, not the base colours: `--bg --surface --surface-2 --hover --text --text-2 --line --fill --on-fill --focus --good --bad --warn`. The same component then works on both grounds. Pages are light. The top bar, pictures, the court and everything that floats above a picture (popover, tooltip, select, dialog) carry the class `surface-dark`. The side sheet is `surface-light`. Portalled content sits under `<body>`, so the floating primitives set the class themselves.
 
-**The One Hit Palette Rule.** A kind of hit has one colour on the court, the timeline, the lists and the overlay: `--hit-serve --hit-receive --hit-set --hit-attack --hit-block --hit-other`. None of them may look like one of the usual kit colours. Use `hitVar(key)` in styles and `hitColor(key)` on a canvas (`app/utils/hitColors.ts`).
+**The One Hit Palette Rule.** A kind of hit has one colour on the court, the timeline, the lists and the overlay: `--hit-serve --hit-receive --hit-set --hit-attack --hit-block --hit-other`. An attack is red and a block purple because the user wants to read them at once. Use `hitVar(key)` in styles and `hitColor(key)` on a canvas (`app/utils/replay/hitColors.ts`).
+
+**The Flight Colour Rule.** The way of the ball is a thin quiet line; its colour is a light that flies with the ball and runs out behind it (`utils/replay/ballLight.ts`), on film, courts and highlights alike. Only a serve, an attack and a block have a colour, everything else keeps `--ball`. At a hit the old light runs out and a new one begins: never cut, never blend two colours along a line, never stripe or taper it.
 
 **The State Has One Color Rule.** Green means "next" on the director's desk and red means "on air". Neither is used for anything else there.
 

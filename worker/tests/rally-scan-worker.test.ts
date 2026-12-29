@@ -30,7 +30,7 @@ const result = (proposals: Array<[number, number]>, override: Record<string, unk
 describe('rally scan results', () => {
   it('accepts a rally centred in the core even when it crosses the edge', () => {
     expect(parseRallyScanResult(result([[295, 310]]), request)).toEqual([
-      { startUs: 295_000_000n, endUs: 310_000_000n, confidencePermille: 900 },
+      { startUs: 295_000_000n, endUs: 310_000_000n, confidencePermille: 900, servingSide: null },
     ])
   })
   it.each([
@@ -77,6 +77,27 @@ describe('following media while it arrives', () => {
     expect(result.finished).toEqual([rally(5, 20)])
     expect(result.openStartUs).toBe(seconds(45))
     expect(result.cursorUs).toBe(seconds(45))
+  })
+  it('tells who serves the rally that is being played', () => {
+    const [open] = parseRallyScanResult(
+      result([], {
+        proposals: [
+          {
+            start_capture_time_us: '345000000',
+            end_capture_time_us: '360000000',
+            confidence_permille: 900,
+            serving_side: 'right',
+          },
+        ],
+      }),
+      request,
+    )
+    expect(settleFollow([open!], { ...range, endUs: seconds(360) })).toMatchObject({
+      finished: [],
+      openStartUs: seconds(345),
+      openServingSide: 'RIGHT',
+    })
+    expect(settleFollow([], range).openServingSide).toBeNull()
   })
   it('waits for the quiet after a rally, but not when nothing follows', () => {
     expect(settleFollow([rally(40, 58)], range).finished).toEqual([])

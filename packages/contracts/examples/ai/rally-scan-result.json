@@ -9,7 +9,8 @@
     {
       "start_capture_time_us": "72400000",
       "end_capture_time_us": "86800000",
-      "confidence_permille": 913
+      "confidence_permille": 913,
+      "serving_side": "left"
     }
   ],
   "content_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"

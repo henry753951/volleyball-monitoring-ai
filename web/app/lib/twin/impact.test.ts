@@ -3,7 +3,8 @@ import type { MotionMedia } from '~/utils/replay/motionLayers'
 import type { Segments } from '~/composables/replay/useMotionMedia'
 import type { Edit } from './refine'
 import { bodyShapes } from './aura'
-import { impactFlash, impactMask } from './impact'
+import { impactFlash } from '~/utils/replay/ballLight'
+import { impactMask } from './impact'
 
 describe('the deciding contact', () => {
   const people = [

@@ -70,6 +70,10 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 1000
+        },
+        "serving_side": {
+          "description": "Who serves this rally, when the players behind the end lines tell.",
+          "enum": ["left", "right", null]
         }
       }
     }

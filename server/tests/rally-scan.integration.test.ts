@@ -483,6 +483,31 @@ describe('rally scan lifecycle', () => {
       [null, null],
     ])
 
+    // The next rally is still being played, but its serve was seen: that decides the last one.
+    const live = await db.rallyScanRun.create({
+      data: {
+        matchId: id.match,
+        dvrProgramId: id.program,
+        requestedByUserId: id.user,
+        recipeNamespace: 'test',
+        startUs: 0n,
+        endUs: 260_000_000n,
+        status: JobStatus.RUNNING,
+        live: true,
+        openStartUs: 252_000_000n,
+        openServingSide: 'LEFT',
+      },
+    })
+    const capture = { where: { matchId: id.match } }
+    const { status } = await db.captureSession.findFirstOrThrow(capture)
+    await db.captureSession.updateMany({ ...capture, data: { status: 'LIVE' } })
+    await automateMatch(deps, id.match)
+    expect((await order()).at(-1)).toMatchObject({ scoringCourtSide: 'left' })
+    await db.rallyScanRun.delete({ where: { id: live.id } })
+    await db.captureSession.updateMany({ ...capture, data: { status } })
+    await automateMatch(deps, id.match)
+    expect((await order()).at(-1)).toMatchObject({ scoringCourtSide: null })
+
     // A person decides the first rally differently: that stays, and is not called automatic.
     await db.rally.update({
       where: { id: rallies[0]!.id },
@@ -497,10 +522,11 @@ describe('rally scan lifecycle', () => {
   it('replaces its own set ends and side changes as a whole, until a person takes over', async () => {
     const projection = () => loadCanonicalMatchProjection(db, id.match)
     const ids = (await projection()).orderedSegmentIds
-    const change = (at: number, setNumber: number, swapped: boolean) => ({
+    const change = (at: number, setNumber: number, swapped: boolean, sidesChanged = true) => ({
       rallyId: ids[at]!,
       leftTeamId: swapped ? id.right : id.left,
       rightTeamId: swapped ? id.left : id.right,
+      sidesChanged,
       ended: { setNumber, winningRallyId: ids[at - 1]!, winningTeamId: id.left },
     })
     const sizes = async () => (await projection()).sets.map(set => set.rallyIds.length)
@@ -515,6 +541,10 @@ describe('rally scan lifecycle', () => {
     expect(await writeLayout(db, id.match, both)).toBe(true)
     expect(await writeLayout(db, id.match, both)).toBe(false)
     expect(await sizes()).toEqual([2, 2, 1])
+    // The teams may stay on their sides after a set: then only the set ends.
+    expect(await writeLayout(db, id.match, [change(2, 1, false, false)])).toBe(true)
+    expect(await sizes()).toEqual([2, 3])
+    expect(await db.courtSideSwapMarker.count({ where: { matchId: id.match } })).toBe(0)
     expect(await writeLayout(db, id.match, [])).toBe(true)
     expect(await sizes()).toEqual([5])
 
@@ -542,7 +572,15 @@ describe('rally scan lifecycle', () => {
     await db.courtSideSwapMarker.deleteMany({ where: { matchId: id.match } })
     await reset()
     const ids = (await loadCanonicalMatchProjection(db, id.match)).orderedSegmentIds
-    const wanted = [{ rallyId: ids[2]!, leftTeamId: id.right, rightTeamId: id.left, ended: null }]
+    const wanted = [
+      {
+        rallyId: ids[2]!,
+        leftTeamId: id.right,
+        rightTeamId: id.left,
+        sidesChanged: true,
+        ended: null,
+      },
+    ]
     expect(await writeLayout(db, id.match, wanted)).toBe(true)
     await swapCourtSides(operator, {
       setId: id.set,
@@ -565,7 +603,15 @@ describe('rally scan lifecycle', () => {
       )
     }
     const ids = (await loadCanonicalMatchProjection(db, id.match)).orderedSegmentIds
-    const wanted = [{ rallyId: ids[2]!, leftTeamId: id.right, rightTeamId: id.left, ended: null }]
+    const wanted = [
+      {
+        rallyId: ids[2]!,
+        leftTeamId: id.right,
+        rightTeamId: id.left,
+        sidesChanged: true,
+        ended: null,
+      },
+    ]
     expect(await writeLayout(db, id.match, wanted)).toBe(true)
     const before = await sides()
     expect(before.slice(0, 3)).toEqual([true, true, false])
@@ -792,7 +838,15 @@ describe('rally scan lifecycle', () => {
     // A result that came in after the layout was worked out stops the write.
     await db.courtSideSwapMarker.deleteMany({ where: { matchId: id.match } })
     await db.match.update({ where: { id: id.match }, data: { layoutByHumanAt: null } })
-    const wanted = [{ rallyId: ids[1]!, leftTeamId: id.right, rightTeamId: id.left, ended: null }]
+    const wanted = [
+      {
+        rallyId: ids[1]!,
+        leftTeamId: id.right,
+        rightTeamId: id.left,
+        sidesChanged: true,
+        ended: null,
+      },
+    ]
     expect(await writeLayout(db, id.match, wanted, 'older results')).toBe(false)
 
     // A point given with one press is stored by side: it must not move to the other team either.

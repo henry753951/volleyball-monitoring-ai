@@ -28,7 +28,6 @@ import {
   coverRect,
   drawBox,
   drawFoundCourt,
-  drawMeasured,
   drawTrail,
   overlayPlayers,
   projectBoxes,
@@ -298,6 +297,14 @@ const miniReady = ref(false)
 const motion = useTemplateRef<{ refresh?: () => void }>('motion')
 let lastFrame = -1
 let drawn = false
+const framesPerSecond = computed(() => {
+  const rate = data.manifest.value?.video.fps
+  return rate ? rate.num / rate.den : 60
+})
+/** The frames of the hits: the way of the ball after each takes its colour. */
+const flownFrom = computed(() =>
+  (route3d.value?.stops ?? []).map(stop => ({ at: frameAt(stop.at), hit: stop.hit })),
+)
 /** The strip and the court read this directly without making the stage render on each frame. */
 const clock = shallowReactive({ at: 0, duration: 0 })
 
@@ -657,14 +664,10 @@ function paintSource(
     context.globalAlpha = 1
   }
   if (showTrail.value) {
-    drawTrail(context, trailAt(chunks, frame, rect), frame)
-    const arc = speedArc.value
-    if (arc?.length) {
-      const [from, to] = [frameAt(arc[0]![0]), frameAt(arc.at(-1)![0])]
-      // The line behind the ball is short; the light stays where the ball was measured.
-      const measured = trailAt(chunks, Math.min(frame, to), rect)
-      drawMeasured(context, measured, from, to, arcHeat(arc, clock.at))
-    }
+    drawTrail(context, trailAt(chunks, frame, rect), frame, flownFrom.value, {
+      fps: framesPerSecond.value,
+      heat: arcHeat(speedArc.value, clock.at),
+    })
   }
   announceDue(rect, frame)
   lastFrame = frame

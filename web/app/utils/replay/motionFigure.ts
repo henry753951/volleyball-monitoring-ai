@@ -5,6 +5,8 @@ export interface MotionFigureInput {
   ground: number[]
   ball: number[] | null
   trail: number[][]
+  /** Of the way behind the ball. */
+  ballColor: string
   /** Horizontal orbit in degrees. Zero is the locked side view. */
   angle: number
   skeleton: boolean
@@ -347,7 +349,9 @@ export function drawMotionFigure(
     const current = valid(q) ? project(q) : null
     if (previous && current) {
       const t = (i + 1) / input.trail.length
-      line(ctx, previous, current, `rgba(255,218,84,${0.75 * t})`, scale * (0.01 + 0.025 * t))
+      ctx.globalAlpha = 0.75 * t
+      line(ctx, previous, current, input.ballColor, scale * (0.01 + 0.025 * t))
+      ctx.globalAlpha = 1
     }
     previous = current
   }

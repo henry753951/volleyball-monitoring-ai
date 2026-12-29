@@ -1,4 +1,6 @@
 import { arcHeat, type SpeedReading } from '../replay/hitSpeed'
+import { calmed, drawLight, flashOf, impactFlash, presence } from '../replay/ballLight'
+import { flightColor } from '../replay/hitColors'
 import { inkOn } from '~/lib/match/shirtColors'
 import {
   HALF_LENGTH,
@@ -11,7 +13,6 @@ import {
 } from '~/lib/court/courtCamera'
 import {
   ballSpot,
-  flownBetween,
   flownUntil,
   lineStrength,
   type BallRoute,
@@ -291,57 +292,49 @@ export function drawBallCourt(
   }
   const newest = landed ? 1 : lineStrength(path, at)
   flights.forEach((spots, index) => {
-    const age = flights.length - 1 - index
-    // Old ones keep a trace; the newest goes with the ball when that is lost.
-    const strength = age ? Math.max(0.14, 0.62 - age * 0.24) : 0.18 + 0.82 * newest
-    if (space && age < 2) {
+    const calm = calmed(path.stops, index, at)
+    const strength = index < flights.length - 1 ? presence(path.stops, index, at) : 1
+    const clear = strength * (index < flights.length - 1 ? 1 : 0.2 + 0.8 * newest)
+    if (space && calm < 1) {
       // Its shadow on the floor tells where above the court the ball was.
-      context.globalAlpha = strength * 0.6
+      context.globalAlpha = 0.24 * clear * (1 - calm)
       context.strokeStyle = '#000000'
-      context.lineWidth = 3 * size
+      context.lineWidth = 2.5 * size
       line(spots.map(spot => ({ ...spot, z: 0 })))
       context.stroke()
     }
-    context.strokeStyle = BALL
+    // The way is a quiet line. What happens on it is told by the light below.
+    context.strokeStyle = flightColor(path.stops[index]?.hit)
     context.lineCap = context.lineJoin = 'round'
+    context.lineWidth = 2 * size
     for (const stretch of stretches(spots)) {
-      // Thinner where the ball could not be seen.
-      context.globalAlpha = strength * (stretch.guessed ? 0.55 : 1)
-      context.lineWidth = (age ? 2 : 3.5) * size * (stretch.guessed ? 0.7 : 1)
+      // Fainter where the ball could not be seen.
+      context.globalAlpha = 0.7 * clear * (stretch.guessed ? 0.55 : 1)
       line(stretch.spots.map(lift))
       context.stroke()
     }
     context.lineCap = 'butt'
-    context.globalAlpha = 1
     const place = project(lift(spots[0]!))
-    if (!place || (live && Math.hypot(live.x - place.x, live.y - place.y) < 10 * size)) return
+    if (!place) return
     context.beginPath()
-    context.arc(place.x, place.y, (age ? 3 : 4.5) * size, 0, 7)
+    context.arc(place.x, place.y, 2.2 * size, 0, 7)
     context.fillStyle = '#ffffff'
-    context.globalAlpha = Math.max(0.25, 1 - age * 0.3)
+    context.globalAlpha = 0.8 * clear
     context.fill()
     context.globalAlpha = 1
   })
-  if (speedArc?.length && space) {
-    // Only the times come from the measurement: the light lies on the line that is drawn already.
-    const section = flownBetween(path, speedArc[0]![0], Math.min(at, speedArc.at(-1)![0])).map(lift)
-    // The way of the ball itself lights up where it was measured, and cools down again.
-    const heat = arcHeat(speedArc, at)
-    if (section.length > 1 && heat > 0) {
-      context.save()
-      context.lineCap = context.lineJoin = 'round'
-      line(section)
-      context.globalAlpha = 0.35 * heat
-      context.strokeStyle = BALL
-      context.lineWidth = (4 + 7 * heat) * size
-      context.stroke()
-      context.globalAlpha = heat
-      context.strokeStyle = '#fffbe6'
-      context.lineWidth = (2 + 2 * heat) * size
-      context.stroke()
-      context.restore()
-    }
-  }
+  const heat = arcHeat(speedArc, at)
+  flights.forEach((spots, index) => {
+    const lit = spots.flatMap(spot => {
+      const place = project(lift(spot))
+      return place ? [{ x: place.x, y: place.y, ago: at - spot.at }] : []
+    })
+    drawLight(context, lit, path.stops[index]?.hit, { size: 6.5 * size, heat })
+  })
+  const struck = path.stops[flights.length - 1]
+  const spot = struck && project(space ? struck : { ...struck, z: 0 })
+  // Drawn for a stage of 1080 lines, so it takes the size of the marks here.
+  if (spot) impactFlash(context, spot.x, spot.y, 330 * size, flashOf(struck, at))
   if (live) context.restore()
   const down = path.landing && at >= path.landing.at ? project({ ...path.landing, z: 0 }) : null
   if (down) {

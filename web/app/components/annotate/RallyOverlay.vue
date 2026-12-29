@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hitGroup } from '~/utils/replay/hitColors'
 import { useElementSize } from '@vueuse/core'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
@@ -21,6 +22,7 @@ export interface OverlayHit {
   frame: number
   trackId: number | null
   label: string
+  kind: string | null
 }
 const props = defineProps<{
   frame: number
@@ -117,7 +119,10 @@ function draw() {
     )
   }
   context.globalAlpha = 1
-  if (layers.ball) drawTrail(context, trailAt(chunks, frame, rect.value), frame)
+  if (layers.ball) {
+    const flown = props.hits.map(hit => ({ at: hit.frame, hit: hitGroup(hit.kind) }))
+    drawTrail(context, trailAt(chunks, frame, rect.value), frame, flown, { fps: props.fps })
+  }
 }
 
 /** The smallest box under the pointer: whoever stands in front of the others. */

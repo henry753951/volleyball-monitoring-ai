@@ -2,37 +2,12 @@ import type { Segments } from '~/composables/replay/useMotionMedia'
 import { motionPerson, type MotionMedia } from '~/utils/replay/motionLayers'
 import { highlightTime } from '~/utils/replay/highlightScript'
 import { drawAura, drawHeroTag, type HeroMark } from './aura'
+import { impactFlash } from '~/utils/replay/ballLight'
 import { glide, type film } from './graphics'
 import type { Edit } from './refine'
 
 const LIGHT_UP_S = 0.22
 const NOBODY: HeroMark = { color: '#f7cf47', ink: '#0b0d10', jersey: null, name: null }
-
-/** Keep a transparent centre around the filmed ball and the projected 3D ball alike. */
-export function impactFlash(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  h: number,
-  t?: number,
-) {
-  if (t == null || t <= 0 || t >= 1 || !Number.isFinite(x + y)) return
-  const open = 1 - (1 - t) ** 4
-  ctx.save()
-  ctx.translate(x, y)
-  const scale = h / 1080
-  ctx.scale(scale, scale)
-  ctx.globalAlpha *= glide(t / 0.08) * (1 - glide((t - 0.32) / 0.68))
-  ctx.rotate(t * 0.55)
-  ctx.strokeStyle = '#fffbe2'
-  ctx.lineWidth = 5 * (1 - t)
-  for (const start of [0, Math.PI]) {
-    ctx.beginPath()
-    ctx.arc(0, 0, 26 + open * 23, start, start + 1.75)
-    ctx.stroke()
-  }
-  ctx.restore()
-}
 
 /** Use only the instance in the presented source frame. A bridged pose can belong to a
  * different instance in this frame, so it must never borrow a neighbour's mask. */
