@@ -414,10 +414,7 @@ const homeSetter = setterOf('home')
 const awaySetter = setterOf('away')
 const setterOptions = (side: 'home' | 'away') => [
   { value: 'all', label: '全部舉球員' },
-  ...setters.value[side].map(({ id, label, count }) => ({
-    value: id,
-    label: `${label}　${count} 球`,
-  })),
+  ...setters.value[side].map(({ id, label }) => ({ value: id, label })),
 ]
 /* Every ball in the air */
 const routes = computed(() => (next.value.kind === 'routes' ? next.value : null))

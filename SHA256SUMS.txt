@@ -665,7 +665,7 @@ b8b56a789309f7f5b3e7e750f4ad2d7b6a2ad649ed6a735f625c64d2b4ec19a3  ./web/app/comp
 c1da2a98f76cb94e205b3dc43f07cd7dd7288a3db6abf76f10985febd396fbea  ./web/app/components/director/DirectorBoards.vue
 5e9eddd8b589558e53abbf264fb2e6600ecb789eb447a9d830d6f52f82e74cf8  ./web/app/components/director/DirectorLibrary.vue
 e9f2756f2051b7c84e987aeb14cf765be3969d218cf5a9302b811c1cb1b5cfc7  ./web/app/components/director/DirectorLook.vue
-ce3fbe05fdd97d9c56c179c018b5b80e6ad53aebdce4ab78e36947837429cf14  ./web/app/components/director/DirectorNext.vue
+6f39f4e6c1449084ff51c6de2d298c59372a45c91c329e7d1e76770104a1af74  ./web/app/components/director/DirectorNext.vue
 cd2fd86e299c3c18d44c5baf31745f6d1e819b56852e5d2c71996d86343425a1  ./web/app/components/director/DirectorPair.vue
 fd606d5ac0c1aa400badf0507555198888971f4a1140395557995c5ea1f5b308  ./web/app/components/director/DirectorPanel.vue
 d49ab673ddcbcb12586d5305e606765c6719522f2b23553586b3a5b2f334d207  ./web/app/components/director/DirectorPlayers.vue
