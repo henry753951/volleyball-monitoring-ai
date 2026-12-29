@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { planHighlight } from '../replay/highlightScript'
-import { followTempo, replayWindow } from './stageCloseUp'
+import { evenClock, followTempo, replayWindow } from './stageCloseUp'
 
 const hit = {
   trackId: 4,
@@ -43,4 +43,21 @@ it('sets the speed of the script and leaves the player alone in between', () => 
   expect(rate).toBeCloseTo(1, 1)
   expect(changes).toBeGreaterThan(4)
   expect(changes).toBeLessThan(45)
+})
+
+it('runs evenly after the hold while the film gets going', () => {
+  const clock = evenClock()
+  const video = { currentTime: 4.01, paused: true, playbackRate: 0.4 }
+  expect(clock({ ...hit, impact: 0.99 }, video, 1_000)).toBe(4)
+  video.paused = false
+  // The player stands for three pictures and then hurries on.
+  const film = [4.01, 4.01, 4.01, 4.028, 4.035, 4.042, 4.048, 4.055, 4.062]
+  let last = 4
+  film.forEach((currentTime, i) => {
+    const at = clock(hit, { ...video, currentTime }, 1_017 + i * 17)
+    expect(at).toBeGreaterThan(last)
+    expect(at - last).toBeLessThan(0.0095)
+    last = at
+  })
+  expect(clock(hit, { ...video, currentTime: 6 }, 1_200)).toBe(6)
 })

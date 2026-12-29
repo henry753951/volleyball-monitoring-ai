@@ -1,9 +1,8 @@
 import type { Segments } from '~/composables/replay/useMotionMedia'
 import { motionPerson, type MotionMedia } from '~/utils/replay/motionLayers'
-import { highlightTime } from '~/utils/replay/highlightScript'
 import { drawAura, drawHeroTag, type HeroMark } from './aura'
 import { impactFlash } from '~/utils/replay/ballLight'
-import { glide, type film } from './graphics'
+import { glide, showClock, type film } from './graphics'
 import type { Edit } from './refine'
 
 const LIGHT_UP_S = 0.22
@@ -51,7 +50,7 @@ export function filmImpact(
           ] as const,
       ),
     )
-    const now = highlightTime(script, at, impact ?? (edit.struck ? 1 : 0))
+    const { now } = showClock(edit)
     const struck = impact == null ? 0 : Math.sin(Math.min(1, impact) * Math.PI)
     drawAura(ctx, shapes, hero, now, strength, struck)
     drawHeroTag(ctx, shapes, hero, strength * (1 - glide((at - script.decide) / 0.2)))

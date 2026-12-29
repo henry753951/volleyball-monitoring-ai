@@ -6,7 +6,7 @@ import type { MotionMedia } from '~/utils/replay/motionLayers'
 import { highlightTime } from '~/utils/replay/highlightScript'
 import { ballPath } from './ballPath'
 import { blockPair, framed, neutral, windowCentre, type Crop } from './framing'
-import { glide, shot } from './graphics'
+import { glide, shot, showClock } from './graphics'
 import { inFilm, lensAt } from './lensPath'
 import { mix, type Edit } from './refine'
 import { chunkAt, type BallFrames } from './tracks'
@@ -211,8 +211,7 @@ export function rallyCrop(
   close = true,
 ): Crop {
   const { script } = edit
-  const held = edit.impact ?? (edit.struck ? 1 : 0)
-  const now = highlightTime(script, edit.at, edit.at > script.decide ? 1 : held)
+  const { now } = showClock(edit)
   let known = plans.get(script)
   // More of the analysis may arrive before the move begins. Once it runs, it runs as planned.
   if (!known || (!known.begun && known.pieces < piecesOf(edit, chunks))) {

@@ -3,7 +3,7 @@ import { drawingWidth, smallScreen } from '~/utils/app/smallScreen'
 import { STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stage/stageMotion'
 import { tieBall } from '~/lib/twin/tie'
 import { useMotionPaint, motionFrameTime } from '~/composables/replay/useMotionPaint'
-import { closeUpAt, type StageCloseUp } from '~/utils/stage/stageCloseUp'
+import { closeUpAt, evenClock, type StageCloseUp } from '~/utils/stage/stageCloseUp'
 import type { RallyHighlight } from '~/utils/replay/rallyHighlight'
 import { drawAnnotations } from '~/lib/twin/annotations'
 import { useMotionMedia, type SegmentMedia } from '~/composables/replay/useMotionMedia'
@@ -235,10 +235,11 @@ const hint = computed(() =>
     ? ''
     : status.value || segmentStatus.value,
 )
+const evenTime = evenClock()
 /** The script says where the film is held, so the clock may be read as often as the screen is drawn. */
-const sampleShot = (shot: StageCloseUp, time: number, frameTime: number): Edit => ({
+const sampleShot = (shot: StageCloseUp, frameTime: number): Edit => ({
   ...shot,
-  at: props.video ? time : shot.at,
+  at: props.video ? evenTime(shot, props.video) : shot.at,
   frameTime,
 })
 /**
@@ -433,7 +434,7 @@ function paint() {
     const pieces = props.nearby ?? props.chunk
     const whole = rallyCrop(
       m,
-      sampleShot(props.cameraShot, time, at),
+      sampleShot(props.cameraShot, at),
       goalOf(props.cameraShot),
       pieces,
       props.scope === 'stage' || opts.value.reprise === 'orbit',
@@ -441,16 +442,7 @@ function paint() {
     const crop = steadied(whole, m, pieces, idx, at)
     if (reduced.value !== 'reduce') {
       const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
-      filmImpact(
-        ctx,
-        framing,
-        m,
-        idx,
-        sampleShot(props.cameraShot, time, at),
-        seg,
-        imageBall,
-        props.hero,
-      )
+      filmImpact(ctx, framing, m, idx, sampleShot(props.cameraShot, at), seg, imageBall, props.hero)
     }
     return
   }
@@ -507,7 +499,7 @@ function paint() {
     return
   }
   if (props.highlight) {
-    const edit = sampleShot(props.highlight, time, at)
+    const edit = sampleShot(props.highlight, at)
     if (renderer.value?.(ctx, w, h, shotOptions(m, edit, idx, at, { seg, imageBall }))) return
     // A slow WebGL import must not force a wide frame mid-approach.
     if (props.video && reduced.value !== 'reduce') {

@@ -5,7 +5,7 @@
  * few draw calls. The stand between the camera and the court is left out. */
 import * as T from 'three'
 import { HALF_LENGTH, HALF_WIDTH } from '../court/courtCamera'
-import type { HallMoment } from './show'
+import { createFlashes } from './show'
 import type { Kits } from './signs'
 
 /** Half length and half width up to the boards, and how much of each corner is cut off. */
@@ -69,39 +69,18 @@ function boards() {
   map.colorSpace = T.SRGBColorSpace
   map.anisotropy = 8
   map.wrapS = T.RepeatWrapping
-  let shown: Kits | undefined
-  let said: string | null = null
-  /** For a moment all of them say the same, in the colour of the team that it is about. */
-  function say(words: HallMoment['words']) {
-    const next = words ? words.side + words.text : null
-    if (next !== said) {
-      said = next
-      if (words) {
-        const ground = shown?.[words.side] ?? '#1f5fae'
-        const name = words.point ? shown?.signs?.[words.side].name : null
-        const text = name ? `${name} ${words.text}` : words.text
-        paintPanels(
-          [0, 1, 2, 3].map(i => (i % 2 ? ['#0a1626', '#ffffff', text] : [ground, '#ffffff', text])),
-        )
-      } else write(shown)
-    }
-    map.offset.x = words ? words.since * 0.11 : 0
-  }
   function write(kits: Kits | undefined) {
-    shown = kits
     const { signs } = kits ?? {}
-    paintPanels([
+    const panels = [
       ['#0a1626', '#cfe4ff', 'VOLLEYBALL'],
       [kits?.left ?? '#1f5fae', '#ffffff', signs?.left.name ?? 'SERVE · SET · SPIKE'],
       ['#0a1626', '#cfe4ff', 'VOLLEYBALL'],
       [kits?.right ?? '#1f5fae', '#ffffff', signs?.right.name ?? 'SERVE · SET · SPIKE'],
-    ])
-  }
-  function paintPanels(panels: readonly (readonly string[])[]) {
+    ] as const
     if (!ctx) return
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    panels.forEach(([ground = '', ink = '', words = ''], i) => {
+    panels.forEach(([ground, ink, words], i) => {
       ctx.fillStyle = ground
       ctx.fillRect(i * PANEL, 0, PANEL, 128)
       // Slanted bands, as on a real screen between two spots.
@@ -122,7 +101,7 @@ function boards() {
     map.needsUpdate = true
   }
   write(undefined)
-  return { map, write, say }
+  return { map, write }
 }
 
 /** Where a stand is: its direction from the middle, how far, and how far along to its side. */
@@ -177,7 +156,13 @@ function builder({ angle, front, shift }: Place) {
   return { quad, mesh }
 }
 
-function stand(place: Place, maps: { chair: T.Texture | null; boards: T.Texture | null }) {
+interface Maps {
+  chair: T.Texture | null
+  boards: T.Texture | null
+  /** Lays the light of the show over a screen. */
+  lit: (material: T.Material) => void
+}
+function stand(place: Place, maps: Maps) {
   const { angle, front, width } = place
   const group = new T.Group()
   const random = randomness(Math.round(angle * 1000) + 5)
@@ -267,7 +252,11 @@ function stand(place: Place, maps: { chair: T.Texture | null; boards: T.Texture 
   wall(0.55, 0, 1.25, '#1b2f52', 0.95)
   for (const up of [1.45, 1.62]) wall(0.56, up, up + 0.035, '#a9b0b6', 0.8)
   deck(0.02, TIERS[0].out, BOARD + 0.03, '#141d27')
-  if (maps.boards) group.add(bright.mesh('boards', { map: maps.boards }))
+  if (maps.boards) {
+    const screen = bright.mesh('boards', { map: maps.boards })
+    maps.lit(screen.material)
+    group.add(screen)
+  }
   group.add(seats.mesh('seats'))
   if (maps.chair) group.add(chairs.mesh('chairs', { map: maps.chair, alphaTest: 0.5 }))
   const normal = new T.Vector2(Math.cos(angle), Math.sin(angle))
@@ -311,7 +300,8 @@ function rig() {
 export function createArena() {
   const group = new T.Group()
   const screens = boards()
-  const maps = { chair: chair(), boards: screens?.map ?? null }
+  const flashes = createFlashes()
+  const maps = { chair: chair(), boards: screens?.map ?? null, lit: flashes.apply }
   if (maps.chair) maps.chair.wrapS = T.RepeatWrapping
   const stands = Array.from({ length: 8 }, (_, i) => {
     const angle = (i * Math.PI) / 4
@@ -337,6 +327,6 @@ export function createArena() {
     lamps,
     update,
     write: (kits: Kits | undefined) => screens?.write(kits),
-    say: (words: HallMoment['words']) => screens?.say(words),
+    light: flashes.update,
   }
 }

@@ -57,6 +57,37 @@ export function followTempo(
   }
 }
 
+/** A step this long is a jump in the film, not a player that starts slowly. */
+const JUMP_S = 0.2
+const SETTLE_S = 0.15
+/**
+ * The film stands still for some pictures when it starts again after the hold, and then hurries on.
+ * In slow motion that is a leap of the camera, so the camera has a clock that runs evenly and only
+ * leans towards the film.
+ */
+export function evenClock() {
+  let script: HighlightScript | null = null
+  let at = 0
+  let seen = 0
+  return (
+    shot: Pick<StageCloseUp, 'script' | 'impact'>,
+    video: Pick<HTMLVideoElement, 'currentTime' | 'paused' | 'playbackRate'>,
+    now = performance.now(),
+  ) => {
+    const film = video.currentTime
+    const passed = Math.min(0.1, Math.max(0, (now - seen) / 1_000))
+    if (shot.impact !== undefined) at = shot.script.decide
+    else if (script !== shot.script || video.paused || Math.abs(film - at) > JUMP_S) at = film
+    else {
+      const even = at + passed * video.playbackRate
+      at = Math.max(at, even + (film - even) * (1 - Math.exp(-passed / SETTLE_S)))
+    }
+    script = shot.script
+    seen = now
+    return at
+  }
+}
+
 /** A throttled page can run past the contact; then the film goes back to it. */
 const MISSED_S = 0.05
 /** Stops the film on the contact that decides. */

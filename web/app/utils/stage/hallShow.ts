@@ -9,7 +9,7 @@ const SAME_S = 0.12
 /** When nobody saw the ball come down, the point is made this long after the last touch. */
 const UNSEEN_S = 0.7
 
-/** What the 3D hall answers in a rally: every touch, the speed of a hit, and the point. */
+/** What the 3D hall answers in a rally: every touch, a hard ball, and the point. */
 export function hallShow(
   replay: CoachRallyReplay | null,
   route: BallRoute | null,
@@ -30,7 +30,7 @@ export function hallShow(
         at: hit.at,
         side,
         spot: spot ? { x: spot.x, y: spot.y } : null,
-        words: loud ? `${hit.label} ${Math.round(hit.kmh!)} km/h` : null,
+        kmh: loud ? hit.kmh : null,
       },
     ]
   })
@@ -42,7 +42,7 @@ export function hallShow(
       at: landing?.at ?? last.at + UNSEEN_S,
       side: winner,
       spot: landing ? { x: landing.x, y: landing.y } : null,
-      words: '得分',
+      kmh: null,
       point: true,
     })
   }

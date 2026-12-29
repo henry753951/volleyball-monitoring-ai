@@ -7,7 +7,7 @@ import { inHall } from './inHall'
 import { lensAt, lensOf } from './lensPath'
 import type { BallPlace } from '~/utils/stage/stageBallRoute'
 import { matchBall } from './ball'
-import { poseAcross } from './across'
+import { poseAcross, poseKept } from './across'
 import { chunkAt } from './tracks'
 import { createShadows } from './shadow'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
@@ -545,9 +545,9 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
   const at = options.frameTime ?? edit?.frameTime ?? index
   const actor = motionPerson(frames, index, track)
   const pose = edit
-    ? (poseAcross(media, at, track, hit) ?? poseAcross(media, edit.hitFrame, track, hit))
+    ? poseKept(media, at, track, { ...hit, frame: edit.hitFrame, trackId: edit.trackId })
     : actor && samplePose(frames, index, actor, at, hit, width, height, mode.smooth)
-  const ball = options.ball ? broadcastBall(media, at) : null
+  const ball = options.ball ? broadcastBall(media, at, edit?.fps) : null
   if (edit && video && move) {
     const pieces = options.nearby ?? options.chunk
     const crop = rallyCrop(media, options.edit!, options.destination, pieces)
@@ -736,7 +736,7 @@ export function broadcast(
   const camera =
     (auto && directedCamera(media, at, hits, width, height, zoom, fps)) ||
     broadcastCamera(width, height, angle, zoom)
-  const q = showBall && broadcastBall(media, at)
+  const q = showBall && broadcastBall(media, at, fps)
   ctx.save()
   ctx.scale(w / width, h / height)
   const rendered = courtView(

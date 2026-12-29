@@ -25,15 +25,15 @@ function match(points: string, left = 'h'): Match {
   return { teams, rallies, sets: [] } as unknown as Match
 }
 
-it('puts the names on the sides of this rally and tells a run that led to it', () => {
+it('puts names and points on the sides of this rally', () => {
   const played = match('ahhhha', 'a')
   const signs = hallSigns(played, played.rallies[5])
-  expect(signs?.left).toEqual({ name: 'Germany', note: '局數 0' })
-  expect(signs?.right).toEqual({ name: 'Japan', note: '局數 0　連得 4 分' })
+  expect(signs?.left).toEqual({ name: 'Germany', points: 1 })
+  expect(signs?.right).toEqual({ name: 'Japan', points: 4 })
 })
 
-it('never gives away the point that is being played, nor a short run', () => {
+it('never gives away the point that is being played', () => {
   const played = match('ahhh')
-  expect(hallSigns(played, played.rallies[3])?.left.note).toBe('局數 0')
+  expect(hallSigns(played, played.rallies[3])?.left.points).toBe(2)
   expect(hallSigns(played, null)).toBeNull()
 })

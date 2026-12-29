@@ -232,6 +232,9 @@ export function guardOrbit(
       if (projected.z < 1) range.expandByPoint(new T.Vector2(projected.x, projected.y))
     }
   const centre = ball?.clone().project(camera)
+  // A ball that flies past beside the camera is all over the place for a moment: let it go.
+  const depth = ball ? -ball.clone().applyMatrix4(camera.matrixWorldInverse).z : 0
+  const near = T.MathUtils.smoothstep(depth, 0.8, 3.2)
   // A quadratic shoulder starts the correction gently before the safe edge.
   function beyond(v: number) {
     const d = v - 0.76
@@ -241,7 +244,8 @@ export function guardOrbit(
     const shift = body * (beyond(range.max[axis]) - beyond(-range.min[axis]))
     if (!centre || centre.z >= 1) return shift
     const offset = centre[axis] - shift
-    return shift + sphere * (beyond(offset) - beyond(-offset))
+    const lost = T.MathUtils.smoothstep(Math.abs(offset), 1.3, 2.2)
+    return shift + sphere * near * (1 - lost) * (beyond(offset) - beyond(-offset))
   }
   const x = pan('x'),
     y = pan('y')

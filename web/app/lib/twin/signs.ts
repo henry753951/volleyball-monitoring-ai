@@ -8,8 +8,8 @@ import type { HallMoment, HallShow } from './show'
 
 export interface HallSign {
   name: string
-  /** A short line over the name, such as the sets that were won. */
-  note: string
+  /** The points before this rally, as on the scoreboard. */
+  points: number
 }
 export interface Kits {
   left: string
@@ -26,9 +26,10 @@ export const DUSK = '#11171f'
 /** On top of the wall behind the boards. */
 const BASE = 1.28
 const TALL = 2.35
-const NOTE = 0.62
-/** A speed stands there for a moment instead of the note, and larger. */
-const CRY = 1.25
+/** The points over the name: two figures at most, so they are seen whole or not at all. */
+const POINTS = 1.5
+/** The figure goes up this long after the ball is down. */
+const COUNT_S = 0.3
 const GAP = 0.34
 /** The letters are thick: so many slices, this far apart. */
 const SLICES = 9
@@ -82,6 +83,27 @@ function glow(width: number, tall: number, up: number, color: T.Color) {
   return light
 }
 
+/** A band of light that runs over the letters of a word. */
+function gleam(map: T.Texture, plane: T.PlaneGeometry) {
+  const light = new T.Mesh(
+    plane,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      uniforms: { map: { value: map }, lit: { value: 0 }, gleam: { value: -1 } },
+      vertexShader:
+        'varying vec2 at;void main(){at=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: `uniform sampler2D map;uniform float lit;uniform float gleam;varying vec2 at;
+        void main(){float band=exp(-pow((at.x+at.y*.12-gleam)*6.5,2.));
+        gl_FragColor=vec4(vec3(1.,.98,.94)*band*lit*step(.5,texture2D(map,at).a),1.);}`,
+    }),
+  )
+  light.position.z = 0.02
+  light.visible = false
+  return light
+}
+
 /** One word that stands at height `up`, its middle over the origin, and looks along +z. */
 function word(
   text: string,
@@ -95,6 +117,7 @@ function word(
   const group = new T.Group()
   const made = text ? paint(text, tall, longest) : null
   if (!made) return group
+  group.userData.width = made.width
   const plane = new T.PlaneGeometry(made.width, made.height)
   plane.translate(0, up - made.low + made.height / 2, 0)
   const ink = (share: number) =>
@@ -111,7 +134,7 @@ function word(
     group.add(body)
   }
   group.add(new T.Mesh(plane, ink(1)))
-  if (deep) group.add(glow(made.width, tall, up, halo))
+  if (deep) group.add(glow(made.width, tall, up, halo), gleam(made.map, plane))
   return group
 }
 
@@ -143,15 +166,7 @@ function dispose(root: T.Object3D) {
 export function createSigns() {
   const group = new T.Group()
   let shown: string | null = null
-  let cried: string | null = null
-  const blocks: {
-    side: Side
-    longest: number
-    ink: T.Color
-    note: T.Object3D
-    cry: T.Group
-    block: T.Group
-  }[] = []
+  const blocks: { side: Side; block: T.Group; before: T.Group; after: T.Group }[] = []
   const walls = PLACES.map(place => {
     const wall = new T.Group()
     wall.position.set(HALF_LENGTH + place.x * place.far, 0, HALF_WIDTH + place.z * place.far)
@@ -170,7 +185,6 @@ export function createSigns() {
     if (next === shown) return false
     shown = next
     clear()
-    cried = null
     blocks.length = 0
     if (!kits || !signs) return true
     for (const { wall, x, who } of walls)
@@ -182,17 +196,15 @@ export function createSigns() {
         const block = new T.Group()
         const longest = x ? 10.5 : 9.4
         block.add(word(signs[side].name.toUpperCase(), TALL, longest, BASE, own, true))
-        const note = word(
-          signs[side].note,
-          NOTE,
-          longest,
-          BASE + TALL + GAP,
-          new T.Color('#7d8791'),
-          false,
-        )
-        const cry = new T.Group()
-        block.add(note, cry)
-        blocks.push({ side, longest, ink: own, note, cry, block })
+        const white = new T.Color('#e8edf2')
+        const { points } = signs[side]
+        const [before, after] = [points, points + 1].map(value => {
+          const tally = word(String(value), POINTS, longest, 0, white, true, own)
+          tally.position.y = BASE + TALL + GAP
+          return tally
+        }) as [T.Group, T.Group]
+        block.add(before, after)
+        blocks.push({ side, block, before, after })
         if (x) block.rotation.y = -x * (Math.PI / 2)
         else {
           block.position.x = along
@@ -200,36 +212,29 @@ export function createSigns() {
           block.rotation.y = wall.position.z > HALF_WIDTH ? Math.PI : 0
         }
         wall.add(block)
+        block.updateWorldMatrix(true, false)
       }
     return true
   }
 
   let point: HallMoment['point'] = null
-  /** The words of the moment stand over the team that they are about. */
-  function cry(moment: HallMoment | null) {
-    point = moment?.point ?? null
-    const { words } = moment ?? {}
-    const next = words ? words.side + words.text : ''
-    if (next !== cried) {
-      cried = next
-      for (const { side, longest, ink, note, cry: own } of blocks) {
-        dispose(own)
-        note.visible = side !== words?.side
-        if (words?.side !== side) continue
-        own.add(
-          word(words.text, CRY, longest, BASE + TALL + GAP, new T.Color('#f4f7fa'), true, ink),
-        )
-      }
-    }
-    if (!words) return
-    // It comes up from behind the name.
-    const up = 1 - (1 - Math.min(1, words.since / 0.28)) ** 3
-    for (const { cry: own } of blocks) {
-      own.position.y = (up - 1) * CRY
-      own.scale.setScalar(0.7 + 0.3 * up)
-    }
-  }
+  /** Whoever wins the point gets it: the name shines, a gleam runs over it, the figure goes up. */
+  const shine = (value: HallMoment['point']) => (point = value)
 
+  const corner = new T.Vector3()
+  /** 1 when a figure is in the picture as a whole, 0 before it would be cut off. */
+  function fits(block: T.Group, width: number, camera: T.Camera) {
+    let out = 0
+    for (const x of [-width / 2, width / 2]) {
+      corner
+        .set(x, BASE + TALL + GAP + POINTS, 0)
+        .applyMatrix4(block.matrixWorld)
+        .project(camera)
+      if (corner.z > 1) return 0
+      out = Math.max(out, Math.abs(corner.x), corner.y)
+    }
+    return 1 - T.MathUtils.smoothstep(out, 0.88, 0.98)
+  }
   const ahead = new T.Vector3()
   const dusk = new T.Color(DUSK)
   /** The names in front of the camera are lit. The others step back into the dark. */
@@ -241,19 +246,39 @@ export function createSigns() {
       const lit = T.MathUtils.smoothstep(ahead.x * x + ahead.z * z, 0.5, 0.78)
       wall.visible = open && lit > 0
       if (!wall.visible) continue
-      for (const { side, block } of blocks) {
+      for (const { side, block, before, after } of blocks) {
         if (block.parent !== wall) continue
-        // The winner of the point shines, the other side steps back.
         const share = point?.strength ?? 0
-        const shine = point ? (point.side === side ? 1 + 1.1 * share : 1 - 0.65 * share) : 1
+        const wins = point?.side === side
+        const counted = wins ? point!.since - COUNT_S : -1
+        before.visible = counted < 0
+        after.visible = !before.visible
+        const tally = before.visible ? before : after
+        const whole = fits(block, tally.userData.width ?? 0, camera)
+        const pop = before.visible ? 1 : 1 + 0.45 * Math.exp(-Math.max(0, counted) * 7)
+        tally.scale.setScalar(Math.max(0.001, whole * pop))
+        if (whole < 0.02) tally.visible = false
+        // It beats twice and then calms down.
+        const beat = wins ? 0.75 + 0.25 * Math.cos(Math.min(point!.since, 1.6) * Math.PI * 2.5) : 0
+        const bright = point ? (wins ? 1 + 0.6 * share * beat : 1 - 0.7 * share) : 1
         block.traverse(item => {
           if (!(item instanceof T.Mesh)) return
           const { material } = item
-          if (material instanceof T.ShaderMaterial) material.uniforms.lit!.value = lit * shine
-          else material.color.copy(dusk).lerp(material.userData.ink, lit).multiplyScalar(shine)
+          if (!(material instanceof T.ShaderMaterial))
+            return void material.color
+              .copy(dusk)
+              .lerp(material.userData.ink, lit)
+              .multiplyScalar(bright)
+          const { lit: power, gleam } = material.uniforms
+          if (!gleam) power!.value = lit * (wins ? 1 + 2.4 * share * beat : bright)
+          else {
+            power!.value = wins ? lit * share : 0
+            gleam.value = wins ? ((point!.since / 1.15) % 1) * 1.7 - 0.35 : -1
+            item.visible = power!.value > 0
+          }
         })
       }
     }
   }
-  return { group, write, cry, update }
+  return { group, write, shine, update }
 }

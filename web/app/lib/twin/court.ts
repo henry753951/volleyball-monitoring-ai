@@ -281,10 +281,11 @@ export function createCourt(hall = true) {
       beams.write(kits)
     }
     const moment = kits?.show ? hallMoment(kits.show, frame) : null
-    signs.cry(moment)
-    arena.say(moment?.words ?? null)
+    const inks = kits ?? { left: '#ffffff', right: '#ffffff' }
+    signs.shine(moment?.point ?? null)
+    arena.light(moment, inks)
     beams.take(moment?.point ?? null)
-    ripples.update(moment?.ripples ?? [], kits ?? { left: '#ffffff', right: '#ffffff' })
+    ripples.update(moment?.ripples ?? [], inks)
   }
   return { group, update, reflect, set, write }
 }

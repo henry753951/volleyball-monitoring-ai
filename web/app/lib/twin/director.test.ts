@@ -60,3 +60,11 @@ it('repairs only short excursions, interpolates fractional samples and never alt
   expect(broadcastBall(media, 46.5)).toBeNull()
   expect(media).toEqual(original)
 })
+
+it('carries a hard ball from picture to picture at any rate of the film', () => {
+  // 40 metres a second.
+  const at25 = rally(i => [i * 1.6, 4, 3])
+  expect(broadcastBall(at25, 5.5, 25)![0]).toBeCloseTo(8.8)
+  // The same way in one picture of a fast film is another ball.
+  expect(broadcastBall(at25, 5.5, 60)![0]).toBeCloseTo(8)
+})

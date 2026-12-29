@@ -72,3 +72,20 @@ export function poseAcross(
   const pose = sampled(media, at, id, hit)
   return pose && settled(media, pose, at, hit)
 }
+
+/**
+ * The same, also when the player was lost for good: the figure stays where it was seen last. Back
+ * at the place of the hit it would leap over the court and pull the camera with it.
+ */
+export function poseKept(media: MotionMedia, at: number, id: number | null, hit: Contact) {
+  const now = poseAcross(media, at, id, hit)
+  if (now) return now
+  const step = at > hit.frame ? -1 : 1
+  for (let frame = Math.round(at); (frame - hit.frame) * step <= 0; frame += step) {
+    const person = motionPerson(media.frames, frame, id)
+    if (!complete(person)) continue
+    const pose = alignedPose(media.frames, frame, person, hit, media.width, media.height)
+    return settled(media, pose, at, hit)
+  }
+  return null
+}
