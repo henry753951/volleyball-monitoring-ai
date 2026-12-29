@@ -36,15 +36,15 @@ onBeforeUnmount(() => clearTimeout(focusTimer))
 
 <template>
   <div class="coach-shell surface-dark">
-    <PwaInstallBanner />
+    <AppInstallBanner />
     <MatchBar v-if="matchId" :match-id="matchId" :class="{ 'behind-film': isReplay }" />
     <header v-else class="surface-dark home-bar">
       <NuxtLink to="/" class="home-bar__brand" aria-label="VollyAI 場次列表">VollyAI</NuxtLink>
       <div class="home-bar__actions">
-        <ConnectionStatus />
+        <AppConnectionStatus />
         <UiButton v-if="route.path === '/control'" variant="ghost" to="/">場次</UiButton>
         <UiButton v-else variant="ghost" to="/control">控制台</UiButton>
-        <AuthSessionButton />
+        <AppSessionButton />
       </div>
     </header>
     <main ref="content" class="coach-content">

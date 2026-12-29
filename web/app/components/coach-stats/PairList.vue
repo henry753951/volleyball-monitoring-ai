@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowRight } from 'lucide-vue-next'
-import { NO_SET, type PairGroup } from '~/utils/scoutReport'
+import { NO_SET, type PairGroup } from '~/utils/scout/scoutReport'
 
 /** Who plays with whom, as it happens on the court: one number passes to the other. */
 const props = defineProps<{

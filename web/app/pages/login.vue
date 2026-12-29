@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { FetchError } from 'ofetch'
-import { isUnauthenticated } from '~/utils/authBoundary'
+import { isUnauthenticated } from '~/utils/app/authBoundary'
 
 useHead({ title: '登入 · VollyAI' })
 

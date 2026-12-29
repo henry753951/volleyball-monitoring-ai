@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { toast } from 'vue-sonner'
-import { createAiWorkerToken, rotateAiWorkerToken } from '~/lib/operationsMonitor'
+import { createAiWorkerToken, rotateAiWorkerToken } from '~/lib/match/operationsMonitor'
 
 /** One line that turns another computer with an NVIDIA card into a helper of this site. */
 const props = defineProps<{

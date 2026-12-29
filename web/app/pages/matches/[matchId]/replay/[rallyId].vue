@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { useCinema } from '~/composables/useCinema'
-import { usePhone } from '~/composables/usePhone'
-import { pointFocus } from '~/utils/pointPlay'
-import { pointReasons } from '~/utils/pointReason'
-import { rallyStories, storyTitle } from '~/utils/rallyStory'
+import { useCinema } from '~/composables/replay/useCinema'
+import { usePhone } from '~/composables/app/usePhone'
+import { pointFocus } from '~/utils/replay/pointPlay'
+import { pointReasons } from '~/utils/replay/pointReason'
+import { rallyStories, storyTitle } from '~/utils/match/rallyStory'
 import {
   Gauge,
   Maximize2,
@@ -17,12 +17,12 @@ import {
   VolumeX,
 } from 'lucide-vue-next'
 import { useLocalStorage } from '@vueuse/core'
-import type { ReplayLayers } from '~/composables/useReplayLayers'
-import { emptyVideo } from '~/utils/emptyVideo'
-import { requestMediaPause } from '~/utils/mediaPlaybackIntent'
-import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
-import { createReplayClock, formatClock } from '~/utils/replayClock'
-import { coachRallyNeighbours, coachRallyScore } from '~/utils/coachPresentation'
+import type { ReplayLayers } from '~/composables/replay/useReplayLayers'
+import { emptyVideo } from '~/utils/media/emptyVideo'
+import { requestMediaPause } from '~/utils/media/mediaPlaybackIntent'
+import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/media/overlayFrameTimeline'
+import { createReplayClock, formatClock } from '~/utils/replay/replayClock'
+import { coachRallyNeighbours, coachRallyScore } from '~/utils/coach/coachPresentation'
 import {
   namedTracks,
   personLabel,
@@ -30,11 +30,11 @@ import {
   touchIndexAt,
   trackSides,
   type ReplayTouch,
-} from '~/utils/replayTouches'
-import { ballRoute } from '~/utils/stageBallRoute'
-import { rallyClipUrl, rallyEdition } from '~/utils/stagePresentation'
-import { MOMENT_LABELS, stageMoments, type StageMoment } from '~/utils/stageHighlights'
-import { resolveVideoContentRect } from '~/utils/videoContentRect'
+} from '~/utils/replay/replayTouches'
+import { ballRoute } from '~/utils/stage/stageBallRoute'
+import { rallyClipUrl, rallyEdition } from '~/utils/stage/stagePresentation'
+import { MOMENT_LABELS, stageMoments, type StageMoment } from '~/utils/stage/stageHighlights'
+import { resolveVideoContentRect } from '~/utils/media/videoContentRect'
 
 // The same page for every rally of a match: full screen, speed and sound survive the next one.
 definePageMeta({ key: route => `replay-${String(route.params.matchId)}` })

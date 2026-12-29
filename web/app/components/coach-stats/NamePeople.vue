@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronLeft } from 'lucide-vue-next'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import { formatActionTime } from '~/utils/coachPlayerActions'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import { formatActionTime } from '~/utils/coach/coachPlayerActions'
 import {
   byRally,
   hitsLine,
@@ -9,8 +9,8 @@ import {
   trackedPeople,
   trackKey,
   type MatchHit,
-} from '~/utils/playerBoard'
-import { byPlay } from '~/utils/scoutReport'
+} from '~/utils/coach/playerBoard'
+import { byPlay } from '~/utils/scout/scoutReport'
 
 /** Says who the people are that the match has no name for yet: a rally, the person, the name. */
 const props = defineProps<{

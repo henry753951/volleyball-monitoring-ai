@@ -1,7 +1,7 @@
 import { ANALYSIS_BALL_FLAG, type AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { fit } from './refine'
-import { courtPlayersAt } from '../../utils/replayOverlay'
-import type { CourtSide } from '../../utils/replayTouches'
+import { courtPlayersAt } from '~/utils/replay/replayOverlay'
+import type { CourtSide } from '~/utils/replay/replayTouches'
 export type BallFrames = AnalysisFrameChunk | readonly AnalysisFrameChunk[]
 /** The piece of the analysis that holds this frame. */
 export function chunkAt(source: BallFrames | null | undefined, index: number) {

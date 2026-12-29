@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronRight } from 'lucide-vue-next'
-import { averageKmh, fastest, fromOwnSide, type Flight } from '~/utils/flights'
+import { averageKmh, fastest, fromOwnSide, type Flight } from '~/utils/court/flights'
 
 /** Every serve and attack through the air, and how fast they were. */
 const props = defineProps<{
@@ -55,7 +55,7 @@ const speeds = computed(() =>
 <template>
   <section class="paths" aria-label="球在空中的路線">
     <div class="paths__court">
-      <FlightsCourt
+      <CourtFlights
         :flights="shown"
         :color-of="colorOf"
         :colors="matchKits"

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type { MotionPerson } from '../../utils/motionLayers'
+import type { MotionPerson } from '~/utils/replay/motionLayers'
 
 const lines = [0, 6, 9, 12, 18, 18, 12, 9, 6, 0]
 export interface Lens {

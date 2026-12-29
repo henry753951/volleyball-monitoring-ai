@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronRight } from 'lucide-vue-next'
-import type { ReportFigure } from '~/utils/scoutReport'
+import type { ReportFigure } from '~/utils/scout/scoutReport'
 
 /** The few figures that matter. Every one opens the balls it was counted from. */
 defineProps<{ figures: readonly ReportFigure[] }>()

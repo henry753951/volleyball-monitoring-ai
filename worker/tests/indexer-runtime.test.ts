@@ -165,7 +165,7 @@ describe('media indexer runtime kernel', () => {
       MEDIA_INDEXER_ACTIVE_POLL_INTERVAL_MS: 500,
       MEDIA_SOURCE_CONCURRENCY: 2,
       MEDIA_SOURCE_POLL_INTERVAL_MS: 250,
-      YOUTUBE_EXTRACTOR_ARGS: 'youtube:player_client=mweb',
+      YOUTUBE_EXTRACTOR_ARGS: 'youtube:player_client=default,mweb',
       YOUTUBE_LIVE_MAX_CONSECUTIVE_FAILURES: 5,
       YOUTUBE_VOD_USE_COOKIES: false,
     })

@@ -5,13 +5,13 @@ import type {
   ResolvedMediaAnchor,
 } from '@volleyball-monitoring/contracts'
 import { readonly, shallowRef } from 'vue'
-import type { MediaClient } from '~/lib/mediaClient'
+import type { MediaClient } from '~/lib/annotate/mediaClient'
 import {
   isRecoverablePlaybackWindowError,
   isTransientMediaError,
   type PlaybackCursorInput,
-} from '~/lib/mediaModel'
-import { clipRangeOverlaps, paddedClipRange } from '~/lib/dvrTimeline'
+} from '~/lib/annotate/mediaModel'
+import { clipRangeOverlaps, paddedClipRange } from '~/lib/annotate/dvrTimeline'
 import type { createAnnotationRoomService } from './annotation-room.service'
 import type { createAuthoritativeDvrWindowService } from './authoritative-dvr-window.service'
 import { createCoalescedFrameNavigationService } from './coalesced-frame-navigation.service'

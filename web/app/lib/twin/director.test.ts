@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import type { MotionMedia } from '../../utils/motionLayers'
-import { projector } from '../courtCamera'
+import type { MotionMedia } from '~/utils/replay/motionLayers'
+import { projector } from '../court/courtCamera'
 import { broadcastBall, broadcastCamera } from './director'
 
 function rally(ball: (i: number) => number[] | null): MotionMedia {

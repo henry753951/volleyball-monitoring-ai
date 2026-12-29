@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { DirectorDesk } from '~/composables/useDirectorDesk'
-import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
-import type { StageReelKind } from '~/lib/stageLink'
-import { reelLength, type ReelRules } from '~/utils/reelRules'
-import { cueWord } from '~/utils/cueWord'
-import { pointReasons } from '~/utils/pointReason'
-import { doubtsOf } from '~/utils/rallyReview'
-import { fitsFilter, rallyStories, STORY_FILTERS, type StoryFilter } from '~/utils/rallyStory'
+import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
+import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coach/coachDomain'
+import type { StageReelKind } from '~/lib/stage/stageLink'
+import { reelLength, type ReelRules } from '~/utils/director/reelRules'
+import { cueWord } from '~/utils/director/cueWord'
+import { pointReasons } from '~/utils/replay/pointReason'
+import { doubtsOf } from '~/utils/annotate/rallyReview'
+import { fitsFilter, rallyStories, STORY_FILTERS, type StoryFilter } from '~/utils/match/rallyStory'
 import {
   highlightedRallies,
   REEL_LABELS,
@@ -14,7 +14,7 @@ import {
   stageReel,
   type StageMoment,
   type StageSheet,
-} from '~/utils/stageHighlights'
+} from '~/utils/stage/stageHighlights'
 
 /** Where the director looks for footage: one list, in the order of the match, one kind at a time. */
 const props = defineProps<{

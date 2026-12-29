@@ -852,15 +852,15 @@ API key、base URL、model、timeout 與 token 上限由中央 Jersey Suggestion
 
 ## 18. 已驗證來源索引
 
-- 標記快捷鍵：web/app/utils/annotationHotkeys.ts
+- 標記快捷鍵：web/app/utils/annotate/annotationHotkeys.ts
 - Annotation wire contract：packages/contracts/src/annotation.ts
 - Analysis review correction：packages/contracts/src/analysis-review.ts
 - 教練回放頁：web/app/pages/matches/[matchId]/replay/[rallyId].vue
 - 教練 layout：web/app/layouts/coach.vue
-- 球路 Canvas：web/app/components/CourtPathView.vue
+- 球路 Canvas：web/app/components/court/PathView.vue
 - Coach replay projection：server/src/services/coach-replay.ts
 - Coach analytics：server/src/services/coach-analytics.ts
-- Coach domain client：web/app/lib/coachDomain.ts
+- Coach domain client：web/app/lib/coach/coachDomain.ts
 - Contact actor association：worker/src/services/contact-actor-association.ts
 - 既有 Annotation／ReID 規格：docs/ANNOTATION_WORKSTATION_USER_FLOWS_AND_REID_EVOLUTION.md
 - ReID 人工修正說明：docs/REID_EVIDENCE_AND_HUMAN_CORRECTION_GUIDE.md

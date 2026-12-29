@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { MotionMedia } from '../../utils/motionLayers'
+import type { MotionMedia } from '~/utils/replay/motionLayers'
 import { tieBall } from './tie'
 
 const joints = (x: number, y: number) =>

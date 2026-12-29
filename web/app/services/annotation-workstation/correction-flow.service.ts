@@ -1,6 +1,6 @@
 import { readonly, ref } from 'vue'
 import type { AnnotationRallySnapshot } from '@volleyball-monitoring/contracts'
-import type { TimelineSelectionItem } from '~/utils/timelineSelection'
+import type { TimelineSelectionItem } from '~/utils/annotate/timelineSelection'
 import type { WorkstationFeedbackService } from './workstation-feedback.service'
 
 export interface CorrectionFlowRoomPort {

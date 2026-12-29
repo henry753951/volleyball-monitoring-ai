@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { nextTick, useTemplateRef, watch } from 'vue'
-import type { DirectorDesk } from '~/composables/useDirectorDesk'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import { DEFAULT_CUE, type StageCue } from '~/lib/stageLink'
-import { cueWord } from '~/utils/cueWord'
-import { BOARD_SHORTCUTS, type DirectorBoard } from '~/utils/directorScenes'
+import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import { DEFAULT_CUE, type StageCue } from '~/lib/stage/stageLink'
+import { cueWord } from '~/utils/director/cueWord'
+import { BOARD_SHORTCUTS, type DirectorBoard } from '~/utils/director/directorScenes'
 
 /** The other pictures, as they look: a strip that fills the height that is left and slides sideways. */
 const props = defineProps<{

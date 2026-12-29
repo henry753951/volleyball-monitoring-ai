@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Pause, Play } from 'lucide-vue-next'
-import type { RallyStory } from '~/utils/rallyStory'
+import type { RallyStory } from '~/utils/match/rallyStory'
 
 /** The live picture with everything since the start of the stream: it can be pulled back. */
 const props = defineProps<{
@@ -109,7 +109,7 @@ defineExpose({
         @playing="onPlaying"
         @delay="emit('delay', away ? null : ($event?.totalS ?? null))"
       />
-      <SideNames v-if="sides && played" :left="sides.left" :right="sides.right" />
+      <MatchSideNames v-if="sides && played" :left="sides.left" :right="sides.right" />
       <p v-if="!played" class="live__word">正在連接直播</p>
       <p v-else-if="!running && !away" class="live__word" role="status">
         直播訊號中斷，正在重新連接

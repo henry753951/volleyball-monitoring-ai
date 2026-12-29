@@ -18,7 +18,6 @@
     "sdk/uv.lock",
     "SHA256SUMS.txt",
     "CHANGELOG.md",
-    "docs/MASTER_IMPLEMENTATION_SPEC.md",
     "docs/SYSTEM_SPEC_V3_2.md",
     "docs/*.aux",
     "docs/*.log",

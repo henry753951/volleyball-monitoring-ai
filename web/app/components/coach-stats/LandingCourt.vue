@@ -7,8 +7,8 @@ import {
   zoneCells,
   zoneName,
   type ZoneSpot,
-} from '~/utils/courtZones'
-import { OUTSIDE, zoneKey } from '~/utils/scoutReport'
+} from '~/utils/court/courtZones'
+import { OUTSIDE, zoneKey } from '~/utils/scout/scoutReport'
 
 export interface LandingView {
   value: string

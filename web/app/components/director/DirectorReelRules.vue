@@ -13,7 +13,7 @@ import {
   type ReelRules,
   type ReelWeight,
   type Weight,
-} from '~/utils/reelRules'
+} from '~/utils/director/reelRules'
 
 const props = defineProps<{ rules: ReelRules; count: number; seconds: number }>()
 const emit = defineEmits<{ change: [rules: ReelRules] }>()

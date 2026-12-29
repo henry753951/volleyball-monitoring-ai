@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { MotionMedia, MotionPerson } from '../../utils/motionLayers'
-import { projector } from '../courtCamera'
+import type { MotionMedia, MotionPerson } from '~/utils/replay/motionLayers'
+import { projector } from '../court/courtCamera'
 import { directedCamera } from './direction'
 
 const FPS = 60

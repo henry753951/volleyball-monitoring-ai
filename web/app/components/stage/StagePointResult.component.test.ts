@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { onBeforeUnmount, ref } from 'vue'
-import { POINT_RESULT_MS } from '~/utils/pointPlay'
+import { POINT_RESULT_MS } from '~/utils/replay/pointPlay'
 import StagePointMoment from './StagePointMoment.vue'
 import StagePointResult from './StagePointResult.vue'
 

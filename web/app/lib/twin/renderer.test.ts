@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import * as T from 'three'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
-import type { MotionMedia, MotionPerson } from '../../utils/motionLayers'
+import type { MotionMedia, MotionPerson } from '~/utils/replay/motionLayers'
 import { broadcast, canOrbit, courtView } from './renderer'
 
 const gpu = vi.hoisted(() => ({ resize: vi.fn(), team: vi.fn(), lost: false }))

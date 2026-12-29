@@ -1,6 +1,6 @@
 import { computed, readonly, ref } from 'vue'
-import type { CoachRally, createCoachDomainClient, RallyPoint } from '~/lib/coachDomain'
-import { GraphQLRequestError, type createCoreDomainClient } from '~/lib/coreDomain'
+import type { CoachRally, createCoachDomainClient, RallyPoint } from '~/lib/coach/coachDomain'
+import { GraphQLRequestError, type createCoreDomainClient } from '~/lib/app/coreDomain'
 import type { createAnnotationRoomService } from './annotation-room.service'
 import type { createTimelineSelectionService } from './timeline-selection.service'
 import type { WorkstationActionManager } from './workstation-action.service'

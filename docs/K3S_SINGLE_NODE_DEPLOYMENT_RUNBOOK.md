@@ -222,17 +222,18 @@ The console's end-to-end rate is cumulative from the original source start and i
 earlier retries and downtime. Use two recent `resumeCaptureTimeUs` samples to measure current source
 speed; do not diagnose current network throughput from the cumulative number alone.
 
-For public YouTube VOD, the primary resolver policy is `mweb` with the external bgutil HTTP provider
-and the bundled EJS runtime:
-`YOUTUBE_VOD_EXTRACTOR_ARGS=youtube:player_client=mweb`,
+For public YouTube VOD the resolver asks as `default,mweb` with the external bgutil HTTP provider and
+the bundled EJS runtime (`mweb` alone has had no video formats since December 2026):
+`YOUTUBE_VOD_EXTRACTOR_ARGS=youtube:player_client=default,mweb`,
 `YOUTUBE_POT_PROVIDER_URL=http://bgutil-provider:4416`, and
-`YOUTUBE_VOD_USE_COOKIES=false`.
+`YOUTUBE_VOD_USE_COOKIES=false`. An address may be used only from its `available_at` on; the worker
+waits for that. When every format is missing, update the pinned yt-dlp in `worker.Dockerfile` first.
 Verify the resolver's verbose output contains `yt_dlp_ejs`, the selected Deno runtime, and
 `bgutil:http-1.3.1 (external)`. Keep the cookie Secret available for authenticated-content or
 explicit recovery, but do not pass it to public VOD by default.
 
 For the public Iran vs Pakistan VOD tested on 2026-08-17, passing supplied browser cookies caused
-Googlevideo range seeks to return HTTP 403. If the primary `mweb` probe fails, verify the fallback
+Googlevideo range seeks to return HTTP 403. If the primary probe fails, verify the fallback
 with `YOUTUBE_EXTRACTOR_ARGS=youtube:player_client=android_vr` and without `YOUTUBE_COOKIES_FILE`.
 Keep the cookie Secret available for authentication failures, but enable it only after a seek probe
 succeeds.

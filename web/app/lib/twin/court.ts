@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { HALF_LENGTH as X, HALF_WIDTH as Z, NET_BOTTOM, NET_TOP } from '../courtCamera'
+import { HALF_LENGTH as X, HALF_WIDTH as Z, NET_BOTTOM, NET_TOP } from '../court/courtCamera'
 
 const APRON = '#0b202c'
 const FLOOR_WIDTH = 32

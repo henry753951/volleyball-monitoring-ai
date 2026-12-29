@@ -1,9 +1,13 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import type { CoachRally } from '~/lib/coachDomain'
-import { STAGE_COVER, STAGE_PREVIEW_HIDDEN, type StageTransport } from '~/lib/stageLink'
-import { provideStageLayout, provideStageScope, useStageLayout } from '~/composables/useStageLayout'
+import type { CoachRally } from '~/lib/coach/coachDomain'
+import { STAGE_COVER, STAGE_PREVIEW_HIDDEN, type StageTransport } from '~/lib/stage/stageLink'
+import {
+  provideStageLayout,
+  provideStageScope,
+  useStageLayout,
+} from '~/composables/stage/useStageLayout'
 import StageLiveClip from './StageLiveClip.vue'
 import StageLive from './StageLive.vue'
 

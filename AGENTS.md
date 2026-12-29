@@ -1,69 +1,76 @@
-# Repository agent guide
+# Working on VollyAI
 
-This monorepo implements the PC-first Nuxt annotation workstation, landscape-first iPad coach/replay PWA, central Fastify/GraphQL/WebSocket server, media and workflow workers, persistence, wire contracts, and Python provider SDK. It does not contain AI model implementations.
+Live volleyball: video comes in, rallies are found and analysed by an external engine
+(`volleyball-analysis-engine`, a repository of its own), coaches and the big screen show the result.
 
-## Read before changing code
+The code is the documentation. Folder, file and function names say what is where; an ADR in
+`docs/adr/` says why something surprising is the way it is. When both differ, the code counts and the
+ADR gets a successor. Do not write new guides; make the code say it.
 
-Read these sources in order:
+## Where things are
 
-1. `docs/SYSTEM_SPEC_V3_2.md` for product and domain invariants.
-2. `docs/MAIN_AGENT_PROMPT.md` for delivery boundaries.
-3. `docs/ARCHITECTURE.md` for package ownership and data flow.
-4. The nearest nested `AGENTS.md`, relevant ADRs, fixtures, and tests.
-5. `packages/contracts/README.md` before changing any wire contract.
+| You look for                                  | Go to                                                                  |
+| --------------------------------------------- | ---------------------------------------------------------------------- |
+| anything somebody sees                        | `web/app/pages`, then the part it belongs to                           |
+| a part of the web app                         | the same folder name in `components`, `composables`, `utils` and `lib` |
+| what a rule of the game or of a match decides | `server/src/domain` (pure functions, no database)                      |
+| one use case with its transaction             | `server/src/services`                                                  |
+| how it is reached                             | `server/src/graphql`, `routes` (files, callbacks), `realtime`          |
+| work that goes on by itself                   | `worker/src/roles`, one file for each kind of work                     |
+| video in and out                              | `worker/src/media`, `packages/media`                                   |
+| what crosses a process                        | `packages/contracts`, `sdk` for the engine                             |
+| tables                                        | `packages/db/prisma`                                                   |
 
-Use `docs/DEVELOPMENT.md` for local commands and `docs/RELEASE.md` for version publishing. Record architecture decisions under `docs/adr/`; do not bury contract decisions only in implementation code.
+Parts of the web app: `annotate` marking page, `coach` players and statistics, `court` the court and its
+camera, `director` control desk, `match` list, setup and run, `media` films and playback, `replay` what a
+rally shows, `scout`, `stage` big screen, `app` session, network and device. Components take the folder
+as first part of their name: `<StageFeed>` is `components/stage/StageFeed.vue`.
 
-## Repository map
+## A request is a direction, not the whole order
 
-- `web/`: Nuxt 4 annotation, control, coach, live, analytics, and replay surfaces.
-- `server/`: Fastify host, Pothos/Yoga GraphQL API, REST media routes, and dedicated realtime sockets.
-- `worker/`: durable media-indexer and workflow processing roles.
-- `packages/contracts/`: wire schemas, fixtures, validators, and generated GraphQL snapshot.
-- `packages/db/`: Prisma schema, migrations, generated client, and persistence helpers.
-- `packages/media/`: media timing, sample-index, and playback-resolution primitives.
-- `sdk/`: Python SDK for external AI providers.
-- `infra/`: local Docker Compose, Traefik, OME, and supporting services.
-- `scripts/`: validation, local lifecycle, checksum, and operational helpers.
+Requests are short. Deliver what the finished feature needs, at the level of the ones beside it:
 
-## Hard invariants
+1. Find the closest existing feature and read it from the page to the table. Reuse its pieces.
+2. Decide what the request leaves open the way that feature decided it: loading, empty, error, live,
+   offline, phone and big screen, permissions, undo.
+3. Build it through all layers it touches. No second way to do something that exists: change the
+   existing one and move every user of it.
+4. Remove what it replaces in the same change: code, setting, column, test and text. No compatibility
+   path, no switch for the old behaviour, no unused export.
+5. Prove it: the checks below, then the real thing in a browser with real data. Look at the picture.
+6. Say in plain words what changed, what was measured and what was not checked.
 
-- Annotation/touch semantics are fixed while physical keyboard bindings are configurable. Defaults: Z toggles segment START/END boundaries, X adds contact, Space plays/pauses, `<` resolves left, `>` resolves right, `?` records unknown, Enter immutably submits, and arrows control frames. Z boundaries are not service/contact/landing events. Outcome commands never terminalize contacts. READY may retain `pending` outcome and zero manual contacts.
-- The compact touch deck remains Z, X, `<`, `>`, `?`, and Settings. Keyboard recording must be conflict-safe and offer Restore Defaults.
-- Rally mask colors are gray editable draft, yellow submitted/processing, blue AI-complete, and green identity-mapping-complete. Submitted and later states are immutable.
-- Browser cursor values are observations. Backend playback-window/sample-index resolution creates authoritative capture epoch, PTS, capture time, and frame.
-- Full DVR stays server-side; browser surfaces lazy-load bounded playback windows.
-- `RallySubmission` is immutable. Clip, AI, and analysis records reference submissions, never mutable draft rows.
-- GraphQL Yoga + Pothos code-first is the domain API authority. REST serves media, AI callbacks, and binary payloads. Dedicated WebSockets carry annotation and review commands/revisions.
-- PostgreSQL BIGINT maps to TypeScript `bigint` and decimal strings on the wire.
-- `frame_pos` and `frame_bbox` are video coordinates. AI-owned `court_pos` uses the fixed canonical court, may be outside 0..1, and must never be clamped or reprojected by server/web code.
-- Track IDs are analysis-run-local. Action, confidence, and group phase are optional extensions.
-- Never send media or full overlays through GraphQL or subscriptions.
-- Local deployment uses Bun and Docker Compose behind Traefik. Only coach/viewer display surfaces carry the installable landscape-first iPad PWA requirement.
+Ask only when two readings lead to different products. Otherwise choose, build and say what you chose.
 
-## Change workflow
+## Style
 
-- Protect dirty work and concurrent worktrees. Before integration, fetch/prune and inspect worktrees, branch ancestry, unique commits, and `origin/main...HEAD`.
-- Prefer codebase knowledge-graph discovery before text search. Use text search for literals, configuration, and non-code files.
-- Keep generated artifacts generated. Modify their source, run the documented generator, and commit source plus output together.
-- A public contract change requires an ADR/version decision, fixture coverage, server/SDK/consumer migration, and explicit main-agent approval.
-- Use Conventional Commits. Keep functional changes, formatting, generated output, and release metadata in reviewable commits.
-- Run formatting before linting; never run formatter and checker concurrently on the same files.
-- Do not claim a check, runtime state, deployment, or release that was not directly verified.
+- KISS and SOLID: one reason to change for each file, plain functions before classes, values handed in
+  instead of reached for. Rules are pure and tested; pages and services only connect them.
+- Names in whole words. A comment says why, never what. Numbers have a unit and a name.
+- A file that needs a table of contents is two files.
+- `structure.test.ts` in `web/app` keeps the folders. If it stops you, the code is in the wrong place.
+- Text for people: short, plain Traditional Chinese, no internal names or codes, nothing the picture
+  already shows. `web/DESIGN.md` has the look.
 
-## Required checks
+## What the code cannot tell you
 
-Use the smallest relevant checks while iterating, then run the release gate from `docs/RELEASE.md`. At minimum for merged source changes:
+- A `RallySubmission` never changes. Corrections make a new draft; analyses refer to submissions.
+- The browser's time is a guess. The server turns it into capture time, PTS and frame.
+- What a person decided is never overwritten by automation.
+- The engine owns `court_pos`. It may lie outside 0..1; never clamp or project it again.
+- Track ids mean something within one analysis only.
+- 64-bit numbers are `bigint` in TypeScript and decimal strings on the wire.
+- Films and overlays never go through GraphQL.
+- The model of the ball, the perception model, addresses and keys are private: never in this repository.
+
+## Checks
 
 ```text
-bun run format:check
-bun run lint
-bun run typecheck
-bun run test
-bun run build
-bun run validate:all
-bun run graphql:schema:check
-git diff --check
+bun run format && bun run lint && bun run typecheck
+bun run test        # database tests need DATABASE_URL to an empty Postgres with pgvector
+bun run validate:all && bun run graphql:schema:check
+bun run checksums:refresh   # last, before the commit
 ```
 
-After checksum-tracked changes, run `bun run checksums:refresh` and verify the staged diff again.
+Conventional Commits; commit only your own files, others may work in the same checkout. A change of a
+contract moves the schema, its fixtures, the SDK and every user together.

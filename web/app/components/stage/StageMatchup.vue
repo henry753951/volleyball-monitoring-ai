@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { CoachMatchState } from '~/lib/coachDomain'
-import { stageScore, stageSets, stageTeams } from '~/utils/stagePresentation'
+import type { CoachMatchState } from '~/lib/coach/coachDomain'
+import { stageScore, stageSets, stageTeams } from '~/utils/stage/stagePresentation'
 
 /** Who plays, standing on the footage, with what they have won so far. Before that only the names. */
 const props = defineProps<{ match: CoachMatchState['match'] }>()

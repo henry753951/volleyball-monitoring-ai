@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useElementSize, useEventListener, useRafFn } from '@vueuse/core'
 import { computed, ref, shallowRef, useTemplateRef } from 'vue'
-import type { CourtEditor } from '~/composables/useCourtEditor'
-import { COURT_LINES, project, type Place } from '~/utils/courtFit'
-import { drawCourtClose } from '~/utils/courtClose'
-import { resolveVideoContentRect } from '~/utils/videoContentRect'
+import type { CourtEditor } from '~/composables/annotate/useCourtEditor'
+import { COURT_LINES, project, type Place } from '~/utils/court/courtFit'
+import { drawCourtClose } from '~/utils/annotate/courtClose'
+import { resolveVideoContentRect } from '~/utils/media/videoContentRect'
 
 /**
  * The court over the picture, to be placed and corrected. The name of the point goes with the

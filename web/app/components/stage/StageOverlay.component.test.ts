@@ -1,9 +1,9 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import { STAGE_PREVIEW_HIDDEN } from '~/lib/stageLink'
-import { STAGE_LEVEL } from '~/utils/stageLevel'
-import { planHighlight } from '~/utils/highlightScript'
+import { STAGE_PREVIEW_HIDDEN } from '~/lib/stage/stageLink'
+import { STAGE_LEVEL } from '~/utils/stage/stageLevel'
+import { planHighlight } from '~/utils/replay/highlightScript'
 import StageOverlay from './StageOverlay.vue'
 
 const { defineComponent, h, nextTick, ref } = vue

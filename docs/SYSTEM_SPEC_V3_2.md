@@ -1,3 +1,5 @@
+> 2026 年 8 月的原始規格，留作背景。之後很多地方已經改過：以程式碼和 `docs/adr/` 為準，不要照這份實作。
+
 # 排球賽事標註、AI 串接與教練監看系統 — 實作總規格 v3.2
 
 > Repository：`volleyball-monitoring-ai`  

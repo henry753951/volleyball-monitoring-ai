@@ -1,3 +1,4 @@
+import { setTimeout as setTimeoutAsync } from 'node:timers/promises'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
@@ -616,10 +617,12 @@ async function segmentFile(
 
 type YoutubeMetadata = {
   acodec?: string
+  available_at?: number | null
   duration?: number | string | null
   is_live?: boolean
   live_status?: string
   requested_formats?: Array<{
+    available_at?: number | null
     format_id?: string
     acodec?: string
     downloader_options?: { http_chunk_size?: number | string }
@@ -660,6 +663,19 @@ export type YoutubeResolutionSnapshot = {
 
 export type YoutubeResolutionMetadata = YoutubeResolutionSnapshot & {
   resolutionHistory?: YoutubeResolutionSnapshot[]
+}
+
+const LONGEST_YOUTUBE_WAIT_MS = 60_000
+
+/** YouTube answers 403 to whoever uses an address before the moment it names, a few seconds later. */
+export function youtubeWaitMs(
+  metadata: Pick<YoutubeMetadata, 'available_at' | 'requested_formats'>,
+  now: number,
+): number {
+  const moments = [metadata, ...(metadata.requested_formats ?? [])].map(
+    format => (format.available_at ?? 0) * 1_000,
+  )
+  return Math.min(LONGEST_YOUTUBE_WAIT_MS, Math.max(0, Math.max(...moments) - now))
 }
 
 function youtubeDuration(metadata: YoutubeMetadata): bigint | null {
@@ -759,7 +775,9 @@ async function probeYoutube(
       : buildYoutubeProbeArgs(url, options)
   try {
     const result = await runProcess(options.ytDlpCommand ?? 'yt-dlp', args, signal)
-    return JSON.parse(result.stdout.toString('utf8')) as YoutubeMetadata
+    const metadata = JSON.parse(result.stdout.toString('utf8')) as YoutubeMetadata
+    await setTimeoutAsync(youtubeWaitMs(metadata, Date.now()), undefined, { signal })
+    return metadata
   } catch (error) {
     // yt-dlp exits with an error for a scheduled broadcast instead of describing it.
     if (error instanceof Error && /live event will begin|premieres in/i.test(error.message))

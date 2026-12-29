@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { ChevronRight, ThumbsUp, TriangleAlert } from 'lucide-vue-next'
-import type { CoachRouteMapSideLabel } from '~/components/CoachBallRouteMap.vue'
-import { isIn, type ZoneSpot } from '~/utils/courtZones'
-import { hitVar } from '~/utils/hitColors'
-import { hitKindLabel, hitKindOrder, toPlayerActionEvent, type MatchHit } from '~/utils/playerBoard'
+import type { CoachRouteMapSideLabel } from '~/components/coach/BallRouteMap.vue'
+import { isIn, type ZoneSpot } from '~/utils/court/courtZones'
+import { hitVar } from '~/utils/replay/hitColors'
+import {
+  hitKindLabel,
+  hitKindOrder,
+  toPlayerActionEvent,
+  type MatchHit,
+} from '~/utils/coach/playerBoard'
 import {
   ENOUGH_DECIDED,
   landingSpots,
@@ -13,7 +18,7 @@ import {
   reportVerdict,
   type Endings,
   type PairGroup,
-} from '~/utils/scoutReport'
+} from '~/utils/scout/scoutReport'
 import type { LandingView } from './LandingCourt.vue'
 
 /** One player, or a whole team: a sentence, a few figures, where the balls go, and who with. */

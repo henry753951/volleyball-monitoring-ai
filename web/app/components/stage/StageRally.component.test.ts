@@ -1,10 +1,10 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import type { StagePlayer } from '~/lib/stageLink'
-import type { StageCloseUp } from '~/utils/stageCloseUp'
-import { STAGE_COVERED } from '~/composables/useStagePlaying'
-import { planHighlight } from '~/utils/highlightScript'
+import type { StagePlayer } from '~/lib/stage/stageLink'
+import type { StageCloseUp } from '~/utils/stage/stageCloseUp'
+import { STAGE_COVERED } from '~/composables/stage/useStagePlaying'
+import { planHighlight } from '~/utils/replay/highlightScript'
 import StageRally from './StageRally.vue'
 
 const { defineComponent, h, nextTick, ref } = vue

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { StageScore, StageSetResult } from '~/utils/stagePresentation'
+import type { StageScore, StageSetResult } from '~/utils/stage/stagePresentation'
 
 /** The score like the board in a hall: a line per team, a column per set. A column opens its set. */
 const props = defineProps<{

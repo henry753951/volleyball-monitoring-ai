@@ -1,11 +1,11 @@
 import type Hls from 'hls.js/light'
 import { ref, shallowRef, toValue, type MaybeRefOrGetter, type Ref } from 'vue'
-import type { PlaybackWindowDescriptor } from '~/composables/usePlaybackCursor'
-import { captureTimeToPlayerSeconds, isCaptureTimeWithinWindow } from '~/utils/playbackWindow'
-import { boundedPlayerMediaSeconds } from '~/utils/playerMediaTime'
-import type { MediaBufferProfile } from '~/utils/mediaPlaybackPreferences'
-import { mediaTimeRangeContains } from '~/utils/mediaBuffer'
-import { requestMediaPause, requestMediaPlay } from '~/utils/mediaPlaybackIntent'
+import type { PlaybackWindowDescriptor } from '~/composables/annotate/usePlaybackCursor'
+import { captureTimeToPlayerSeconds, isCaptureTimeWithinWindow } from '~/utils/media/playbackWindow'
+import { boundedPlayerMediaSeconds } from '~/utils/media/playerMediaTime'
+import type { MediaBufferProfile } from '~/utils/media/mediaPlaybackPreferences'
+import { mediaTimeRangeContains } from '~/utils/media/mediaBuffer'
+import { requestMediaPause, requestMediaPlay } from '~/utils/media/mediaPlaybackIntent'
 
 export function requiresPlaybackPipelineReplacement(
   current: Pick<PlaybackWindowDescriptor, 'playback_window_id'> | null,

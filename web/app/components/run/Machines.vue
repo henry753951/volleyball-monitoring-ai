@@ -6,9 +6,9 @@ import {
   deleteAiWorkerToken,
   setAiWorkerTokenEnabled,
   type OperationsDashboardSnapshot,
-} from '~/lib/operationsMonitor'
-import { faultsOf, machinesOf, queuesOf, type Fault, type Machine } from '~/utils/machines'
-import { sizeText } from '~/utils/setupProgress'
+} from '~/lib/match/operationsMonitor'
+import { faultsOf, machinesOf, queuesOf, type Fault, type Machine } from '~/utils/match/machines'
+import { sizeText } from '~/utils/match/setupProgress'
 
 /** What the computers do: who helps, what is worked on, what failed, and how much room is left. */
 const props = defineProps<{
@@ -295,7 +295,7 @@ const youtube = useYoutubeLogin()
       @close="joining = false"
       @changed="emit('changed')"
     />
-    <ConfirmActionDialog
+    <UiConfirmDialog
       :open="Boolean(asked)"
       :title="asked?.title ?? ''"
       :message="asked?.message ?? ''"

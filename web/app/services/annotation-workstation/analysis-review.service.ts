@@ -12,7 +12,7 @@ import {
   browserAllowsRealtimeConnection,
   createRealtimeReconnectScheduler,
   type RealtimeReconnectScheduler,
-} from '~/lib/realtimeReconnect'
+} from '~/lib/app/realtimeReconnect'
 
 export type BallOverride =
   | { state: 'position'; position: { x: number; y: number } }

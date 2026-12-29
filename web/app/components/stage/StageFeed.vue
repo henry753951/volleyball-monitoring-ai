@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import type Hls from 'hls.js'
 import { readonly } from 'vue'
-import { emptyVideo } from '~/utils/emptyVideo'
-import { bufferedAhead } from '~/utils/stageClipReady'
-import { createServerClock, liveDelay, type LiveDelay } from '~/utils/liveClock'
-import { feedFacts } from '~/utils/stageMeasure'
+import { emptyVideo } from '~/utils/media/emptyVideo'
+import { bufferedAhead } from '~/utils/stage/stageClipReady'
+import { createServerClock, liveDelay, type LiveDelay } from '~/utils/media/liveClock'
+import { feedFacts } from '~/utils/stage/stageMeasure'
 
 /** The live picture for viewers: always playing, always near the live edge, never giving up. */
 const props = defineProps<{

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import { BOARD } from '~/lib/stageMotion'
-import { fraction } from '~/utils/scoutDisplay'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import { BOARD } from '~/lib/stage/stageMotion'
+import { fraction } from '~/utils/scout/scoutDisplay'
 import {
   distributionView,
   type DistributionScene,
@@ -10,7 +10,7 @@ import {
   connectionsView,
   type AttackersScene,
   type ConnectionsScene,
-} from '~/utils/stageDistribution'
+} from '~/utils/stage/stageDistribution'
 
 const props = defineProps<{
   match: CoachMatchState['match']

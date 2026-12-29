@@ -20,7 +20,7 @@ jersey. It never synthesizes a human box from either prediction.
 ## Publishing
 
 An operator supplies the private snapshot at `web/.data/comparison/review.json` before the web
-build. Its shape is `Comparison` in `web/app/utils/contactComparison.ts` excluding the two file
+build. Its shape is `Comparison` in `web/app/utils/replay/contactComparison.ts` excluding the two file
 availability flags. Optional `report.pdf` and `report.xlsx` belong beside it. Keep this directory out
 of Git, public assets and release images. A build without a snapshot omits the launcher.
 On the development host, `VOLLEY_COMPARISON_DIR` can point all web builds at the same

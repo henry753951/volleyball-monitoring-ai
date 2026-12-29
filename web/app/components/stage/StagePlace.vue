@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Anchor } from '~/utils/stageLayout'
+import type { Anchor } from '~/utils/stage/stageLayout'
 
 /** Holds one part of the big screen and stands wherever `stageLayout` finds room for it. */
 const props = withDefaults(

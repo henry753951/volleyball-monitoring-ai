@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, useTemplateRef, watchEffect } from 'vue'
-import { useStageLayout } from '~/composables/useStageLayout'
-import { STAGE_WIDTH } from '~/lib/stageMotion'
-import { hitVar, type HitGroup } from '~/utils/hitColors'
-import type { ReplayTouch } from '~/utils/replayTouches'
+import { useStageLayout } from '~/composables/stage/useStageLayout'
+import { STAGE_WIDTH } from '~/lib/stage/stageMotion'
+import { hitVar, type HitGroup } from '~/utils/replay/hitColors'
+import type { ReplayTouch } from '~/utils/replay/replayTouches'
 
 const props = defineProps<{
   hits: readonly Pick<ReplayTouch, 'id' | 'group' | 'seconds' | 'landing'>[]

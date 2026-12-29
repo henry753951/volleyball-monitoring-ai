@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { StagePictureMessage } from '~/lib/stageLink'
+import type { StagePictureMessage } from '~/lib/stage/stageLink'
 
 /** The small copy of what the big screen shows, for the director's monitors. */
 const props = defineProps<{ picture: StagePictureMessage | null }>()

@@ -1,12 +1,9 @@
-# Worker agent rules
+# Worker
 
-Follow the root `AGENTS.md` and media/runtime ADRs first.
+`../AGENTS.md` first.
 
-- Jobs are durable and idempotent. Preserve strict-FIFO ordering per capture without globally blocking independent captures.
-- A quarantined or dead-lettered media segment is failure evidence, not successful READY coverage.
-- Wait for stable finalized files before probing; retry bounded finalization races and fail closed after exhaustion.
-- Persist heartbeats and durable segment progress before claiming an ingest or capture is healthy.
-- Clip and analysis work must reference immutable submissions.
-- Keep role entrypoints independently runnable and do not hide required managed token/environment setup.
-
-Run worker lint, typecheck, focused queue/media tests, then root integration and Compose smoke checks.
+- One file in `roles` for each kind of work, put together in `workflow-composition.ts`. A role can be
+  stopped at any moment and goes on where it was.
+- Pieces of one recording stay in order; recordings do not wait for each other.
+- A piece that cannot be read is a failure that is written down, never a finished one.
+- Nothing heavy runs while a match is live if it can wait until afterwards.

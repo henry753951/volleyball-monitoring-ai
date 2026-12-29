@@ -2,9 +2,9 @@
 import { useRafFn } from '@vueuse/core'
 import { Check, LoaderCircle, Undo2, X } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
-import type { CourtEditor, CourtMoment } from '~/composables/useCourtEditor'
-import { drawCourtClose } from '~/utils/courtClose'
-import { COURT_PLANS } from '~/utils/courtFit'
+import type { CourtEditor, CourtMoment } from '~/composables/annotate/useCourtEditor'
+import { drawCourtClose } from '~/utils/annotate/courtClose'
+import { COURT_PLANS } from '~/utils/court/courtFit'
 
 /** Beside the picture: which point is meant, on a plan that lies as the court does, and a check. */
 const props = defineProps<{

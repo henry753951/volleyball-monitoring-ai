@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { MotionMedia, MotionPerson } from '../../utils/motionLayers'
+import type { MotionMedia, MotionPerson } from '~/utils/replay/motionLayers'
 import { poseAcross } from './across'
 
 function person(x: number): MotionPerson {

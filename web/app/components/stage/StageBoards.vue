@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import type { StageScene, TeamColors } from '~/lib/stageLink'
-import { BOARD } from '~/lib/stageMotion'
-import type { Flight } from '~/utils/flights'
-import { rallyStories } from '~/utils/rallyStory'
-import { stageLeaders, type Side } from '~/utils/stageHighlights'
-import { audienceRows, stageScore, stageSets, stageTeams } from '~/utils/stagePresentation'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import type { StageScene, TeamColors } from '~/lib/stage/stageLink'
+import { BOARD } from '~/lib/stage/stageMotion'
+import type { Flight } from '~/utils/court/flights'
+import { rallyStories } from '~/utils/match/rallyStory'
+import { stageLeaders, type Side } from '~/utils/stage/stageHighlights'
+import { audienceRows, stageScore, stageSets, stageTeams } from '~/utils/stage/stagePresentation'
 
 /** Figures on the footage. One grid for all of them: a title, then full lines from edge to edge. */
 const props = defineProps<{

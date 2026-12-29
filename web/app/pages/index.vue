@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Plus, Columns2 } from 'lucide-vue-next'
-import { SET_COLUMNS, matchListRows } from '~/utils/matchList'
+import { SET_COLUMNS, matchListRows } from '~/utils/match/matchList'
 
 definePageMeta({ layout: 'coach' })
 useHead({ title: '場次 · VollyAI' })

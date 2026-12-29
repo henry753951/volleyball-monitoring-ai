@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { usePhone } from '~/composables/usePhone'
+import { usePhone } from '~/composables/app/usePhone'
 import { ChevronRight } from 'lucide-vue-next'
-import type { Flight } from '~/utils/flights'
-import { hitKindLabel, knownHitsLine } from '~/utils/playerBoard'
-import { isEarned } from '~/utils/pointPlay'
-import { rallyStories } from '~/utils/rallyStory'
-import { hitFilm, rallyEndings, rallyFilm, type FilmBall } from '~/utils/scoutReport'
+import type { Flight } from '~/utils/court/flights'
+import { hitKindLabel, knownHitsLine } from '~/utils/coach/playerBoard'
+import { isEarned } from '~/utils/replay/pointPlay'
+import { rallyStories } from '~/utils/match/rallyStory'
+import { hitFilm, rallyEndings, rallyFilm, type FilmBall } from '~/utils/scout/scoutReport'
 import {
   lineKey,
   matchOfSet,
@@ -13,15 +13,15 @@ import {
   scorerFilm,
   teamFilms,
   teamStrengths,
-} from '~/utils/scoutTeams'
-import { stageLeaders, type Side } from '~/utils/stageHighlights'
+} from '~/utils/scout/scoutTeams'
+import { stageLeaders, type Side } from '~/utils/stage/stageHighlights'
 import {
   liveCaptureId,
   stageSets,
   stageTeamRows,
   stageTeams,
   type StageTeamRow,
-} from '~/utils/stagePresentation'
+} from '~/utils/stage/stagePresentation'
 
 const route = useRoute()
 /** One question at a time, each on a page that fits the screen. */

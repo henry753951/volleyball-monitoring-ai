@@ -2,11 +2,11 @@
 import { Plus, Search } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import type { DeepReadonly } from 'vue'
-import type { Match } from '~/lib/coreDomain'
-import type { OperationsDashboardSnapshot } from '~/lib/operationsMonitor'
-import { matchDisplay } from '~/composables/useMatchTitle'
-import { faultsOf, machinesOf } from '~/utils/machines'
-import { runRows } from '~/utils/runList'
+import type { Match } from '~/lib/app/coreDomain'
+import type { OperationsDashboardSnapshot } from '~/lib/match/operationsMonitor'
+import { matchDisplay } from '~/composables/match/useMatchTitle'
+import { faultsOf, machinesOf } from '~/utils/match/machines'
+import { runRows } from '~/utils/match/runList'
 
 /** Every match and what happens with it now; behind the second tab, the computers that do it. */
 definePageMeta({ layout: 'coach' })
@@ -106,7 +106,7 @@ async function remove() {
             placeholder="找比賽"
             aria-label="找比賽"
         /></label>
-        <AiExplain />
+        <UiAiExplain />
         <UiButton v-if="mayRun" class="control__new" to="/matches/new"
           ><Plus :size="18" />新增場次</UiButton
         >

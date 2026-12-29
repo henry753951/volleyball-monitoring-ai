@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useLookParts } from '~/composables/useLookParts'
-import type { LookState } from '~/composables/useLook'
-import type { StageLayers } from '~/lib/stageLink'
-import type { MotionOptions } from '~/utils/motionLayers'
+import { useLookParts } from '~/composables/director/useLookParts'
+import type { LookState } from '~/composables/director/useLook'
+import type { StageLayers } from '~/lib/stage/stageLink'
+import type { MotionOptions } from '~/utils/replay/motionLayers'
 import {
   directorViews,
   lookPlaces,
@@ -11,7 +11,7 @@ import {
   replayRates,
   toggleLook,
   type LookKey,
-} from '~/utils/scenarios'
+} from '~/utils/director/scenarios'
 import LookToggle from './LookToggle.vue'
 
 /** Every detail of a look, the same list on each page. */

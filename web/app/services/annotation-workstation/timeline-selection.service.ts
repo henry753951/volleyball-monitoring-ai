@@ -1,11 +1,11 @@
 import { ref, type Ref } from 'vue'
-import type { CoachRally } from '~/lib/coachDomain'
+import type { CoachRally } from '~/lib/coach/coachDomain'
 import {
   adjacentAnnotationKeyPoint,
   type NavigableAnnotationKeyPoint,
-} from '~/lib/annotationKeyPointNavigation'
-import type { AnnotationSegmentRange } from '~/utils/annotationCommandAvailability'
-import type { TimelineSelectionItem } from '~/utils/timelineSelection'
+} from '~/lib/annotate/annotationKeyPointNavigation'
+import type { AnnotationSegmentRange } from '~/utils/annotate/annotationCommandAvailability'
+import type { TimelineSelectionItem } from '~/utils/annotate/timelineSelection'
 import type { createWorkstationSelectionService } from './workstation-selection.service'
 import type { WorkstationFeedbackService } from './workstation-feedback.service'
 

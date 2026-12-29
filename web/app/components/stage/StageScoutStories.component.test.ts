@@ -1,8 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
-import { BOARD } from '~/lib/stageMotion'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import type { AttackersScene, ConnectionsScene } from '~/utils/stageDistribution'
+import { BOARD } from '~/lib/stage/stageMotion'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import type { AttackersScene, ConnectionsScene } from '~/utils/stage/stageDistribution'
 import StageScoutStories from './StageScoutStories.vue'
 
 const match = {

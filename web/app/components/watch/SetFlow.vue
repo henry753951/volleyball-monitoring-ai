@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { rallyName } from '~/utils/rallyName'
-import { setLead, storyTitle, type RallyStory } from '~/utils/rallyStory'
+import { rallyName } from '~/utils/match/rallyName'
+import { setLead, storyTitle, type RallyStory } from '~/utils/match/rallyStory'
 
 /**
  * How a set went: whose colour is on top leads, and the higher it stands the larger the lead. Every

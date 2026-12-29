@@ -6,23 +6,23 @@ import {
   type AnnotationRallyProcessingUpdate,
   type BallEventValue,
 } from '@volleyball-monitoring/contracts'
-import { isSupersededSourceSubmission } from '~/lib/annotationKeyPointNavigation'
-import { createMediaClient } from '~/lib/mediaClient'
+import { isSupersededSourceSubmission } from '~/lib/annotate/annotationKeyPointNavigation'
+import { createMediaClient } from '~/lib/annotate/mediaClient'
 import {
   createRallyScanClient,
   followSummary,
   isScanActive,
   type RallyScanState,
-} from '~/lib/rallyScan'
-import { useAuthoritativeDvrWindow } from '~/composables/useAuthoritativeDvrWindow'
-import { createFrameNavigationGestureRouter } from '~/utils/frameNavigationGestureRouter'
+} from '~/lib/match/rallyScan'
+import { useAuthoritativeDvrWindow } from '~/composables/annotate/useAuthoritativeDvrWindow'
+import { createFrameNavigationGestureRouter } from '~/utils/annotate/frameNavigationGestureRouter'
 import {
   createCoreDomainClient,
   createGraphQLTransport,
   type Match,
   type CaptureSession,
   type CaptureTimeline,
-} from '~/lib/coreDomain'
+} from '~/lib/app/coreDomain'
 import {
   ANNOTATION_COMMANDS,
   formatBindingForDisplay,
@@ -30,9 +30,13 @@ import {
   type AnnotationAction,
   type HotkeyCommand,
   type MediaAction,
-} from '~/utils/annotationHotkeys'
-import type { CanonicalFrameAnchor, PlaybackCursorInput } from '~/lib/mediaModel'
-import { createCoachDomainClient, type CoachRally, type CoachRallyReplay } from '~/lib/coachDomain'
+} from '~/utils/annotate/annotationHotkeys'
+import type { CanonicalFrameAnchor, PlaybackCursorInput } from '~/lib/annotate/mediaModel'
+import {
+  createCoachDomainClient,
+  type CoachRally,
+  type CoachRallyReplay,
+} from '~/lib/coach/coachDomain'
 import {
   DEFAULT_TIMELINE_SCALE,
   formatTimelinePosition,
@@ -40,30 +44,33 @@ import {
   segmentAtCaptureTime,
   segmentNearCaptureTime,
   type TimelineViewport,
-} from '~/lib/dvrTimeline'
-import { useAnnotationWorkstationViewState } from '~/composables/useAnnotationWorkstationViewState'
-import { capturePlaybackMode, clampLiveEdgeTarget } from '~/lib/mediaTimeline'
-import { liveCaptureId } from '~/utils/stagePresentation'
-import { scoreProgressText } from '~/utils/scoreProgress'
-import { decidePlaybackContinuation, nextPlayableRangeAfter } from '~/lib/playbackContinuation'
+} from '~/lib/annotate/dvrTimeline'
+import { useAnnotationWorkstationViewState } from '~/composables/annotate/useAnnotationWorkstationViewState'
+import { capturePlaybackMode, clampLiveEdgeTarget } from '~/lib/media/mediaTimeline'
+import { liveCaptureId } from '~/utils/stage/stagePresentation'
+import { scoreProgressText } from '~/utils/match/scoreProgress'
+import {
+  decidePlaybackContinuation,
+  nextPlayableRangeAfter,
+} from '~/lib/annotate/playbackContinuation'
 import {
   bufferedSecondsAhead,
   mediaTimeRangeContains,
   type CanonicalMediaRange,
-} from '~/utils/mediaBuffer'
-import { estimateFrameDurationSeconds } from '~/utils/framePreviewCalibration'
-import { requestMediaPause, requestMediaPlay } from '~/utils/mediaPlaybackIntent'
+} from '~/utils/media/mediaBuffer'
+import { estimateFrameDurationSeconds } from '~/utils/annotate/framePreviewCalibration'
+import { requestMediaPause, requestMediaPlay } from '~/utils/media/mediaPlaybackIntent'
 import {
   createPresentedFrameBaseline,
   projectedPresentedFrameIndex,
   type PresentedFrameBaseline,
-} from '~/utils/presentedFrameIndex'
+} from '~/utils/annotate/presentedFrameIndex'
 import {
   captureNeedsPolling,
   hasActiveRallyProcessing,
   nextCapturePollDelay,
   type CapturePollOutcome,
-} from '~/utils/annotationPolling'
+} from '~/utils/annotate/annotationPolling'
 import {
   annotationWorkstationActionId,
   createAnnotationActionService,
@@ -90,20 +97,20 @@ import {
 import { createSyncRecoveryService } from '~/services/annotation-workstation/sync-recovery.service'
 import { createWorkstationPreferencesService } from '~/services/annotation-workstation/workstation-preferences.service'
 import { mergeRallyProcessingUpdate } from '~/services/annotation-workstation/processing-state.service'
-import { ballEventRepairNotice } from '~/utils/annotationBallEventRepairNotice'
-import { resolveAnnotationRouteRally } from '~/utils/annotationRouteSelection'
-import { inkOn } from '~/lib/shirtColors'
-import { hitColor } from '~/utils/hitColors'
-import { markedHits, seenPeople, type HitKind, type MarkedHit } from '~/utils/markedHits'
-import { pointReasons } from '~/utils/pointReason'
-import { rallyStories } from '~/utils/rallyStory'
+import { ballEventRepairNotice } from '~/utils/annotate/annotationBallEventRepairNotice'
+import { resolveAnnotationRouteRally } from '~/utils/annotate/annotationRouteSelection'
+import { inkOn } from '~/lib/match/shirtColors'
+import { hitColor } from '~/utils/replay/hitColors'
+import { markedHits, seenPeople, type HitKind, type MarkedHit } from '~/utils/annotate/markedHits'
+import { pointReasons } from '~/utils/replay/pointReason'
+import { rallyStories } from '~/utils/match/rallyStory'
 import {
   captureTimeInTimelineRanges,
   liveMediaBackend,
   omeLiveManifestUrl,
   projectOmeLiveTimelineRanges,
   type OmeLivePlaybackSource,
-} from '~/lib/omeLivePlayback'
+} from '~/lib/media/omeLivePlayback'
 
 definePageMeta({ layout: 'annotation' })
 const route = useRoute()
@@ -3195,7 +3202,7 @@ onBeforeUnmount(() => {
     @keydown.delete.prevent="workstationActions.execute('mark.delete')"
     @pointerdown.capture="annotationScope?.focus({ preventScroll: true })"
   >
-    <AnnotationWorkstationHeader
+    <AnnotateHeader
       :title="matchTitle"
       :match-id="matchId"
       :sync-label="syncLabel"
@@ -3224,7 +3231,7 @@ onBeforeUnmount(() => {
             :class="{ courting: court.open.value }"
             :style="{ '--court-scale': COURT_SCALE }"
           >
-            <VideoOverlayPlayer
+            <AnnotatePlayer
               ref="overlayPlayer"
               class="video-overlay-player"
               :descriptor="omeLiveSource ? null : descriptor"
@@ -3347,7 +3354,7 @@ onBeforeUnmount(() => {
     </UiResizablePanelGroup>
 
     <footer class="timeline-footer">
-      <AnnotationTransportBar
+      <AnnotateTransportBar
         :playing="playing"
         :timecode="displayTimecode"
         :cursor-available="Boolean(visualPlayhead)"
@@ -3395,7 +3402,7 @@ onBeforeUnmount(() => {
         @edit-hits="editHits"
         @set-cut="moveCut"
       />
-      <DvrTimelineDock
+      <AnnotateTimelineDock
         ref="timelineDock"
         :timeline="timeline"
         :ai-follow="aiFollow"
@@ -3431,7 +3438,7 @@ onBeforeUnmount(() => {
         @open-hit="openTimelineHit"
       >
         <template #selected-point-editor>
-          <AnnotationSelectedKeyPointEditor
+          <AnnotateKeyPointEditor
             v-if="selectedKeyPoint"
             :selected-ball-event="selectedKeyPoint.ball_event ?? null"
             :previous-ball-event="selectedPreviousBallEvent"
@@ -3442,8 +3449,8 @@ onBeforeUnmount(() => {
             @update:position-mode="keyPointEditorPositionMode = $event"
           />
         </template>
-      </DvrTimelineDock>
-      <AnnotationReviewStrip
+      </AnnotateTimelineDock>
+      <AnnotateReviewStrip
         v-if="!marksByHand"
         :rally="selectedCorrectionDraft ? null : (selectedSubmittedRally ?? null)"
         :rallies="visibleSubmittedRallies"
@@ -3453,7 +3460,7 @@ onBeforeUnmount(() => {
         @look="lookAt"
         @manual="manualMode = true"
       />
-      <AnnotationCommandStrip
+      <AnnotateCommandStrip
         v-else
         :bindings="bindings"
         :left-team-label="commandLeftTeamLabel"
@@ -3473,7 +3480,7 @@ onBeforeUnmount(() => {
       @step="stepHit"
       @new-number="addNumber"
     />
-    <ClipDownloadDialog
+    <AnnotateClipDownloadDialog
       :open="downloadDialogOpen"
       :rally-id="selectedSubmittedRally?.id ?? null"
       :analysis-run-id="selectedAnalysisRunId"
@@ -3481,8 +3488,8 @@ onBeforeUnmount(() => {
       @close="downloadDialogOpen = false"
     />
 
-    <LazyAnnotationSettingsDialog />
-    <LazyAnnotationConnectionDialog
+    <LazyAnnotateSettingsDialog />
+    <LazyAnnotateConnectionDialog
       :open="connectionDialogOpen"
       :connection="annotation.connection.value"
       :capture="selectedCapture"
@@ -3493,7 +3500,7 @@ onBeforeUnmount(() => {
       :has-conflicts="annotation.outboxNeedsConfirmation.value"
       @close="connectionDialogOpen = false"
     />
-    <LazyConfirmActionDialog
+    <LazyUiConfirmDialog
       :open="Boolean(workstationConfirmation.current.value)"
       :title="workstationConfirmation.current.value?.title ?? ''"
       :message="workstationConfirmation.current.value?.message ?? ''"

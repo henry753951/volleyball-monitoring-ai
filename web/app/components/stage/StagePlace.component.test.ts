@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import type { Placed } from '~/utils/stageLayout'
+import type { Placed } from '~/utils/stage/stageLayout'
 import StagePlace from './StagePlace.vue'
 import StageCall from './StageCall.vue'
 import StageSpeed from './StageSpeed.vue'

@@ -33,6 +33,8 @@ export default defineNuxtConfig({
       )
     },
   ],
+  // utils, composables, lib and components have the same folders: one for each part of the product.
+  imports: { dirs: ['composables/**', 'utils/**'] },
   css: ['~/assets/css/main.css'],
   app: {
     head: {

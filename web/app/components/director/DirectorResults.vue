@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { X } from 'lucide-vue-next'
-import type { LookState } from '~/composables/useLook'
-import { lookWhy } from '~/utils/lookWhy'
-import { lookHints, toggleLook, type LookKey } from '~/utils/scenarios'
+import type { LookState } from '~/composables/director/useLook'
+import { lookWhy } from '~/utils/director/lookWhy'
+import { lookHints, toggleLook, type LookKey } from '~/utils/director/scenarios'
 
 /** Everything the analysis knows about a rally, with one switch each. */
 const props = defineProps<{ state: LookState }>()

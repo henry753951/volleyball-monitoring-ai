@@ -1,4 +1,4 @@
-import { DISSOLVE_S, highlightTime } from '../../utils/highlightScript'
+import { DISSOLVE_S, highlightTime } from '~/utils/replay/highlightScript'
 import type { Edit } from './refine'
 
 export function spotlight(ctx: CanvasRenderingContext2D, w: number, h: number) {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import { fastest, type Flight } from '~/utils/flights'
-import { stageTeams } from '~/utils/stagePresentation'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import { fastest, type Flight } from '~/utils/court/flights'
+import { stageTeams } from '~/utils/stage/stagePresentation'
 
 /** The fastest serves and attacks. Whose they are is always known, even without a name. */
 const props = defineProps<{

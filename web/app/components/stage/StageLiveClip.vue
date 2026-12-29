@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, inject, provide } from 'vue'
-import { provideStageScope } from '~/composables/useStageLayout'
-import { useStagePlaying } from '~/composables/useStagePlaying'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import { STAGE_PREVIEW_HIDDEN } from '~/lib/stageLink'
-import type { StageLayers, TeamColors } from '~/lib/stageLink'
-import { setRate } from '~/utils/stageClipReady'
+import { provideStageScope } from '~/composables/stage/useStageLayout'
+import { useStagePlaying } from '~/composables/stage/useStagePlaying'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import { STAGE_PREVIEW_HIDDEN } from '~/lib/stage/stageLink'
+import type { StageLayers, TeamColors } from '~/lib/stage/stageLink'
+import { setRate } from '~/utils/stage/stageClipReady'
 
 /** One rally of a match that is played back as if it were live. */
 const props = defineProps<{

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { Side } from '~/utils/stageHighlights'
-import type { StageScore } from '~/utils/stagePresentation'
-import { POINT_RESULT_MS, type PointHero } from '~/utils/pointPlay'
+import type { Side } from '~/utils/stage/stageHighlights'
+import type { StageScore } from '~/utils/stage/stagePresentation'
+import { POINT_RESULT_MS, type PointHero } from '~/utils/replay/pointPlay'
 
 /** Tells a point once, and keeps the next picture waiting until it has been read. */
 defineProps<{

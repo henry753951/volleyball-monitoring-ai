@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Side } from '~/utils/stageHighlights'
+import type { Side } from '~/utils/stage/stageHighlights'
 
 /**
  * Between two pictures: the colours of both teams close from the two sides, each with its own name

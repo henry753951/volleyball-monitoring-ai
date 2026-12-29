@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import type { DirectorDesk } from '~/composables/useDirectorDesk'
-import { OWN, scenarioNames, toggleLook } from '~/utils/scenarios'
-import { scenarioNamesOnly, SHELF_MIN, shelfLimit, shelfUsual } from '~/utils/deskLayout'
-import { liveCaptureId } from '~/utils/stagePresentation'
-import { distributionScene, connectionsScene, attackersScene } from '~/utils/stageDistribution'
+import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
+import { OWN, scenarioNames, toggleLook } from '~/utils/director/scenarios'
+import { scenarioNamesOnly, SHELF_MIN, shelfLimit, shelfUsual } from '~/utils/director/deskLayout'
+import { liveCaptureId } from '~/utils/stage/stagePresentation'
+import {
+  distributionScene,
+  connectionsScene,
+  attackersScene,
+} from '~/utils/stage/stageDistribution'
 import { useEventListener, useLocalStorage, useMediaQuery, useWindowSize } from '@vueuse/core'
-import { readState } from '~/lib/readState'
-import { openStageWindow, raiseStageWindow } from '~/lib/stageWindow'
-import { directorBoards, directorReturnPath, sceneLabel } from '~/utils/directorScenes'
-import { namedPoints, stageLeaders, stageMoments, stageSheets } from '~/utils/stageHighlights'
-import { playableRallies } from '~/utils/stagePresentation'
+import { readState } from '~/lib/app/readState'
+import { openStageWindow, raiseStageWindow } from '~/lib/stage/stageWindow'
+import { directorBoards, directorReturnPath, sceneLabel } from '~/utils/director/directorScenes'
+import { namedPoints, stageLeaders, stageMoments, stageSheets } from '~/utils/stage/stageHighlights'
+import { playableRallies } from '~/utils/stage/stagePresentation'
 
 definePageMeta({ layout: false })
 

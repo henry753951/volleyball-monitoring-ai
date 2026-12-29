@@ -1,6 +1,6 @@
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { expect, it, vi } from 'vitest'
-import { drawFoundCourt } from '../../utils/stageOverlay'
+import { drawFoundCourt } from '~/utils/stage/stageOverlay'
 import { stableCourt } from './stableCourt'
 
 function court(frames: [id: number, x: number, confidence?: number][][]) {

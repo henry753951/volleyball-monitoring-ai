@@ -7,10 +7,10 @@ import {
   type BallEventShortcut,
   type BallEventValue,
 } from '@volleyball-monitoring/contracts'
-import { type AnnotationClientObservation } from '~/lib/annotationCommandQueue'
-import type { AnnotationOutboxEntry } from '~/lib/annotationOutbox'
-import type { PlaybackCursorInput } from '~/lib/mediaModel'
-import type { AnnotationAction } from '~/utils/annotationHotkeys'
+import { type AnnotationClientObservation } from '~/lib/annotate/annotationCommandQueue'
+import type { AnnotationOutboxEntry } from '~/lib/annotate/annotationOutbox'
+import type { PlaybackCursorInput } from '~/lib/annotate/mediaModel'
+import type { AnnotationAction } from '~/utils/annotate/annotationHotkeys'
 
 export interface AnnotationCommandServiceContext {
   roomId: () => string | null

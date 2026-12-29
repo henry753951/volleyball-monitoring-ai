@@ -33,7 +33,6 @@ The concise current operational guide is
 
 Product and contract authorities still take precedence:
 
-- [`SYSTEM_SPEC_V3_2.md`](./SYSTEM_SPEC_V3_2.md)
 - [`ADR 0030`](./adr/0030-coalesced-frame-navigation-and-analysis-export.md)
 - [`ADR 0031`](./adr/0031-rally-boundaries-and-effective-contact-analysis.md)
 - [`ADR 0032`](./adr/0032-reviewed-analysis-and-timeline-side-swaps.md)
@@ -1594,12 +1593,12 @@ plan now defines it as every canonical frame/player observation.
   `web/app/services/annotation-workstation/annotation-workstation.service.ts` and
   `workstation-action.service.ts`
 - Client-owned room/outbox and recovery: `annotation-room.service.ts`, `sync-recovery.service.ts`,
-  and `web/app/lib/annotationRealtimeClient.ts`
+  and `web/app/lib/annotate/annotationRealtimeClient.ts`
 - Command availability and validation: `annotation-action.service.ts`, `key-point-editing.service.ts`,
-  `segment-management.service.ts`, and `web/app/utils/annotationCommandAvailability.ts`
+  `segment-management.service.ts`, and `web/app/utils/annotate/annotationCommandAvailability.ts`
 - Frame navigation and canonical selection: `coalesced-frame-navigation.service.ts`,
   `timeline-selection.service.ts`, and `workstation-selection.service.ts`
-- Stable gesture ownership: `web/app/utils/frameNavigationGestureRouter.ts`
+- Stable gesture ownership: `web/app/utils/annotate/frameNavigationGestureRouter.ts`
 - Player identity UI: `web/app/components/AnnotationIdentityPanel.vue`
 - Player preview: `web/app/components/PlayerIdentityPreview.vue`
 - Identity controller/model: `web/app/services/annotation-workstation/identity-assignment-controller.service.ts`

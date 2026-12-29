@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isYoutubeAddress } from '~/utils/matchSetup'
+import { isYoutubeAddress } from '~/utils/match/matchSetup'
 
 /** Where the picture comes from: a film, a stream or YouTube. */
 export type SourceKind = 'local_mp4' | 'rtmp' | 'youtube'

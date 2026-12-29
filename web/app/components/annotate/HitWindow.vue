@@ -2,10 +2,10 @@
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Trash2, Undo2, X } from 'lucide-vue-next'
 import { useEventListener } from '@vueuse/core'
 import { computed, ref, shallowRef, watch } from 'vue'
-import type { HitEditor } from '~/composables/useHitEditor'
-import type { MatchRosterEntry } from '~/lib/coreDomain'
-import { hitVar } from '~/utils/hitColors'
-import { HIT_KINDS, isSeenAt, type HitKind } from '~/utils/markedHits'
+import type { HitEditor } from '~/composables/annotate/useHitEditor'
+import type { MatchRosterEntry } from '~/lib/app/coreDomain'
+import { hitVar } from '~/utils/replay/hitColors'
+import { HIT_KINDS, isSeenAt, type HitKind } from '~/utils/annotate/markedHits'
 
 /** Everything about one hit, beside it: what kind, who, when. Every choice is saved at once. */
 const props = defineProps<{

@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import { planHighlight } from '~/utils/highlightScript'
+import { planHighlight } from '~/utils/replay/highlightScript'
 import StageClip from './StageClip.vue'
 
 const Overlay = vue.defineComponent({

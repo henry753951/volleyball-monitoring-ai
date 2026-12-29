@@ -1,7 +1,7 @@
 import type { AnnotationRallySnapshot } from '@volleyball-monitoring/contracts'
 import { describe, expect, it } from 'vitest'
-import type { AnnotationOutboxEntry } from '~/lib/annotationOutbox'
-import type { PlaybackCursorInput } from '~/lib/mediaModel'
+import type { AnnotationOutboxEntry } from '~/lib/annotate/annotationOutbox'
+import type { PlaybackCursorInput } from '~/lib/annotate/mediaModel'
 import { createAnnotationCommandService } from './annotation-command.service'
 
 const roomId =

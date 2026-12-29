@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useLocalStorage } from '@vueuse/core'
 import { ChevronLeft, SkipBack, SkipForward, X } from 'lucide-vue-next'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import { hitVar } from '~/utils/hitColors'
-import type { FilmBall } from '~/utils/scoutReport'
-import type { RallyStory } from '~/utils/rallyStory'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import { hitVar } from '~/utils/replay/hitColors'
+import type { FilmBall } from '~/utils/scout/scoutReport'
+import type { RallyStory } from '~/utils/match/rallyStory'
 
 /** The balls behind a figure: a large picture and the list of them. It lies over the page. */
 const props = defineProps<{

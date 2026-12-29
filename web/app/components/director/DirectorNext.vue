@@ -2,29 +2,29 @@
 import { useElementSize, useIntervalFn } from '@vueuse/core'
 import { ChevronDown, ListVideo, Pause, Play } from 'lucide-vue-next'
 import type StageRally from '~/components/stage/StageRally.vue'
-import { createReplayClock } from '~/utils/replayClock'
+import { createReplayClock } from '~/utils/replay/replayClock'
 
-import type { DirectorDesk } from '~/composables/useDirectorDesk'
-import type { DirectorStatusState } from '~/composables/useDirectorStatus'
-import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
+import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
+import type { DirectorStatusState } from '~/composables/director/useDirectorStatus'
+import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coach/coachDomain'
 import {
   DEFAULT_CUE,
   sameScene,
   type StageCue,
   type StagePlayback,
   type StageScene,
-} from '~/lib/stageLink'
-import { PREVIEW_MOTION } from '~/composables/useMotionSettings'
-import { directorHighlight } from '~/utils/directorPlayback'
-import { lookParts, lookReplay } from '~/utils/scenarios'
-import { motionEnabled } from '~/utils/motionLayers'
-import { cueWord } from '~/utils/cueWord'
-import { ENOUGH_BALLS, isIn, sceneSpots, type ZonesScene } from '~/utils/courtZones'
-import { rallyStories, storyTitle } from '~/utils/rallyStory'
-import { showShare } from '~/utils/directorStatus'
-import type { StageSheet } from '~/utils/stageHighlights'
-import { rallyClipUrl, stageTeams } from '~/utils/stagePresentation'
-import { holdClip } from '~/composables/useClipStore'
+} from '~/lib/stage/stageLink'
+import { PREVIEW_MOTION } from '~/composables/replay/useMotionSettings'
+import { directorHighlight } from '~/utils/director/directorPlayback'
+import { lookParts, lookReplay } from '~/utils/director/scenarios'
+import { motionEnabled } from '~/utils/replay/motionLayers'
+import { cueWord } from '~/utils/director/cueWord'
+import { ENOUGH_BALLS, isIn, sceneSpots, type ZonesScene } from '~/utils/court/courtZones'
+import { rallyStories, storyTitle } from '~/utils/match/rallyStory'
+import { showShare } from '~/utils/director/directorStatus'
+import type { StageSheet } from '~/utils/stage/stageHighlights'
+import { rallyClipUrl, stageTeams } from '~/utils/stage/stagePresentation'
+import { holdClip } from '~/composables/media/useClipStore'
 
 /** What was picked: how it will look, the few things that can be chosen for it, and the button. */
 const props = defineProps<{

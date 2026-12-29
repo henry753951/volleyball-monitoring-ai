@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { useFullscreen, useIdle, useIntervalFn, useWakeLock } from '@vueuse/core'
 import { Maximize } from 'lucide-vue-next'
-import type { StageCue, StageScene } from '~/lib/stageLink'
+import type { StageCue, StageScene } from '~/lib/stage/stageLink'
 import type StageProgram from '~/components/stage/StageProgram.vue'
-import { createCatchUp } from '~/utils/stageCatchUp'
-import { STAGE_LEVEL } from '~/utils/stageLevel'
+import { createCatchUp } from '~/utils/stage/stageCatchUp'
+import { STAGE_LEVEL } from '~/utils/stage/stageLevel'
 
 definePageMeta({ layout: false })
 useHead({ title: '大螢幕 · VollyAI' })

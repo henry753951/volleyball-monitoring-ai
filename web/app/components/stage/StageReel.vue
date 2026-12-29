@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import type {
   StageClipState,
   StageControl,
@@ -7,12 +7,17 @@ import type {
   StageScene,
   StageTransport,
   TeamColors,
-} from '~/lib/stageLink'
-import { STAGE_CORNER, STAGE_COVER } from '~/lib/stageLink'
-import { REEL_LABELS, stageMoments, stageReel, type StageMoment } from '~/utils/stageHighlights'
-import type { ReelRules } from '~/utils/reelRules'
-import { isEarned } from '~/utils/pointPlay'
-import { rallyClipUrl } from '~/utils/stagePresentation'
+} from '~/lib/stage/stageLink'
+import { STAGE_CORNER, STAGE_COVER } from '~/lib/stage/stageLink'
+import {
+  REEL_LABELS,
+  stageMoments,
+  stageReel,
+  type StageMoment,
+} from '~/utils/stage/stageHighlights'
+import type { ReelRules } from '~/utils/director/reelRules'
+import { isEarned } from '~/utils/replay/pointPlay'
+import { rallyClipUrl } from '~/utils/stage/stagePresentation'
 import type StageClipView from './StageClip.vue'
 import type StageCurtain from './StageCurtain.vue'
 

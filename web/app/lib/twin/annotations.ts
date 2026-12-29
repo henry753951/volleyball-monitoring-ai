@@ -1,4 +1,4 @@
-import type { Segments, Polygons } from '../../composables/useMotionMedia'
+import type { Segments, Polygons } from '~/composables/replay/useMotionMedia'
 import {
   motionSegments,
   type MotionPerson,
@@ -6,7 +6,7 @@ import {
   type MotionScope,
   type MotionOptions,
   type MotionFrame,
-} from '../../utils/motionLayers'
+} from '~/utils/replay/motionLayers'
 import { stablePose } from './refine'
 const links = [
   [5, 6],
