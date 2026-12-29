@@ -1,7 +1,14 @@
 import { ANALYSIS_PLAYER_FLAG, type AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import type { ReplayLayers } from '~/composables/replay/useReplayLayers'
 import { hitColor } from './hitColors'
-import { motionFocus, motionPerson, type MotionFrame, type MotionOptions } from './motionLayers'
+import {
+  inPicture,
+  motionFocus,
+  motionPerson,
+  type MotionFrame,
+  type MotionOptions,
+} from './motionLayers'
+import { HALF_LENGTH, HALF_WIDTH } from '~/lib/court/courtCamera'
 import type { CourtSide, ReplayPerson, ReplayTouch } from './replayTouches'
 import {
   boxesAt,
@@ -69,7 +76,7 @@ function motionTracks({ layers, frame, touches }: ReplayOverlayScene) {
   const primary = id != null && motionPerson(motion.frames, frame, id) ? new Set([id]) : null
   // Only the focused player has a detail panel.
   const players = motion.everyone
-    ? new Set(people.filter(person => !person.held).map(person => person.id))
+    ? new Set(people.filter(inPicture).map(person => person.id))
     : primary
   if (primary && id != null) players?.add(id)
   return {
@@ -114,6 +121,23 @@ export interface CourtPlayer {
   x: number
   y: number
 }
+/** For the moments in which the lines of the court are not found, as after a cut or a zoom. */
+function remembered({ frame, layers, sides }: ReplayOverlayScene): CourtPlayer[] {
+  const players: CourtPlayer[] = []
+  for (const person of layers.motion?.frames[frame]?.people ?? []) {
+    const side = person.id == null ? undefined : sides.get(person.id)
+    if (!side || !person.ground || !inPicture(person)) continue
+    const [x, y] = person.ground
+    players.push({
+      trackId: person.id!,
+      side,
+      x: x! / (2 * HALF_LENGTH),
+      y: y! / (2 * HALF_WIDTH),
+    })
+  }
+  return players
+}
+
 export function courtPlayersAt(
   chunk: AnalysisFrameChunk | null,
   frame: number,
@@ -270,7 +294,8 @@ function drawMap(
   context.beginPath()
   context.rect(x, 12, width + edge * 2, height + edge * 2)
   context.clip()
-  for (const player of courtPlayersAt(chunk, scene.frame, scene.sides)) {
+  const found = courtPlayersAt(chunk, scene.frame, scene.sides)
+  for (const player of found.length ? found : remembered(scene)) {
     context.fillStyle = scene.colors[player.side]
     context.beginPath()
     context.arc(court.x + player.x * width, court.y + player.y * height, 3.5, 0, Math.PI * 2)

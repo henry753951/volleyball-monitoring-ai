@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
+  footOf,
+  inPicture,
   contactDetail,
   motionDefaults,
   motionEnabled,
@@ -199,4 +201,19 @@ it('keeps one detail at the hit and never borrows another player’s jump', () =
   expect(contactDetail(frames, 0, 4, opts, '殺球', true)).toBeUndefined()
   expect(contactDetail(frames, 0, 9, opts, '舉球', false)).toBe('舉球 · 離地 34 cm')
   expect(contactDetail([], 0, 9, opts, '舉球', false)).toBe('舉球')
+})
+
+describe('somebody whose place on the court is only remembered', () => {
+  const uv = Array.from({ length: 17 }, (_, i) => [100 + i, 200 + i])
+  const person = (more: object) => ({ id: 1, sourceId: 1, uv, foot: null, ...more }) as never
+  it('is still in the picture while the lines of the court are not found', () => {
+    expect(inPicture(person({ held: true }))).toBe(true)
+    expect(inPicture(person({ foot: [3, 4] }))).toBe(true)
+    expect(inPicture(person({ held: true, foot: [3, 4] }))).toBe(false)
+  })
+  it('stands under the ankles then', () => {
+    expect(footOf(person({ held: true }))).toEqual([115.5, 216])
+    expect(footOf(person({ foot: [3, 4] }))).toEqual([3, 4])
+    expect(footOf(person({ uv: [] }))).toBeNull()
+  })
 })

@@ -1,11 +1,10 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { createArena } from './arena'
+import { createSigns, DUSK, type Kits } from './signs'
 import { createMirror } from './mirror'
 import type { Quality } from './quality'
 import { HALF_LENGTH as X, HALF_WIDTH as Z, NET_BOTTOM, NET_TOP } from '../court/courtCamera'
 
-const APRON = '#0a141d'
 const FREE = '#2a6a80'
 const FIELD = '#d4693a'
 const FLOOR_WIDTH = 32
@@ -63,6 +62,7 @@ function floor(glass: ReturnType<typeof createMirror>) {
     map,
     color: map ? '#ffffff' : FIELD,
     roughness: 0.9,
+    transparent: true,
   })
   finish.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, glass.uniforms)
@@ -103,6 +103,8 @@ function floor(glass: ReturnType<typeof createMirror>) {
           for(int i=-3;i<=3;i++){float k=exp(-float(i*i)*.12);seen+=k*texture2D(glass,uv+vec2((wear-.5)*.004,float(i)*.0075)).rgb;sum+=k;}
           outgoingLight=mix(outgoingLight,seen/sum,(.015+.2*flat_)*(.7+.6*wear));
         }
+        // The light ends with the free zone.
+        diffuseColor.a*=1.-smoothstep(0.,3.4,length(max(abs(onFloor.xz-vec2(9.,4.5))-vec2(12.3,7.8),0.)));
         #include <opaque_fragment>`,
       )
   }
@@ -111,6 +113,7 @@ function floor(glass: ReturnType<typeof createMirror>) {
   surface.rotation.x = -Math.PI / 2
   surface.position.set(X, 0, Z)
   surface.receiveShadow = true
+  surface.renderOrder = -0.5
   return surface
 }
 
@@ -208,8 +211,8 @@ function volleyballNet() {
   return { net, tape: mesh('tape') }
 }
 
-/** `stands` puts the hall around the court; a small tactical picture is clearer without. */
-export function createCourt(stands = true) {
+/** `hall` puts names and a polished floor to the court; a small tactical picture is clearer without. */
+export function createCourt(hall = true) {
   const group = new T.Group()
   const { net, tape } = volleyballNet()
   const posts = [post(-POST), post(9 + POST)]
@@ -217,24 +220,29 @@ export function createCourt(stands = true) {
   const ground = new T.Group()
   const surround = new T.Mesh(
     new T.PlaneGeometry(160, 160),
-    new T.MeshBasicMaterial({ color: APRON, depthWrite: false }),
+    new T.MeshBasicMaterial({
+      color: DUSK,
+      depthWrite: false,
+      transparent: true,
+      toneMapped: false,
+    }),
   )
   surround.rotation.x = -Math.PI / 2
   surround.renderOrder = -1
   ground.add(surround, floor(glass))
-  const arena = stands ? createArena() : null
+  const signs = createSigns()
   group.add(ground, net, tape, ...posts)
-  if (arena) group.add(arena.group)
+  if (hall) group.add(signs.group)
   /** Before the picture itself: what the floor mirrors. */
   function reflect(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
-    glass.draw(renderer, scene, camera, arena ? [ground, arena.lamps] : [ground])
+    glass.draw(renderer, scene, camera, [ground])
   }
   function set({ mirror }: Quality) {
-    glass.uniforms.glassOn.value = mirror && stands ? 1 : 0
+    glass.uniforms.glassOn.value = mirror && hall ? 1 : 0
   }
   function update(focusX: number, focusY: number, camera: T.PerspectiveCamera) {
     const eye = camera.position
-    arena?.update(eye)
+    signs.update(camera)
     const dx = focusX - eye.x,
       dz = focusY - eye.z
     const length = Math.hypot(dx, dz)
@@ -265,5 +273,8 @@ export function createCourt(stands = true) {
         close * 0.92 * (1 - T.MathUtils.smoothstep(distance(index ? 9 + POST : -POST), 0.15, 0.78))
     })
   }
-  return { group, update, reflect, set }
+  const write = (kits: Kits | undefined) => {
+    if (hall) signs.write(kits)
+  }
+  return { group, update, reflect, set, write }
 }

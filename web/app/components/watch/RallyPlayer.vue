@@ -14,6 +14,7 @@ import {
   trackSides,
   type ReplayTouch,
 } from '~/utils/replay/replayTouches'
+import { hallSigns } from '~/utils/stage/hallSigns'
 import { ballRoute } from '~/utils/stage/stageBallRoute'
 import { rallyClipUrl, rallyEdition, sidesOf } from '~/utils/stage/stagePresentation'
 import { resolveVideoContentRect } from '~/utils/media/videoContentRect'
@@ -89,9 +90,10 @@ const named = computed(() => {
 const kits = matchKits
 const colors = computed(() => {
   const swapped = replay.value?.rally.right_team.id === props.match.teams[0]?.id
-  return swapped
+  const own = swapped
     ? { left: kits.value.away, right: kits.value.home }
     : { left: kits.value.home, right: kits.value.away }
+  return { ...own, signs: hallSigns(props.match, listed.value) }
 })
 const sideNames = computed(() => sidesOf(props.match, listed.value))
 const fps = computed(() => {

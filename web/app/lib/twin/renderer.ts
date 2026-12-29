@@ -26,6 +26,7 @@ import { print } from './figure'
 import { createCourt } from './court'
 import { hallLight } from './light'
 import { quality } from './quality'
+import { DUSK, type Kits } from './signs'
 import { filmTone } from './tone'
 import { squad, type Player } from './squad'
 import type { CourtCamera } from '../court/courtCamera'
@@ -65,16 +66,16 @@ type ReplayTake = Take & {
   block?: { hit: Participant; anchor: T.Vector3; sourceId: number }
 }
 const world = (p: number[]) => new T.Vector3(p[0]!, p[2]!, p[1]!)
-function surface(stands = true) {
+function surface(hall = true) {
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('webgl2', { alpha: true, antialias: true })
   if (!context) return null
   const renderer = new T.WebGLRenderer({ canvas, context, antialias: true, alpha: true })
   const scene = new T.Scene()
-  scene.background = new T.Color('#10161e')
+  scene.background = new T.Color(DUSK)
   filmTone(renderer)
   renderer.shadowMap.enabled = true
-  const court = createCourt(stands)
+  const court = createCourt(hall)
   const light = hallLight()
   const team = squad()
   const orb = matchBall()
@@ -113,7 +114,7 @@ function surface(stands = true) {
     const width = Math.max(1, Math.round(w * ratio * now.sharp)),
       height = Math.max(1, Math.round(h * ratio * now.sharp))
     if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false)
-    if (stands && now.mirror) court.reflect(renderer, scene, camera)
+    if (hall && now.mirror) court.reflect(renderer, scene, camera)
     renderer.render(scene, camera)
     overlay?.()
     ctx.drawImage(canvas, 0, 0, w, h)
@@ -167,6 +168,7 @@ function cinema(view: View) {
       lastJoints = joints
     }
     actor.kit(input.color)
+    view.court.write(input.kits)
     const move = edit ? shot(edit) : null
     const orbit = move?.orbit ?? 1
     const registration = 1 - ease(orbit / 0.7)
@@ -364,11 +366,13 @@ export function courtView(
   target: 'rail' | 'programme' = 'rail',
   at = index,
   outputWidth = w,
+  kits?: Kits,
 ) {
   try {
     if (courts[target] === undefined) courts[target] = surface(target === 'programme')
     const wide = courts[target]
     if (!wide) return false
+    wide.court.write(kits)
     wide.cameraAt(
       new T.Vector3(9 + (cam.look?.x ?? 0), cam.look?.z ?? 0, 4.5 - (cam.look?.y ?? 0)),
       cam.turn,
@@ -517,7 +521,7 @@ interface Playback {
   video: HTMLVideoElement | null
   hit?: Participant
   blocker?: Participant
-  kits?: { left: string; right: string }
+  kits?: Kits
   color: string
   mode: { angle: number; zoom: boolean; skeleton: boolean; projection: boolean; smooth: boolean }
   ball: boolean
@@ -629,6 +633,7 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
     jersey: hit?.person?.jersey,
     color: (hit?.side && kits?.[hit.side]) || options.color,
     leftColor: kits?.left,
+    kits,
     rightColor: kits?.right,
   }
   ctx.save()
@@ -674,7 +679,7 @@ export function broadcast(
   index: number,
   at: number,
   hits: readonly Contact[],
-  kits: { left: string; right: string } | undefined,
+  kits: Kits | undefined,
   angle: number,
   auto: boolean,
   zoom: boolean,
@@ -742,6 +747,7 @@ export function broadcast(
     'programme',
     at,
     w,
+    kits,
   )
   ctx.restore()
   return rendered ? { camera, width, height } : null

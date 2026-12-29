@@ -4,6 +4,8 @@ import {
   type MotionMedia,
   type MotionOptions,
   type MotionFrame,
+  footOf,
+  inPicture,
 } from '~/utils/replay/motionLayers'
 import { stablePose } from './refine'
 const links = [
@@ -97,8 +99,7 @@ export function drawAnnotations(
     if (o.maskBall) polygon(seg.ball, '#ffe186', false)
   }
   function person(person: MotionPerson) {
-    // Nobody is to be seen there in the picture.
-    if (person.held) return
+    if (!inPicture(person)) return
     const selected = person.sourceId === p?.sourceId
     const color = selected ? '#ffe58d' : '#7fffe1'
     if (o.masks && seg && o.view === 'video') {
@@ -137,9 +138,10 @@ export function drawAnnotations(
         ctx.stroke()
       }
     }
-    if (o.projection && person.foot) {
+    const foot = o.projection && footOf(person)
+    if (foot) {
       ctx.beginPath()
-      ctx.ellipse(person.foot[0]!, person.foot[1]!, unit * 8, unit * 3.3, 0, 0, Math.PI * 2)
+      ctx.ellipse(foot[0]!, foot[1]!, unit * 8, unit * 3.3, 0, 0, Math.PI * 2)
       ctx.fillStyle = '#081c2c99'
       ctx.fill()
       ctx.lineWidth = unit * 1.5
