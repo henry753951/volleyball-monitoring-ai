@@ -297,12 +297,20 @@ export function unpackMotion(source: ArrayBuffer | Uint8Array): PackedMotionMedi
       for (let k = 0; k < length; k += step) result.push(read(offset + k, step, scale))
       return result
     }
+    // Whoever looks through a whole rally wants to know where they stand, and not every joint.
+    let uv: number[][] | undefined
+    let xyz: number[][] | null | undefined
     return {
       id: fact(0) ? fact(0) - 1 : null,
       sourceId: fact(1),
       box: read(0, 4, 10),
-      uv: groups(4, 34, 2, 10),
-      xyz: flags & HAS.xyz ? groups(38, 51, 3, 1000) : null,
+      get uv() {
+        return (uv ??= groups(4, 34, 2, 10))
+      },
+      get xyz() {
+        if (xyz === undefined) xyz = flags & HAS.xyz ? groups(38, 51, 3, 1000) : null
+        return xyz
+      },
       ground: flags & HAS.ground ? read(89, 3, 1000) : null,
       foot: flags & HAS.foot ? read(92, 2, 10) : null,
       height: flags & HAS.height ? values[row * VALUES + 94]! / 1000 : null,

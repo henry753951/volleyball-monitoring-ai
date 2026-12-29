@@ -1,3 +1,4 @@
+import { smallScreen } from '~/utils/smallScreen'
 import type { BallPathLanding, BallPathPoint } from '@volleyball-monitoring/contracts'
 import { CLIP_EDITION } from './clipEdition'
 import type {
@@ -665,7 +666,13 @@ export function createCoachDomainClient(transport: GraphQLTransport) {
       return replay?.clip
         ? {
             ...replay,
-            clip: { ...replay.clip, url: replay.clip.url.replace(/&r=\d+$/, `&r=${CLIP_EDITION}`) },
+            clip: {
+              ...replay.clip,
+              url: replay.clip.url.replace(
+                /&r=\d+$/,
+                `&r=${CLIP_EDITION}${smallScreen() ? '&size=small' : ''}`,
+              ),
+            },
           }
         : replay
     },
