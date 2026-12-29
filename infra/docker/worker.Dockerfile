@@ -56,8 +56,8 @@ RUN bun --cwd worker build
 
 FROM oven/bun:1.3.14-alpine
 COPY --from=uv /uv /uvx /bin/
-ADD --checksum=sha256:1b691a73962e14cdd6263ff620a2f8257b7e5edc1b6b2a00f58542aae5d33fdd \
-  https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2026.08.17.073947/yt-dlp.tar.gz \
+ADD --checksum=sha256:f889498a6b651c1aee14cab61bd4b935c4a159474f3120ce0723a6d969ce1403 \
+  https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2026.12.22.232701/yt-dlp.tar.gz \
   /tmp/yt-dlp.tar.gz
 RUN apk add --no-cache ca-certificates deno ffmpeg font-noto-cjk python3 \
   && uv tool install --prerelease allow \

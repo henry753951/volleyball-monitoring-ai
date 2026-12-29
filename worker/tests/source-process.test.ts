@@ -24,6 +24,7 @@ import {
   type MediaSourceProcessOptions,
   vodCompletionToleranceUs,
   youtubePlayerClient,
+  youtubeWaitMs,
   youtubeLiveFfmpegCommand,
 } from '../src/media/source-process.js'
 
@@ -71,6 +72,16 @@ describe('media source process', () => {
     ).toBe('/usr/bin/ffmpeg')
     expect(youtubeLiveFfmpegCommand({ ffmpegCommand: '/custom/ffmpeg' })).toBe('/custom/ffmpeg')
     expect(youtubeLiveFfmpegCommand({})).toBe('ffmpeg')
+  })
+
+  it('waits until YouTube lets an address be used, but never for long', () => {
+    const at = 1_800_000_000
+    expect(youtubeWaitMs({ requested_formats: [{ available_at: at + 5 }, {}] }, at * 1_000)).toBe(
+      5_000,
+    )
+    expect(youtubeWaitMs({ available_at: at - 5 }, at * 1_000)).toBe(0)
+    expect(youtubeWaitMs({}, at * 1_000)).toBe(0)
+    expect(youtubeWaitMs({ available_at: at + 9_999 }, at * 1_000)).toBe(60_000)
   })
 
   it('reports the configured YouTube player client in resolver diagnostics', () => {
