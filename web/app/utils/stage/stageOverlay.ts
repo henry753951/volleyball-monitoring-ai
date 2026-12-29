@@ -1,3 +1,4 @@
+import { drawLight, drawThread, type FlightHit } from '../replay/ballLight'
 import { stableCourt } from '~/lib/twin/stableCourt'
 import { COURT_LINE_PATHS } from '../media/videoContentRect'
 import {
@@ -34,7 +35,6 @@ const TRAIL_FRAMES = 40
 /** Farther than this in one frame is another ball, or a wrong one. A broadcast that leaves pictures
  * out at a hard hit shows the ball as far away as that in the next one. */
 const LONGEST_STEP = 0.16 * Math.hypot(STAGE_WIDTH, STAGE_HEIGHT)
-const BALL = '#f7cf47'
 
 /** Where a video lies that fills the stage and is cut at its edges, like `object-fit: cover`. */
 export function coverRect(videoWidth: number, videoHeight: number) {
@@ -183,80 +183,68 @@ export function trailAt(
   return stretches
 }
 
-/**
- * The stretch in which the speed was measured lights up on the line behind the ball. It has no
- * ends: at both sides the light runs out into the line it lies on.
- */
-export function drawMeasured(
-  context: CanvasRenderingContext2D,
-  stretches: readonly StageSpot[][],
-  from: number,
-  to: number,
-  heat: number,
-  glow: string,
-) {
-  if (heat <= 0) return
-  const middle = (from + to) / 2
-  const half = Math.max(1, (to - from) / 2 + 1.5)
-  const bright = (frame: number) => {
-    const share = 1 - Math.min(1, Math.abs(frame - middle) / half)
-    return share * share * (3 - 2 * share)
+/** Between two pictures the ball flew a curve. */
+const STEPS = 4
+function curve(spots: readonly StageSpot[]) {
+  const way: StageSpot[] = spots.length ? [spots[0]!] : []
+  for (let index = 1; index < spots.length; index += 1) {
+    const [from, to] = [spots[index - 1]!, spots[index]!]
+    const [before, after] = [spots[index - 2] ?? from, spots[index + 1] ?? to]
+    for (let step = 1; step <= STEPS; step += 1) {
+      const t = step / STEPS
+      const at = (axis: 'x' | 'y') =>
+        0.5 *
+        (2 * from[axis] +
+          (to[axis] - before[axis]) * t +
+          (2 * before[axis] - 5 * from[axis] + 4 * to[axis] - after[axis]) * t * t +
+          (3 * from[axis] - before[axis] - 3 * to[axis] + after[axis]) * t * t * t)
+      way.push({ frame: from.frame + (to.frame - from.frame) * t, x: at('x'), y: at('y') })
+    }
   }
-  context.save()
-  context.lineCap = 'round'
-  for (const [color, width, alpha] of [
-    [glow, 26, 0.25],
-    [glow, 15, 0.6],
-    ['#fffbe6', 6, 1],
-  ] as const) {
-    context.strokeStyle = color
-    for (const stretch of stretches)
-      for (let index = 1; index < stretch.length; index += 1) {
-        const [start, end] = [stretch[index - 1]!, stretch[index]!]
-        const light = bright((start.frame + end.frame) / 2) * heat
-        if (light < 0.02) continue
-        context.globalAlpha = light * alpha
-        context.lineWidth = width * (0.45 + 0.55 * light)
-        context.beginPath()
-        context.moveTo(start.x, start.y)
-        context.lineTo(end.x, end.y)
-        context.stroke()
-      }
-  }
-  context.restore()
+  return way
 }
 
+/** Taken apart at the hits: there the way has a corner, and the light of another hit begins. */
+function piecesOf(stretch: readonly StageSpot[], hits: readonly FlightHit[]) {
+  const pieces: { hit: FlightHit | undefined; spots: StageSpot[] }[] = []
+  for (const spot of stretch) {
+    const hit = hits.findLast(item => item.at <= spot.frame)
+    const last = pieces.at(-1)
+    if (last && last.hit === hit) last.spots.push(spot)
+    else {
+      last?.spots.push(spot)
+      pieces.push({ hit, spots: [spot] })
+    }
+  }
+  return pieces
+}
+
+/** The way of the ball in the film. `hits` are given by frame; `heat` is 1 where a speed was just measured. */
 export function drawTrail(
   context: CanvasRenderingContext2D,
   stretches: readonly StageSpot[][],
   frame: number,
-  /** The colour of the way at a frame. */
-  colorAt: (frame: number) => string = () => BALL,
+  hits: readonly FlightHit[] = [],
+  { fps = 60, heat = 0 }: { fps?: number; heat?: number } = {},
 ) {
-  // Round ends would lie over each other and show as beads.
-  context.lineCap = 'butt'
-  for (const stretch of stretches)
-    for (let index = 1; index < stretch.length; index += 1) {
-      const [from, to] = [stretch[index - 1]!, stretch[index]!]
-      const fresh = 1 - (frame - to.frame) / (TRAIL_FRAMES + 1)
-      context.globalAlpha = 0.15 + fresh * 0.85
-      context.lineWidth = 3 + fresh * 9
-      context.strokeStyle = colorAt(to.frame)
-      context.beginPath()
-      context.moveTo(from.x, from.y)
-      context.lineTo(to.x, to.y)
-      context.stroke()
-    }
-  context.globalAlpha = 1
+  const flights = stretches
+    .flatMap(stretch => piecesOf(stretch, hits))
+    .map(({ hit, spots }) => ({
+      hit,
+      spots: curve(spots).map(({ x, y, frame: at }) => ({ x, y, ago: (frame - at) / fps })),
+    }))
+  for (const { hit, spots } of flights)
+    drawThread(context, spots, hit?.hit, { size: 3.5, seconds: TRAIL_FRAMES / fps })
+  for (const { hit, spots } of flights) drawLight(context, spots, hit?.hit, { size: 15, heat })
   const ball = stretches.at(-1)?.at(-1)
   if (!ball || frame - ball.frame > 1) return
-  context.lineWidth = 7
-  context.strokeStyle = '#0b0d1099'
+  context.lineWidth = 6
+  context.strokeStyle = '#0b0d1080'
   context.beginPath()
-  context.arc(ball.x, ball.y, 17, 0, 7)
+  context.arc(ball.x, ball.y, 16, 0, 7)
   context.stroke()
-  context.lineWidth = 3.5
-  context.strokeStyle = BALL
+  context.lineWidth = 2.5
+  context.strokeStyle = '#ffffff'
   context.stroke()
 }
 

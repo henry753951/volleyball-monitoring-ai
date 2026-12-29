@@ -31,7 +31,7 @@ The tokens live in `app/assets/css/tokens.css`, and nowhere else. Everything is 
 
 **The One Hit Palette Rule.** A kind of hit has one colour on the court, the timeline, the lists and the overlay: `--hit-serve --hit-receive --hit-set --hit-attack --hit-block --hit-other`. An attack is red and a block purple because the user wants to read them at once. Use `hitVar(key)` in styles and `hitColor(key)` on a canvas (`app/utils/replay/hitColors.ts`).
 
-**The Flight Colour Rule.** The way of the ball takes the colour of the hit that sent it, but only after a serve, an attack or a block (`flightColor`). After a reception or a set it stays `--ball`: a rally in five colours says nothing.
+**The Flight Colour Rule.** The way of the ball is a thin quiet line; its colour is a light that flies with the ball and runs out behind it (`utils/replay/ballLight.ts`), on film, courts and highlights alike. Only a serve, an attack and a block have a colour, everything else keeps `--ball`. At a hit the old light runs out and a new one begins: never cut, never blend two colours along a line, never stripe or taper it.
 
 **The State Has One Color Rule.** Green means "next" on the director's desk and red means "on air". Neither is used for anything else there.
 

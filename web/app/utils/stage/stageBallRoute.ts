@@ -20,6 +20,7 @@ export interface BallPlace extends Required<Spot> {
 }
 export interface FlownSpot extends Required<Spot> {
   guessed: boolean
+  at: number
 }
 export interface BallRoute {
   /** `space`: the ball was measured in 3D. `floor`: only where the hitters stood is known. */
@@ -432,18 +433,6 @@ export function lineStrength(route: BallRoute, at: number) {
   return from ? Math.max(0, 1 - Math.max(0, at - from.at - JOINED_S) / (FADE_S * 3)) : 1
 }
 
-/** The drawn way between two moments; whatever is lit on it can never lie beside it. */
-export function flownBetween(route: BallRoute, from: number, to: number): Required<Spot>[] {
-  if (to <= from) return []
-  const ends = [ballSpot(route, from), ballSpot(route, to - 0.0001)]
-  const way = [
-    ends[0],
-    ...(route.track ?? []).filter(point => point.at > from && point.at < to),
-    ends[1],
-  ]
-  return way.flatMap(spot => (spot ? [{ x: spot.x, y: spot.y, z: spot.z }] : []))
-}
-
 interface Flight {
   /** When it is over: the next touch, or the floor. */
   until: number
@@ -457,7 +446,7 @@ interface Flight {
 const flightsOf = new WeakMap<BallRoute, Flight[]>()
 const endOf = (route: BallRoute, at: number): FlownSpot[] => {
   const end = ballSpot(route, at - 0.0001)
-  return end ? [{ x: end.x, y: end.y, z: end.z, guessed: end.guessed }] : []
+  return end ? [{ x: end.x, y: end.y, z: end.z, guessed: end.guessed, at }] : []
 }
 function flights(route: BallRoute) {
   const known = flightsOf.get(route)
@@ -468,8 +457,8 @@ function flights(route: BallRoute) {
     const first = indexAfter(track, from.at)
     const points = track.slice(first).filter(point => point.at < until)
     const spots = [
-      { x: from.x, y: from.y, z: from.z, guessed: false },
-      ...points.map(({ x, y, z, guessed }) => ({ x, y, z, guessed: Boolean(guessed) })),
+      { x: from.x, y: from.y, z: from.z, guessed: false, at: from.at },
+      ...points.map(({ x, y, z, at, guessed }) => ({ x, y, z, at, guessed: Boolean(guessed) })),
     ]
     return {
       until,

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { actionColor } from '../coach/coachPlayerActions'
-import { flightColor, flightColorAt, HIT_COLORS, hitColor, hitGroup, hitVar } from './hitColors'
+import { flightColor, HIT_COLORS, hitColor, hitGroup, hitVar } from './hitColors'
 
 describe('hitColors', () => {
   it('is the same as the tokens', () => {
@@ -36,17 +36,6 @@ describe('hitColors', () => {
       HIT_COLORS.block,
     ])
     expect(flightColor('set')).toBe(plain)
-    const hits = [
-      { at: 1, hit: 'serve' },
-      { at: 2, hit: 'receive' },
-      { at: 3, hit: 'attack' },
-    ] as const
-    expect([0.5, 1, 2.5, 3].map(at => flightColorAt(hits, at))).toEqual([
-      plain,
-      HIT_COLORS.serve,
-      plain,
-      HIT_COLORS.attack,
-    ])
   })
 
   it('keeps unknown names neutral', () => {

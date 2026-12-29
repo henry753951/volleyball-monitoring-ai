@@ -56,11 +56,6 @@ export function flightColor(group: HitGroup | undefined) {
   return group && FLIES_IN_COLOR.has(group) ? HIT_COLORS[group] : BALL
 }
 
-/** The same at a moment of the film: the last hit before it counts. */
-export function flightColorAt(hits: readonly { at: number; hit?: HitGroup }[], at: number) {
-  return flightColor(hits.findLast(hit => hit.at <= at + 0.001)?.hit)
-}
-
 /** For styles: `:style="{ background: hitVar(event.actionKey) }"`. */
 export function hitVar(key: string | null | undefined) {
   return `var(--hit-${hitGroup(key)})`

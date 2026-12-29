@@ -36,7 +36,8 @@ import {
   type Contact,
   type Edit,
 } from './refine'
-import { filmImpact, impactFlash } from './impact'
+import { filmImpact } from './impact'
+import { impactFlash } from '~/utils/replay/ballLight'
 import type { HeroMark } from './aura'
 import type { Segments } from '~/composables/replay/useMotionMedia'
 import { shot, film } from './graphics'

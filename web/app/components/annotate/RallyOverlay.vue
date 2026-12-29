@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { flightColorAt, hitGroup } from '~/utils/replay/hitColors'
+import { hitGroup } from '~/utils/replay/hitColors'
 import { useElementSize } from '@vueuse/core'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
@@ -121,7 +121,7 @@ function draw() {
   context.globalAlpha = 1
   if (layers.ball) {
     const flown = props.hits.map(hit => ({ at: hit.frame, hit: hitGroup(hit.kind) }))
-    drawTrail(context, trailAt(chunks, frame, rect.value), frame, at => flightColorAt(flown, at))
+    drawTrail(context, trailAt(chunks, frame, rect.value), frame, flown, { fps: props.fps })
   }
 }
 
