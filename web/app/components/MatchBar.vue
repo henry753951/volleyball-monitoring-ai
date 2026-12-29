@@ -3,6 +3,7 @@ import {
   ChartNoAxesColumn,
   ChevronLeft,
   Ellipsis,
+  LayoutList,
   MonitorPlay,
   MonitorUp,
   Play,
@@ -114,7 +115,7 @@ async function openStage() {
       >
         <template #trigger>
           <button type="button" class="coach-toolbar__more" aria-label="更多">
-            <Ellipsis :size="22" />
+            <Ellipsis :size="22" /><span>更多</span>
           </button>
         </template>
         <div class="more">
@@ -122,8 +123,8 @@ async function openStage() {
             <strong>{{ label }}</strong>
             <small v-if="note">{{ note }}</small>
           </p>
-          <UiButton variant="ghost" block class="more__item more__desk" :to="desk"
-            ><MonitorPlay :size="18" />導播台</UiButton
+          <UiButton variant="ghost" block class="more__item more__home" to="/"
+            ><LayoutList :size="18" />所有場次</UiButton
           >
           <UiButton variant="ghost" block class="more__item" :to="`/matches/${matchId}/setup`"
             ><Settings2 :size="18" />場次設定</UiButton
@@ -245,7 +246,8 @@ async function openStage() {
   color: var(--text-2);
   text-align: left;
 }
-.more__desk {
+.more__home,
+.coach-toolbar__more span {
   display: none;
 }
 @media (max-width: 1100px) {
@@ -269,28 +271,84 @@ async function openStage() {
     right: 7px;
   }
 }
-@media (max-width: 620px) {
+/* A phone: five equal places under the thumb. */
+@media (max-width: 760px) {
   .coach-toolbar {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    height: calc(54px + env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: 3fr 2fr;
+    gap: 0;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-top: 1px solid var(--line);
   }
-  .coach-toolbar__title,
-  .coach-toolbar__actions .coach-toolbar__director {
+  .coach-toolbar__back,
+  .coach-toolbar__title {
     display: none;
   }
   .coach-tabs {
+    height: 100%;
     grid-auto-columns: minmax(0, 1fr);
+    gap: 0;
   }
-  .coach-tabs .ui-tab {
-    padding-inline: 0;
-    font-size: var(--text-md);
+  .coach-toolbar__actions {
+    height: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0;
   }
-  .more__desk {
-    display: inline-flex;
+  .coach-tabs .ui-tab,
+  .coach-toolbar__actions .coach-toolbar__director,
+  .coach-toolbar__actions .coach-toolbar__more {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--text-2);
+    font-size: 11px;
+    font-weight: var(--weight);
+    line-height: 1.3;
   }
-}
-@media (max-width: 420px) {
-  .coach-tabs svg {
+  .coach-tabs .ui-tab::after {
     display: none;
+  }
+  .coach-tabs .ui-tab[aria-current] {
+    color: var(--text);
+    font-weight: var(--weight-strong);
+  }
+  .coach-toolbar :deep(svg) {
+    width: 22px;
+    height: 22px;
+  }
+  .coach-toolbar__director span,
+  .coach-toolbar__more span {
+    display: inline;
+  }
+  .coach-toolbar__air {
+    right: calc(50% - 18px);
+  }
+  /* A line that is in trouble says so above the bar. */
+  .coach-toolbar__actions > :deep(.line) {
+    position: absolute;
+    right: var(--s2);
+    bottom: calc(100% + var(--s2));
+    border-radius: var(--r-round);
+    background: var(--float);
+  }
+  .coach-toolbar__actions > :deep(.line svg) {
+    width: auto;
+    height: auto;
+  }
+  .more__home {
+    display: inline-flex;
   }
 }
 </style>

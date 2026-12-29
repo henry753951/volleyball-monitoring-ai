@@ -58,6 +58,28 @@ describe('optional analysis motion media', () => {
     )
   })
 
+  it('sends the small form when there is one, and else the long one', async () => {
+    const small = await app.inject({
+      url: url + '?format=pack',
+      headers: { 'accept-encoding': 'gzip' },
+    })
+    expect(small.headers['content-type']).toContain('octet-stream')
+    expect(getObject).toHaveBeenLastCalledWith(
+      'analysis-artifacts',
+      `motion/v2/${id}/${hash}.bin.gz`,
+    )
+    getObject.mockRejectedValueOnce({ code: 'NoSuchKey' })
+    const long = await app.inject({
+      url: url + '?format=pack',
+      headers: { 'accept-encoding': 'gzip' },
+    })
+    expect(long.headers['content-type']).toContain('application/json')
+    expect(getObject).toHaveBeenLastCalledWith(
+      'analysis-artifacts',
+      `motion/v1/${id}/${hash}.json.gz`,
+    )
+  })
+
   it('sends nothing again to whoever has the same data already', async () => {
     getObject.mockImplementation(async () =>
       Object.assign(Readable.from([packed]), { headers: { etag: '"abc"' } }),

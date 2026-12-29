@@ -19,6 +19,8 @@ import {
 /** Where the director looks for footage: one list, in the order of the match, one kind at a time. */
 const props = defineProps<{
   compact?: boolean
+  /** Under the picture all the time; then the look is one of the lists. */
+  stacked?: boolean
   desk: DirectorDesk
   match: CoachMatchState['match']
   analytics: CoachMatchAnalytics | null
@@ -28,7 +30,7 @@ const props = defineProps<{
   playable: readonly CoachRally[]
   moments: readonly StageMoment[]
 }>()
-const emit = defineEmits<{ latest: []; retry: [] }>()
+const emit = defineEmits<{ latest: []; retry: []; look: [open: boolean] }>()
 const { cueState, pick, reelSet } = props.desk
 const TABS = [
   { value: 'rallies', label: '每一球' },
@@ -37,7 +39,19 @@ const TABS = [
 ]
 const tab = useState('desk-library', () => 'rallies')
 
-const tabs = computed(() => (props.compact ? [...TABS, { value: 'boards', label: '畫面' }] : TABS))
+const tabs = computed(() => [
+  ...TABS,
+  ...(props.compact ? [{ value: 'boards', label: '場景' }] : []),
+  ...(props.stacked ? [{ value: 'look', label: '圖層' }] : []),
+])
+watch(
+  [tab, () => props.stacked],
+  ([value, stacked]) => {
+    if (value === 'look' && !stacked) tab.value = 'rallies'
+    else emit('look', value === 'look')
+  },
+  { immediate: true },
+)
 watch(
   () => props.compact,
   value => {
@@ -136,7 +150,7 @@ const reels = computed(() =>
         />
       </div>
       <UiButton
-        v-if="playable.length"
+        v-if="playable.length && !stacked"
         variant="secondary"
         block
         class="library__latest"
@@ -179,6 +193,7 @@ const reels = computed(() =>
       </div>
     </template>
     <div v-else-if="tab === 'boards'" class="library__list"><slot /></div>
+    <div v-else-if="tab === 'look'" class="library__list library__look"><slot name="look" /></div>
     <div v-else class="library__list">
       <DirectorPlayers
         v-if="analytics"
@@ -346,5 +361,23 @@ const reels = computed(() =>
 }
 .compact .library__list {
   scrollbar-width: thin;
+}
+.library__look {
+  padding: 0 var(--side) var(--s3);
+}
+@media (orientation: portrait) {
+  .compact .library__pick {
+    padding: var(--s2) var(--s3);
+  }
+  .compact .library__pick :deep(:is(.ui-select__trigger, .ui-tabs__list)) {
+    min-height: 40px;
+    height: 40px;
+  }
+  .compact .library__pick :deep(.ui-tabs__trigger) {
+    min-height: 36px;
+  }
+  .compact .library__list :deep(.rallies button) {
+    min-height: 54px;
+  }
 }
 </style>

@@ -1058,4 +1058,37 @@ const few = computed(() => {
   text-overflow: ellipsis;
   font-size: var(--text-sm);
 }
+/* Upright: only the line of time under the picture, and the button across the whole width. */
+@media (orientation: portrait) {
+  .compact .browse,
+  .preview-info {
+    display: none;
+  }
+  .next__picture.mobile {
+    border-radius: 0;
+  }
+  .preview-controls {
+    min-height: 52px;
+    padding: 0 var(--s2) 0 var(--s1);
+  }
+  .preview-transport {
+    gap: 0;
+  }
+  .preview-transport :deep(.ui-button) {
+    width: 44px;
+    height: 44px;
+  }
+  .preview-transport :deep(.replay-timeline) {
+    padding-left: var(--s2);
+  }
+  .compact .next__take {
+    width: calc(100% - 2 * var(--s3));
+    min-height: 46px;
+    margin: 0 var(--s3) var(--s2);
+    border-radius: var(--r3);
+  }
+  .compact .next__more:not(:empty) {
+    padding: 0 var(--s3) var(--s2);
+  }
+}
 </style>

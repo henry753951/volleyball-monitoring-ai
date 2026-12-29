@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useCinema } from '~/composables/useCinema'
+import { usePhone } from '~/composables/usePhone'
 import { pointFocus } from '~/utils/pointPlay'
 import { Maximize2, Minimize2, Pause, Play, RotateCcw, Route } from 'lucide-vue-next'
 import type { CoachMatchState, CoachMatchAnalytics } from '~/lib/coachDomain'
@@ -261,14 +263,24 @@ function onError() {
   failures += 1
 }
 
+const phone = usePhone()
 const large = ref(false)
+const {
+  cinema: alone,
+  spread,
+  quiet,
+  tap,
+  call,
+} = useCinema(
+  () => playing.value,
+  () => toggle(),
+)
+const cinema = computed(() => alone.value && !props.bare)
 async function toggleLarge() {
+  if (spread.value) return void (spread.value = false)
   if (document.fullscreenElement) return document.exitFullscreen().catch(() => undefined)
   if (root.value?.requestFullscreen) await root.value.requestFullscreen().catch(() => undefined)
-  else
-    (
-      video.value as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
-    )?.webkitEnterFullscreen?.()
+  else spread.value = true
 }
 const onLarge = () => (large.value = document.fullscreenElement === root.value)
 let observer: ResizeObserver | null = null
@@ -295,7 +307,12 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
 </script>
 
 <template>
-  <section ref="root" class="player surface-dark" aria-label="回合影片">
+  <section
+    ref="root"
+    class="player surface-dark"
+    :class="{ cinema, quiet: cinema && quiet, phone: phone && !bare && !cinema }"
+    aria-label="回合影片"
+  >
     <div ref="media" :aria-busy="waiting || !shown" class="player__media">
       <video
         ref="video"
@@ -304,7 +321,7 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
         playsinline
         preload="auto"
         aria-label="這一球的影片"
-        @click="toggle"
+        @click="tap"
         @loadedmetadata="onMetadata"
         @loadeddata="((shown = true), (failed = false))"
         @timeupdate="onTime"
@@ -375,7 +392,7 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
       :clock="clock"
       :duration="length || Number(replay?.clip?.duration_us ?? 0) / 1_000_000"
       :touches="touches"
-      @seek="((limited = false), seek($event))"
+      @seek="((limited = false), call(), seek($event))"
       @pick="pick"
     />
     <div class="player__bar" role="group" aria-label="播放控制">
@@ -421,12 +438,20 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
         title="球場球路、3D 和每次擊球"
         ><Route :size="18" /><span>球路分析</span></UiButton
       >
-      <UiIconButton :label="large ? '離開全螢幕' : '全螢幕'" @click="toggleLarge"
-        ><Minimize2 v-if="large" :size="19" /><Maximize2 v-else :size="19"
+      <ReplayLayerPicker
+        v-if="phone && !bare && !cinema"
+        v-model:motion="motion"
+        v-bind="pickerProps"
+        compact
+        @apply="applyLayers"
+        ><template #scene><slot name="settings" /></template
+      ></ReplayLayerPicker>
+      <UiIconButton :label="large || spread ? '離開全螢幕' : '全螢幕'" @click="toggleLarge"
+        ><Minimize2 v-if="large || spread" :size="19" /><Maximize2 v-else :size="19"
       /></UiIconButton>
     </div>
     <div
-      v-if="!bare"
+      v-if="!bare && !phone && !cinema"
       class="player__picker"
       @keydown.left.stop
       @keydown.right.stop
@@ -474,6 +499,10 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
 .player__sides {
   position: absolute;
   pointer-events: none;
+}
+/* There the buttons lie. */
+.cinema:not(.quiet) .player__sides {
+  display: none;
 }
 .player__corner {
   position: absolute;
@@ -548,6 +577,82 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
 .player__rate {
   min-width: 58px;
   font-variant-numeric: tabular-nums;
+}
+/* On a phone the film has the whole width and its own shape, whatever stands below. */
+.player.phone {
+  overflow: visible;
+}
+.player.phone .player__media {
+  flex: none;
+  aspect-ratio: 16 / 9;
+}
+.player.phone .player__line {
+  padding: 0 var(--s3);
+}
+/* The film alone: the line of time and the buttons lie on it. */
+.player.cinema {
+  position: fixed;
+  z-index: var(--z-guard);
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+}
+.player.cinema .player__media {
+  position: absolute;
+  inset: 0;
+  aspect-ratio: auto;
+}
+.player.cinema :is(.player__line, .player__bar) {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  left: 0;
+  transition: opacity var(--t-base) var(--ease-out);
+}
+.player.cinema .player__line {
+  bottom: calc(50px + env(safe-area-inset-bottom));
+  padding: 0 max(var(--s4), env(safe-area-inset-right)) 0 max(var(--s4), env(safe-area-inset-left));
+  --bg: transparent;
+}
+.player.cinema .player__bar {
+  bottom: 0;
+  padding: 0 max(var(--s3), env(safe-area-inset-right)) env(safe-area-inset-bottom)
+    max(var(--s3), env(safe-area-inset-left));
+}
+.player.cinema::after {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 150px;
+  background: linear-gradient(transparent, #000000d9);
+  content: '';
+  pointer-events: none;
+  transition: opacity var(--t-base) var(--ease-out);
+}
+.player.quiet::after,
+.player.quiet :is(.player__line, .player__bar) {
+  opacity: 0;
+  pointer-events: none;
+}
+/* The page plays the film as large as the screen; a phone held upright is meant to be turned. */
+@media (orientation: portrait) {
+  .player.cinema {
+    inset: 0 auto auto 100%;
+    width: 100dvh;
+    height: 100vw;
+    transform: rotate(90deg);
+    transform-origin: 0 0;
+  }
+  .player.cinema .player__line {
+    padding: 0 max(var(--s4), env(safe-area-inset-bottom)) 0
+      max(var(--s4), env(safe-area-inset-top));
+  }
+  .player.cinema .player__bar {
+    padding: 0 max(var(--s3), env(safe-area-inset-bottom)) var(--s1)
+      max(var(--s3), env(safe-area-inset-top));
+  }
 }
 @container (max-width: 760px) {
   .player__highlight span,

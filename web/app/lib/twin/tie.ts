@@ -1,3 +1,4 @@
+import { mapLazily } from '@volleyball-monitoring/contracts'
 import type { MotionFrame, MotionMedia } from '../../utils/motionLayers'
 import { motionPerson } from '../../utils/motionLayers'
 import { ease, IN_REACH, type Contact } from './refine'
@@ -93,7 +94,7 @@ export function tieBall(media: MotionMedia, hits: readonly Contact[]): MotionMed
     const hands = new Map(ties.map(tie => [tie.frame, tie.hand]))
     result = {
       ...media,
-      frames: frames.map((frame, index): MotionFrame => {
+      frames: mapLazily(frames, (frame, index): MotionFrame => {
         const hand = hands.get(index)
         if (hand) return { ...frame, ball: hand }
         if (!complete(frame.ball)) return frame

@@ -128,4 +128,14 @@ const SIDES = ['home', 'away'] as const
     background: var(--surface);
   }
 }
+/* Every line of the comparison fits one screen of a phone. */
+@media (max-width: 760px) {
+  .compare button {
+    min-height: 52px;
+    padding-bottom: 8px;
+  }
+  .compare em {
+    top: 5px;
+  }
+}
 </style>

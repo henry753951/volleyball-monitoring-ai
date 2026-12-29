@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePhone } from '~/composables/usePhone'
 import { ChevronRight } from 'lucide-vue-next'
 import type { Flight } from '~/utils/flights'
 import { hitKindLabel, knownHitsLine } from '~/utils/playerBoard'
@@ -250,6 +251,7 @@ const pickFlight = (flight: Flight) => openFilm(`ball:${shortId(flight.id)}`)
 
 const page = useTemplateRef<HTMLElement>('page')
 useKeptScroll(`${matchId.value}:stats`, page)
+const phone = usePhone()
 </script>
 
 <template>
@@ -276,12 +278,16 @@ useKeptScroll(`${matchId.value}:stats`, page)
           v-model="view"
           class="stats__views"
           variant="line"
+          :fill="phone"
           :options="VIEWS"
           as="filter"
           aria-label="看什麼"
         />
+        <div v-if="phone && setTabs.length > 1 && view !== 'first'" class="stats__sets">
+          <UiSelect v-model="setTab" :options="setTabs" aria-label="看哪一局" />
+        </div>
         <UiTabs
-          v-if="setTabs.length > 1 && view !== 'first'"
+          v-else-if="setTabs.length > 1 && view !== 'first'"
           v-model="setTab"
           class="stats__sets"
           :options="setTabs"
@@ -588,18 +594,25 @@ useKeptScroll(`${matchId.value}:stats`, page)
     grid-column: 1 / -1;
   }
 }
-@media (max-width: 620px) {
-  .stats__body {
-    padding-inline: var(--s4);
+@media (max-width: 760px) {
+  .stats__head {
+    min-height: 0;
+    padding: var(--s1) var(--s3) 0;
   }
   .stats__score {
-    grid-column: 1 / -1;
+    min-height: var(--tap);
+  }
+  .stats__score b {
+    font-size: var(--text-xl);
   }
   .stats__sets {
-    grid-row: 3;
-    grid-column: 1 / -1;
-    justify-self: stretch;
-    padding-block: var(--s2);
+    width: 112px;
+  }
+  .stats__body {
+    padding: var(--s3) var(--s4) var(--s4);
+  }
+  .stats__leaders {
+    margin-top: var(--s5);
   }
 }
 @media (prefers-reduced-motion: reduce) {

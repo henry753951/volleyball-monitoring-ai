@@ -1,4 +1,5 @@
 import { watch, shallowRef, ref } from 'vue'
+import { unpackMotion } from '@volleyball-monitoring/contracts'
 import type { MotionMedia } from '~/utils/motionLayers'
 export type Polygons = number[][][]
 export interface Segments {
@@ -14,11 +15,17 @@ export interface SegmentMedia {
   runId: string
   frames: Segments[]
 }
-const address = (run: string, segments: boolean) =>
+export const motionAddress = (run: string, segments = false) =>
   '/api/v1/analysis-runs/' +
   encodeURIComponent(run) +
   '/motion' +
-  (segments ? '?layer=segments' : '')
+  (segments ? '?layer=segments' : '?format=pack')
+
+/** The small form; a rally from before it exists still comes as the long one. */
+export const readMotion = async (response: Response): Promise<unknown> =>
+  response.headers.get('content-type')?.includes('octet-stream')
+    ? unpackMotion(await response.arrayBuffer())
+    : response.json()
 
 /** The next clips, as they came: reading them waits until they are shown, so nothing stutters. */
 const KEPT = 3
@@ -26,7 +33,7 @@ const ahead = new Map<string, Promise<Response | null>>()
 /** Loads the players of a rally that comes next. A failure does not matter here. */
 export function prefetchMotion(run: string | null | undefined, segments = false) {
   if (!run || typeof window === 'undefined') return
-  const url = address(run, segments)
+  const url = motionAddress(run, segments)
   if (ahead.has(url)) return
   ahead.set(
     url,
@@ -65,7 +72,7 @@ export function useMotionMedia<T extends MotionMedia | SegmentMedia>(
       })
       const name = segments ? '分割' : '動作'
       status.value = name + '載入中'
-      const url = address(id, segments)
+      const url = motionAddress(id, segments)
       const load = async (attempt: number) => {
         try {
           const early = attempt ? null : await ahead.get(url)
@@ -93,7 +100,7 @@ export function useMotionMedia<T extends MotionMedia | SegmentMedia>(
             return
           }
           if (!response.ok) throw new Error('media')
-          const data = (await response.json()) as T
+          const data = (await readMotion(response)) as T
           if (abort.signal.aborted) return
           if (
             data.runId !== id ||

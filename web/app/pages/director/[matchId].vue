@@ -126,6 +126,11 @@ const compact = useMediaQuery(
   '(max-width: 740px), (max-width: 1000px) and (max-height: 560px), (orientation: portrait) and (max-width: 1100px)',
   { ssrWidth: 1280 },
 )
+/** Held upright there is room below the picture: what can be put on air lies there all the time. */
+const upright = useMediaQuery('(orientation: portrait) and (max-width: 1100px)', {
+  ssrWidth: 1280,
+})
+const stacked = computed(() => compact.value && upright.value)
 // A single preview stays in place as the director selects and takes a shot.
 const monitor = ref<'air' | 'next'>('air')
 /** On a phone the settings of the look take the place under the picture. */
@@ -149,7 +154,7 @@ const shelf = computed({
 const namesOnly = computed(() =>
   scenarioNamesOnly(windowWidth.value, windowHeight.value, shelf.value),
 )
-watch(compact, () => (settings.value = false))
+watch([compact, stacked], () => (settings.value = false))
 watch(settings, open => {
   advanced.value = false
   // A change is seen in the preview first.
@@ -157,7 +162,7 @@ watch(settings, open => {
 })
 const picking = ref(false)
 const selected = ref(false)
-const libraryOpen = computed(() => compact.value && picking.value)
+const libraryOpen = computed(() => compact.value && !stacked.value && picking.value)
 function previewChoice() {
   selected.value = true
   picking.value = false
@@ -190,7 +195,7 @@ watch(link.remote.status, status => {
 })
 function take() {
   // Without a big screen the monitor on the right plays it, with every move.
-  if (compact.value && (!selected.value || picking.value)) return
+  if (compact.value && (!selected.value || libraryOpen.value)) return
   if (link.connected.value || asked.value) {
     desk.take()
     if (compact.value) monitor.value = 'air'
@@ -268,7 +273,7 @@ const teamKits = computed(() => {
 <template>
   <main
     class="director surface-dark"
-    :class="{ compact }"
+    :class="{ compact, stacked }"
     :style="[kitStyle(kitsOf(matchId, link.cue.value.colors)), { '--shelf': `${shelf}px` }]"
   >
     <DirectorBar
@@ -313,8 +318,10 @@ const teamKits = computed(() => {
             :can-open="canOpen"
           />
           <DirectorLibrary
-            v-show="!compact || libraryOpen"
+            v-show="!compact || stacked || libraryOpen"
             :compact="compact"
+            :stacked="stacked"
+            @look="settings = $event"
             :desk="libraryDesk"
             :match="match"
             :analytics="analytics.data.value"
@@ -333,12 +340,25 @@ const teamKits = computed(() => {
               :analytics="analytics.data.value"
               :boards="boards"
             />
+            <template v-if="stacked" #look>
+              <DirectorLook
+                v-model:advanced="advanced"
+                compact
+                :desk="desk"
+                :live="live"
+                :kits="teamKits"
+              />
+            </template>
           </DirectorLibrary>
         </div>
         <div
           class="director__screens"
           :inert="libraryOpen"
-          :class="{ obscured: libraryOpen, configuring: compact && settings, advanced }"
+          :class="{
+            obscured: libraryOpen,
+            configuring: compact && !stacked && settings,
+            advanced: advanced && !stacked,
+          }"
         >
           <DirectorNext
             v-model:settings="settings"
@@ -387,7 +407,7 @@ const teamKits = computed(() => {
             @open="openStage"
           />
           <Transition name="sheet">
-            <section v-if="compact" v-show="settings" id="director-options">
+            <section v-if="compact && !stacked" v-show="settings" id="director-options">
               <DirectorLook
                 v-model:advanced="advanced"
                 compact
@@ -696,8 +716,35 @@ const teamKits = computed(() => {
   grid-template-columns: minmax(0, 1fr);
   padding-bottom: 20px;
 }
+/* Upright: the picture as wide as the screen, one line to control it, one to take the next one, and
+   the lists fill all that is left. */
+.stacked {
+  --monitor-width: 100%;
+  --transport-gap: 0px;
+}
+.stacked .director__work {
+  border-top: 0;
+}
+.stacked .director__screens {
+  flex: none;
+  order: -1;
+  max-width: none;
+  gap: 0;
+  padding: 0;
+  overflow: visible;
+}
+.stacked .director__screens > .next {
+  margin: 0;
+}
+.stacked .library {
+  border-top: 1px solid var(--line);
+}
+.stacked :deep(.bar) {
+  height: 48px;
+  padding-right: var(--s1);
+}
 @media (max-height: 650px) {
-  .compact .director__screens {
+  .compact:not(.stacked) .director__screens {
     gap: 10px;
     padding-block: 10px;
   }

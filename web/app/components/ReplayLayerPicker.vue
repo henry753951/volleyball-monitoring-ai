@@ -28,6 +28,8 @@ const props = defineProps<{
   hasMotion?: boolean
   repriseNote?: string
   technical?: CoachFrameData
+  /** On a phone: one button among the others; the row of choices is the first page behind it. */
+  compact?: boolean
 }>()
 const motion = defineModel<MotionOptions>('motion', { required: true })
 const emit = defineEmits<{ apply: [value: ReplayLayers]; inspect: [open: boolean] }>()
@@ -91,9 +93,10 @@ const note = computed(
 )
 </script>
 <template>
-  <div class="layer-picker" @keydown.space.stop>
+  <div class="layer-picker" :class="{ compact }" @keydown.space.stop>
     <div ref="row" class="main" :class="{ lists }">
-      <template v-if="lists">
+      <template v-if="compact" />
+      <template v-else-if="lists">
         <UiSelect v-model="scenario" :options="names" aria-label="情境" />
         <UiSelect v-model="view" :options="views" aria-label="畫面" />
         <UiSelect v-model="replay" :options="replayChoices" aria-label="播完後" />
@@ -106,17 +109,38 @@ const note = computed(
       <button
         class="picker-trigger"
         type="button"
-        aria-label="進階"
+        :aria-label="compact ? '畫面設定' : '進階'"
         :disabled="replaying"
         :aria-expanded="open"
         @click="open = !open"
       >
-        <SlidersHorizontal :size="17" /><span>進階</span>
+        <SlidersHorizontal :size="compact ? 19 : 17" /><span v-if="!compact">進階</span>
       </button>
     </div>
-    <p v-if="note" role="status">{{ note }}</p>
-    <LookDialog v-model:open="open" title="進階" :phone="lists">
+    <p v-if="note && !compact" role="status">{{ note }}</p>
+    <LookDialog
+      v-model:open="open"
+      :title="compact ? '畫面設定' : '進階'"
+      :phone="compact || lists"
+    >
       <LookDetails :state="state" tabbed @page="page = $event">
+        <template v-if="compact" #scene>
+          <div class="scene">
+            <LookCards :state="state" :disabled="replaying" />
+            <span>影片</span>
+            <UiTabs v-model="view" as="filter" fill :options="views" aria-label="畫面" />
+            <span>播完後</span>
+            <UiTabs
+              v-model="replay"
+              as="filter"
+              fill
+              :options="replayChoices"
+              aria-label="播完後"
+            />
+            <p v-if="note" role="status">{{ note }}</p>
+            <slot name="scene" />
+          </div>
+        </template>
         <slot />
         <template v-if="available" #data>
           <p v-if="technical" class="who">{{ technical.player }}，影格 {{ technical.index }}</p>
@@ -193,6 +217,29 @@ const note = computed(
 .layer-picker {
   container-type: inline-size;
   padding: 4px 10px;
+  font-size: var(--text-sm);
+}
+.layer-picker.compact {
+  container-type: normal;
+  flex: none;
+  padding: 0;
+}
+.compact .picker-trigger {
+  width: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+}
+.scene {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.scene > :not(span, .ui-tabs) {
+  grid-column: 1 / -1;
+}
+.scene > span {
+  color: var(--text-2);
   font-size: var(--text-sm);
 }
 .main {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePhone } from '~/composables/usePhone'
 import { rallyName } from '~/utils/rallyName'
 import { doubtsOf } from '~/utils/rallyReview'
 import { SkipBack, SkipForward } from 'lucide-vue-next'
@@ -128,6 +129,7 @@ const after = computed(() =>
     ? null
     : (line.value.find(story => place.value.get(story.rallyId)! > here.value!) ?? null),
 )
+const phone = usePhone()
 const goesOn = useLocalStorage('vollyai-plays-on', true, { initOnMounted: true })
 function ended() {
   if (goesOn.value && after.value) play(after.value.rallyId)
@@ -211,12 +213,16 @@ const because = computed(() => {
             <UiIconButton label="下一球" :disabled="!after" @click="after && play(after.rallyId)"
               ><SkipForward :size="19"
             /></UiIconButton>
-            <label class="watch__on"
+            <label v-if="!phone" class="watch__on"
               ><UiSwitch v-model="goesOn" aria-label="播完接下一球" /><span
                 >接著播下一球</span
               ></label
             >
           </template>
+          <template #settings
+            ><label class="watch__setting"
+              >接著播下一球<UiSwitch v-model="goesOn" aria-label="播完接下一球" /></label
+          ></template>
         </WatchRallyPlayer>
         <WatchLivePlayer
           v-else-if="captureId"
@@ -275,7 +281,7 @@ const because = computed(() => {
         <UiTabs
           v-model="filter"
           class="watch__filter"
-          fill
+          :fill="!phone"
           as="filter"
           variant="line"
           :options="filters"
@@ -475,18 +481,80 @@ const because = computed(() => {
     display: none;
   }
 }
+.watch__setting {
+  min-height: var(--tap-lg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--text-md);
+}
+/* On a phone the film stays at the top and everything else moves under it, like in an app. */
 @media (max-width: 760px) {
   .watch {
-    grid-template-rows: auto minmax(0, 1fr);
-    grid-template-columns: minmax(0, 1fr);
+    /* The film, its line of time, the buttons and the two lines about the rally. */
+    --held: calc(56.25vw + 160px);
+    display: block;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scroll-padding-top: calc(var(--held) + 44px);
+  }
+  .watch__main {
+    position: sticky;
+    z-index: 3;
+    top: 0;
+    min-height: var(--held);
+    background: var(--bg);
   }
   .watch__picture {
-    height: calc(56vw + 116px);
     flex: none;
   }
+  .watch__picture:not(.player) {
+    height: calc(56.25vw + 104px);
+  }
+  .watch__story {
+    min-height: 40px;
+    align-content: center;
+    gap: 0;
+    margin: 0 var(--s3) var(--s2);
+  }
+  .watch__story p {
+    flex-wrap: nowrap;
+    gap: 0 var(--s2);
+    overflow: hidden;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  .watch__story p > b {
+    display: none;
+  }
+  .watch__story .watch__who {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .watch__why {
+    display: block !important;
+    text-overflow: ellipsis;
+  }
   .watch__side {
+    display: block;
     border-top: 1px solid var(--line);
     border-left: 0;
+  }
+  .watch__board {
+    padding: var(--s2) var(--s3);
+  }
+  .watch__filter {
+    position: sticky;
+    z-index: 2;
+    top: var(--held);
+    background: var(--bg);
+  }
+  .watch__filter :deep(.ui-tabs__trigger) {
+    padding-inline: 10px;
+    font-size: var(--text-md);
+  }
+  .watch__list {
+    overflow: visible;
   }
   .watch__flow {
     display: none;

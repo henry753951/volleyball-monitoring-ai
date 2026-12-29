@@ -122,6 +122,14 @@ const ahead = computed(() =>
 .board__set:focus-visible {
   outline-offset: -2px;
 }
+@media (max-width: 760px) {
+  .board {
+    grid-template-rows: 27px 27px;
+  }
+  .board__set small {
+    display: none;
+  }
+}
 @media (max-width: 1100px) {
   .board {
     --set: 46px;

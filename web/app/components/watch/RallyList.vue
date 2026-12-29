@@ -48,14 +48,27 @@ const what = (story: RallyStory) =>
   (story.player ? ` · ${story.player.jersey} ${story.player.name}` : '')
 
 const list = useTemplateRef<HTMLElement>('list')
+/** What moves around the list: its own box, or the whole page on a phone. */
+function scrollerOf(element: HTMLElement | null) {
+  let box = element?.parentElement ?? null
+  while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement
+  return box ?? element?.parentElement ?? null
+}
 /** The line of the rally that plays stays in sight; the page around it does not move. */
+let opened = false
 async function follow() {
   await nextTick()
-  const box = list.value?.parentElement
+  const box = scrollerOf(list.value)
   const row = list.value?.querySelector<HTMLElement>('[aria-current]')
   if (!box || !row) return
+  // Whoever opens a match sees the score first.
+  if (!opened && row === list.value?.querySelector('button')) return void (opened = true)
+  opened = true
   // Not offsetTop: the lines are contained, so that would be measured from their own line.
-  const [line, room] = [row.getBoundingClientRect(), box.getBoundingClientRect()]
+  const [line, whole] = [row.getBoundingClientRect(), box.getBoundingClientRect()]
+  // On a phone the film stands over the upper part of what moves.
+  const covered = Number.parseFloat(getComputedStyle(box).scrollPaddingTop) || 0
+  const room = { top: whole.top + covered, bottom: whole.bottom, height: whole.height - covered }
   if (line.top < room.top || line.bottom > room.bottom)
     box.scrollTo({
       top: box.scrollTop + line.top - room.top - (room.height - line.height) / 2,

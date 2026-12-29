@@ -13,7 +13,6 @@ const fills = computed(
     ['/', '/experiments/compare', '/control', '/matches/new'].includes(route.path) ||
     ['live', 'players', 'stats', 'replay', 'setup'].includes(page.value),
 )
-const needsWidth = isReplay
 
 useHead({ bodyAttrs: { class: 'coach-viewport-body' } })
 
@@ -38,8 +37,7 @@ onBeforeUnmount(() => clearTimeout(focusTimer))
 <template>
   <div class="coach-shell surface-dark">
     <PwaInstallBanner />
-    <LandscapeGuard v-if="needsWidth" />
-    <MatchBar v-if="matchId" :match-id="matchId" />
+    <MatchBar v-if="matchId" :match-id="matchId" :class="{ 'behind-film': isReplay }" />
     <header v-else class="surface-dark home-bar">
       <NuxtLink to="/" class="home-bar__brand" aria-label="VollyAI 場次列表">VollyAI</NuxtLink>
       <div class="home-bar__actions">
@@ -122,6 +120,29 @@ body.coach-viewport-body {
   position: relative;
   min-height: 0;
   overflow: hidden;
+}
+/* The film alone, on a phone held sideways. */
+.coach-shell:has(.cinema) > :is(.coach-toolbar, .rally-status) {
+  display: none;
+}
+/* On a phone the ways through the match lie under the thumb and the page starts at the top. */
+@media (max-width: 760px) {
+  .coach-shell {
+    display: flex;
+    flex-direction: column;
+  }
+  .coach-shell > .coach-toolbar {
+    order: 1;
+  }
+  .coach-shell > .behind-film {
+    display: none;
+  }
+  .coach-content {
+    flex: 1;
+  }
+  .coach-shell:has(> .coach-toolbar) .coach-content {
+    padding-top: env(safe-area-inset-top);
+  }
 }
 .coach-content__scroll {
   width: 100%;

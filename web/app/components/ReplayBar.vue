@@ -1,11 +1,20 @@
 <script setup lang="ts">
+import { barParent } from '~/utils/matchBar'
 import { rallyName } from '~/utils/rallyName'
-import { ChevronLeft, ChevronRight, ListTree } from 'lucide-vue-next'
+import { ChevronDown, ChevronLeft, ChevronRight, ListTree } from 'lucide-vue-next'
 
 /** Under a replay: the rally before, which one this is, the rally after, and its hits. */
 const props = defineProps<{ matchId: string }>()
 const route = useRoute()
 const status = useCoachRallyStatus()
+const router = useRouter()
+/** The way back keeps the filter and the place in the list. */
+function leave() {
+  const parent = barParent(route)
+  const previous: unknown = window.history.state?.back
+  if (typeof previous === 'string' && previous.split('?')[0] === parent.path) router.back()
+  else void router.replace(parent)
+}
 const hitsOpen = useState('coach-replay-timeline-details-open', () => false)
 
 /** Stays one step in the history, so one press on back leaves the replays. */
@@ -18,6 +27,9 @@ function open(rallyId: string | null | undefined) {
 
 <template>
   <footer class="surface-dark rally-status" aria-label="切換回合">
+    <UiIconButton class="rally-status__back" label="返回" @click="leave"
+      ><ChevronDown :size="24"
+    /></UiIconButton>
     <div class="rally-status__nav-group">
       <UiButton
         variant="ghost"
@@ -67,6 +79,9 @@ function open(rallyId: string | null | undefined) {
   border-top: 1px solid var(--line);
   background: var(--bg);
 }
+.rally-status__back {
+  display: none;
+}
 .rally-status__nav-group {
   display: flex;
 }
@@ -97,6 +112,20 @@ function open(rallyId: string | null | undefined) {
   .rally-status__timeline span,
   .rally-status p span {
     display: none;
+  }
+}
+/* On a phone this is the bar of the page, with the way back at its start. */
+@media (max-width: 760px) {
+  .rally-status {
+    min-height: calc(54px + env(safe-area-inset-bottom));
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    gap: 0;
+  }
+  .rally-status__back {
+    display: inline-flex;
+  }
+  .rally-status p {
+    justify-content: center;
   }
 }
 </style>

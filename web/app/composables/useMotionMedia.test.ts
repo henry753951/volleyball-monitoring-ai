@@ -39,7 +39,7 @@ describe('motion media after the main analysis', () => {
       expect(availability.mock.calls).toEqual([[undefined]])
       await vi.advanceTimersByTimeAsync(1)
       expect(request).toHaveBeenLastCalledWith(
-        '/api/v1/analysis-runs/a/motion' + (segments ? '?layer=segments' : ''),
+        '/api/v1/analysis-runs/a/motion' + (segments ? '?layer=segments' : '?format=pack'),
         expect.objectContaining({ cache: 'no-cache', credentials: 'include' }),
       )
       expect(media.value?.runId).toBe('a')

@@ -1026,13 +1026,20 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
 
         const layer =
           (request.query as { layer?: string }).layer === 'segments' ? 'segments' : 'motion'
+        const bucket = process.env.MINIO_ANALYSIS_BUCKET ?? 'analysis-artifacts'
         const key = `${layer}/v1/${run.id}/${run.inputClipSha256}.json.gz`
+        const wantsPack =
+          layer === 'motion' && (request.query as { format?: string }).format === 'pack'
         let source
+        let packed = false
         try {
-          source = await storage.getObject(
-            process.env.MINIO_ANALYSIS_BUCKET ?? 'analysis-artifacts',
-            key,
-          )
+          if (wantsPack)
+            source = await storage
+              .getObject(bucket, `motion/v2/${run.id}/${run.inputClipSha256}.bin.gz`)
+              // An older rally only has the long form, and the reader knows both.
+              .catch(() => null)
+          packed = Boolean(source)
+          source ??= await storage.getObject(bucket, key)
         } catch (error) {
           if (
             isRecord(error) &&
@@ -1056,7 +1063,9 @@ export function analysisMediaRoutesWithDependencies(dependencies: {
             return reply.status(304).send()
           }
         }
-        reply.type('application/json; charset=utf-8').header('Vary', 'accept-encoding')
+        reply
+          .type(packed ? 'application/octet-stream' : 'application/json; charset=utf-8')
+          .header('Vary', 'accept-encoding')
         const acceptsGzip = request.headers['accept-encoding']?.split(',').some(value => {
           const [encoding, quality = '1'] = value
             .trim()

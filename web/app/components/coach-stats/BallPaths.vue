@@ -177,13 +177,56 @@ const speeds = computed(() =>
 }
 @media (max-width: 860px) {
   .paths {
-    grid-template-rows: minmax(260px, 1fr) auto;
+    grid-template-rows: minmax(200px, 1fr) auto;
     grid-template-columns: minmax(0, 1fr);
   }
   .paths aside {
-    max-height: 46dvh;
+    gap: var(--s2);
+    padding: var(--s2) var(--s3) var(--s3);
     border-top: 1px solid var(--line);
     border-left: 0;
+  }
+  .paths aside > * {
+    flex: none;
+  }
+  .paths__court p,
+  .paths__play {
+    bottom: var(--s2);
+    left: var(--s3);
+  }
+  .paths__count,
+  .paths aside > small {
+    display: none;
+  }
+  /* A team is one line: its name and its two fastest balls. */
+  .paths aside > div:not(.ui-tabs) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0 var(--s4);
+    margin: 0;
+    padding-left: var(--s3);
+    border-top: 0;
+    border-left: 4px solid var(--kit);
+  }
+  .paths strong {
+    grid-column: 1;
+    overflow: hidden;
+    padding: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .paths aside > div button:not([role]) {
+    min-width: 92px;
+  }
+  .paths b {
+    font-size: var(--text-2xl);
+  }
+  .paths em {
+    margin-left: 3px;
+    font-size: var(--text-xs);
+  }
+  .paths aside div small {
+    display: none;
   }
 }
 </style>

@@ -410,7 +410,7 @@ onBeforeUnmount(() => {
     margin: 0;
   }
   .film__body {
-    grid-template-rows: calc(100vw * 0.5625 + 156px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     grid-template-columns: minmax(0, 1fr);
   }
   .film__side {
@@ -418,9 +418,21 @@ onBeforeUnmount(() => {
     border-left: 0;
   }
 }
-@media (max-width: 620px) {
+@media (min-width: 761px) and (max-width: 900px) and (orientation: portrait) {
+  .film__body {
+    grid-template-rows: calc(100vw * 0.5625 + 156px) minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
   .film__head {
+    min-height: 0;
     padding-right: 0;
+  }
+  .film h2 {
+    line-height: 48px;
+  }
+  .film__foot {
+    padding: var(--s2) var(--s3);
   }
 }
 </style>

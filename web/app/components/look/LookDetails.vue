@@ -37,16 +37,27 @@ const place = (key: string, value: string) =>
     layers: { ...look.value.layers, [key]: value } as typeof look.value.layers,
   })
 const placeOf = (key: keyof StageLayers) => String(look.value.layers[key])
-const slots = defineSlots<{ default?: () => unknown; data?: () => unknown }>()
+const slots = defineSlots<{
+  default?: () => unknown
+  data?: () => unknown
+  /** On a phone also what a computer has in a row under the film. */
+  scene?: () => unknown
+}>()
 const emit = defineEmits<{ page: [name: string] }>()
 /** The film has no camera to turn; there the layers come first. */
 const pages = computed(() =>
   (stage
     ? ['播放', '圖層', '球員', '位置']
-    : ['圖層', '球員', ...(view.value === 'video' ? [] : ['鏡頭']), ...(slots.data ? ['數值'] : [])]
+    : [
+        ...(slots.scene ? ['畫面'] : []),
+        '圖層',
+        '球員',
+        ...(view.value === 'video' ? [] : ['鏡頭']),
+        ...(slots.data ? ['數值'] : []),
+      ]
   ).map(value => ({ value, label: value })),
 )
-const page = ref(stage ? '播放' : '圖層')
+const page = ref(pages.value[0]!.value)
 watch(pages, list => {
   if (!list.some(item => item.value === page.value)) page.value = list[0]!.value
 })
@@ -58,6 +69,7 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
 <template>
   <div class="look-details">
     <UiTabs v-if="tabbed" v-model="page" as="filter" fill :options="pages" aria-label="設定" />
+    <div v-if="$slots.scene" v-show="shows('畫面')"><slot name="scene" /></div>
     <section v-if="scope !== 'annotation'" v-show="shows(stage ? '播放' : page)" aria-label="播放">
       <LookToggle
         v-if="!plain"

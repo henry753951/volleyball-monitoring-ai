@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { motionAddress, readMotion } from '~/composables/useMotionMedia'
 import { rallyName } from '~/utils/rallyName'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import { replayTouches } from '~/utils/replayTouches'
@@ -115,15 +116,12 @@ watch(
     const request = new AbortController()
     cleanup(() => request.abort())
     try {
-      const response = await fetch(
-        '/api/v1/analysis-runs/' + encodeURIComponent(hit.runId) + '/motion',
-        {
-          credentials: 'include',
-          signal: request.signal,
-        },
-      )
+      const response = await fetch(motionAddress(hit.runId), {
+        credentials: 'include',
+        signal: request.signal,
+      })
       if (!response.ok || request.signal.aborted) return
-      const media = (await response.json()) as MotionMedia
+      const media = (await readMotion(response)) as MotionMedia
       if (request.signal.aborted || media.runId !== hit.runId || !media.frames?.[hit.frame]) return
       const { paintPortrait } = await import('~/lib/twin/portrait')
       if (request.signal.aborted) return

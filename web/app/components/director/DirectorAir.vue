@@ -178,7 +178,7 @@ function cycleRate() {
   <section class="air" :class="{ on: link.connected.value, compact }" aria-label="播出中">
     <div v-if="compact" class="monitor-tabs" role="group" aria-label="預覽畫面" data-own-enter>
       <button type="button" :aria-pressed="!queued" @click="emit('preview', 'air')">
-        <small>{{ link.connected.value ? '播出中' : asked ? '本機預演' : '連線中' }}</small>
+        <small>{{ link.connected.value ? '播出中' : asked ? '預演' : '連線中' }}</small>
         <strong>{{ title || '目前畫面' }}</strong>
       </button>
       <button
@@ -691,6 +691,105 @@ function cycleRate() {
   .compact .air__line {
     padding-block: 0;
     min-height: 44px;
+  }
+}
+/* Upright: play, the line of time and the speed are one line right under the picture. */
+@media (orientation: portrait) {
+  .compact.air {
+    display: grid;
+    grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .compact .monitor-tabs,
+  .compact > #director-next-slot,
+  .compact .air__picture {
+    grid-column: 1 / -1;
+  }
+  .compact .monitor-tabs {
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .compact .monitor-tabs button {
+    min-height: 40px;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    padding: 0 var(--s3);
+    border-radius: 0;
+    background: none;
+    box-shadow: inset 0 -2px 0 transparent;
+  }
+  .compact .monitor-tabs button[aria-pressed='true'] {
+    box-shadow: inset 0 -2px 0 currentColor;
+  }
+  .compact .monitor-tabs .queued[aria-pressed='true'] {
+    box-shadow: inset 0 -2px 0 var(--next);
+  }
+  .compact .monitor-tabs small {
+    flex: none;
+  }
+  .compact .monitor-tabs strong {
+    min-width: 0;
+    font-size: var(--text-md);
+  }
+  .compact .air__picture {
+    border-radius: 0;
+  }
+  .compact .air__line {
+    min-height: 52px;
+    grid-row: 4;
+    grid-column: 4;
+    padding: 0;
+  }
+  .compact .air__line:has(p) {
+    grid-column: 1 / -1;
+    padding: var(--s2) var(--s3);
+  }
+  .compact .air__bar {
+    display: contents;
+  }
+  .compact .air__bar > *,
+  .compact .air__bar :deep(.ui-button),
+  .rate {
+    min-width: 44px;
+    min-height: 44px;
+    grid-row: 4;
+  }
+  .compact .air__bar :deep(.air__play) {
+    width: 44px;
+    height: 44px;
+    grid-column: 2;
+    margin: 0 var(--s1);
+  }
+  .rate {
+    grid-column: 5;
+    margin-right: var(--s1);
+    font-size: var(--text-md);
+  }
+  .compact .air__bar :deep(.air__again),
+  .compact .air__bar .layers-toggle {
+    display: none;
+  }
+  .compact .air__bar :deep(.air__previous) {
+    grid-column: 1;
+  }
+  .compact .air__bar :deep(.air__next) {
+    grid-column: 3;
+  }
+  .compact .air__bar :deep(:is(.air__previous, .air__next)) {
+    min-width: 36px;
+    width: 36px;
+  }
+  /* How long it still runs is enough where the buttons need the room. */
+  .compact .air__line :deep(.replay-timeline) {
+    grid-template-columns: minmax(0, 1fr) 32px;
+    padding: 0 0 0 var(--s2);
+  }
+  .compact .air__line :deep(.replay-timeline time:first-child) {
+    display: none;
   }
 }
 </style>

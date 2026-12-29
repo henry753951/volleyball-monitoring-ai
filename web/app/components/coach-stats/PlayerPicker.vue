@@ -217,4 +217,14 @@ onMounted(() => requestAnimationFrame(reveal))
     display: none;
   }
 }
+@media (max-width: 760px) {
+  .picker button:not(.ui-tab) {
+    width: 72px;
+    min-height: 60px;
+  }
+  .picker__list b {
+    font-size: var(--text-lg);
+    line-height: 30px;
+  }
+}
 </style>
