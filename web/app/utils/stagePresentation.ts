@@ -1,3 +1,4 @@
+import { smallScreen } from './smallScreen'
 import { pointPlays } from './pointPlay'
 import { CLIP_EDITION } from '~/lib/clipEdition'
 import { isLiveCaptureSource } from '~/lib/mediaTimeline'
@@ -162,7 +163,7 @@ export function playableRallies(match: Match): CoachRally[] {
 export function rallyClipUrl(rally: CoachRally): string | null {
   const clip = rally.submission.clip
   return clip
-    ? `/api/v1/analysis/rallies/${rally.id}/clip?clipJobId=${encodeURIComponent(clip.id)}&r=${CLIP_EDITION}`
+    ? `/api/v1/analysis/rallies/${rally.id}/clip?clipJobId=${encodeURIComponent(clip.id)}&r=${CLIP_EDITION}${smallScreen() ? '&size=small' : ''}`
     : null
 }
 

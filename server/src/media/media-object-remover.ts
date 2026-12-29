@@ -37,6 +37,9 @@ export function createMediaObjectRemoverFromEnv(
   return async ({ bucket, objectKey }) => {
     try {
       await client.removeObject(bucket, objectKey)
+      // The copy for phones goes with its clip; to remove one that is not there is no error.
+      if (/^clips\/.+\.mp4$/.test(objectKey))
+        await client.removeObject(bucket, objectKey.replace(/\.mp4$/, '.small.mp4'))
     } catch (error) {
       const code = error && typeof error === 'object' ? Reflect.get(error, 'code') : undefined
       if (!['NoSuchKey', 'NoSuchObject', 'NotFound'].includes(String(code ?? ''))) throw error

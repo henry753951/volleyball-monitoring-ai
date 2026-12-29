@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { drawingWidth, smallScreen } from '~/utils/smallScreen'
 import { tieBall } from '~/lib/twin/tie'
 import { useMotionPaint, motionFrameTime } from '~/composables/useMotionPaint'
 import type { StageCloseUp } from '~/utils/stageCloseUp'
@@ -114,6 +115,8 @@ const reduced = usePreferredReducedMotion()
 const prepareCutout = computed(
   () =>
     !dataSaverActive.value &&
+    // The outlines of a rally are tens of megabytes, for an edge that a phone hardly shows.
+    !smallScreen() &&
     reduced.value !== 'reduce' &&
     (props.prepareImpact || !!props.highlight || !!props.cameraShot),
 )
@@ -281,7 +284,11 @@ function paint() {
     (props.video.seeking || props.video.readyState < 2)
   )
     return
-  const ratio = Math.min(2, window.devicePixelRatio || 1, 1920 / Math.max(1, size.width.value))
+  const ratio = Math.min(
+    2,
+    window.devicePixelRatio || 1,
+    drawingWidth() / Math.max(1, size.width.value),
+  )
   const w = Math.round(size.width.value * ratio),
     h = Math.round(size.height.value * ratio)
   if (c.width !== w) c.width = w

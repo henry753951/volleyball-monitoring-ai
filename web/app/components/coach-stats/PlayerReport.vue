@@ -171,29 +171,29 @@ const pages = computed(() => [
 <template>
   <article class="report">
     <div class="report__top">
-    <UiTabs
-      v-model="page"
-      class="report__pages"
-      variant="line"
-      as="filter"
-      :options="pages"
-      aria-label="看什麼"
-    />
-    <div v-if="page === 'sum' && (verdict.good || verdict.bad)" class="report__verdict">
-      <button
-        v-if="verdict.good"
-        type="button"
-        class="good"
-        @click="emit('film', verdict.good.key)"
-      >
-        <ThumbsUp :size="20" aria-hidden="true" /><span class="sr-only">做得好：</span
-        >{{ verdict.good.text }}
-      </button>
-      <button v-if="verdict.bad" type="button" class="bad" @click="emit('film', verdict.bad.key)">
-        <TriangleAlert :size="20" aria-hidden="true" /><span class="sr-only">要注意：</span
-        >{{ verdict.bad.text }}
-      </button>
-    </div>
+      <UiTabs
+        v-model="page"
+        class="report__pages"
+        variant="line"
+        as="filter"
+        :options="pages"
+        aria-label="看什麼"
+      />
+      <div v-if="page === 'sum' && (verdict.good || verdict.bad)" class="report__verdict">
+        <button
+          v-if="verdict.good"
+          type="button"
+          class="good"
+          @click="emit('film', verdict.good.key)"
+        >
+          <ThumbsUp :size="20" aria-hidden="true" /><span class="sr-only">做得好：</span
+          >{{ verdict.good.text }}
+        </button>
+        <button v-if="verdict.bad" type="button" class="bad" @click="emit('film', verdict.bad.key)">
+          <TriangleAlert :size="20" aria-hidden="true" /><span class="sr-only">要注意：</span
+          >{{ verdict.bad.text }}
+        </button>
+      </div>
     </div>
 
     <CoachStatsFigureRow

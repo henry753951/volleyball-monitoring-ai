@@ -20,6 +20,7 @@ import type { StageCloseUp } from '~/utils/stageCloseUp'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
 import type { StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
+import { drawingWidth } from '~/utils/smallScreen'
 import { prefersStill, STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stageMotion'
 import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
 import {
@@ -135,8 +136,9 @@ const seenHits = computed(() =>
     motionHits.value,
     frames.value,
     {
-      width: props.video?.videoWidth || STAGE_WIDTH,
-      height: props.video?.videoHeight || STAGE_HEIGHT,
+      // Of the film that was analysed; a phone plays a smaller one.
+      width: data.manifest.value?.video.width || STAGE_WIDTH,
+      height: data.manifest.value?.video.height || STAGE_HEIGHT,
     },
     // Whoever won the point hit it: the hands of a block beside the ball belong to the others.
     touch => (focusHit.value?.({ ...touch, trackId: null }) ? winnerSide.value : touch.side),
@@ -271,11 +273,10 @@ const count = ref(0)
 const current = computed(() => hits.value[count.value - 1] ?? null)
 const hitSide = (hit: (typeof hits.value)[number]) =>
   hit.teamId ? (hit.teamId === teams.value?.home.id ? 'home' : 'away') : null
-const pixels = computed(() =>
-  props.level >= STAGE_LEVEL.smallCanvas
-    ? { width: 1280, height: 720 }
-    : { width: STAGE_WIDTH, height: STAGE_HEIGHT },
-)
+const pixels = computed(() => {
+  const width = Math.min(drawingWidth(), props.level >= STAGE_LEVEL.smallCanvas ? 1280 : Infinity)
+  return { width, height: (width * STAGE_HEIGHT) / STAGE_WIDTH }
+})
 
 let sourceBoxes = new Map<number, StageBox>()
 let boxes = new Map<number, StageBox>()

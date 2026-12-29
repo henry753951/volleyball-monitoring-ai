@@ -293,6 +293,22 @@ export function buildCanonicalClipFfmpegArgs(
   ]
 }
 
+/**
+ * The same clip at half the size for phones: four times less to load and to keep. Every frame keeps
+ * its time, so whatever is drawn over it still fits.
+ */
+export function buildSmallClipFfmpegArgs(sourcePath: string, outputPath: string): string[] {
+  return [
+    ...['-y', '-v', 'error', '-i', sourcePath, '-map', '0:v:0', '-map', '0:a?'],
+    ...['-vf', "scale=-2:'min(540,ih)'", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '25'],
+    // A picture of its own every second at the latest: a jump on a phone is there at once.
+    ...['-g', '60', '-threads', '4', '-pix_fmt', 'yuv420p', '-fps_mode', 'passthrough'],
+    ...['-enc_time_base:v', 'demux', '-c:a', 'copy', '-movflags', '+faststart', outputPath],
+  ]
+}
+/** Where it lies beside the clip that was cut. */
+export const smallClipKey = (clipKey: string) => clipKey.replace(/\.mp4$/, '.small.mp4')
+
 function parseDisplayRate(value: string | undefined, fallback: { fpsNum: number; fpsDen: number }) {
   const match = /^(\d+)\/(\d+)$/.exec(value ?? '')
   if (!match) return { num: fallback.fpsNum, den: fallback.fpsDen }

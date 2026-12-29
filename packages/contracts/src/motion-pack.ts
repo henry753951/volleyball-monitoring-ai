@@ -4,7 +4,8 @@
  * pixel. The reader keeps plain numbers and builds a frame when somebody looks at it.
  */
 const MAGIC = 'VMP1'
-const DEFAULT_LIMITS = { kept: 360 }
+/** As many frames as a camera move looks around itself, and some more. */
+const KEPT = 90
 
 interface Person {
   id: number | null
@@ -210,7 +211,7 @@ const lazy = new WeakSet<object>()
 /** Every member changed when it is looked at; an ordinary list is changed at once. */
 export function mapLazily<T>(list: T[], change: (item: T, index: number) => T): T[] {
   if (!lazy.has(list)) return list.map(change)
-  const next = lazyList(list.length, index => change(list[index]!, index), DEFAULT_LIMITS.kept)
+  const next = lazyList(list.length, index => change(list[index]!, index), KEPT)
   lazy.add(next)
   return next
 }
@@ -327,7 +328,7 @@ export function unpackMotion(source: ArrayBuffer | Uint8Array): PackedMotionMedi
         ball: scenes[index * 3 + 2] ? [0, 1, 2].map(axis => balls[index * 3 + axis]! / 1000) : null,
       }
     },
-    DEFAULT_LIMITS.kept,
+    KEPT,
   )
   lazy.add(frames)
   return { ...header, frames }

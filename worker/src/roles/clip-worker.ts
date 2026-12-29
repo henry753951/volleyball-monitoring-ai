@@ -13,9 +13,11 @@ import {
 import { parseSampleIndexDocument } from '@volleyball-monitoring/media/sample-index'
 import {
   buildCanonicalClipFfmpegArgs,
+  buildSmallClipFfmpegArgs,
   mapClipKeyPoint,
   parseCanonicalClipProbe,
   selectCanonicalClipRange,
+  smallClipKey,
   type OutputProbePayload,
 } from '../media/clip-timing.js'
 import { resolveClipSources } from '../media/clip-source.js'
@@ -591,6 +593,21 @@ export function createClipWorker(
           data: { processingStatus: ProcessingStatus.AI_QUEUED },
         })
       })
+      // The analysis is on its way already. Without this one a phone gets the clip itself.
+      try {
+        const smallPath = join(directory, 'small.mp4')
+        await runCommand('ffmpeg', buildSmallClipFfmpegArgs(outputPath, smallPath), jobSignal)
+        await uploadFile(
+          storage.client,
+          storage.rallyBucket,
+          smallClipKey(clipKey),
+          smallPath,
+          'video/mp4',
+          { 'x-amz-meta-artifact-kind': 'small-clip' },
+        )
+      } catch (error) {
+        console.error('small clip not made', { clipJobId: job.id, error })
+      }
       return true
     } catch (error) {
       if (
