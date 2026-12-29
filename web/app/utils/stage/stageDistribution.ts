@@ -14,9 +14,9 @@ interface Pass {
   /** Where along the net the ball is hit, 0 at the left hand of the team; null if never seen. */
   along: number | null
 }
-/** Another setter: how many balls, and the three who get most of them. */
+/** Another setter: how many balls, and the five who get most of them. */
 type Target = Pick<Pass, 'target' | 'count'>
-const TARGETS = ['a', 'b', 'c'] as const
+const TARGETS = ['a', 'b', 'c', 'd', 'e'] as const
 type Other = Record<(typeof TARGETS)[number], Target | null> & { setter: string; count: number }
 const OTHERS = ['a', 'b', 'c'] as const
 type Others = Record<(typeof OTHERS)[number], Other | null>
@@ -320,7 +320,7 @@ export function distributionView(
     const team = match.teams[i]
     const stats = valid ? scene[side] : null
     const name = team?.name || (side === 'home' ? '主隊' : '客隊')
-    const empty = { side, name, stats: null, rows: [], others: [] }
+    const empty = { side, name, stats: null, rows: [], others: [], left: 0 }
     if (!stats || stats.team !== team?.id) return empty
     function label(id: string) {
       const p = players.get(id)
@@ -360,7 +360,8 @@ export function distributionView(
       })
       return [{ id: other.setter, setter, count: other.count, targets }]
     })
-    return { side, name, stats, rows, others }
+    const told = others.reduce((sum, other) => sum + other.count, stats.first?.choices ?? 0)
+    return { side, name, stats, rows, others, left: stats.known - told }
   })
 }
 

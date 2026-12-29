@@ -601,7 +601,7 @@ b7983f31cf486e0ea1f7c29c7336d6cca8d96319ff1ce83f2f1c0a0bc0bb3d65  ./server/tscon
 31e0dc4f866210bba1c6428f30a6c105a1db8f6330c008584c5a0292456988ce  ./server/tsconfig.test.json
 4fee5b9211b7dbf9472edf1a58e8536efec57ffbf9bb74f2f698f8a7cfb7bf54  ./tsconfig.base.json
 4f2a166f4db2c9ce410c0e5b62390965217be17709dd042520282d232ab1ee58  ./web/AGENTS.md
-da58de5c9d58eb17b576891d7dc10047da2da3cb3d62a5360d981c11ad8ad12e  ./web/DESIGN.md
+31c975d7fbe0631ce25c34b90da139426de9c178ba7c8bda623540478a14d608  ./web/DESIGN.md
 624696eb71c3d6aeee9cb989f9ce5a60454815760bdc534b7ed029fd371df506  ./web/PRODUCT.md
 ec3ea382e97a2b05b70b0dd3a7d7d1cd435492647700352f08c63223afa8a63a  ./web/README.md
 3f8dc3e634c47e52c4f68eed4eb292c105a44b6cfd8d4681947e6b75e1b91514  ./web/app/app.vue
@@ -722,7 +722,7 @@ db925170c61f4bb194a692ce4af76c35ea837a00b77e5968fc710b3a0aefb8c6  ./web/app/comp
 07b77a4604a47bd6e73e3f9a71933c7f61042965df3735fd614c0f393bd02878  ./web/app/components/stage/StageClip.vue
 b54e0c22c73bd50cae06fe5e2e1883f91a2bea18f75c344bd7fbcc49d64feb32  ./web/app/components/stage/StageCount.vue
 f25cea9b3b6145070001d62de117c6044dfc7654948942b9e9383443908d0300  ./web/app/components/stage/StageCurtain.vue
-13db396734a479c65d081ba041e61e140bcf33a71124b33e45b79f1139c78433  ./web/app/components/stage/StageDistribution.component.test.ts
+ada9d4f6178ebe254a065f3ce1fee0499bc960637b8da5d38eb18700e3ad1cae  ./web/app/components/stage/StageDistribution.component.test.ts
 ab3c4b81d1c86d3c9836ba280dbd17c50ddd61a442ac137f7acfc50d5ec7a4da  ./web/app/components/stage/StageFeed.vue
 e6fc633ac7d9fe416205b12aad07f2d804674ae706ac9734b684348dd57b23d2  ./web/app/components/stage/StageFit.vue
 233cbc7f2877ed8c91438c04e72555c502b5d64cfd9dea543bc9f0248cd429ea  ./web/app/components/stage/StageFlow.component.test.ts
@@ -756,9 +756,9 @@ fd0c7e9e7faefc9ccef7aa8bdc4a66ccc4131da39c7a4d428af823e70f5b1c9b  ./web/app/comp
 2b86c0c4bc818d8707b1322baa5cb9f4c85482cf57532831f9fa94392676c8e0  ./web/app/components/stage/StageReel.vue
 2a5de9a2acbb245f98f1dadb18d9bc7324b7436c9bdb9f572c5af1c1b6f09ce7  ./web/app/components/stage/StageRoutes.vue
 517f88fd1e9015eb3ec2ec63d7443de67b56e4cf06524d72c900c6db4356e0a2  ./web/app/components/stage/StageScoutStories.component.test.ts
-e22d17ba3c19400c0f8c9ea690ec6eaf3d96c029d6472afac2a6a5d9c5755a68  ./web/app/components/stage/StageScoutStories.vue
+a98c2d208feaa690907c545971e96edfa7f43b5ad2a5a5ad5965a493c715eaec  ./web/app/components/stage/StageScoutStories.vue
 47aa3ec15bb1af64bf5b56a7bef27b3d8096fcbfc6bf8772ffb84356a1a80663  ./web/app/components/stage/StageSets.vue
-c4d884a57460803fbf35434d5fab851f8093c05ed5b9e19c940aee02a210c067  ./web/app/components/stage/StageSetterNet.vue
+c1d35784de3a1360b33c2deae3cbfb65cd088b0d3429ab5eff771eda721cbf8c  ./web/app/components/stage/StageSetterNet.vue
 c067b06c0a5e9612bcc6e1ec23918daa06f47682a4a33704be7f3622018b8136  ./web/app/components/stage/StageSpeed.vue
 9a217a993d61379dcde8bca14840fe79fb540acdfae5f81e0c0571262d8c720d  ./web/app/components/stage/StageSpeeds.vue
 232e4962ee510911db38922a2b0a76940a531cc1fc0be835fc5a58faef638854  ./web/app/components/stage/StageStinger.vue
@@ -1268,7 +1268,7 @@ f427ba0758a178392b6bc5955e751c5185e310003c67a0f62b137296205832a5  ./web/app/util
 0aca7ef440e962df6d96bad9316021b080132b5e9d678ba684eef3cb6696300b  ./web/app/utils/stage/stageCloseUp.test.ts
 99bd92366b4d58eb82e76ccd42e2c27089c94f29971b43b90f1c81d466eb6b7e  ./web/app/utils/stage/stageCloseUp.ts
 0c067d9d4476270129091b23579fdb08e6c0b9e60e681962be4fff89fe733468  ./web/app/utils/stage/stageDistribution.test.ts
-a652c496c90fb6c3182ccfda179dd1ef713ca6b09740c2f795638b93477a8e18  ./web/app/utils/stage/stageDistribution.ts
+419573a37476260d4d539b98b7b2d07a6d017fda2fdc1c968da528addb6a05c0  ./web/app/utils/stage/stageDistribution.ts
 4971aaf90bf3c71be062aa38960df1e93bbfa3637aaa02cd2ffdf0dd9d099e6c  ./web/app/utils/stage/stageFollower.test.ts
 3eea19fca56c8623728e5591ea1a56464930d3410e20f6a8477254b5896dfc2a  ./web/app/utils/stage/stageFollower.ts
 6f3c41bf06341c94af1565b7bef634aef0464eb8ebd70d5eb530c1fbe0e38785  ./web/app/utils/stage/stageHighlights.test.ts

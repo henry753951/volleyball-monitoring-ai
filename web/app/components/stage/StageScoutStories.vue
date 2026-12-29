@@ -61,6 +61,7 @@ const SIDES = [0, 1] as const
         v-else-if="view.kind === 'distribution'"
         :rows="view.teams[at]!.rows"
         :others="view.teams[at]!.others"
+        :left="view.teams[at]!.left"
         :still="still"
       />
       <StageLanes

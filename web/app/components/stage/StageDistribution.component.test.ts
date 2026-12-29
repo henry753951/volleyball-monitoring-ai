@@ -81,7 +81,8 @@ describe('stage distribution picture', () => {
     expect(view.get('.away p').text()).toBe('尚無舉球紀錄')
     expect(view.get('header').text()).toContain('第 2 局')
     // Everybody else who sets is there as well.
-    expect(fan.findAll('li').map(item => item.text())).toEqual(['7第二舉球2 球15 號2'])
+    expect(fan.findAll('.other').map(item => item.text())).toEqual(['7第二舉球2 球15'])
+    expect(fan.get('.strip i').attributes('style')).toContain('--n: 2')
     await view.setProps({ analytics: null })
     expect(view.findComponent(StageSetterNet).exists()).toBe(false)
     expect(view.text()).not.toContain('p1')
