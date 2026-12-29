@@ -171,7 +171,11 @@ for factory in [
     "createOutboxPublisherWorker",
 ]:
     assert factory in workflow_composition, f"workflow composition missing module: {factory}"
-for role_file in ["playback-packager.ts", "provider-analysis-materializer.ts", "outbox-publisher.ts"]:
+for role_file in [
+    "playback-packager.ts",
+    "provider-analysis-materializer.ts",
+    "outbox-publisher.ts",
+]:
     source = (ROOT / "worker/src/roles" / role_file).read_text(encoding="utf-8")
     assert "TODO" not in source and "createPollingLifecycle" in source, (
         f"worker role remains a scaffold: {role_file}"
