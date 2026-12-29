@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronRight } from 'lucide-vue-next'
-import type { StageLeader } from '~/utils/stageHighlights'
+import type { StageLeader } from '~/utils/stage/stageHighlights'
 
 /** Who made the points of a team. The name opens the player, the points open the film. */
 defineProps<{

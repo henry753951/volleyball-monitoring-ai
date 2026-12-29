@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { motionAddress, readMotion } from '~/composables/useMotionMedia'
-import { rallyName } from '~/utils/rallyName'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import { replayTouches } from '~/utils/replayTouches'
-import type { MotionMedia } from '~/utils/motionLayers'
-import type { StagePictureMessage } from '~/lib/stageLink'
-import { busiestZone, ENOUGH_BALLS, isIn, sceneSpots, zoneName } from '~/utils/courtZones'
-import type { Side } from '~/utils/stageHighlights'
-import { rallyClipUrl, stageTeams, type StagePlayerCard } from '~/utils/stagePresentation'
+import { motionAddress, readMotion } from '~/composables/replay/useMotionMedia'
+import { rallyName } from '~/utils/match/rallyName'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import { replayTouches } from '~/utils/replay/replayTouches'
+import type { MotionMedia } from '~/utils/replay/motionLayers'
+import type { StagePictureMessage } from '~/lib/stage/stageLink'
+import { busiestZone, ENOUGH_BALLS, isIn, sceneSpots, zoneName } from '~/utils/court/courtZones'
+import type { Side } from '~/utils/stage/stageHighlights'
+import { rallyClipUrl, stageTeams, type StagePlayerCard } from '~/utils/stage/stagePresentation'
 
 /**
  * One player over their best hit, with only what was counted, and where their attacks go. Who it is

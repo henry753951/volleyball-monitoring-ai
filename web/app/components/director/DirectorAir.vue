@@ -9,9 +9,9 @@ import {
   SkipForward,
   SlidersHorizontal,
 } from 'lucide-vue-next'
-import type { DirectorDesk } from '~/composables/useDirectorDesk'
-import type { DirectorStatusState } from '~/composables/useDirectorStatus'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
+import type { DirectorStatusState } from '~/composables/director/useDirectorStatus'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import {
   DEFAULT_CUE,
   STAGE_LEAN,
@@ -20,11 +20,11 @@ import {
   type StagePlayback,
   type StageScene,
   type StageTransport,
-} from '~/lib/stageLink'
-import { createStageFollower } from '~/utils/stageFollower'
-import { createReplayClock } from '~/utils/replayClock'
-import { replayTouches } from '~/utils/replayTouches'
-import { doneText, rallyAfter } from '~/utils/stageAfter'
+} from '~/lib/stage/stageLink'
+import { createStageFollower } from '~/utils/stage/stageFollower'
+import { createReplayClock } from '~/utils/replay/replayClock'
+import { replayTouches } from '~/utils/replay/replayTouches'
+import { doneText, rallyAfter } from '~/utils/stage/stageAfter'
 import type StageProgram from '~/components/stage/StageProgram.vue'
 
 /**

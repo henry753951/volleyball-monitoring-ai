@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { afterEach, expect, it, vi } from 'vitest'
-import { type MotionFrame, type MotionPerson } from '../../utils/motionLayers'
+import { type MotionFrame, type MotionPerson } from '~/utils/replay/motionLayers'
 import { COUNT, SIDES } from './bones'
 import * as figure from './figure'
 import { alignedPose } from './refine'

@@ -1,11 +1,11 @@
 import { readonly, ref } from 'vue'
-import type { createCoreDomainClient } from '~/lib/coreDomain'
+import type { createCoreDomainClient } from '~/lib/app/coreDomain'
 import type { WorkstationFeedbackService } from './workstation-feedback.service'
 import {
   readOverlayPreferences,
   writeOverlayPreferences,
   type OverlayLayers,
-} from '~/utils/overlayPreferences'
+} from '~/utils/annotate/overlayPreferences'
 
 type CoreDomainClient = ReturnType<typeof createCoreDomainClient>
 export type WorkstationSettingsPage = 'root' | 'media' | 'overlay' | 'clip' | 'hotkeys'

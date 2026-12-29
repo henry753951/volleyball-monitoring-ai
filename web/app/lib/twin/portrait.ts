@@ -2,8 +2,8 @@ import * as T from 'three'
 import { createAthlete } from './rig'
 import { print } from './figure'
 import { alignedPose, type Contact } from './refine'
-import { volleyball } from '../../utils/motionFigure'
-import type { MotionMedia } from '../../utils/motionLayers'
+import { volleyball } from '~/utils/replay/motionFigure'
+import type { MotionMedia } from '~/utils/replay/motionLayers'
 
 export interface PortraitContact extends Contact {
   trackId: number

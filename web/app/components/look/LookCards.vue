@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Plus } from 'lucide-vue-next'
 import { computed } from 'vue'
-import type { LookState } from '~/composables/useLook'
-import { OWN, scenarioNames, type LookName } from '~/utils/scenarios'
+import type { LookState } from '~/composables/director/useLook'
+import { OWN, scenarioNames, type LookName } from '~/utils/director/scenarios'
 import LookThumb from './LookThumb.vue'
 
 /** The scenarios as pictures. One press sets everything a scenario stands for. */

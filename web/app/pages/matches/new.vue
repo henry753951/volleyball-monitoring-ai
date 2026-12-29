@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { ArrowLeftRight } from 'lucide-vue-next'
 import type { SourceKind } from '~/components/setup/SourceChoice.vue'
-import type { CreateMatchSetupInput, RosterEditInput } from '~/lib/coreDomain'
+import type { CreateMatchSetupInput, RosterEditInput } from '~/lib/app/coreDomain'
 import {
   isYoutubeAddress,
   lastRosterOf,
   shortNamesOf,
   validateMatchSetup,
-} from '~/utils/matchSetup'
-import { cleanRoster } from '~/utils/rosterText'
-import { sizeText } from '~/utils/setupProgress'
+} from '~/utils/match/matchSetup'
+import { cleanRoster } from '~/utils/match/rosterText'
+import { sizeText } from '~/utils/match/setupProgress'
 
 /** A match in one page: the film or the stream, and what only a person knows about it. */
 definePageMeta({ layout: 'coach' })

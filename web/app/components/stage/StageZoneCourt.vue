@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { fitDistance } from '~/lib/ballCamera'
-import { projector, type Spot } from '~/lib/courtCamera'
-import { inkOn } from '~/lib/shirtColors'
-import { prefersStill } from '~/lib/stageMotion'
-import { drawCourt } from '~/utils/ballCourtDrawing'
-import { isIn, zoneCells, type ZoneSpot } from '~/utils/courtZones'
+import { fitDistance } from '~/lib/court/ballCamera'
+import { projector, type Spot } from '~/lib/court/courtCamera'
+import { inkOn } from '~/lib/match/shirtColors'
+import { prefersStill } from '~/lib/stage/stageMotion'
+import { drawCourt } from '~/utils/court/ballCourtDrawing'
+import { isIn, zoneCells, type ZoneSpot } from '~/utils/court/courtZones'
 
 /**
  * Tells without a word whose balls these are and where they come down: both teams stand on their

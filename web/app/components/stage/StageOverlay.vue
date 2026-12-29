@@ -1,28 +1,28 @@
 <script setup lang="ts">
 import { shallowReactive } from 'vue'
-import { pointFocus, pointHero } from '~/utils/pointPlay'
-import { replayTouches } from '~/utils/replayTouches'
-import { inkOn } from '~/lib/shirtColors'
+import { pointFocus, pointHero } from '~/utils/replay/pointPlay'
+import { replayTouches } from '~/utils/replay/replayTouches'
+import { inkOn } from '~/lib/match/shirtColors'
 import {
   contactDetail,
   stableBallSample,
   motionEnabled,
   showsOriginalView,
   type MotionFrame,
-} from '~/utils/motionLayers'
+} from '~/utils/replay/motionLayers'
 import {
   pickRallyHighlight,
   isAttackBlock,
   withHitters,
   type RallyHighlight,
-} from '~/utils/rallyHighlight'
-import type { StageCloseUp } from '~/utils/stageCloseUp'
+} from '~/utils/replay/rallyHighlight'
+import type { StageCloseUp } from '~/utils/stage/stageCloseUp'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import type { StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
-import { drawingWidth } from '~/utils/smallScreen'
-import { prefersStill, STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stageMotion'
-import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import type { StageFocus, StageLayers, TeamColors } from '~/lib/stage/stageLink'
+import { drawingWidth } from '~/utils/app/smallScreen'
+import { prefersStill, STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stage/stageMotion'
+import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/media/overlayFrameTimeline'
 import {
   boxesAt,
   coverRect,
@@ -35,16 +35,21 @@ import {
   steadyBoxes,
   trailAt,
   type StageBox,
-} from '~/utils/stageOverlay'
-import { STAGE_LEVEL } from '~/utils/stageLevel'
-import type { Anchor } from '~/utils/stageLayout'
-import { callLifetime, pendingCalls, stageCallLayout, playerCredit } from '~/utils/stageCallLayout'
-import { useStagePlaying } from '~/composables/useStagePlaying'
-import { arcHeat } from '~/utils/hitSpeed'
-import { ballRoute } from '~/utils/stageBallRoute'
-import { rallyHits } from '~/utils/stageRally'
-import { rallyEdition, stageTeams } from '~/utils/stagePresentation'
-import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN } from '~/lib/stageLink'
+} from '~/utils/stage/stageOverlay'
+import { STAGE_LEVEL } from '~/utils/stage/stageLevel'
+import type { Anchor } from '~/utils/stage/stageLayout'
+import {
+  callLifetime,
+  pendingCalls,
+  stageCallLayout,
+  playerCredit,
+} from '~/utils/stage/stageCallLayout'
+import { useStagePlaying } from '~/composables/stage/useStagePlaying'
+import { arcHeat } from '~/utils/replay/hitSpeed'
+import { ballRoute } from '~/utils/stage/stageBallRoute'
+import { rallyHits } from '~/utils/stage/stageRally'
+import { rallyEdition, stageTeams } from '~/utils/stage/stagePresentation'
+import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN } from '~/lib/stage/stageLink'
 import type StageCall from './StageCall.vue'
 import type StageSpeed from './StageSpeed.vue'
 
@@ -847,7 +852,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
         :places="['bottom-left', 'middle-left']"
         :order="1"
       >
-        <HighlightPlate
+        <ReplayHighlightPlate
           :hero="hero"
           :side="heroSide"
           :team="teams[heroSide].name"

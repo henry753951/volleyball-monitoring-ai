@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { alignedPose, bridgeCourtPose, fit, samplePose, stablePose } from './refine'
-import type { MotionPerson, MotionFrame } from '../../utils/motionLayers'
+import type { MotionPerson, MotionFrame } from '~/utils/replay/motionLayers'
 
 function sample(i: number): MotionFrame {
   const x = 5 + 0.12 * i

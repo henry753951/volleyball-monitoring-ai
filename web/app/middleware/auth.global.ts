@@ -1,5 +1,5 @@
-import { netHealth } from '../lib/netHealth'
-import { isProtectedPath, needsLogin } from '../utils/authBoundary'
+import { netHealth } from '../lib/app/netHealth'
+import { isProtectedPath, needsLogin } from '../utils/app/authBoundary'
 
 /** On a slow line the page opens after this and the check goes on behind it. */
 const LONGEST_WAIT_MS = 1_200

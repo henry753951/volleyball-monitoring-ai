@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight, Link2, ArrowUpRight, Check, X } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
-import { hitVar } from '~/utils/hitColors'
+import { hitVar } from '~/utils/replay/hitColors'
 import {
   categories,
   contactQuery,
@@ -19,7 +19,7 @@ import {
   type ContactRow,
   type Kind,
   type Version,
-} from '~/utils/contactComparison'
+} from '~/utils/replay/contactComparison'
 
 definePageMeta({ layout: 'coach' })
 useHead({ title: '擊球對照 · VollyAI' })
@@ -213,7 +213,7 @@ async function copyLink() {
             <span>{{ index + 1 }} / {{ filtered.length }}</span>
             <UiButton class="share" variant="ghost" @click="copyLink"><Link2 />複製連結</UiButton>
           </div>
-          <ContactFilm :row="active" :pair="pair" />
+          <ReplayContactFilm :row="active" :pair="pair" />
           <div class="result" :style="{ '--columns': answers.length + 1 }">
             <div>
               <span>正確答案</span>

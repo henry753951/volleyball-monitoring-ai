@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { POINT_RESULT_MS } from '~/utils/pointPlay'
-import type { StageScore } from '~/utils/stagePresentation'
+import { POINT_RESULT_MS } from '~/utils/replay/pointPlay'
+import type { StageScore } from '~/utils/stage/stagePresentation'
 
 /** The score in the corner of a picture. The points stand on white: they are what people look for. */
 const props = defineProps<{

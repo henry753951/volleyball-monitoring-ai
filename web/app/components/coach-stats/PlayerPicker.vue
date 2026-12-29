@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CoachMatchAnalytics } from '~/lib/coachDomain'
+import type { CoachMatchAnalytics } from '~/lib/coach/coachDomain'
 
 type Player = CoachMatchAnalytics['players'][number]
 /** One team at a time, who touched the ball most on top. Upright it is a strip above the page. */

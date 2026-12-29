@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { OmeLivePlaybackSource } from '~/lib/omeLivePlayback'
-import { MEDIA_BUFFER_PROFILES } from '~/utils/mediaPlaybackPreferences'
+import type { OmeLivePlaybackSource } from '~/lib/media/omeLivePlayback'
+import { MEDIA_BUFFER_PROFILES } from '~/utils/media/mediaPlaybackPreferences'
 import {
   createOmeLivePlaybackService,
   omeLiveAttachRetryDelayMs,

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { useStagePlaying } from '~/composables/useStagePlaying'
-import type { StageClipState, StageFocus, StageLayers, TeamColors } from '~/lib/stageLink'
-import { setRate } from '~/utils/stageClipReady'
-import type { RallyHighlight } from '~/utils/rallyHighlight'
-import { replayWindow } from '~/utils/stageCloseUp'
-import { useStageCloseUp } from '~/composables/useStageCloseUp'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import { useStagePlaying } from '~/composables/stage/useStagePlaying'
+import type { StageClipState, StageFocus, StageLayers, TeamColors } from '~/lib/stage/stageLink'
+import { setRate } from '~/utils/stage/stageClipReady'
+import type { RallyHighlight } from '~/utils/replay/rallyHighlight'
+import { replayWindow } from '~/utils/stage/stageCloseUp'
+import { useStageCloseUp } from '~/composables/stage/useStageCloseUp'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 
 /**
  * One stretch of a rally. In a reel a winning hit is told by its highlight alone. When the figures

@@ -1,7 +1,7 @@
 import { directedCamera } from './direction'
 import { broadcastBall, broadcastCamera } from './director'
 import { blockPair, rallyCrop } from './framing'
-import type { BallPlace } from '../../utils/stageBallRoute'
+import type { BallPlace } from '~/utils/stage/stageBallRoute'
 import { matchBall } from './ball'
 import { poseAcross } from './across'
 import { chunkAt } from './tracks'
@@ -24,7 +24,7 @@ import { createAthlete } from './rig'
 import { print } from './figure'
 import { createCourt } from './court'
 import { squad, type Player } from './squad'
-import type { CourtCamera } from '../courtCamera'
+import type { CourtCamera } from '../court/courtCamera'
 import {
   ease,
   mix,
@@ -37,7 +37,7 @@ import {
 } from './refine'
 import { filmImpact, impactFlash } from './impact'
 import type { HeroMark } from './aura'
-import type { Segments } from '../../composables/useMotionMedia'
+import type { Segments } from '~/composables/replay/useMotionMedia'
 import { shot, film } from './graphics'
 import {
   motionPerson,
@@ -45,9 +45,9 @@ import {
   type MotionMedia,
   type MotionPerson,
   type MotionFrame,
-} from '../../utils/motionLayers'
-import type { HighlightFlight } from '../../utils/rallyHighlight'
-import type { MotionFigureInput } from '../../utils/motionFigure'
+} from '~/utils/replay/motionLayers'
+import type { HighlightFlight } from '~/utils/replay/rallyHighlight'
+import type { MotionFigureInput } from '~/utils/replay/motionFigure'
 
 type Ctx = CanvasRenderingContext2D
 type Participant = Contact & {

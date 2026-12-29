@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Ellipsis, Trash2 } from 'lucide-vue-next'
-import type { RunRow } from '~/utils/runList'
+import type { RunRow } from '~/utils/match/runList'
 
 /** One match that is run from here: what happens now, and the four places to go. */
 const props = defineProps<{ row: RunRow }>()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { BOARD } from '~/lib/stageMotion'
-import type { Side } from '~/utils/stageHighlights'
+import { BOARD } from '~/lib/stage/stageMotion'
+import type { Side } from '~/utils/stage/stageHighlights'
 
 /** Calls a hit where it happens: a short reveal beside the contact and a shock ring. */
 defineProps<{

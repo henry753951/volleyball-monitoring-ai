@@ -1,9 +1,9 @@
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import { defineComponent, h, nextTick, shallowReactive } from 'vue'
-import { provideStageLayout } from '~/composables/useStageLayout'
+import { provideStageLayout } from '~/composables/stage/useStageLayout'
 import StageTouchStrip from './StageTouchStrip.vue'
-import type { HitGroup } from '~/utils/hitColors'
+import type { HitGroup } from '~/utils/replay/hitColors'
 
 const hit = (id: string, seconds: number, group: HitGroup, landing = false) => ({
   id,

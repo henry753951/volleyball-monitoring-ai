@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { ArrowLeftRight, Check, Ellipsis, Pencil, Trash2 } from 'lucide-vue-next'
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import type { CoachDraft, CoachRally, CoachTeam } from '~/lib/coachDomain'
-import type { TeamColors } from '~/lib/stageLink'
+import type { CoachDraft, CoachRally, CoachTeam } from '~/lib/coach/coachDomain'
+import type { TeamColors } from '~/lib/stage/stageLink'
 import { useAnnotationWorkstationService } from '~/services/annotation-workstation/annotation-workstation.service'
-import type { PointCheck } from '~/utils/pointCheck'
-import type { PointReason } from '~/utils/pointReason'
-import { POINT_WORDS } from '~/utils/pointPlay'
-import type { PointKind, RallyStory } from '~/utils/rallyStory'
-import { inkOn } from '~/lib/shirtColors'
-import { segmentStartCaptureTimeUs } from '~/utils/rallyDisplayOrder'
-import { doubtOf, doubtsOf } from '~/utils/rallyReview'
+import type { PointCheck } from '~/utils/annotate/pointCheck'
+import type { PointReason } from '~/utils/replay/pointReason'
+import { POINT_WORDS } from '~/utils/replay/pointPlay'
+import type { PointKind, RallyStory } from '~/utils/match/rallyStory'
+import { inkOn } from '~/lib/match/shirtColors'
+import { segmentStartCaptureTimeUs } from '~/utils/annotate/rallyDisplayOrder'
+import { doubtOf, doubtsOf } from '~/utils/annotate/rallyReview'
 
 /**
  * The score sheet: one line for each rally, and the number of the team that scored stands on its

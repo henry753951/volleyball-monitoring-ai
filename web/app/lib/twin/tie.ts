@@ -1,6 +1,6 @@
 import { mapLazily } from '@volleyball-monitoring/contracts'
-import type { MotionFrame, MotionMedia } from '../../utils/motionLayers'
-import { motionPerson } from '../../utils/motionLayers'
+import type { MotionFrame, MotionMedia } from '~/utils/replay/motionLayers'
+import { motionPerson } from '~/utils/replay/motionLayers'
 import { ease, IN_REACH, type Contact } from './refine'
 
 /** In heights of the player: closer than this the hand is at the ball in the picture. */

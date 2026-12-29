@@ -1,5 +1,5 @@
-import { TRACK_GAP_S } from '../../utils/rallyHighlight'
-import { motionPerson, type MotionMedia, type MotionPerson } from '../../utils/motionLayers'
+import { TRACK_GAP_S } from '~/utils/replay/rallyHighlight'
+import { motionPerson, type MotionMedia, type MotionPerson } from '~/utils/replay/motionLayers'
 import { alignedPose, ease, mix, samplePose, stablePose, type Contact } from './refine'
 
 const complete = (p: MotionPerson | null): p is MotionPerson =>

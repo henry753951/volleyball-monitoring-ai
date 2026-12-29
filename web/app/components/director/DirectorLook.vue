@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown, SlidersHorizontal } from 'lucide-vue-next'
-import { SCENARIO_KEYS, type DirectorDesk } from '~/composables/useDirectorDesk'
+import { SCENARIO_KEYS, type DirectorDesk } from '~/composables/director/useDirectorDesk'
 import {
   lookParts,
   lookReplay,
@@ -10,10 +10,10 @@ import {
   toggleLook,
   withReplay,
   type Replay,
-} from '~/utils/scenarios'
-import { lookWhy } from '~/utils/lookWhy'
-import type { StageAfter } from '~/lib/stageLink'
-import { afterChoices, afterFor } from '~/utils/stageAfter'
+} from '~/utils/director/scenarios'
+import { lookWhy } from '~/utils/director/lookWhy'
+import type { StageAfter } from '~/lib/stage/stageLink'
+import { afterChoices, afterFor } from '~/utils/stage/stageAfter'
 
 /**
  * How rallies look. Everything here changes the preview; a take or the red button brings it on air.

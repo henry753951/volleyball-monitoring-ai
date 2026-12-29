@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { leadingSide, rowShare, type StageTeamRow } from '~/utils/stagePresentation'
+import { leadingSide, rowShare, type StageTeamRow } from '~/utils/stage/stagePresentation'
 
 /** Two teams, line by line: the longer bar and the white figure are better. A figure opens its balls. */
 defineProps<{ rows: readonly StageTeamRow[]; names: { home: string; away: string } }>()

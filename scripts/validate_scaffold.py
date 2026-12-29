@@ -147,13 +147,13 @@ assert (ROOT / "docs/SYSTEM_SPEC_V3_2.md").read_text(encoding="utf-8") == (
 ).read_text(encoding="utf-8")
 
 annotation_page = (ROOT / "web/app/pages/annotate/[matchId].vue").read_text(encoding="utf-8")
-annotation_room_composable = (ROOT / "web/app/composables/useAnnotationRoom.ts").read_text(
+annotation_room_composable = (ROOT / "web/app/composables/annotate/useAnnotationRoom.ts").read_text(
     encoding="utf-8"
 )
 annotation_command_service = (
     ROOT / "web/app/services/annotation-workstation/annotation-command.service.ts"
 ).read_text(encoding="utf-8")
-hotkey_registry = (ROOT / "web/app/utils/annotationHotkeys.ts").read_text(encoding="utf-8")
+hotkey_registry = (ROOT / "web/app/utils/annotate/annotationHotkeys.ts").read_text(encoding="utf-8")
 assert "createAnnotationRoomService" in annotation_room_composable, (
     "annotation room composable must remain a thin service adapter"
 )
@@ -252,8 +252,8 @@ active_annotation_sources = [
     ROOT / "packages/contracts/README.md",
     ROOT / "server/src/realtime/README.md",
     ROOT / "web/app/pages/annotate/[matchId].vue",
-    ROOT / "web/app/composables/useAnnotationRoom.ts",
-    ROOT / "web/app/utils/annotationHotkeys.ts",
+    ROOT / "web/app/composables/annotate/useAnnotationRoom.ts",
+    ROOT / "web/app/utils/annotate/annotationHotkeys.ts",
 ]
 for path in active_annotation_sources:
     text = path.read_text(encoding="utf-8")

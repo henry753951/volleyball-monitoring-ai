@@ -1,11 +1,11 @@
-import type { HighlightScript } from '../../utils/highlightScript'
-import type { HighlightFlight } from '../../utils/rallyHighlight'
+import type { HighlightScript } from '~/utils/replay/highlightScript'
+import type { HighlightFlight } from '~/utils/replay/rallyHighlight'
 import {
   motionPerson,
   smoothedPerson,
   type MotionPerson,
   type MotionFrame,
-} from '../../utils/motionLayers'
+} from '~/utils/replay/motionLayers'
 
 export interface Contact {
   frame: number

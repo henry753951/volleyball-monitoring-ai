@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { ChartScatter, Play, Route, UserRound } from 'lucide-vue-next'
-import type { DirectorDesk } from '~/composables/useDirectorDesk'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import type { StageScene } from '~/lib/stageLink'
-import { ENOUGH_BALLS, isIn, sceneSpots } from '~/utils/courtZones'
-import { cueWord } from '~/utils/cueWord'
-import type { ReelRules } from '~/utils/reelRules'
-import { MOMENT_LABELS, reelSeconds, stageReel, type StageMoment } from '~/utils/stageHighlights'
-import { stagePlayer, stageTeams } from '~/utils/stagePresentation'
+import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import type { StageScene } from '~/lib/stage/stageLink'
+import { ENOUGH_BALLS, isIn, sceneSpots } from '~/utils/court/courtZones'
+import { cueWord } from '~/utils/director/cueWord'
+import type { ReelRules } from '~/utils/director/reelRules'
+import {
+  MOMENT_LABELS,
+  reelSeconds,
+  stageReel,
+  type StageMoment,
+} from '~/utils/stage/stageHighlights'
+import { stagePlayer, stageTeams } from '~/utils/stage/stagePresentation'
 
 /**
  * One team at a time, best scorers first. A player opens in place: the whole reel, every clip of it

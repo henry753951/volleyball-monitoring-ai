@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { MotionScope } from '~/utils/motionLayers'
-import { lookReplay, type Look } from '~/utils/scenarios'
+import type { MotionScope } from '~/utils/replay/motionLayers'
+import { lookReplay, type Look } from '~/utils/director/scenarios'
 
 /** A drawing of what a look puts on the picture. It is read from the look, so it is never wrong. */
 const props = defineProps<{ look: Look; scope: MotionScope }>()

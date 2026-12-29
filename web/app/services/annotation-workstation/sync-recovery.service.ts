@@ -1,6 +1,6 @@
 import { computed, readonly, ref } from 'vue'
 import type { AnnotationRallyProcessingUpdate } from '@volleyball-monitoring/contracts'
-import type { createCoreDomainClient } from '~/lib/coreDomain'
+import type { createCoreDomainClient } from '~/lib/app/coreDomain'
 import type { createAnnotationRoomService } from './annotation-room.service'
 import type { WorkstationActionManager } from './workstation-action.service'
 import type { WorkstationConfirmationService } from './workstation-confirmation.service'

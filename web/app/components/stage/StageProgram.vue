@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { STAGE_COVERED } from '~/composables/useStagePlaying'
+import { STAGE_COVERED } from '~/composables/stage/useStagePlaying'
 import { useElementSize } from '@vueuse/core'
 import '@fontsource-variable/noto-sans-tc/wght.css'
-import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
+import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coach/coachDomain'
 import {
   STAGE_CORNER,
   STAGE_COVER,
@@ -19,8 +19,8 @@ import {
   type StagePlayer,
   type StageScene,
   type StageTransport,
-} from '~/lib/stageLink'
-import { BOARD, STAGE_HEIGHT, STAGE_TIMES, STAGE_WIDTH } from '~/lib/stageMotion'
+} from '~/lib/stage/stageLink'
+import { BOARD, STAGE_HEIGHT, STAGE_TIMES, STAGE_WIDTH } from '~/lib/stage/stageMotion'
 import {
   highlightedRallies,
   REEL_LABELS,
@@ -29,12 +29,12 @@ import {
   stageReel,
   stageSheets,
   type StageMoment,
-} from '~/utils/stageHighlights'
-import { AUTO_WITHIN_MS, createAutoReplay, stillOpen } from '~/utils/autoReplay'
-import { pointHero } from '~/utils/pointPlay'
-import { scoreProgressText } from '~/utils/scoreProgress'
-import { afterFor, rallyAfter, restScene } from '~/utils/stageAfter'
-import { STAGE_LEVEL } from '~/utils/stageLevel'
+} from '~/utils/stage/stageHighlights'
+import { AUTO_WITHIN_MS, createAutoReplay, stillOpen } from '~/utils/director/autoReplay'
+import { pointHero } from '~/utils/replay/pointPlay'
+import { scoreProgressText } from '~/utils/match/scoreProgress'
+import { afterFor, rallyAfter, restScene } from '~/utils/stage/stageAfter'
+import { STAGE_LEVEL } from '~/utils/stage/stageLevel'
 import {
   liveCaptureId,
   playableRallies,
@@ -43,8 +43,8 @@ import {
   stagePlayer,
   stageScore,
   type StageScore,
-} from '~/utils/stagePresentation'
-import { routesTitle, sameSubject, subjectOf } from '~/utils/stageSubject'
+} from '~/utils/stage/stagePresentation'
+import { routesTitle, sameSubject, subjectOf } from '~/utils/stage/stageSubject'
 import type StageCurtain from './StageCurtain.vue'
 import type StageStinger from './StageStinger.vue'
 import type { StingerFace } from './StageStinger.vue'
@@ -1018,7 +1018,7 @@ defineExpose({
           :kind="place.kind"
           :corner="cue.scorebug ? cue.corner : 'left'"
       /></Transition>
-      <SideNames
+      <MatchSideNames
         v-if="sides"
         ref="namesBar"
         class="above names"

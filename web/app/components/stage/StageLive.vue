@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { dataSaverActive } from '~/composables/useDataSaver'
-import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coachDomain'
-import { STAGE_COVER, STAGE_LEAN } from '~/lib/stageLink'
-import type { StageControl, StageLayers, StageTransport, TeamColors } from '~/lib/stageLink'
-import { liveCaptureId, playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
+import { dataSaverActive } from '~/composables/app/useDataSaver'
+import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coach/coachDomain'
+import { STAGE_COVER, STAGE_LEAN } from '~/lib/stage/stageLink'
+import type { StageControl, StageLayers, StageTransport, TeamColors } from '~/lib/stage/stageLink'
+import { liveCaptureId, playableRallies, rallyClipUrl } from '~/utils/stage/stagePresentation'
 
 const props = defineProps<{
   match: CoachMatchState['match']

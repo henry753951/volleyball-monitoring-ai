@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { ChevronRight } from 'lucide-vue-next'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import type { StageAfter } from '~/lib/stageLink'
-import type { DirectorDesk } from '~/composables/useDirectorDesk'
-import { pointPlays } from '~/utils/pointPlay'
-import { programmePeople } from '~/utils/rallyProgramme'
-import type { RallyStory } from '~/utils/rallyStory'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import type { StageAfter } from '~/lib/stage/stageLink'
+import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
+import { pointPlays } from '~/utils/replay/pointPlay'
+import { programmePeople } from '~/utils/director/rallyProgramme'
+import type { RallyStory } from '~/utils/match/rallyStory'
 import {
   directorViews,
   lookReplay,
   replayChoices,
   withReplay,
   type Replay,
-} from '~/utils/scenarios'
-import { afterChoices, afterFor } from '~/utils/stageAfter'
+} from '~/utils/director/scenarios'
+import { afterChoices, afterFor } from '~/utils/stage/stageAfter'
 
 /**
  * What the audience will see of the next scene, one step after the other, always in one line. The

@@ -1,19 +1,19 @@
 <script setup lang="ts">
 import { useRafFn } from '@vueuse/core'
-import { useStagePlaying } from '~/composables/useStagePlaying'
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
+import { useStagePlaying } from '~/composables/stage/useStagePlaying'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import type {
   StageClipState,
   StageControl,
   StageLayers,
   StageTransport,
   TeamColors,
-} from '~/lib/stageLink'
-import type { RallyHighlight } from '~/utils/rallyHighlight'
-import { replayWindow } from '~/utils/stageCloseUp'
-import { useStageCloseUp } from '~/composables/useStageCloseUp'
-import { setRate } from '~/utils/stageClipReady'
-import { rallyClipUrl } from '~/utils/stagePresentation'
+} from '~/lib/stage/stageLink'
+import type { RallyHighlight } from '~/utils/replay/rallyHighlight'
+import { replayWindow } from '~/utils/stage/stageCloseUp'
+import { useStageCloseUp } from '~/composables/stage/useStageCloseUp'
+import { setRate } from '~/utils/stage/stageClipReady'
+import { rallyClipUrl } from '~/utils/stage/stagePresentation'
 
 const props = defineProps<{
   match: CoachMatchState['match']

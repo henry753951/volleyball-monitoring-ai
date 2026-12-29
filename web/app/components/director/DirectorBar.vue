@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronLeft, CircleHelp, Ellipsis, ExternalLink, MonitorUp } from 'lucide-vue-next'
-import type { DirectorDesk } from '~/composables/useDirectorDesk'
+import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
 
 const props = defineProps<{
   matchId: string
@@ -97,7 +97,7 @@ function raise() {
           <UiRow button title="AI 怎麼判斷" @click="((help = false), (explain = true))" />
         </div>
       </UiPopover>
-      <AiExplain v-model:open="explain" bare />
+      <UiAiExplain v-model:open="explain" bare />
       <UiPopover
         :open="menu"
         :side="part ? 'top' : 'bottom'"

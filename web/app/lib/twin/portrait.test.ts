@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { portraitPose } from './portrait'
-import type { MotionMedia, MotionPerson } from '../../utils/motionLayers'
+import type { MotionMedia, MotionPerson } from '~/utils/replay/motionLayers'
 
 const contact = { runId: 'selected', frame: 0, trackId: 0 }
 function media() {

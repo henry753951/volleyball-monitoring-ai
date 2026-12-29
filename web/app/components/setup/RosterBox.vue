@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { X } from 'lucide-vue-next'
-import type { RosterEditInput, RosterInput } from '~/lib/coreDomain'
-import { ROSTER_POSITION_OPTIONS } from '~/lib/rosterPositions'
-import { parseRosterText, rosterProblem } from '~/utils/rosterText'
+import type { RosterEditInput, RosterInput } from '~/lib/app/coreDomain'
+import { ROSTER_POSITION_OPTIONS } from '~/lib/coach/rosterPositions'
+import { parseRosterText, rosterProblem } from '~/utils/match/rosterText'
 
 /** A roster is pasted as it is; what was understood stands below and can be corrected. */
 const props = defineProps<{

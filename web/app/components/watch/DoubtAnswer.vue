@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Check } from 'lucide-vue-next'
-import { createCoachDomainClient, type CoachRally, type RallyPoint } from '~/lib/coachDomain'
-import { createGraphQLTransport } from '~/lib/coreDomain'
-import { doubtAnswers, type Doubt } from '~/utils/rallyReview'
+import { createCoachDomainClient, type CoachRally, type RallyPoint } from '~/lib/coach/coachDomain'
+import { createGraphQLTransport } from '~/lib/app/coreDomain'
+import { doubtAnswers, type Doubt } from '~/utils/annotate/rallyReview'
 
 /** A doubt about a point, answered on the spot, wherever the rally is listed. */
 const props = defineProps<{

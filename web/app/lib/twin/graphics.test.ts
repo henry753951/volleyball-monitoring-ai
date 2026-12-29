@@ -4,7 +4,7 @@ import {
   planHighlight,
   highlightTime,
   type HighlightScript,
-} from '../../utils/highlightScript'
+} from '~/utils/replay/highlightScript'
 import { shot } from './graphics'
 import type { Edit } from './refine'
 

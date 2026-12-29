@@ -1,8 +1,8 @@
 import type Hls from 'hls.js'
 import { ref, shallowRef, toValue, type MaybeRefOrGetter, type Ref } from 'vue'
-import type { OmeLivePlaybackSource } from '~/lib/omeLivePlayback'
-import type { MediaBufferProfile } from '~/utils/mediaPlaybackPreferences'
-import { requestMediaPause, requestMediaPlay } from '~/utils/mediaPlaybackIntent'
+import type { OmeLivePlaybackSource } from '~/lib/media/omeLivePlayback'
+import type { MediaBufferProfile } from '~/utils/media/mediaPlaybackPreferences'
+import { requestMediaPause, requestMediaPlay } from '~/utils/media/mediaPlaybackIntent'
 
 interface OmeLivePlaybackOptions {
   attachRetryWindowMs?: number

@@ -1,25 +1,25 @@
 <script setup lang="ts">
-import { usePhone } from '~/composables/usePhone'
-import { rallyName } from '~/utils/rallyName'
-import { doubtsOf } from '~/utils/rallyReview'
+import { usePhone } from '~/composables/app/usePhone'
+import { rallyName } from '~/utils/match/rallyName'
+import { doubtsOf } from '~/utils/annotate/rallyReview'
 import { SkipBack, SkipForward } from 'lucide-vue-next'
 import { useLocalStorage } from '@vueuse/core'
-import { pointReasons } from '~/utils/pointReason'
+import { pointReasons } from '~/utils/replay/pointReason'
 import {
   fitsFilter,
   rallyStories,
   STORY_FILTERS,
   storyTitle,
   type StoryFilter,
-} from '~/utils/rallyStory'
-import { scoreProgressText } from '~/utils/scoreProgress'
+} from '~/utils/match/rallyStory'
+import { scoreProgressText } from '~/utils/match/scoreProgress'
 import {
   liveCaptureId,
   sidesOf,
   stageScore,
   stageSets,
   stageTeams,
-} from '~/utils/stagePresentation'
+} from '~/utils/stage/stagePresentation'
 
 /** The match in one place: the picture, how the set went, and every rally. A pick plays right here. */
 const route = useRoute()

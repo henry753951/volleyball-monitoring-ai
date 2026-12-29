@@ -1,5 +1,5 @@
-import type { MotionMedia } from '../../utils/motionLayers'
-import { HALF_LENGTH, HALF_WIDTH, type CourtCamera } from '../courtCamera'
+import type { MotionMedia } from '~/utils/replay/motionLayers'
+import { HALF_LENGTH, HALF_WIDTH, type CourtCamera } from '../court/courtCamera'
 import { aimAt, flight, type Point } from './director'
 import { ease, mix, type Contact } from './refine'
 

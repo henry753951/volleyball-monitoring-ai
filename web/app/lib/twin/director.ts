@@ -1,6 +1,6 @@
-import type { MotionMedia } from '../../utils/motionLayers'
-import { fitDistance } from '../ballCamera'
-import { HALF_LENGTH, HALF_WIDTH, type CourtCamera } from '../courtCamera'
+import type { MotionMedia } from '~/utils/replay/motionLayers'
+import { fitDistance } from '../court/ballCamera'
+import { HALF_LENGTH, HALF_WIDTH, type CourtCamera } from '../court/courtCamera'
 import { mix } from './refine'
 
 export type Point = { x: number; y: number; z: number }

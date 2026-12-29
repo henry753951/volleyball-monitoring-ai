@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { animate } from 'motion-v'
-import { curve, FOCUS, prefersStill, secondsFor, STAGE_WIDTH, WIPE } from '~/lib/stageMotion'
+import { curve, FOCUS, prefersStill, secondsFor, STAGE_WIDTH, WIPE } from '~/lib/stage/stageMotion'
 
 /**
  * Holds one picture. It reaches the screen in two ways: a thin line draws it over the previous

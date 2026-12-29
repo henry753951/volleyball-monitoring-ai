@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { RosterPosition } from '~/lib/coreDomain'
-import { rosterPositionLabel } from '~/lib/rosterPositions'
-import type { StageScene } from '~/lib/stageLink'
-import { STAGE_WIDTH } from '~/lib/stageMotion'
-import type { Side } from '~/utils/stageHighlights'
-import type { StagePlayerCard } from '~/utils/stagePresentation'
+import type { RosterPosition } from '~/lib/app/coreDomain'
+import { rosterPositionLabel } from '~/lib/coach/rosterPositions'
+import type { StageScene } from '~/lib/stage/stageLink'
+import { STAGE_WIDTH } from '~/lib/stage/stageMotion'
+import type { Side } from '~/utils/stage/stageHighlights'
+import type { StagePlayerCard } from '~/utils/stage/stagePresentation'
 
 /**
  * Whom the scene is about: number, name and the colour of the team. It belongs to no scene, so it

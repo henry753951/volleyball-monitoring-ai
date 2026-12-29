@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { X } from 'lucide-vue-next'
-import type { DataSaverMode } from '~/composables/useDataSaver'
-import type { DirectorDesk } from '~/composables/useDirectorDesk'
-import type { DirectorStatusState } from '~/composables/useDirectorStatus'
+import type { DataSaverMode } from '~/composables/app/useDataSaver'
+import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
+import type { DirectorStatusState } from '~/composables/director/useDirectorStatus'
 import {
   UNKNOWN,
   clipText,
@@ -13,7 +13,7 @@ import {
   showDurationSeconds,
   showTime,
   showShare,
-} from '~/utils/directorStatus'
+} from '~/utils/director/directorStatus'
 
 const props = defineProps<{ desk: DirectorDesk; status: DirectorStatusState }>()
 const emit = defineEmits<{ close: [] }>()

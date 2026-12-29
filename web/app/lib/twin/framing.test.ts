@@ -1,8 +1,8 @@
 import { ANALYSIS_BALL_FLAG, type AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { describe, it, expect } from 'vitest'
 import { followCrop, followEntry, frameFollow, rallyCrop, softFrame } from './framing'
-import { planHighlight } from '../../utils/highlightScript'
-import { motionPerson, type MotionMedia, type MotionPerson } from '../../utils/motionLayers'
+import { planHighlight } from '~/utils/replay/highlightScript'
+import { motionPerson, type MotionMedia, type MotionPerson } from '~/utils/replay/motionLayers'
 
 function scene(at: (i: number) => number | null): MotionMedia {
   return {

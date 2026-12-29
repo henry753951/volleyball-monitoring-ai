@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import type { StageScene, TeamColors } from '~/lib/stageLink'
-import { averageKmh, fastest, fromOwnSide, type Flight } from '~/utils/flights'
-import { stageTeams } from '~/utils/stagePresentation'
-import { routesTitle } from '~/utils/stageSubject'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import type { StageScene, TeamColors } from '~/lib/stage/stageLink'
+import { averageKmh, fastest, fromOwnSide, type Flight } from '~/utils/court/flights'
+import { stageTeams } from '~/utils/stage/stagePresentation'
+import { routesTitle } from '~/utils/stage/stageSubject'
 
 /** Every serve and attack of the match in the air at once. */
 const props = defineProps<{
@@ -53,7 +53,7 @@ const figures = computed(() => {
 
 <template>
   <div v-if="teams" class="routes">
-    <FlightsCourt
+    <CourtFlights
       class="routes__court"
       :flights="shown"
       :color-of="colorOf"

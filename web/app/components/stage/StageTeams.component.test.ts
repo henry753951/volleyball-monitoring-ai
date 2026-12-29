@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import { POINT_RESULT_MS } from '~/utils/pointPlay'
+import { POINT_RESULT_MS } from '~/utils/replay/pointPlay'
 import StageTeams from './StageTeams.vue'
 
 const score = (home: number, away: number, setNumber = 1) => ({

@@ -1,13 +1,13 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import type { CoachRallyReplay } from '~/lib/coachDomain'
-import { motionDefaults, stableBallSample, type MotionFrame } from '~/utils/motionLayers'
-import { drawBallCourt } from '~/utils/ballCourtDrawing'
-import { planHighlight } from '~/utils/highlightScript'
+import type { CoachRallyReplay } from '~/lib/coach/coachDomain'
+import { motionDefaults, stableBallSample, type MotionFrame } from '~/utils/replay/motionLayers'
+import { drawBallCourt } from '~/utils/court/ballCourtDrawing'
+import { planHighlight } from '~/utils/replay/highlightScript'
 import StageMiniCourt from './StageMiniCourt.vue'
 
-vi.mock('~/utils/ballCourtDrawing', () => ({ drawBallCourt: vi.fn() }))
+vi.mock('~/utils/court/ballCourtDrawing', () => ({ drawBallCourt: vi.fn() }))
 
 const busy = vi.fn<(probe: () => boolean) => void>()
 

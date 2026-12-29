@@ -1,5 +1,5 @@
-import type { HighlightFlight } from '../../utils/rallyHighlight'
-import { motionFocus, motionPerson, type MotionMedia } from '../../utils/motionLayers'
+import type { HighlightFlight } from '~/utils/replay/rallyHighlight'
+import { motionFocus, motionPerson, type MotionMedia } from '~/utils/replay/motionLayers'
 import { videoBall, type BallFrames } from './tracks'
 import { glide, shot } from './graphics'
 import { mix, type Edit, type Contact } from './refine'

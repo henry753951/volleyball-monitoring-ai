@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { usePhone } from '~/composables/usePhone'
-import type { CoachRouteMapSideLabel } from '~/components/CoachBallRouteMap.vue'
+import { usePhone } from '~/composables/app/usePhone'
+import type { CoachRouteMapSideLabel } from '~/components/coach/BallRouteMap.vue'
 import { ChevronRight, UserRoundPen } from 'lucide-vue-next'
-import { ROSTER_POSITION_OPTIONS } from '~/lib/rosterPositions'
-import type { CoachPlayerActionEvent } from '~/utils/coachPlayerActions'
-import { sceneSpots, zoneName } from '~/utils/courtZones'
-import { hitVar } from '~/utils/hitColors'
+import { ROSTER_POSITION_OPTIONS } from '~/lib/coach/rosterPositions'
+import type { CoachPlayerActionEvent } from '~/utils/coach/coachPlayerActions'
+import { sceneSpots, zoneName } from '~/utils/court/courtZones'
+import { hitVar } from '~/utils/replay/hitColors'
 import {
   hitKindLabel,
   hitKindOrder,
@@ -14,8 +14,8 @@ import {
   toPlayerActionEvent,
   trackedPeople,
   type MatchHit,
-} from '~/utils/playerBoard'
-import { rallyStories } from '~/utils/rallyStory'
+} from '~/utils/coach/playerBoard'
+import { rallyStories } from '~/utils/match/rallyStory'
 import {
   byPlay,
   hitFilm,
@@ -28,7 +28,7 @@ import {
   rallyEndings,
   spotsIn,
   type FilmBall,
-} from '~/utils/scoutReport'
+} from '~/utils/scout/scoutReport'
 
 const route = useRoute()
 const router = useRouter()

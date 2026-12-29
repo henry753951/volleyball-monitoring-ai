@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { MonitorSmartphone, Smartphone } from 'lucide-vue-next'
 import { renderSVG } from 'uqr'
-import type { DirectorDesk } from '~/composables/useDirectorDesk'
+import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
 
 /**
  * Joins a phone and the big screen. The screen shows a picture for the camera of the phone, and a

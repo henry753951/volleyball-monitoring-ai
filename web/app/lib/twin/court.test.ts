@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as T from 'three'
-import { NET_BOTTOM, NET_TOP } from '../courtCamera'
+import { NET_BOTTOM, NET_TOP } from '../court/courtCamera'
 import { createCourt } from './court'
 
 beforeEach(() => {

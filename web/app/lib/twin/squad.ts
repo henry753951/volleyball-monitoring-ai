@@ -4,7 +4,7 @@ import { createAthlete } from './rig'
 import { print } from './figure'
 import { matte } from './finish'
 import { createShadows } from './shadow'
-import type { MotionFrame, MotionPerson } from '../../utils/motionLayers'
+import type { MotionFrame, MotionPerson } from '~/utils/replay/motionLayers'
 
 export interface Player {
   x: number

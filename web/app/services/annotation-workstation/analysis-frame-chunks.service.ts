@@ -1,8 +1,8 @@
 import { parseAnalysisFrameChunk, type AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { computed, readonly, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
-import { netHealth } from '~/lib/netHealth'
-import { joinPieces, requestBytes } from '~/lib/netRequest'
-import type { OverlayFrameTiming } from '~/utils/overlayFrameTimeline'
+import { netHealth } from '~/lib/app/netHealth'
+import { joinPieces, requestBytes } from '~/lib/app/netRequest'
+import type { OverlayFrameTiming } from '~/utils/media/overlayFrameTimeline'
 
 interface AnalysisDataManifestChunk {
   chunk_index: number

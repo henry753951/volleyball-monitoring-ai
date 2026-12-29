@@ -1,18 +1,18 @@
 <script setup lang="ts">
-import type { CoachRallyReplay } from '~/lib/coachDomain'
-import { followCamera } from '~/lib/ballCamera'
-import { projector, HALF_LENGTH, HALF_WIDTH, type CourtCamera } from '~/lib/courtCamera'
-import type { SpeedReading } from '~/utils/hitSpeed'
-import type { TeamColors } from '~/lib/stageLink'
-import { drawBallCourt } from '~/utils/ballCourtDrawing'
+import type { CoachRallyReplay } from '~/lib/coach/coachDomain'
+import { followCamera } from '~/lib/court/ballCamera'
+import { projector, HALF_LENGTH, HALF_WIDTH, type CourtCamera } from '~/lib/court/courtCamera'
+import type { SpeedReading } from '~/utils/replay/hitSpeed'
+import type { TeamColors } from '~/lib/stage/stageLink'
+import { drawBallCourt } from '~/utils/court/ballCourtDrawing'
 import {
   programmeBall,
   motionPanels,
   type MotionFrame,
   type MotionOptions,
-} from '~/utils/motionLayers'
-import type { StageCloseUp } from '~/utils/stageCloseUp'
-import { ballRoute } from '~/utils/stageBallRoute'
+} from '~/utils/replay/motionLayers'
+import type { StageCloseUp } from '~/utils/stage/stageCloseUp'
+import { ballRoute } from '~/utils/stage/stageBallRoute'
 
 /**
  * A small model of the court in the corner of a replay: the ball flies as it was measured and the

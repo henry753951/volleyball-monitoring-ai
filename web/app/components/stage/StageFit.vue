@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { fitText } from '~/utils/stageText'
+import { fitText } from '~/utils/stage/stageText'
 
 /** A line of text that always fits its width, by narrower letters first. */
 const props = withDefaults(

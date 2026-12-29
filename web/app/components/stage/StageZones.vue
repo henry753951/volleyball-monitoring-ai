@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import { courtSpot } from '~/lib/courtCamera'
-import type { TeamColors } from '~/lib/stageLink'
-import { BOARD } from '~/lib/stageMotion'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import { courtSpot } from '~/lib/court/courtCamera'
+import type { TeamColors } from '~/lib/stage/stageLink'
+import { BOARD } from '~/lib/stage/stageMotion'
 import {
   busiestZone,
   isIn,
@@ -10,8 +10,8 @@ import {
   ZONE_TITLES,
   zoneName,
   type ZonesScene,
-} from '~/utils/courtZones'
-import { stageTeams } from '~/utils/stagePresentation'
+} from '~/utils/court/courtZones'
+import { stageTeams } from '~/utils/stage/stagePresentation'
 
 /** Where a team or a player puts the ball, or where a team loses its points. */
 const props = defineProps<{

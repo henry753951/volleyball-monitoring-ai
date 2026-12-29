@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import { rallyStories, setLead } from '~/utils/rallyStory'
-import { stageTeams } from '~/utils/stagePresentation'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import { rallyStories, setLead } from '~/utils/match/rallyStory'
+import { stageTeams } from '~/utils/stage/stagePresentation'
 
 /**
  * How a set went: whose colour is on top leads, and the higher it stands the larger the lead. Only

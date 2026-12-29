@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { MotionMedia } from '../../utils/motionLayers'
-import type { Segments } from '../../composables/useMotionMedia'
+import type { MotionMedia } from '~/utils/replay/motionLayers'
+import type { Segments } from '~/composables/replay/useMotionMedia'
 import type { Edit } from './refine'
 import { bodyShapes } from './aura'
 import { impactFlash, impactMask } from './impact'

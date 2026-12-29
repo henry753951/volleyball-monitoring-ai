@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Minus, Plus } from 'lucide-vue-next'
-import type { LookChange } from '~/utils/scenarios'
+import type { LookChange } from '~/utils/director/scenarios'
 
 /** For a moment: what the last press put on the picture and what it took away. */
 defineProps<{ changes: readonly LookChange[] }>()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { BOARD } from '~/lib/stageMotion'
-import type { Side } from '~/utils/stageHighlights'
+import { BOARD } from '~/lib/stage/stageMotion'
+import type { Side } from '~/utils/stage/stageHighlights'
 
 /** How fast a serve was: it runs up to the figure and stays until everybody has read it. */
 defineProps<{

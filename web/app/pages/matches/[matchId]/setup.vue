@@ -3,18 +3,23 @@ import { useIntervalFn } from '@vueuse/core'
 import { ArrowLeftRight } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
 import type { SourceKind } from '~/components/setup/SourceChoice.vue'
-import type { CoachMatchState } from '~/lib/coachDomain'
-import type { CaptureSession, Match, RosterEditInput } from '~/lib/coreDomain'
-import { createMediaSourceClient, type RtmpSourceCredentials } from '~/lib/mediaSourceClient'
-import { isScanActive } from '~/lib/rallyScan'
-import { isDefaultKit } from '~/lib/shirtColors'
-import { isLiveCaptureSource } from '~/lib/mediaTimeline'
-import { isYoutubeAddress, lastRosterOf, localDateTime } from '~/utils/matchSetup'
-import { reviewReasons } from '~/utils/rallyReview'
-import { cleanRoster, withAddedElsewhere, keepRosterIds, rosterProblem } from '~/utils/rosterText'
-import { analysisStep, canSearch, currentCapture, sourceStep } from '~/utils/setupProgress'
-import { playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
-import { stillFrame } from '~/utils/stillFrame'
+import type { CoachMatchState } from '~/lib/coach/coachDomain'
+import type { CaptureSession, Match, RosterEditInput } from '~/lib/app/coreDomain'
+import { createMediaSourceClient, type RtmpSourceCredentials } from '~/lib/media/mediaSourceClient'
+import { isScanActive } from '~/lib/match/rallyScan'
+import { isDefaultKit } from '~/lib/match/shirtColors'
+import { isLiveCaptureSource } from '~/lib/media/mediaTimeline'
+import { isYoutubeAddress, lastRosterOf, localDateTime } from '~/utils/match/matchSetup'
+import { reviewReasons } from '~/utils/annotate/rallyReview'
+import {
+  cleanRoster,
+  withAddedElsewhere,
+  keepRosterIds,
+  rosterProblem,
+} from '~/utils/match/rosterText'
+import { analysisStep, canSearch, currentCapture, sourceStep } from '~/utils/match/setupProgress'
+import { playableRallies, rallyClipUrl } from '~/utils/stage/stagePresentation'
+import { stillFrame } from '~/utils/media/stillFrame'
 
 /** What happens with a match by itself, and everything a person may still say about it. */
 definePageMeta({ layout: 'coach' })
@@ -810,7 +815,7 @@ async function remove() {
       </div>
     </div>
 
-    <ConfirmActionDialog
+    <UiConfirmDialog
       :open="stopping"
       title="比賽結束了嗎？"
       message="停止後不能再接著錄。"

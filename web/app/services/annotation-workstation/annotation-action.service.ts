@@ -5,14 +5,14 @@ import {
   type BallEventValue,
 } from '@volleyball-monitoring/contracts'
 import { computed, toValue, type MaybeRefOrGetter } from 'vue'
-import type { AnnotationClientObservation } from '~/lib/annotationCommandQueue'
-import type { PlaybackCursorInput } from '~/lib/mediaModel'
+import type { AnnotationClientObservation } from '~/lib/annotate/annotationCommandQueue'
+import type { PlaybackCursorInput } from '~/lib/annotate/mediaModel'
 import {
   boundaryCommandAvailability,
   draftCommandAvailability,
   type AnnotationSegmentRange,
-} from '~/utils/annotationCommandAvailability'
-import type { AnnotationAction } from '~/utils/annotationHotkeys'
+} from '~/utils/annotate/annotationCommandAvailability'
+import type { AnnotationAction } from '~/utils/annotate/annotationHotkeys'
 import type { WorkstationActionId, WorkstationActionManager } from './workstation-action.service'
 
 type AnnotationState = 'IDLE' | 'OPEN' | 'READY' | 'SUBMITTED' | 'VOIDED'

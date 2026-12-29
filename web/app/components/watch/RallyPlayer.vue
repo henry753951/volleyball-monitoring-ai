@@ -1,17 +1,22 @@
 <script setup lang="ts">
-import { useCinema } from '~/composables/useCinema'
-import { usePhone } from '~/composables/usePhone'
-import { pointFocus } from '~/utils/pointPlay'
+import { useCinema } from '~/composables/replay/useCinema'
+import { usePhone } from '~/composables/app/usePhone'
+import { pointFocus } from '~/utils/replay/pointPlay'
 import { Maximize2, Minimize2, Pause, Play, RotateCcw, Route } from 'lucide-vue-next'
-import type { CoachMatchState, CoachMatchAnalytics } from '~/lib/coachDomain'
-import { requestMediaPause } from '~/utils/mediaPlaybackIntent'
-import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/overlayFrameTimeline'
-import { emptyVideo } from '~/utils/emptyVideo'
-import { createReplayClock } from '~/utils/replayClock'
-import { namedTracks, replayTouches, trackSides, type ReplayTouch } from '~/utils/replayTouches'
-import { ballRoute } from '~/utils/stageBallRoute'
-import { rallyClipUrl, rallyEdition, sidesOf } from '~/utils/stagePresentation'
-import { resolveVideoContentRect } from '~/utils/videoContentRect'
+import type { CoachMatchState, CoachMatchAnalytics } from '~/lib/coach/coachDomain'
+import { requestMediaPause } from '~/utils/media/mediaPlaybackIntent'
+import { resolveFrameFromRate, resolveFrameFromTimeline } from '~/utils/media/overlayFrameTimeline'
+import { emptyVideo } from '~/utils/media/emptyVideo'
+import { createReplayClock } from '~/utils/replay/replayClock'
+import {
+  namedTracks,
+  replayTouches,
+  trackSides,
+  type ReplayTouch,
+} from '~/utils/replay/replayTouches'
+import { ballRoute } from '~/utils/stage/stageBallRoute'
+import { rallyClipUrl, rallyEdition, sidesOf } from '~/utils/stage/stagePresentation'
+import { resolveVideoContentRect } from '~/utils/media/videoContentRect'
 
 /** Plays one rally where it was picked, with its touches on the line below the picture. */
 const props = defineProps<{
@@ -368,7 +373,7 @@ defineExpose({ toggle, step: (by: -1 | 1) => seek(clock.seconds.value + by * STE
         class="player__sides"
         :style="place"
       >
-        <SideNames :left="sideNames.left" :right="sideNames.right" />
+        <MatchSideNames :left="sideNames.left" :right="sideNames.right" />
       </div>
       <div v-if="$slots.corner && !motionVisible" class="player__corner">
         <slot name="corner" />

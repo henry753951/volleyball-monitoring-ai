@@ -7,8 +7,8 @@ import {
   type PlaybackCursorInput,
   type PlaybackWindowDescriptor,
   type ResolvedMediaAnchor,
-} from '~/lib/mediaModel'
-import type { MediaClient } from '~/lib/mediaClient'
+} from '~/lib/annotate/mediaModel'
+import type { MediaClient } from '~/lib/annotate/mediaClient'
 import { shallowRef, ref, readonly } from 'vue'
 
 export type WindowStatus = 'idle' | 'loading' | 'ready' | 'recovering' | 'gap' | 'error'

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { stakeOf, type Side } from '~/utils/stageHighlights'
-import type { StageScore } from '~/utils/stagePresentation'
-import type { PointHero } from '~/utils/pointPlay'
+import { stakeOf, type Side } from '~/utils/stage/stageHighlights'
+import type { StageScore } from '~/utils/stage/stagePresentation'
+import type { PointHero } from '~/utils/replay/pointPlay'
 
 /**
  * The point, where everybody is looking: a band in the colour of the team cuts through the middle,

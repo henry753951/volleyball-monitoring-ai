@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { AudioLines, Play, Star } from 'lucide-vue-next'
-import { aboutSeconds, useWorkClock } from '~/composables/useWorkClock'
-import { cueWord } from '~/utils/cueWord'
-import { STAR_WHY } from '~/utils/lookWhy'
-import type { CoachRally } from '~/lib/coachDomain'
-import type { Doubt } from '~/utils/rallyReview'
-import type { PointReason } from '~/utils/pointReason'
-import { storyHead, storyTitle, type RallyStory } from '~/utils/rallyStory'
+import { aboutSeconds, useWorkClock } from '~/composables/coach/useWorkClock'
+import { cueWord } from '~/utils/director/cueWord'
+import { STAR_WHY } from '~/utils/director/lookWhy'
+import type { CoachRally } from '~/lib/coach/coachDomain'
+import type { Doubt } from '~/utils/annotate/rallyReview'
+import type { PointReason } from '~/utils/replay/pointReason'
+import { storyHead, storyTitle, type RallyStory } from '~/utils/match/rallyStory'
 
 /** The rallies of a set: the score, how the point was made and, below it, by whom. */
 const props = defineProps<{

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronUp } from 'lucide-vue-next'
-import type { DirectorStatusState } from '~/composables/useDirectorStatus'
+import type { DirectorStatusState } from '~/composables/director/useDirectorStatus'
 
 const props = defineProps<{ status: DirectorStatusState }>()
 const open = defineModel<boolean>('open', { required: true })

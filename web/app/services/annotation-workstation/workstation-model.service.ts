@@ -1,12 +1,12 @@
-import { reviewReasons } from '~/utils/rallyReview'
+import { reviewReasons } from '~/utils/annotate/rallyReview'
 import type { AnnotationKeyPoint, AnnotationRallySnapshot } from '@volleyball-monitoring/contracts'
 import type { ComputedRef, Ref, ShallowRef } from 'vue'
 import { computed } from 'vue'
-import { isSupersededSourceSubmission } from '~/lib/annotationKeyPointNavigation'
-import type { CoachMatchState, CoachRally, CoachTeam } from '~/lib/coachDomain'
-import type { CaptureTimeline, Match } from '~/lib/coreDomain'
-import { annotationOutcomeLabel } from '~/utils/annotationOutcome'
-import type { TimelineSelectionItem } from '~/utils/timelineSelection'
+import { isSupersededSourceSubmission } from '~/lib/annotate/annotationKeyPointNavigation'
+import type { CoachMatchState, CoachRally, CoachTeam } from '~/lib/coach/coachDomain'
+import type { CaptureTimeline, Match } from '~/lib/app/coreDomain'
+import { annotationOutcomeLabel } from '~/utils/annotate/annotationOutcome'
+import type { TimelineSelectionItem } from '~/utils/annotate/timelineSelection'
 
 type WorkstationState = 'IDLE' | 'OPEN' | 'READY' | 'SUBMITTED' | 'VOIDED'
 

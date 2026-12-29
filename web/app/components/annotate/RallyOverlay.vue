@@ -2,9 +2,9 @@
 import { useElementSize } from '@vueuse/core'
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
-import { STAGE_WIDTH } from '~/lib/stageMotion'
-import type { SeenPerson } from '~/utils/markedHits'
-import type { OverlayLayers } from '~/utils/overlayPreferences'
+import { STAGE_WIDTH } from '~/lib/stage/stageMotion'
+import type { SeenPerson } from '~/utils/annotate/markedHits'
+import type { OverlayLayers } from '~/utils/annotate/overlayPreferences'
 import {
   boxesAt,
   drawBox,
@@ -13,8 +13,8 @@ import {
   drawTrail,
   trailAt,
   type StageBox,
-} from '~/utils/stageOverlay'
-import { resolveVideoContentRect } from '~/utils/videoContentRect'
+} from '~/utils/stage/stageOverlay'
+import { resolveVideoContentRect } from '~/utils/media/videoContentRect'
 
 /** Drawn like the big screen: the way of the ball, and only the one who plays it. */
 export interface OverlayHit {

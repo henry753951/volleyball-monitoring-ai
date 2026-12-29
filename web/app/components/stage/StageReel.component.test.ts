@@ -1,10 +1,10 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as vue from 'vue'
-import type { StagePlayer } from '~/lib/stageLink'
+import type { StagePlayer } from '~/lib/stage/stageLink'
 import StageReel from './StageReel.vue'
 
-vi.mock('~/utils/stageHighlights', () => ({
+vi.mock('~/utils/stage/stageHighlights', () => ({
   REEL_LABELS: { spikes: '扣球', sideout: '接發一攻' },
   stageMoments: () =>
     ['one', 'two'].map(rallyId => ({

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coachDomain'
-import { STAGE_LEAN, type StagePictureMessage } from '~/lib/stageLink'
-import { emptyVideo } from '~/utils/emptyVideo'
-import { stageMoments } from '~/utils/stageHighlights'
-import { playableRallies, rallyClipUrl } from '~/utils/stagePresentation'
+import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import { STAGE_LEAN, type StagePictureMessage } from '~/lib/stage/stageLink'
+import { emptyVideo } from '~/utils/media/emptyVideo'
+import { stageMoments } from '~/utils/stage/stageHighlights'
+import { playableRallies, rallyClipUrl } from '~/utils/stage/stagePresentation'
 
 /**
  * The match itself, slowly, behind everything that is not a replay. It stays while the boards on it

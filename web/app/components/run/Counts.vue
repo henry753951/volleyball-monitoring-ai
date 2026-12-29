@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { doubtsOf } from '~/utils/rallyReview'
+import { doubtsOf } from '~/utils/annotate/rallyReview'
 
 /**
  * How many rallies there are and how many wait for a person. It reads the whole state of a match,

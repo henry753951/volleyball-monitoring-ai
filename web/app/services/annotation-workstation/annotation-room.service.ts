@@ -22,7 +22,7 @@ import {
   type AnnotationCursorStatus,
   type AnnotationConnectionState,
   type AnnotationRealtimeClient,
-} from '~/lib/annotationRealtimeClient'
+} from '~/lib/annotate/annotationRealtimeClient'
 import {
   enqueueAnnotationCommand,
   compactAnnotationOutbox,
@@ -33,7 +33,7 @@ import {
   resolveAnnotationOutboxEntry,
   writeAnnotationOutbox,
   type AnnotationOutboxEntry,
-} from '~/lib/annotationOutbox'
+} from '~/lib/annotate/annotationOutbox'
 import {
   annotationCommandConverged,
   annotationDraftOwnedByClient,
@@ -43,10 +43,10 @@ import {
   shouldAdoptInspectedAnnotationSnapshot,
   shouldAcceptAnnotationBroadcast,
   type AnnotationClientObservation,
-} from '~/lib/annotationCommandQueue'
-import { createGraphQLTransport, GraphQLRequestError } from '~/lib/coreDomain'
-import type { PlaybackCursorInput } from '~/lib/mediaModel'
-import type { AnnotationAction } from '~/utils/annotationHotkeys'
+} from '~/lib/annotate/annotationCommandQueue'
+import { createGraphQLTransport, GraphQLRequestError } from '~/lib/app/coreDomain'
+import type { PlaybackCursorInput } from '~/lib/annotate/mediaModel'
+import type { AnnotationAction } from '~/utils/annotate/annotationHotkeys'
 import { createAnnotationCommandService } from './annotation-command.service'
 
 const ACTIVE_SNAPSHOT_QUERY = `query ActiveAnnotationRally($roomId: String!, $deviceSessionId: ID!) {
