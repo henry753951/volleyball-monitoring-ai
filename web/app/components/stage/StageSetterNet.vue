@@ -5,7 +5,7 @@ import { playerLabel } from '~/utils/stage/stageText'
 /**
  * The net as the team sees it: the setter below, and over the tape everybody who is set, in the
  * order in which they stand along the net. The larger the disc the more balls. Below, everybody
- * else who sets.
+ * else who sets: one cell for each ball, with the number of whoever got it.
  */
 const props = defineProps<{
   rows: readonly {
@@ -25,12 +25,35 @@ const props = defineProps<{
     count: number
     targets: readonly { target: string; count: number }[]
   }[]
+  /** Balls of setters who have no line of their own. */
+  left?: number
   still?: boolean
 }>()
 const [WIDTH, TAPE, SETTER_Y] = [820, 236, 424]
 const COLUMN = 162
 const [SMALL, LARGE] = [76, 148]
+/** The width of the strips of the others, and of one ball in them. */
+const [STRIP, CELL] = [420, 64]
 const setter = computed(() => playerLabel(props.rows[0]?.setter ?? ''))
+/** Every strip has the same measure, so a longer one means more balls. */
+const strips = computed(() => {
+  const others = props.others ?? []
+  const most = Math.max(...others.map(other => other.count), 1)
+  return others.map(other => {
+    const known = other.targets.map(to => ({
+      id: to.target,
+      words: playerLabel(to.target).number || playerLabel(to.target).name,
+      count: to.count,
+    }))
+    const rest = other.count - known.reduce((sum, to) => sum + to.count, 0)
+    return {
+      ...other,
+      player: playerLabel(other.setter),
+      width: Math.min(CELL * other.count, (STRIP * other.count) / most),
+      parts: rest > 0 ? [...known, { id: 'rest', words: '其他', count: rest }] : known,
+    }
+  })
+})
 const targets = computed(() => {
   const most = Math.max(...props.rows.map(row => row.ratio), 0.01)
   const row = props.rows.toSorted((a, b) => (a.along ?? 0.5) - (b.along ?? 0.5))
@@ -110,32 +133,33 @@ const targets = computed(() => {
         <small>{{ rows[0]?.choices }} 球</small>
       </span>
     </StageJump>
-    <ul v-if="others?.length">
-      <li v-for="(other, index) in others" :key="other.id" :style="{ '--i': index }">
-        <StageJump
-          class="other"
-          :to="{ kind: 'player', rosterEntryId: other.id }"
-          what="看這位球員"
-        >
-          <b>{{ playerLabel(other.setter).number || '?' }}</b>
-          <StageFit
-            :text="playerLabel(other.setter).name"
-            :size="27"
-            :width="210"
-            :weight="660"
-            :widest="102"
-          />
-        </StageJump>
-        <small>{{ other.count }} 球</small>
-        <p>
-          <span v-for="to in other.targets" :key="to.target"
-            >{{ playerLabel(to.target).number || playerLabel(to.target).name }} 號<em>{{
-              to.count
-            }}</em></span
+    <section v-if="strips.length">
+      <header>
+        <em>其他舉球員</em><em>球給了誰</em><em v-if="left">另有 {{ left }} 球</em>
+      </header>
+      <StageJump
+        v-for="(strip, index) in strips"
+        :key="strip.id"
+        class="other"
+        :to="{ kind: 'player', rosterEntryId: strip.id }"
+        what="看這位球員"
+        :style="{ '--i': index }"
+      >
+        <b>{{ strip.player.number || '?' }}</b>
+        <span class="other__who">
+          <StageFit :text="strip.player.name" :size="27" :width="190" :weight="660" :widest="102" />
+          <small>{{ strip.count }} 球</small>
+        </span>
+        <span class="strip" :style="{ width: `${strip.width}px` }">
+          <i
+            v-for="(part, place) in strip.parts"
+            :key="part.id"
+            :style="{ flexGrow: part.count, '--n': part.count, '--p': place }"
+            ><u>{{ part.words }}</u></i
           >
-        </p>
-      </li>
-    </ul>
+        </span>
+      </StageJump>
+    </section>
   </div>
 </template>
 
@@ -239,54 +263,85 @@ small {
   display: grid;
   gap: 10px;
 }
-ul {
+section {
   position: absolute;
-  top: 508px;
+  top: 500px;
   right: 0;
   left: 0;
-  margin: 0;
-  padding: 8px 0 0;
   border-top: 2px solid #ffffff26;
-  list-style: none;
 }
-li {
-  height: 64px;
+section header {
+  height: 42px;
   display: grid;
-  grid-template-columns: 304px 92px minmax(0, 1fr);
+  grid-template-columns: 384px 1fr auto;
   align-items: center;
-  gap: 16px;
-  animation: rise 0.36s calc(0.9s + var(--i) * 0.08s) both;
+}
+section header em {
+  color: #98a2ae;
+  font-size: 22px;
+  font-style: normal;
+  font-weight: 600;
 }
 .other {
+  width: 100%;
+  height: 62px;
   display: grid;
-  grid-template-columns: 78px minmax(0, 1fr);
+  grid-template-columns: 78px 292px minmax(0, 1fr);
   align-items: center;
-  gap: 14px;
+  gap: 7px;
+  animation: rise 0.36s calc(0.9s + var(--i) * 0.08s) both;
 }
 .other b {
-  font-size: 48px;
+  font-size: 46px;
   font-stretch: 84%;
   font-weight: 810;
   text-align: center;
 }
-li p {
+.other__who {
+  display: grid;
+  grid-template-columns: 196px auto;
+  align-items: center;
+}
+.strip {
+  height: 46px;
   display: flex;
-  justify-content: flex-end;
-  gap: 26px;
-  margin: 0;
+  gap: 5px;
+  animation: grow 0.5s calc(1s + var(--i) * 0.1s) cubic-bezier(0.2, 0, 0, 1) both;
 }
-li p span {
-  color: #c3cad3;
-  font-size: 26px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-li p em {
-  margin-left: 10px;
-  color: #fff;
-  font-size: 36px;
+/* One player, one block; the marks in it are the balls. Every next one is a shade darker. */
+.strip i {
+  min-width: 42px;
+  flex-basis: 0;
+  display: grid;
+  place-items: center;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 calc(100% / var(--n) - 2px),
+      #0b0d1066 calc(100% / var(--n) - 2px) calc(100% / var(--n))
+    ),
+    color-mix(in oklab, var(--kit) calc(100% - var(--p) * 13%), #0b0d10);
+  color: var(--kit-ink);
+  font-size: 29px;
+  font-stretch: 88%;
   font-style: normal;
   font-weight: 800;
+  white-space: nowrap;
+}
+.strip u {
+  min-width: 42px;
+  width: calc(100% / var(--n));
+  justify-self: start;
+  text-align: center;
+  text-decoration: none;
+}
+@keyframes grow {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
 }
 @keyframes open {
   from {
