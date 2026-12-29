@@ -13,6 +13,7 @@ export interface CoachPlayerActionEvent {
   analysisRunId: string
   trackId: number
   anchorTimeUs: string
+  contactId?: string | null
   actionKey: string
   actionLabel: string
   actionConfidence: number | null

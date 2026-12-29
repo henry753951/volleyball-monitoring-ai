@@ -1346,6 +1346,7 @@ const displayedTimelineSegments = computed(() => {
               jersey: hit.player?.jersey ?? null,
               color: hitColor(hit.kind ?? 'other'),
               open: hit.id === hitEditor.hit.value?.id,
+              doubtful: hit.doubtful,
             },
           },
         ]

@@ -304,6 +304,8 @@ export function createClipStore(options: ClipStoreOptions) {
               ![408, 429].includes(response.status)
             throw refused ? new ClipRefused() : new ServerError(String(response.status))
           }
+          // The small film is not made yet and the large one came: that one must not stay for it.
+          if (response.headers.get('cache-control')?.includes('no-cache')) throw new ClipRefused()
           const etag = response.headers.get('etag')
           const range = /^bytes (\d+)-\d+\/(\d+)$/.exec(response.headers.get('content-range') ?? '')
           if (job.received && response.status === 206) {

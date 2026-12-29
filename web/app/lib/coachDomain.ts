@@ -467,6 +467,8 @@ export interface CoachMatchAnalytics {
   }>
   action_events?: Array<{
     id: string
+    /** The hit in the analysis, to change exactly this one. */
+    contact_id?: string | null
     rally_id: string
     set_number: number
     rally_ordinal: number

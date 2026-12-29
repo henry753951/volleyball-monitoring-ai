@@ -5,6 +5,7 @@ import { useHitEditor } from './useHitEditor'
 
 const event = (id: string, frame: number, trackId: number) => ({
   key_point_id: id,
+  quality_flags: [],
   anchor_origin: 'ai_detected',
   sequence_index: frame,
   anchor_frame_index: String(frame),

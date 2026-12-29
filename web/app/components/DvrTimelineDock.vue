@@ -104,6 +104,7 @@ interface TimelineHit {
   jersey: string | null
   color: string
   open: boolean
+  doubtful?: boolean
 }
 
 const workstation = useAnnotationWorkstationService()
@@ -918,8 +919,10 @@ async function clickSegment(segment: Segment, event: MouseEvent) {
   if (!moved) requestSeek(segment.startCaptureTimeUs)
 }
 function pointLabel(point: TimelinePointItem) {
-  if (point.hit)
-    return point.hit.jersey ? `${point.hit.label} ${point.hit.jersey} 號` : point.hit.label
+  if (point.hit) {
+    const { label, jersey, doubtful } = point.hit
+    return `${label}${jersey ? ` ${jersey} 號` : ''}${doubtful ? '，不確定' : ''}`
+  }
   const kind = ballEventLabel(point.ballEvent, {
     isTerminal: point.isTerminal,
     markerKind: point.markerKind,
@@ -1252,6 +1255,7 @@ defineExpose({ focusCursor, focusRange, resetView, reveal, placeOfPoint })
               'point-dragging': pointDrag?.keyPointId === point.id,
               hit: point.hit,
               open: point.hit?.open,
+              doubtful: point.hit?.doubtful,
             },
             point.density,
           ]"
@@ -1751,6 +1755,11 @@ defineExpose({ focusCursor, focusRange, resetView, reveal, placeOfPoint })
     sans-serif;
   opacity: 1;
   cursor: pointer;
+}
+/* The colour that doubts have in the list of points. */
+.timeline-surface .keypoint-dot.hit.doubtful {
+  outline: 2px dashed #f0b95a;
+  outline-offset: 2px;
 }
 .timeline-surface .keypoint-dot.hit:hover,
 .timeline-surface .keypoint-dot.hit.open {

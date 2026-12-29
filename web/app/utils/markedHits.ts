@@ -30,6 +30,8 @@ export interface MarkedHit {
   player: HitPlayer | null
   /** A person said what kind it is. */
   kindByHand: boolean
+  /** The AI was not sure, and nobody has changed or confirmed it since. */
+  doubtful: boolean
   /** The time of a hit that was marked by hand before the analysis is part of that marking. */
   movable: boolean
 }
@@ -73,6 +75,10 @@ export function markedHits(replay: CoachRallyReplay | null): MarkedHit[] {
         short: HIT_KINDS.find(item => item.key === kind)?.short ?? '？',
         player: who && { id: who.roster_entry_id, jersey: who.jersey_number, name: who.name },
         kindByHand: event.ball_event?.semantic_source === 'human_review',
+        doubtful:
+          event.quality_flags.includes('touch_in_doubt') &&
+          !event.quality_flags.includes('manual_review_effective') &&
+          event.ball_event?.semantic_source !== 'human_review',
         movable: event.anchor_origin === 'ai_detected' || event.anchor_origin === 'review_manual',
       }
     })

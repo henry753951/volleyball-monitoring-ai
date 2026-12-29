@@ -11,6 +11,7 @@ const event = (id: string, frame: number, trackId: number | null, more = {}) => 
   anchor_time_us: String(frame * 1000),
   actors: trackId === null ? [] : [{ track_id: trackId, action: { label: 'Spiking' } }],
   ball_event: { kind: 'contact', semantic_source: 'system_default', actor: null },
+  quality_flags: [] as string[],
   ...more,
 })
 const replay = {
@@ -70,5 +71,24 @@ describe('choosing a number for a hit', () => {
   })
   it('does not know whom to name without a hitter', () => {
     expect(meaningOfPlayer(people, { frame: 30, trackId: null }, 'p9', null)).toBeNull()
+  })
+})
+
+describe('doubts', () => {
+  it('asks about a hit the AI was not sure of until somebody has looked at it', () => {
+    const only = (more: object) =>
+      markedHits({
+        ...replay,
+        analysis: { ...replay.analysis!, contact_events: [event('x', 30, 1, more)] },
+      } as never)[0]!.doubtful
+    expect(only({})).toBe(false)
+    expect(only({ quality_flags: ['touch_in_doubt'] })).toBe(true)
+    expect(only({ quality_flags: ['touch_in_doubt', 'manual_review_effective'] })).toBe(false)
+    expect(
+      only({
+        quality_flags: ['touch_in_doubt'],
+        ball_event: { kind: 'set', semantic_source: 'human_review', actor: null },
+      }),
+    ).toBe(false)
   })
 })
