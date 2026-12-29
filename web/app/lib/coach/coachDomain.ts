@@ -98,7 +98,7 @@ export interface CoachRally {
   not_played?: boolean
   /** Null when nothing is on its way any more. */
   work?: {
-    step: 'clip' | 'queue' | 'analysis' | 'winner'
+    step: 'clip' | 'queue' | 'analysis' | 'serve' | 'winner' | 'set'
     left_s: number | null
     total_s: number | null
   } | null

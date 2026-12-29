@@ -6,7 +6,7 @@ import { STAR_WHY } from '~/utils/director/lookWhy'
 import type { CoachRally } from '~/lib/coach/coachDomain'
 import type { Doubt } from '~/utils/annotate/rallyReview'
 import type { PointReason } from '~/utils/replay/pointReason'
-import { storyHead, storyTitle, type RallyStory } from '~/utils/match/rallyStory'
+import { storyHead, storyTitle, workNote, type RallyStory } from '~/utils/match/rallyStory'
 
 /** The rallies of a set: the score, how the point was made and, below it, by whom. */
 const props = defineProps<{
@@ -26,16 +26,15 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ pick: [rallyId: string]; answered: [] }>()
 const clock = useWorkClock(() => props.stories)
-const busy = (story: RallyStory) => !!story.work && !story.side
+/** Something about it is being worked on right now, not only waited for. */
+const busy = (story: RallyStory) => !!story.work && !['serve', 'set'].includes(story.work.step)
 const why = (story: RallyStory) => props.reasons?.get(story.rallyId)?.short ?? ''
 /** Below the head: a doubt first, then the person, else how long the exchange was. */
 const below = (story: RallyStory) => {
   const doubt = props.doubts?.get(story.rallyId)?.doubt.text
   if (doubt) return doubt
-  if (story.work && !story.side)
-    return (
-      aboutSeconds(clock.left(story.rallyId)) || (story.contacts ? `${story.contacts} 次觸球` : '')
-    )
+  const note = workNote(story, aboutSeconds(clock.left(story.rallyId)))
+  if (note) return note
   if (story.player) return shortName(story.player.name)
   return story.contacts ? `${story.contacts} 次觸球` : ''
 }
@@ -88,6 +87,7 @@ onMounted(follow)
           story.side ?? 'open',
           state?.(story.rallyId),
           busy(story) && ['busy', story.work!.step],
+          { waits: story.work && !story.side && !busy(story) },
           { asks: nameOf && doubts?.get(story.rallyId)?.doubt.yes },
         ]"
         :disabled="!story.playable"
@@ -116,7 +116,9 @@ onMounted(follow)
                 aria-label="在精彩回顧裡" /></UiTooltip
           ></strong>
           <small :class="{ doubted: doubts?.has(story.rallyId) }"
-            ><b v-if="story.player && !doubts?.has(story.rallyId)">{{ story.player.jersey }}</b
+            ><b v-if="story.player && !story.work && !doubts?.has(story.rallyId)">{{
+              story.player.jersey
+            }}</b
             >{{ below(story) }}</small
           >
         </span>
@@ -408,8 +410,18 @@ onMounted(follow)
     transform: rotate(1turn);
   }
 }
-.rallies .busy .rallies__score {
+.rallies .open:is(.busy, .waits) .rallies__score {
   opacity: 0.35;
+}
+/* Nothing to do but to wait: a slow breath instead of work that goes round. */
+.rallies .waits .rallies__kind {
+  border-color: var(--text-2);
+  animation: breathe 2.4s ease-in-out infinite;
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.3;
+  }
 }
 .settle-enter-active,
 .settle-leave-active {
@@ -432,7 +444,8 @@ onMounted(follow)
     transition: none;
   }
   .rallies__done::after,
-  .rallies .busy .rallies__kind {
+  .rallies .busy .rallies__kind,
+  .rallies .waits .rallies__kind {
     animation: none;
   }
 }

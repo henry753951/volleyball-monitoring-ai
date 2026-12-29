@@ -412,6 +412,13 @@ export async function getCoachMatchState(
         }
       : null
   }
+  const live = match.captureSessions.some(capture => capture.status === 'LIVE')
+  const begun = live
+    ? await database.rallyScanRun.findFirst({
+        where: { matchId: match.id, live: true, openStartUs: { not: null } },
+        select: { id: true },
+      })
+    : null
   const workByRally = rallyWork(
     match.rallies
       .filter(rally => rally.activeSubmission)
@@ -432,14 +439,16 @@ export async function getCoachMatchState(
           clipReady: submission.clipJobs[0]?.status === 'COMPLETED',
           clipSeconds: clip ? Number(clip.end - clip.start) / 1_000_000 : 0,
           queuedAt: job?.createdAt ?? null,
-          startedAt: job?.status === 'RUNNING' ? (job.startedAt ?? job.updatedAt) : null,
+          // Done but not taken in yet is no step back into the queue.
+          startedAt: job && job.status !== 'QUEUED' ? (job.startedAt ?? job.updatedAt) : null,
           settled:
             Boolean(projection?.scoringTeamId) || isDecidedByHand(submission.autoScoringBasis),
+          guessed: projection?.scoringBasis === 'team_activity',
+          setNumber: projection?.setNumber ?? 1,
           notPlayed: projection?.notPlayed ?? false,
         }
       }),
-    match.captureSessions.some(capture => capture.status === 'LIVE'),
-    new Date(),
+    { live, playing: begun !== null, now: new Date() },
   )
   const coverageByAnalysisId = new Map<string, CaptureCoverage | null>()
   const timelineByAnalysisId = new Map<string, ClipFrameTimeline>()
