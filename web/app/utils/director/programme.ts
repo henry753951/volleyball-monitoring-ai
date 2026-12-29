@@ -107,11 +107,14 @@ export function liveState(match: Match, autoReplay: boolean): LiveState {
         left.display_ordinal - right.display_ordinal,
     )
   const last = rallies.at(-1)
-  const now = match.in_play
-    ? `第 ${(last?.display_ordinal ?? 0) + 1} 球進行中`
-    : last
-      ? '等待發球'
-      : '等待第一球'
+  const now =
+    match.in_play === undefined
+      ? ''
+      : match.in_play
+        ? `第 ${(last?.display_ordinal ?? 0) + 1} 球進行中`
+        : last
+          ? '等待發球'
+          : '等待第一球'
   const busy = rallies.findLast(
     rally => rally.work && ['clip', 'queue', 'analysis'].includes(rally.work.step),
   )
@@ -125,9 +128,9 @@ export function liveState(match: Match, autoReplay: boolean): LiveState {
 
 /** What runs now and what comes, for the desk. */
 export function programmeText(match: Match, air: StageScene | null, autoReplay: boolean): string {
-  if (!autoReplay) return '一直播現場，回放自己挑'
-  if (air?.kind === 'rally') return '死球播回放，下一球發球就切回現場'
-  if (air && air.kind !== 'live') return '暫停中輪播數據，發球就切回現場'
+  if (!autoReplay) return '停在直播，回放自己挑'
+  if (air?.kind === 'rally') return '死球播回放，下一球發球就切回直播'
+  if (air && air.kind !== 'live') return '暫停中輪播數據，發球就切回直播'
   if (match.in_play) return '這球打完，有新的回放就播'
   return liveState(match, true).rallyId ? '回放一好就播' : '有新的回放就播，暫停久了放數據'
 }

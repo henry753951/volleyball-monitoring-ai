@@ -658,7 +658,7 @@ c465079b6a5eeb1d92ac52efb926585c742735d50ddd4656e215d02f1550422c  ./web/app/comp
 72ae43dd107080e606dbb1aa0290354664837a5ad93ce87e05c25ed349d2872f  ./web/app/components/court/PathView.component.test.ts
 b8b56a789309f7f5b3e7e750f4ad2d7b6a2ad649ed6a735f625c64d2b4ec19a3  ./web/app/components/court/PathView.vue
 3bf18acc08c697ba0e77b49a4916a55c0dd589b6cdc5109d645818feec16fa75  ./web/app/components/court/Zones.vue
-5dd05f8a32f77519919d59a2fae4981d5ae74822fc4e969f1fb4c37149b5d2e3  ./web/app/components/director/DirectorAir.vue
+53ff8e86b0740e2442f03c73f6f4ffabf686291069a08336fda809302af4c168  ./web/app/components/director/DirectorAir.vue
 9617844d12006d0d5f4d1ec5887de61d26e7643d9fe5e156285f423d866c55c7  ./web/app/components/director/DirectorBar.vue
 15130c892c565ff6e59406526d15d4107450f065e2413a110ba6388dcc6b1c9b  ./web/app/components/director/DirectorBoards.vue
 5e9eddd8b589558e53abbf264fb2e6600ecb789eb447a9d830d6f52f82e74cf8  ./web/app/components/director/DirectorLibrary.vue
@@ -730,7 +730,7 @@ e6fc633ac7d9fe416205b12aad07f2d804674ae706ac9734b684348dd57b23d2  ./web/app/comp
 cb038b6e057619af8a2a3d31b898985ac1ddb538bb01bb174b551cd1ccb0d6e7  ./web/app/components/stage/StageLive.component.test.ts
 131e30b967d334f1e05f046768576434b7e6f4496bd9a26ed8748d2dccddc3c1  ./web/app/components/stage/StageLive.vue
 1ce2587ef75be8f8ebb269b80104a6a1e673a4168f58a944f4b9d009d5fbc784  ./web/app/components/stage/StageLiveClip.vue
-07973a45377387c66c0c772af43ac66c26d14924216a0009e06c7783da5fabb7  ./web/app/components/stage/StageLiveStatus.vue
+2553d8e847e7fe84dde5677a9f5cd4844d264515ca072d52d6cee2c2aed14012  ./web/app/components/stage/StageLiveStatus.vue
 8d503142ea16c34c1fefc7788d2ef216f46f2f8f871bb282cd5d26bc66c4a063  ./web/app/components/stage/StageMatchup.vue
 5f8c80324955c7f90d859c77fa92f059cf689bb26099215c1270d221437349e1  ./web/app/components/stage/StageMiniCourt.component.test.ts
 a24c9ae6eb4b010d263b570862f4785bff3e7ebd3bce2e5e0058e7c62ebc2733  ./web/app/components/stage/StageMiniCourt.vue
@@ -744,7 +744,7 @@ a0b099fe5c7fc2b5d27fd13caf9714cd63f37b8ac2bbf29fd944a823784b8de3  ./web/app/comp
 fd0c7e9e7faefc9ccef7aa8bdc4a66ccc4131da39c7a4d428af823e70f5b1c9b  ./web/app/components/stage/StagePointMoment.vue
 037033290517a4ec68a76dd0b50a44acd74ae9cc1b094727cb5a62e8f8dac565  ./web/app/components/stage/StagePointResult.component.test.ts
 347f4d9ce7ef95cf19cdea4e84a70e849340a8c63483bd83be6a625664d67dad  ./web/app/components/stage/StagePointResult.vue
-77c020eabd1e41d6fca0540e6987f8279be6da07251d6f81a5b6a4eabf66287d  ./web/app/components/stage/StageProgram.vue
+32caa2503dbf9e0bc6a6fbcb4dfdaf7fb836855b151e15c5db23cb082821d7bc  ./web/app/components/stage/StageProgram.vue
 8d5e797e4d0160ebd80c335549c295ccb1c3738d55b840fae2884600c9dd151f  ./web/app/components/stage/StageRally.component.test.ts
 09ea34e5d697fa4c01d6d9b9c79cf782deee5969aac909ad8b8facae92dc1556  ./web/app/components/stage/StageRally.vue
 48a61276796a34b9778e922f3d29c34b7dc286c47c19d78d84cfffaa876a56b1  ./web/app/components/stage/StageReel.component.test.ts
@@ -1014,7 +1014,7 @@ df149c328c20a46f4a2bdee2fb0b91ae3de07e0e0e945b519d06bb0824b02d49  ./web/app/page
 3c00acbcefa2a53f1f8fe7c2c7df5e28a3684a6fc5e2b5c5dc0a175cc33db183  ./web/app/pages/login.vue
 69a0f7dd20a08ee17460b15c5d24c93b9150a59017c75e8ecc1b419f0a7cb9f3  ./web/app/pages/matches/[matchId]/history.vue
 e3d36b6f6c6d6e05b11677ef47aaff85c3eae8ded79944c8001631d0b8a3cd33  ./web/app/pages/matches/[matchId]/index.vue
-1e95929c4ef6c56b240f98967d0de609562aaaa51be77d9df5420bda1fb749c3  ./web/app/pages/matches/[matchId]/live.vue
+c25d39139f3b1dcfeb8b78dbae730180c2bfb7c620508f14fafa532c2a55e7a0  ./web/app/pages/matches/[matchId]/live.vue
 69a0f7dd20a08ee17460b15c5d24c93b9150a59017c75e8ecc1b419f0a7cb9f3  ./web/app/pages/matches/[matchId]/paths.vue
 9b461c0ad34cd435284dbd266707058fd7f5a18f98e71e38584784e936cc90bb  ./web/app/pages/matches/[matchId]/players.vue
 2f77e3a0b9ca75ed27bc72a5dbbf769e6b8fd256a155c750cc86be9e55593f56  ./web/app/pages/matches/[matchId]/rallies.vue
@@ -1130,8 +1130,8 @@ ff4a1a6d235c9dd92a9a66a3f5175aecb8a61201c3af8be828b83b2250f44dfe  ./web/app/util
 346613e6e63ea983abb49de3d50dccf451e7951fffb2ea1170ab143b453c83fc  ./web/app/utils/director/directorStatus.test.ts
 0c7db4eb86147c7595a7e9e9416b2882296eb6f5de0480e49260f19d19f57196  ./web/app/utils/director/directorStatus.ts
 0061e60eea1c5506b087dc618287cfba7cee51be30f8551ba2de97d7239b4655  ./web/app/utils/director/lookWhy.ts
-44c906cb236172ce6e484dc07c11c735b93a13b7665613fbec4a5ec67336a692  ./web/app/utils/director/programme.test.ts
-7cf19dd4658e6c5dc413d2ca9b7ac8b184dde147e0d39139e753ce7cbf13c365  ./web/app/utils/director/programme.ts
+fa40d1cb09736fd41464b7c35454537aa45ccd1f36a15b8d7512ced3fa5e9193  ./web/app/utils/director/programme.test.ts
+cdbe50756b0baad1acf76ab78d928aa20000f792c4361fae18f2e2e9d66fd083  ./web/app/utils/director/programme.ts
 b1cdbcd02cfd6913dfde7109e0e44de7933e387cdd3c6166a0ef28dae84fa0e3  ./web/app/utils/director/rallyProgramme.test.ts
 b500945741acdafe828ab5ec2f345f21d32d2d0e136a74b879ebb5ce68a3a433  ./web/app/utils/director/rallyProgramme.ts
 0ec6ef72415fe17901243dd6d2ca4ae0c7896d948bd84d9ac741f493affecd4f  ./web/app/utils/director/reelRules.test.ts
@@ -1244,8 +1244,8 @@ f30ed544c9d22547a7adda166fbd6673ea21b22474e2918225ed3a5682c84e49  ./web/app/util
 d3941135f99660a5884ac6bc35c9263e15723eee606fe51a5d140bfd7cf5be5f  ./web/app/utils/stage/stageOverlay.test.ts
 811edd1170aaedcd77ed1f44177012c9adff24df1560b9123593cde485a8acc8  ./web/app/utils/stage/stageOverlay.ts
 4b0811558f46a0e4f93d7c2943532299de8259e17a2c5357eb350790909c8920  ./web/app/utils/stage/stagePictureCopy.ts
-6086c86b365c393acadec583daecf101501bb2075ef3c8e745a2fc20b4edde97  ./web/app/utils/stage/stagePresentation.test.ts
-62009b8c4e44fdc4e8fb02c2abf571cf8bb1bf26f82260ce565383df1d2057ae  ./web/app/utils/stage/stagePresentation.ts
+71a3d6d62054b1729c2a8c33d113235e3cf6f337bf931d01a56dfbf2bcf32389  ./web/app/utils/stage/stagePresentation.test.ts
+54886edb71477a4f11e3e33add638995493b96872cbccbaa807e5ffa6fa88155  ./web/app/utils/stage/stagePresentation.ts
 38c64745fc4474ebe6ea40509c3ea7066a8ca3aa187051a7078dfaf8b30e9630  ./web/app/utils/stage/stageRally.ts
 a405bbae85799e90649c6e03ade097ee6fe1f911742db6493e0df3d96631ed0c  ./web/app/utils/stage/stageSubject.test.ts
 3a2d05175b1b9a9e45b898819334120168cb95cd120013e3853d1928972833f6  ./web/app/utils/stage/stageSubject.ts

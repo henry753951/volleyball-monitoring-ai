@@ -402,6 +402,20 @@ export function stageTeamRows(match: Match, analytics: CoachMatchAnalytics): Sta
   ].filter(item => item.home > 0 || item.away > 0)
 }
 
+/** The rally played last; the list comes in the order in which rallies were added. */
+export function newestRally(match: Match) {
+  return match.rallies.reduce<CoachRally | null>(
+    (last, rally) =>
+      !last ||
+      rally.display_set_number > last.display_set_number ||
+      (rally.display_set_number === last.display_set_number &&
+        rally.display_ordinal > last.display_ordinal)
+        ? rally
+        : last,
+    null,
+  )
+}
+
 /** Which team stands on which side of the picture in this rally. */
 export function sidesOf(match: Match, rally: CoachRally | null | undefined) {
   const [home, away] = match.teams

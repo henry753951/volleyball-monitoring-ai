@@ -25,9 +25,9 @@ const done = computed(() => (state.value.rallyId ? clock.done(state.value.rallyI
 <template>
   <Transition name="plate">
     <div v-if="shown" class="now" :class="[corner, { played: match.in_play }]" role="status">
-      <b><i />現場</b>
+      <b><i />直播</b>
       <Transition name="turn" mode="out-in"
-        ><span :key="state.now">{{ state.now }}</span></Transition
+        ><span v-if="state.now" :key="state.now">{{ state.now }}</span></Transition
       >
       <Transition name="slide">
         <small v-if="state.work">

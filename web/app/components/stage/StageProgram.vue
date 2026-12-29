@@ -38,6 +38,7 @@ import {
   liveCaptureId,
   playableRallies,
   rallyClipUrl,
+  newestRally,
   sidesOf,
   stagePlayer,
   stageScore,
@@ -323,7 +324,7 @@ function faceOf(next: StageScene, rally: CoachRally | null): StingerFace {
     isPictureScene(next) && next.kind !== 'reel' && !(next.kind === 'live' && holdLive.value)
       ? stageScore(props.match, rally, false)
       : null
-  const ends = sidesOf(props.match, rally ?? props.match.rallies.at(-1)) ?? {
+  const ends = sidesOf(props.match, rally ?? newestRally(props.match)) ?? {
     left: { side: 'home', name: home?.name ?? '' },
     right: { side: 'away', name: away?.name ?? '' },
   }
@@ -710,7 +711,7 @@ const caption = computed(() => {
 const sides = computed(() => {
   if (!isPictureScene(look.value)) return null
   const onLive = isLive.value && scene.value.kind === 'live'
-  return sidesOf(props.match, onLive ? props.match.rallies.at(-1) : shownRally.value)
+  return sidesOf(props.match, onLive ? newestRally(props.match) : shownRally.value)
 })
 
 /** The names of the teams at the foot stand where they stand; everything else keeps clear. */

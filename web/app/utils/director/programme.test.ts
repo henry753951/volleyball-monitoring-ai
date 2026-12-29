@@ -145,8 +145,8 @@ it('says what happens on the court and what the system does, never a score', () 
     rallyId: 'r7',
   })
   expect(liveState(match(false, 'serve'), false)).toMatchObject({ now: '等待發球', work: '' })
-  expect(programmeText(match(true, null), { kind: 'live' }, false)).toBe('一直播現場，回放自己挑')
+  expect(programmeText(match(true, null), { kind: 'live' }, false)).toBe('停在直播，回放自己挑')
   expect(programmeText(match(false, null), { kind: 'rally', rallyId: 'r7' }, true)).toContain(
-    '切回現場',
+    '切回直播',
   )
 })

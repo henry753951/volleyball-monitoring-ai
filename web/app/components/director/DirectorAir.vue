@@ -155,7 +155,7 @@ function play(scene: StageScene) {
 /** The live match by itself, or a programme with replays and boards in its pauses. */
 const PROGRAMMES = [
   { value: 'auto', label: '自動導播' },
-  { value: 'live', label: '只播現場' },
+  { value: 'live', label: '純直播' },
 ]
 const runs = computed({
   get: () => (link.cue.value.autoReplay ? 'auto' : 'live'),

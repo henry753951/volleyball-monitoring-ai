@@ -11,6 +11,7 @@ import {
   stageSets,
   stageTeamRows,
   liveCaptureId,
+  newestRally,
   leadingSide,
   rowShare,
 } from './stagePresentation'
@@ -204,6 +205,14 @@ describe('stage presentation', () => {
     expect(sum('home')).toBeGreaterThanOrEqual(75)
     expect(rows.find(row => row.label === '總得分')).toMatchObject({ home: 75, away: 53 })
     expect(rows.find(row => row.label === '最多連續得分')).toMatchObject({ home: 3, away: 1 })
+  })
+
+  it('knows the newest rally in a list that starts with it', () => {
+    const at = (set: number, ordinal: number) =>
+      ({ id: `${set}-${ordinal}`, display_set_number: set, display_ordinal: ordinal }) as never
+    const list = { ...match, rallies: [at(2, 3), at(2, 2), at(1, 40), at(1, 1)] }
+    expect(newestRally(list)?.id).toBe('2-3')
+    expect(newestRally({ ...match, rallies: [] })).toBeNull()
   })
 
   it('compares the teams and drops rows without data', () => {
