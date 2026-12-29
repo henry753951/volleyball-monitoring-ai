@@ -8,7 +8,6 @@ import {
   motionPanels,
   programmePanels,
   programmeBall,
-  motionSegments,
   needsSegments,
   smoothedPerson,
   monoTrail,
@@ -76,29 +75,6 @@ describe('optional motion layers', () => {
       expect(needsSegments({ ...options, view: 'figure' })).toBe(false)
     }
     expect(motionEnabled({ ...motionDefaults, parts: true })).toBe(false)
-  })
-  it('separates the scene masks for match playback while keeping existing controls intact', () => {
-    const people = { ...motionDefaults, masks: true }
-    expect(motionSegments(people, 'coach')).toEqual({
-      people: true,
-      court: false,
-      net: false,
-      ball: false,
-    })
-    expect(motionSegments({ ...motionDefaults, maskNet: true }, 'coach')).toEqual({
-      people: false,
-      court: false,
-      net: true,
-      ball: false,
-    })
-    for (const scope of ['annotation', 'stage'] as const) {
-      expect(motionSegments(people, scope)).toEqual({
-        people: true,
-        court: true,
-        net: true,
-        ball: true,
-      })
-    }
   })
   it('keeps raw diagnostics off the picture and suppresses duplicate or empty observations', () => {
     const p = { ...person(0, 1), action: 'spiking', detail: 'spike', height: 0.52, body: 'jumping' }

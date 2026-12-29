@@ -24,7 +24,7 @@ export function coachMotion(raw: Partial<MotionOptions>): MotionOptions {
     typeof raw.angle === 'number' && Number.isFinite(raw.angle)
       ? Math.max(-180, Math.min(180, raw.angle))
       : 0
-  if (motion.info) Object.assign(motion, motionDetailSettings(motion, 'coach'))
+  if (motion.info) Object.assign(motion, motionDetailSettings(motion))
   motion.ballHeight = !!(motion.ballHeight || motion.ballXYZ)
   motion.trackIds = motion.groundXY = motion.ballXYZ = motion.joints3d = motion.confidence = false
   motion.autoHighlight = false

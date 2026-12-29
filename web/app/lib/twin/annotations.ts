@@ -1,9 +1,7 @@
 import type { Segments, Polygons } from '~/composables/replay/useMotionMedia'
 import {
-  motionSegments,
   type MotionPerson,
   type MotionMedia,
-  type MotionScope,
   type MotionOptions,
   type MotionFrame,
 } from '~/utils/replay/motionLayers'
@@ -24,6 +22,24 @@ const links = [
 ] as const
 const colors = ['#ffc875', '#57e2bf', '#90bfff', '#ed9cde', '#70cbfd', '#bfadfe']
 
+/** A picture with less floor than this is a close-up, where the model takes scraps for the court. */
+const LEAST_FLOOR = 0.12
+const LEAST_PIECE = 0.001
+const areaOf = (path: number[][]) =>
+  Math.abs(
+    path.reduce((sum, [x, y], index) => {
+      const [nextX, nextY] = path[(index + 1) % path.length]!
+      return sum + x! * nextY! - nextX! * y!
+    }, 0),
+  ) / 2
+/** The floor that can be seen, with the players left out of it; nothing in a close-up. */
+export function floorOf(paths: Polygons, picture: number): Polygons {
+  const largest = Math.max(0, ...paths.map(areaOf))
+  return largest < LEAST_FLOOR * picture
+    ? []
+    : paths.filter(path => areaOf(path) >= LEAST_PIECE * picture)
+}
+
 /** Paint only in source space. The image, joints and masks share one crop transform. */
 export function drawAnnotations(
   ctx: CanvasRenderingContext2D,
@@ -37,7 +53,6 @@ export function drawAnnotations(
     fr,
     p,
     o,
-    scope,
     seg,
     focus,
   }: {
@@ -50,7 +65,6 @@ export function drawAnnotations(
     fr: MotionFrame
     p: MotionPerson | null
     o: MotionOptions
-    scope: MotionScope
     seg?: Segments | null
     focus?: number | null
   },
@@ -77,18 +91,17 @@ export function drawAnnotations(
       ctx.stroke()
     }
   }
-  const masks = motionSegments(o, scope)
   if (seg && o.view === 'video') {
-    if (masks.court) polygon(seg.court, '#67ebc9a0', false)
-    if (masks.net) polygon(seg.net, '#a5cfff35', true)
-    if (masks.ball) polygon(seg.ball, '#ffe186', false)
+    if (o.maskCourt) polygon(floorOf(seg.court, m.width * m.height), '#67ebc933', true)
+    if (o.maskNet) polygon(seg.net, '#a5cfff35', true)
+    if (o.maskBall) polygon(seg.ball, '#ffe186', false)
   }
   function person(person: MotionPerson) {
     // Nobody is to be seen there in the picture.
     if (person.held) return
     const selected = person.sourceId === p?.sourceId
     const color = selected ? '#ffe58d' : '#7fffe1'
-    if (masks.people && seg && o.view === 'video') {
+    if (o.masks && seg && o.view === 'video') {
       const parts = o.parts && seg.parts?.[person.sourceId]
       if (parts) {
         for (const [i, path] of Object.entries(parts))

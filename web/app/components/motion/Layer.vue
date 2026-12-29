@@ -521,7 +521,6 @@ function paint() {
       fr,
       p,
       o,
-      scope: props.scope,
       seg,
       focus: props.focus,
     })

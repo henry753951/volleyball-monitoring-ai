@@ -33,7 +33,8 @@ export const smooth = (share: number) => {
   return x * x * (3 - 2 * x)
 }
 const between = (from: number, to: number, share: number) => from + (to - from) * share
-const decides = (hit: FlightHit | undefined) => flightColor(hit?.hit) !== flightColor(undefined)
+/** A serve, an attack and a block shine; what keeps the ball in play has a softer light. */
+const SHINES: ReadonlySet<HitGroup | undefined> = new Set(['serve', 'attack', 'block'])
 
 /** 0 while the ball flies, 1 when the next hit is so long ago that the flight has calmed down. */
 export function calmed(hits: readonly FlightHit[], index: number, now: number) {
@@ -78,7 +79,7 @@ export function drawLight(
   hit: HitGroup | undefined,
   { size, heat = 0, strength = 1 }: { size: number; heat?: number; strength?: number },
 ) {
-  const strong = decides({ at: 0, hit })
+  const strong = SHINES.has(hit)
   const tail = TAIL_S * (strong ? 1 : 0.6) + (strong ? HOT_TAIL_S * heat : 0)
   if (spots.length < 2 || spots.at(-1)!.ago > tail || strength <= 0) return
   const color = flightColor(hit)
@@ -139,4 +140,4 @@ export function impactFlash(
 
 /** Where in its flash a hit is; nothing for one that only keeps the ball in play. */
 export const flashOf = (hit: FlightHit | undefined, now: number) =>
-  hit && decides(hit) ? (now - hit.at) / FLASH_S : undefined
+  hit && SHINES.has(hit.hit) ? (now - hit.at) / FLASH_S : undefined

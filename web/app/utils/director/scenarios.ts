@@ -102,7 +102,7 @@ export const lookHints: Record<LookKey, string> = {
   parts: '身體每一段一個顏色',
   maskBall: '沿著球描邊',
   maskNet: '沿著球網描邊',
-  maskCourt: '沿著球場描邊',
+  maskCourt: '看得到的地板淡淡上色，人不蓋住',
 }
 /** What a result is drawn on, so that it can be seen without all the others. */
 const drawnOn: Partial<Record<LookKey, readonly LookKey[]>> = {
@@ -120,7 +120,7 @@ export function soloLook(look: Look, key: LookKey, scope: MotionScope): Look {
   const solo: Look = {
     // The preview is small, so the court is as large as it gets.
     layers: { ...look.layers, on: true, courtSize: 'large' },
-    motion: { ...look.motion, individualMasks: true },
+    motion: { ...look.motion },
   }
   for (const part of partsOf[scope])
     Object.assign(part.layer ? solo.layers : solo.motion, { [part.key]: kept.includes(part.key) })
@@ -263,7 +263,6 @@ export function scenarioLook(name: ScenarioName, scope: MotionScope, now: Look):
   const motion: MotionOptions = {
     ...(scope === 'coach' ? coachDefaults : motionDefaults),
     rate,
-    individualMasks: true,
   }
   for (const { key } of motionParts)
     Object.assign(motion, { [key]: (shows as readonly string[]).includes(key) })
@@ -277,7 +276,7 @@ export function readLook(value: { layers?: unknown; motion?: unknown }, scope: M
   ) as MotionOptions
   return {
     layers: parseReplayLayers(value.layers),
-    motion: scope === 'coach' ? coachMotion(raw) : motionDetailSettings(stageMotion(raw), scope),
+    motion: scope === 'coach' ? coachMotion(raw) : motionDetailSettings(stageMotion(raw)),
   }
 }
 export function savedLook(text: string, scope: MotionScope): Look | null {

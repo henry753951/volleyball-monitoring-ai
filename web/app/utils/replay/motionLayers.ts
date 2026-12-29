@@ -51,7 +51,6 @@ export interface MotionOptions {
   zoom: boolean
   masks: boolean
   parts: boolean
-  individualMasks?: boolean
   maskNet?: boolean
   maskCourt?: boolean
   maskBall?: boolean
@@ -83,7 +82,6 @@ export const motionDefaults: MotionOptions = {
   zoom: false,
   masks: false,
   parts: false,
-  individualMasks: false,
   maskNet: false,
   maskCourt: false,
   maskBall: false,
@@ -112,16 +110,6 @@ export function showsOriginalView(view: MotionOptions['view'], ready: boolean, r
   return !replaying && (!ready || view === 'video' || view === 'window')
 }
 
-export function motionSegments(o: MotionOptions, scope: MotionScope) {
-  // Preserve existing whole-scene presets until the first per-mask edit.
-  const whole = scope !== 'coach' && !o.individualMasks && o.masks
-  return {
-    people: o.masks,
-    court: whole || !!o.maskCourt,
-    net: whole || !!o.maskNet,
-    ball: whole || !!o.maskBall,
-  }
-}
 export function needsSegments(o: MotionOptions) {
   return (
     (o.view === 'video' || o.view === 'window') &&

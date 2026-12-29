@@ -46,15 +46,11 @@ export function hitColor(key: string | null | undefined) {
   return HIT_COLORS[hitGroup(key)]
 }
 
-/** The ball in flight. */
+/** The ball before anybody has hit it. */
 const BALL = '#f7cf47'
-/** What decides a rally has its colour in the air; what only keeps the ball in play stays the ball's. */
-const FLIES_IN_COLOR: ReadonlySet<HitGroup> = new Set(['serve', 'attack', 'block'])
 
-/** The colour of the way of the ball after a hit. */
-export function flightColor(group: HitGroup | undefined) {
-  return group && FLIES_IN_COLOR.has(group) ? HIT_COLORS[group] : BALL
-}
+/** The colour of the way of the ball after a hit: the same as that of the hit everywhere else. */
+export const flightColor = (group: HitGroup | undefined) => (group ? HIT_COLORS[group] : BALL)
 
 /** For styles: `:style="{ background: hitVar(event.actionKey) }"`. */
 export function hitVar(key: string | null | undefined) {

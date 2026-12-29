@@ -1,9 +1,4 @@
-import {
-  motionSegments,
-  showsOriginalView,
-  type MotionOptions,
-  type MotionScope,
-} from './motionLayers'
+import { showsOriginalView, type MotionOptions, type MotionScope } from './motionLayers'
 export const motionSwitches = {
   球員: [
     ['skeleton', '骨架'],
@@ -45,14 +40,9 @@ export function allowsMotionOption(o: MotionOptions, scope: MotionScope, key: Mo
   return !['projection', 'skeleton', 'smooth'].includes(key)
 }
 
-export function motionDetailSettings(o: MotionOptions, scope: MotionScope) {
-  const m = motionSegments(o, scope)
+export function motionDetailSettings(o: MotionOptions) {
   return {
     ...o,
-    individualMasks: true,
-    maskCourt: m.court,
-    maskNet: m.net,
-    maskBall: m.ball,
     ...(o.info
       ? {
           info: false,
