@@ -11,6 +11,7 @@ import {
 } from './roles/outbox-publisher.js'
 import { createPlaybackPackagerWorker } from './roles/playback-packager.js'
 import { createProviderAnalysisMaterializerWorker } from './roles/provider-analysis-materializer.js'
+import { createOldResultsCleaner } from './roles/old-results-cleaner.js'
 import { createRallyScanWorker } from './roles/rally-scan-worker.js'
 import { createReidAssociationWorker } from './roles/reid-association-worker.js'
 import { createReidFeatureWorker } from './roles/reid-feature-worker.js'
@@ -27,6 +28,7 @@ export const workflowModuleNames = [
   'rally-scan',
   'highlight-export',
   'jersey-suggestion',
+  'old-results-cleaner',
   'outbox',
 ] as const
 
@@ -259,6 +261,10 @@ export function createWorkflowComposition(
           ...sharedOptions,
           onError: report('jersey-suggestion'),
         }),
+      },
+      {
+        name: 'old-results-cleaner',
+        lifecycle: createOldResultsCleaner(database, { onError: report('old-results-cleaner') }),
       },
       {
         name: 'outbox',
