@@ -198,6 +198,30 @@ integration('pg-boss media runtime integration', () => {
     }
   }, 30_000)
 
+  it('hands out the first of two pieces when several workers ask in the same moment', async () => {
+    // As after a lost line: two pieces of a film wait, and every idle worker wakes up for them.
+    const queue = 'same.moment'
+    const runtime = createPgBossMediaRuntime(isolatedDatabaseUrl, async () => undefined)
+    await runtime.start()
+    try {
+      await runtime.boss.createQueue(queue, { policy: 'key_strict_fifo' })
+      const early: number[] = []
+      for (let film = 0; film < 150; film += 1) {
+        const singletonKey = `film-${film}`
+        for (const order of [1, 2]) await runtime.boss.send(queue, { order }, { singletonKey })
+        const asked = await Promise.allSettled(
+          Array.from({ length: 4 }, () => runtime.boss.fetch<{ order: number }>(queue)),
+        )
+        const taken = asked.flatMap(answer => (answer.status === 'fulfilled' ? answer.value : []))
+        if (taken.some(job => job.data.order === 2)) early.push(film)
+        await runtime.boss.deleteAllJobs(queue)
+      }
+      expect(early).toEqual([])
+    } finally {
+      await runtime.stop()
+    }
+  }, 60_000)
+
   it('keeps same-capture jobs FIFO while accepting an independent capture', async () => {
     const order: string[] = []
     let releaseFirst!: () => void

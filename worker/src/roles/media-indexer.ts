@@ -303,12 +303,30 @@ export type PgBossMediaRuntime = {
   send(envelope: MediaIngestEnvelope): Promise<string | null>
 }
 
+/**
+ * pg-boss skips a row that another worker is just taking. Of two waiting pieces of one film the
+ * second could so be taken first. There is one media worker, so it is enough that its own workers
+ * ask one after the other.
+ */
+function askInTurn(boss: PgBoss): void {
+  const db = boss.getDb()
+  const run = db.executeSql.bind(db)
+  let last: Promise<unknown> = Promise.resolve()
+  db.executeSql = (text, values) => {
+    if (!text.includes('SKIP LOCKED')) return run(text, values)
+    const answer = last.then(() => run(text, values))
+    last = answer.catch(() => undefined)
+    return answer
+  }
+}
+
 export function createPgBossMediaRuntime(
   connectionString: string,
   processJob: (envelope: MediaIngestEnvelope, signal: AbortSignal) => Promise<void>,
   keeping?: PieceKeeping,
 ): PgBossMediaRuntime {
   const boss = new PgBoss({ connectionString, max: 4, useListenNotify: true })
+  askInTurn(boss)
   const deadLetter = mediaIngestQueueOptions.deadLetter
   let recoveryTimer: ReturnType<typeof setInterval> | undefined
   let recovery: Promise<void> | undefined

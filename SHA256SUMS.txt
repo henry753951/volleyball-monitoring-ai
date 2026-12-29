@@ -1321,7 +1321,7 @@ c51b9d397563dcf422d89e88644aeb4033c5ffc17eada9f55acbad0c406e0fb4  ./worker/src/r
 06036023d297872f5e63a61b6c508ca664cd3c145eafc11e39e62eb577fb5b90  ./worker/src/roles/highlight-export-worker.ts
 31b3875caa155925537f02840ff7e78392ce5eb507c346bb3b574d9c0e0b1e54  ./worker/src/roles/identity-preview-worker.ts
 ba726d175f69cc4a95968b49daca3d534f4abe1205afbe012556669bb029768d  ./worker/src/roles/jersey-suggestion-worker.ts
-4e4a3dd6f2f6ef956c9432a28aa31362c7d69c7a0a24ce329b3b30156de9ebf7  ./worker/src/roles/media-indexer.ts
+6732b4f22c45bdf30badd98117c083cc5224dc51e1bb3144467335cd7702f635  ./worker/src/roles/media-indexer.ts
 069346b885710f9760f00c95001f7774679aecbf9e2b88a109764b51570d8fb1  ./worker/src/roles/old-results-cleaner.ts
 156a0252f44c02372cb6df55d33e1b1c62319eb70c4a36f2762b76777b64b1d9  ./worker/src/roles/outbox-publisher.ts
 c3a3cfe8c76f3bb5412e96e67e1f55c024376826c68f0433d03035cdd0c4374b  ./worker/src/roles/playback-packager.ts
@@ -1364,7 +1364,7 @@ a5160d3a892ccc7b9ca7c0dad66ef726c31f0a3e8b876682f33a0a62c140c95b  ./worker/tests
 433c3b66655d937086d719636ac1e0af153cda8e8767dbd70289ba46b6dc7ae1  ./worker/tests/ome-monitor.test.ts
 bb5761a22568fa7bb8a138226c8558626ebb0bf19b7762ae951c06188dc8cb33  ./worker/tests/ome-recording-time.test.ts
 2888639f5aa9ec7961819da8376792572e46c00d116d0e6d59a48c7e3eb9a5ca  ./worker/tests/outbox-publisher.test.ts
-67eeed9d79d024075347fcd29e55591c37fad82f272f65f41042825a222b3cdd  ./worker/tests/pg-boss.integration.test.ts
+708e7b2b280ccb27d2e5a81631375196761f2a8ce01e4e6c87b515201b8ce3d5  ./worker/tests/pg-boss.integration.test.ts
 c422dbac1eee922b38fe1a1977e7ff496211ddd8ac8c7cedc64b9571af6fb357  ./worker/tests/piece-recovery.test.ts
 0f4937b73e961b8b205b8ea8ea450f442388f241022f3c06ee2ad18c997ed2da  ./worker/tests/playback-fragment-index.test.ts
 b9cf9414f98539dfa7e723f03a3fd3e89ee006f95b165a7c312774c011523761  ./worker/tests/playback-packager.test.ts
