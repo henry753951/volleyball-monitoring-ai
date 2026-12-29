@@ -7,6 +7,9 @@ const props = defineProps<{
   score: StageScore
   shown: boolean
   announceOnName?: boolean
+  /** Whose serve it is, when it was seen, and how many serves were struck so far. */
+  serving?: 'home' | 'away' | null
+  served?: number
   /** What the score belongs to. Only a point won while this stays the same is told. */
   about: string | null
   /** Where it stands; the footage may have its own on one side. */
@@ -19,6 +22,11 @@ const root = useTemplateRef<HTMLElement>('root')
 const scored = ref<'home' | 'away' | null>(null)
 defineExpose({ scored })
 useStageGate().busy(() => scored.value !== null)
+/** The ball changes rows once the call of the point has left them. */
+const holds = ref(props.serving ?? null)
+watch([() => props.serving, scored] as const, ([side, told]) => {
+  if (!told || props.announceOnName) holds.value = side ?? null
+})
 const { block } = useStageLayout()
 useStageSize(root, () => {
   const box = root.value
@@ -81,11 +89,15 @@ watch(
               :weight="700"
               :widest="104"
           /></span>
+          <span class="bug__serve" />
           <span class="bug__sets">{{ score[side].sets }}</span>
           <span class="bug__points" :class="[side, { scored: scored === side }]"
             ><b :key="score[side].points">{{ score[side].points }}</b></span
           >
         </template>
+        <div v-if="holds" class="bug__ball">
+          <StageServe :side="holds" :served="served ?? 0" />
+        </div>
         <div
           v-if="scored && !announceOnName"
           :key="scored + score[scored].points"
@@ -128,7 +140,7 @@ watch(
 .bug__score {
   position: relative;
   display: grid;
-  grid-template-columns: 14px auto auto 78px;
+  grid-template-columns: 14px auto 28px auto 78px;
   grid-auto-rows: 54px;
   row-gap: 2px;
   background: #0b0d10;
@@ -144,12 +156,18 @@ watch(
   min-width: 150px;
   display: flex;
   align-items: center;
-  padding: 0 22px 0 18px;
+  padding: 0 16px 0 18px;
+}
+.bug__ball {
+  position: absolute;
+  grid-column: 3 / 4;
+  grid-row: 1 / 3;
+  inset: 0;
 }
 .bug__sets {
   display: grid;
   place-items: center;
-  padding: 0 20px 0 4px;
+  padding: 0 20px 0 18px;
   color: #c3cad3;
   font-size: 32px;
   font-weight: 600;
@@ -173,7 +191,7 @@ watch(
 /* The white point cell extends back across the winning row. Its footprint never changes. */
 .bug__winner {
   position: absolute;
-  grid-column: 2 / 4;
+  grid-column: 2 / 5;
   grid-row: 1 / 2;
   inset: 0;
   display: flex;

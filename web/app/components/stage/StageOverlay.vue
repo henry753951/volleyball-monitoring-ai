@@ -52,7 +52,7 @@ import { ballRoute } from '~/utils/stage/stageBallRoute'
 import { hallPlaces } from '~/utils/stage/hallPlaces'
 import { rallyHits } from '~/utils/stage/stageRally'
 import { rallyEdition, stageTeams } from '~/utils/stage/stagePresentation'
-import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN } from '~/lib/stage/stageLink'
+import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN, STAGE_SERVED } from '~/lib/stage/stageLink'
 import type StageCall from './StageCall.vue'
 import type StageSpeed from './StageSpeed.vue'
 
@@ -298,6 +298,15 @@ const hits = computed(() => {
 /** The number of touches so far. */
 const count = ref(0)
 const current = computed(() => hits.value[count.value - 1] ?? null)
+const served = inject(STAGE_SERVED, null)
+watch(
+  () => current.value?.id,
+  () => {
+    const hit = current.value
+    // Only as it is struck; after a jump into the rally nothing is told again.
+    if (served && !props.waiting && hit?.label === '發球' && clock.at - hit.at < 0.4) served.value++
+  },
+)
 const hitSide = (hit: (typeof hits.value)[number]) =>
   hit.teamId ? (hit.teamId === teams.value?.home.id ? 'home' : 'away') : null
 const pixels = computed(() => {
