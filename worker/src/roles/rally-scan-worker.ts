@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import {
+  CourtSide,
   JobStatus,
   Prisma,
   ProviderArtifactDirection,
@@ -29,7 +30,10 @@ export interface ScanProposal {
   startUs: bigint
   endUs: bigint
   confidencePermille: number
+  servingSide: CourtSide | null
 }
+
+const SIDES: Record<string, CourtSide> = { left: CourtSide.LEFT, right: CourtSide.RIGHT }
 
 export class RallyScanMaterializationError extends Error {
   constructor(
@@ -74,7 +78,12 @@ export function parseRallyScanResult(
     if (middle < coreStartUs || middle >= coreEndUs)
       throw invalid('rally scan proposal is outside its core range')
     previousEnd = endUs
-    return { startUs, endUs, confidencePermille: Number(row.confidence_permille) }
+    return {
+      startUs,
+      endUs,
+      confidencePermille: Number(row.confidence_permille),
+      servingSide: SIDES[String(row.serving_side)] ?? null,
+    }
   })
 }
 
@@ -101,11 +110,11 @@ export function settleFollow(
 ) {
   const believedUs = range.closed ? range.endUs : range.endUs - SETTLE_US
   const finished: ScanProposal[] = []
-  let openStartUs: bigint | null = null
+  let open: ScanProposal | null = null
   let decidedUs = range.decidedUs
   for (const item of proposals) {
     if (item.endUs > believedUs) {
-      openStartUs ??= item.startUs
+      open ??= item
       continue
     }
     const startUs = item.startUs > decidedUs ? item.startUs : decidedUs
@@ -113,10 +122,15 @@ export function settleFollow(
     finished.push({ ...item, startUs })
     decidedUs = item.endUs
   }
-  let cursorUs = openStartUs !== null && openStartUs < believedUs ? openStartUs : believedUs
+  let cursorUs = open !== null && open.startUs < believedUs ? open.startUs : believedUs
   for (const minimum of [range.startUs, finished.at(-1)?.endUs ?? 0n])
     if (cursorUs < minimum) cursorUs = minimum
-  return { finished, openStartUs, cursorUs }
+  return {
+    finished,
+    openStartUs: open?.startUs ?? null,
+    openServingSide: open?.servingSide ?? null,
+    cursorUs,
+  }
 }
 
 async function settleRun(tx: Prisma.TransactionClient, scanRunId: string) {
@@ -187,6 +201,7 @@ export async function materializeRallyScan(
           data: {
             cursorUs: follow.cursorUs,
             openStartUs: follow.openStartUs,
+            openServingSide: follow.openServingSide,
             endUs: current.coreEndUs,
             ...(current.final ? { status: JobStatus.COMPLETED, completedAt: new Date() } : {}),
           },

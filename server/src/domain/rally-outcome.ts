@@ -129,6 +129,8 @@ export interface OutcomeRally {
   signs: RallySigns | null
   /** Its analysis is still to come: the rally before then waits for this serve. */
   waiting?: boolean
+  /** Who served, as the search for rallies saw it; only used until the analysis is there. */
+  seenServing?: Side
 }
 
 /**
@@ -144,6 +146,8 @@ const WEIGHT = {
   reception: 1.5,
   /** Without any other sign a reception still tells who served. */
   receptionAlone: 2.5,
+  /** 103 of 107: four or five seconds after the serve. */
+  seenServing: 2.8,
   serveNamed: 2,
   serveMostlyNamed: 1,
   celebration: 1.3,
@@ -164,7 +168,8 @@ const signed = (side: Side | null, weight: number) =>
 export function serveEvidence({
   firstContact,
   signs,
-}: Pick<OutcomeRally, 'firstContact' | 'signs'>) {
+  seenServing,
+}: Pick<OutcomeRally, 'firstContact' | 'signs' | 'seenServing'>) {
   const server = servingSide(firstContact)
   const received = Boolean(firstContact?.isReception && !firstContact.isServe)
   const place = received
@@ -172,7 +177,10 @@ export function serveEvidence({
       ? WEIGHT.reception
       : WEIGHT.receptionAlone
     : WEIGHT.serverAtLine
-  let sum = signed(server, place) + signed(signs?.flight ?? null, WEIGHT.flight)
+  let sum =
+    signed(server, place) +
+    signed(signs?.flight ?? null, WEIGHT.flight) +
+    signed(seenServing ?? null, WEIGHT.seenServing)
   if (signs?.serving) {
     const { left, right } = signs.serving
     const total = left + right

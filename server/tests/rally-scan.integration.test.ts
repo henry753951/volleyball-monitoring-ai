@@ -483,6 +483,31 @@ describe('rally scan lifecycle', () => {
       [null, null],
     ])
 
+    // The next rally is still being played, but its serve was seen: that decides the last one.
+    const live = await db.rallyScanRun.create({
+      data: {
+        matchId: id.match,
+        dvrProgramId: id.program,
+        requestedByUserId: id.user,
+        recipeNamespace: 'test',
+        startUs: 0n,
+        endUs: 260_000_000n,
+        status: JobStatus.RUNNING,
+        live: true,
+        openStartUs: 252_000_000n,
+        openServingSide: 'LEFT',
+      },
+    })
+    const capture = { where: { matchId: id.match } }
+    const { status } = await db.captureSession.findFirstOrThrow(capture)
+    await db.captureSession.updateMany({ ...capture, data: { status: 'LIVE' } })
+    await automateMatch(deps, id.match)
+    expect((await order()).at(-1)).toMatchObject({ scoringCourtSide: 'left' })
+    await db.rallyScanRun.delete({ where: { id: live.id } })
+    await db.captureSession.updateMany({ ...capture, data: { status } })
+    await automateMatch(deps, id.match)
+    expect((await order()).at(-1)).toMatchObject({ scoringCourtSide: null })
+
     // A person decides the first rally differently: that stays, and is not called automatic.
     await db.rally.update({
       where: { id: rallies[0]!.id },

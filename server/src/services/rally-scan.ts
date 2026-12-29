@@ -774,6 +774,7 @@ async function followCapture(
           cursorUs: last.coreEndUs,
           endUs: last.coreEndUs,
           openStartUs: null,
+          openServingSide: null,
           errorMessage: '有一段影片無法辨識，請人工補標',
           ...(last.final ? { status: JobStatus.COMPLETED, completedAt: new Date() } : {}),
         },

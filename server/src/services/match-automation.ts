@@ -21,6 +21,7 @@ import {
   type Side,
   type TeamLook,
 } from '../domain/rally-outcome.js'
+import { withSeenServes, type SeenServe } from '../domain/seen-serves.js'
 import { readRallySigns, wasPlayed, type RallySigns } from '../domain/rally-signs.js'
 import {
   loadCanonicalMatchProjection,
@@ -51,6 +52,8 @@ const MINIMUM_LOOK_FRAMES = 60
 const MINIMUM_LOOK_PLAYERS = 3
 const LOOK_MODEL = 'sports-osnet/x1/v1'
 const ACCEPT_BATCH = 20
+/** Rallies wait for their analysis for a minute or two. */
+const SERVES_REMEMBERED = 20
 /** A rally in one of these states without an analysis will not get one by itself. */
 const NO_ANALYSIS_COMES = new Set<ProcessingStatus>(['IDLE', 'COMPLETED', 'FAILED', 'CANCELLED'])
 const MAXIMUM_ANALYSIS_BYTES = 128 * 1024 * 1024
@@ -211,6 +214,30 @@ export function reviewedTouches(
         }
       : null,
   }
+}
+
+/** The serves that the live search saw, also of the rally that is being played. */
+async function loadSeenServes(database: PrismaClient, matchId: string): Promise<SeenServe[]> {
+  const run = await database.rallyScanRun.findFirst({
+    where: { matchId, live: true, status: JobStatus.RUNNING },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      dvrProgramId: true,
+      openStartUs: true,
+      openServingSide: true,
+      proposals: {
+        where: { servingSide: { not: null }, status: { not: RallyProposalStatus.DISMISSED } },
+        orderBy: { startUs: 'desc' },
+        take: SERVES_REMEMBERED,
+        select: { startUs: true, servingSide: true },
+      },
+    },
+  })
+  if (!run) return []
+  const seen = [...run.proposals, { startUs: run.openStartUs, servingSide: run.openServingSide }]
+  return seen.flatMap(({ startUs, servingSide: side }) =>
+    startUs !== null && side ? [{ programId: run.dvrProgramId, startUs, side }] : [],
+  )
 }
 
 /** What the players of each court side wear, averaged per analysis. */
@@ -585,7 +612,9 @@ export async function automateMatch(
     layout = layoutFromChanges(rallies, changes, starts)
     outcomeRallies.forEach((rally, index) => (rally.setNumber = layout[index]!.setNumber))
   }
-  const results = inferOutcomes(playedRallies(outcomeRallies, notPlayed), ended)
+  const played = playedRallies(outcomeRallies, notPlayed)
+  const serves = ended ? [] : await loadSeenServes(database, matchId)
+  const results = inferOutcomes(withSeenServes(played, serves), ended)
 
   let changed = false
   for (const rally of rallies) {
@@ -865,6 +894,8 @@ async function openMatches(database: PrismaClient) {
           ON evidence."analysisRunId" = run.id AND evidence.status = 'READY'
         WHERE rally."matchId" = open.id AND rally."voidedAt" IS NULL
           AND rally."activeSubmissionId" IS NOT NULL),
+      (SELECT string_agg(concat_ws(':', "openStartUs", "openServingSide"), ',' ORDER BY id)
+        FROM "RallyScanRun" WHERE "matchId" = open.id AND live),
       (SELECT string_agg(concat_ws(':', id, "winningRallyId", "winningTeamId"), ',' ORDER BY id)
         FROM "MatchSet" WHERE "matchId" = open.id AND "winningTeamId" IS NOT NULL),
       (SELECT string_agg(concat_ws(':', "effectiveRallyId", "leftTeamId"), ',' ORDER BY id)
