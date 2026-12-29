@@ -6,8 +6,8 @@ import type { Quality } from './quality'
 import { HALF_LENGTH as X, HALF_WIDTH as Z, NET_BOTTOM, NET_TOP } from '../court/courtCamera'
 
 const APRON = '#0a141d'
-const FREE = '#14707c'
-const FIELD = '#d9713a'
+const FREE = '#2a6a80'
+const FIELD = '#d4693a'
 const FLOOR_WIDTH = 32
 const FLOOR_DEPTH = 23
 const POST = 0.8
@@ -27,11 +27,8 @@ function markings() {
   ctx.fillRect(-7, -7, FLOOR_WIDTH, FLOOR_DEPTH)
   ctx.fillStyle = FIELD
   ctx.fillRect(0, 0, 18, 9)
-  // The attack zones are a shade deeper, as they are on a match floor.
-  ctx.fillStyle = '#c9622f'
-  ctx.fillRect(6, 0, 6, 9)
 
-  ctx.fillStyle = '#fffdf6'
+  ctx.fillStyle = '#e9e7e0'
   for (const z of [0, 8.95]) ctx.fillRect(0, z, 18, 0.05)
   for (const x of [0, 6, 8.975, 11.95, 17.95]) ctx.fillRect(x, 0, 0.05, 9)
   for (const sign of [-1, 1]) {
@@ -43,7 +40,7 @@ function markings() {
   ctx.font = 'italic 900 1.15px Archivo, Arial, sans-serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillStyle = '#ffffff30'
+  ctx.fillStyle = '#e9e7e0b0'
   for (const [z, turn] of [
     [-3, Math.PI],
     [12, 0],
@@ -65,7 +62,7 @@ function floor(glass: ReturnType<typeof createMirror>) {
   const finish = new T.MeshStandardMaterial({
     map,
     color: map ? '#ffffff' : FIELD,
-    roughness: 0.62,
+    roughness: 0.9,
   })
   finish.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, glass.uniforms)
@@ -91,7 +88,7 @@ function floor(glass: ReturnType<typeof createMirror>) {
         float wear=cloud(onFloor.xz*.7)*.6+cloud(onFloor.xz*2.9)*.4;
         float near=1.-smoothstep(6.,16.,length(vViewPosition));
         float seam=1.-smoothstep(.003,.012,abs(fract(onFloor.z/1.5)-.5)*1.5);
-        diffuseColor.rgb*=.95+.08*wear+.05*near*(speck(onFloor.xz*240.)-.5)-.07*seam*near;`,
+        diffuseColor.rgb*=.93+.12*wear+.05*near*(speck(onFloor.xz*240.)-.5)-.07*seam*near;`,
       )
       .replace(
         '#include <opaque_fragment>',
@@ -100,11 +97,11 @@ function floor(glass: ReturnType<typeof createMirror>) {
         // The rows of lamps, drawn out by the varnish.
         vec2 roof=onFloor.xz-eye.xz/max(.08,eye.y)*12.4;
         float row=abs(abs(roof.y-4.5)-7.4);
-        outgoingLight+=vec3(1.,.95,.86)*(.05+.16*flat_)*(1.-smoothstep(.2,2.6,row))*(1.-smoothstep(11.,16.,abs(roof.x-9.)));
+        outgoingLight+=vec3(1.,.95,.86)*(.012+.1*flat_)*(1.-smoothstep(.2,4.,row))*(1.-smoothstep(11.,16.,abs(roof.x-9.)));
         if(glassOn>.5){
           vec4 at=glassView*vec4(onFloor,1.);vec2 uv=at.xy/at.w;vec3 seen=vec3(0.);float sum=0.;
-          for(int i=-3;i<=3;i++){float k=exp(-float(i*i)*.18);seen+=k*texture2D(glass,uv+vec2((wear-.5)*.004,float(i)*.0045)).rgb;sum+=k;}
-          outgoingLight=mix(outgoingLight,seen/sum,(.07+.4*flat_)*(.85+.3*wear));
+          for(int i=-3;i<=3;i++){float k=exp(-float(i*i)*.12);seen+=k*texture2D(glass,uv+vec2((wear-.5)*.004,float(i)*.0075)).rgb;sum+=k;}
+          outgoingLight=mix(outgoingLight,seen/sum,(.015+.2*flat_)*(.7+.6*wear));
         }
         #include <opaque_fragment>`,
       )
@@ -156,10 +153,10 @@ function fittings() {
 
 function post(z: number) {
   const { cylinder, mesh } = fittings()
-  cylinder(z, 0, 0.055, 0.2, '#0b253d')
-  cylinder(z, 0.055, 1.92, 0.145, '#126084')
-  for (const y of [0.14, 1.78, 1.88]) cylinder(z, y, 0.032, 0.147, '#55d5d5')
-  cylinder(z, 1.975, 0.04, 0.15, '#0e3554')
+  cylinder(z, 0, 0.055, 0.2, '#16263f')
+  cylinder(z, 0.055, 1.92, 0.145, '#1f4680')
+  for (const y of [0.14, 1.78, 1.88]) cylinder(z, y, 0.032, 0.147, '#e4e6e8')
+  cylinder(z, 1.975, 0.04, 0.15, '#1a3a68')
   cylinder(z, 2.015, 0.54, 0.051, '#c8d5db')
   cylinder(z, 2.52, 0.05, 0.058, '#092437')
   return mesh(z < 0 ? 'far-post' : 'near-post')
@@ -232,9 +229,8 @@ export function createCourt(stands = true) {
   function reflect(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
     glass.draw(renderer, scene, camera, arena ? [ground, arena.lamps] : [ground])
   }
-  function set({ mirror, crowd }: Quality) {
+  function set({ mirror }: Quality) {
     glass.uniforms.glassOn.value = mirror && stands ? 1 : 0
-    arena?.fill(crowd)
   }
   function update(focusX: number, focusY: number, camera: T.PerspectiveCamera) {
     const eye = camera.position

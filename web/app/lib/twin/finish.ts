@@ -18,12 +18,23 @@ float wave(vec3 p){
 float strands(vec3 p){return sin(p.x*420.+sin(p.z*70.)*2.)*.6+sin(p.x*190.+p.z*40.)*.4;}
 `
 
+/** Skin and hair of one person, as shares of what the figure is painted with. */
+export interface Look {
+  skin: T.Color
+  hair: T.Color
+}
+const PLAIN: Look = { skin: new T.Color(1, 1, 1), hair: new T.Color(1, 1, 1) }
+
 /** Colours come from the corners. `print` lays a number over them in `ink`. */
-export function fabric(print: T.Texture | null, ink: T.Color) {
+export function fabric(print: T.Texture | null, ink: T.Color, look = PLAIN) {
   const finish = new T.MeshStandardMaterial({ map: print, vertexColors: true, roughness: 0.72 })
   finish.customProgramCacheKey = () => 'figure-' + !!finish.map
   finish.onBeforeCompile = shader => {
-    shader.uniforms.printInk = { value: ink }
+    Object.assign(shader.uniforms, {
+      printInk: { value: ink },
+      ownSkin: { value: look.skin },
+      ownHair: { value: look.hair },
+    })
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -31,18 +42,22 @@ export function fabric(print: T.Texture | null, ink: T.Color) {
       )
       .replace('#include <begin_vertex>', '#include <begin_vertex>\natRest=position;vStuff=stuff;')
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform vec3 printInk;${FOLDS}`)
+      .replace(
+        '#include <common>',
+        `#include <common>\nuniform vec3 printInk,ownSkin,ownHair;${FOLDS}`,
+      )
       .replace('#include <map_fragment>', '')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         ${finish.map ? 'diffuseColor.rgb=mix(diffuseColor.rgb,printInk,texture2D(map,vMapUv).a);' : ''}
         bool cloth=vStuff>.5&&vStuff<1.5,hair=vStuff>1.5&&vStuff<2.5;
-        if(hair)diffuseColor.rgb*=1.+.22*strands(atRest);`,
+        if(hair)diffuseColor.rgb*=ownHair*(1.+.22*strands(atRest));
+        if(vStuff<.5)diffuseColor.rgb*=ownSkin;`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        `float roughnessFactor=cloth?.86:hair?.5:vStuff>2.5?.45:.58;`,
+        `float roughnessFactor=cloth?1.:hair?.72:vStuff>2.5?.6:.82;`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -57,9 +72,9 @@ export function fabric(print: T.Texture | null, ink: T.Color) {
       )
       .replace(
         '#include <opaque_fragment>',
-        `// Light goes a little way through skin and round the edge of everything.
+        `// Light goes a little way through skin, and cloth has a soft nap.
         float edge=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
-        outgoingLight+=diffuseColor.rgb*edge*(vStuff<.5?vec3(.34,.2,.15):vec3(.2,.23,.27));
+        outgoingLight+=diffuseColor.rgb*edge*(vStuff<.5?vec3(.13,.05,.03):vec3(.09));
         #include <opaque_fragment>`,
       )
   }

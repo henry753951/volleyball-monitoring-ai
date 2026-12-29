@@ -1,4 +1,5 @@
-/** The hall around the court: an octagon of stands with people, boards and lamps.
+/** The hall around the court: an octagon of stands, boards and lamps. The seats are
+ * empty and dark, for everybody has to look at the court.
  *
  * It is made here from numbers and needs no file. Its light is painted on, so a frame costs a
  * few draw calls. The stand between the camera and the court is left out. */
@@ -13,11 +14,11 @@ const CUT = 5
 const MITRE = Math.tan(Math.PI / 8)
 const BOARD = 0.95
 const TIERS = [
-  { rows: 9, out: 0.9, low: 0.75, rise: 0.4, seat: '#1c4e80' },
-  { rows: 9, out: 10.4, low: 6, rise: 0.52, seat: '#17406b' },
+  { rows: 9, out: 0.9, low: 0.75, rise: 0.4 },
+  { rows: 9, out: 10.4, low: 6, rise: 0.52 },
 ] as const
 const TREAD = 0.85
-const SPACING = 0.56
+const SPACING = 0.53
 const LAMPS = 12.4
 
 type Point = [along: number, out: number, up: number]
@@ -42,76 +43,15 @@ function texture(width: number, height: number, paint: (ctx: CanvasRenderingCont
   return map
 }
 
-const COLUMNS = 8
-const LINES = 4
-const FACES = ['#f0c6a4', '#dba67d', '#b97c55', '#8a5638', '#f3d0b3']
-const HAIR = ['#18130f', '#2c1d14', '#4b301d', '#7a5a37', '#1b1b20']
-const SHIRTS = [
-  '#8f4a4f',
-  '#486a92',
-  '#b9bebd',
-  '#2a3643',
-  '#9c8757',
-  '#4d7771',
-  '#6c7680',
-  '#6b5064',
-]
-
-/** People on their seats, every one of them different. */
-function people() {
-  const random = randomness(77)
-  const pick = (list: readonly string[]) => list[Math.floor(random() * list.length)]!
-  return texture(1024, 640, ctx => {
-    for (let i = 0; i < COLUMNS * LINES; i++) {
-      ctx.save()
-      ctx.translate((i % COLUMNS) * 128 + 64, Math.floor(i / COLUMNS) * 160)
-      const skin = pick(FACES)
-      const shirt = SHIRTS[i % SHIRTS.length]!
-      const lean = (random() - 0.5) * 9
-      const cheers = i % 6 === 0
-      const round = (x: number, y: number, w: number, h: number, r: number, color: string) => {
-        ctx.fillStyle = color
-        ctx.beginPath()
-        ctx.roundRect(x, y, w, h, r)
-        ctx.fill()
-      }
-      const line = (color: string, width: number, ...points: [number, number][]) => {
-        ctx.strokeStyle = color
-        ctx.lineWidth = width
-        ctx.lineCap = ctx.lineJoin = 'round'
-        ctx.beginPath()
-        points.forEach(([x, y], n) => (n ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
-        ctx.stroke()
-      }
-      const trousers = pick(['#1d2530', '#33404f', '#56606b'])
-      line(trousers, 21, [-13, 122], [-19, 154])
-      line(trousers, 21, [13, 122], [19, 154])
-      round(-25 + lean / 2, 58, 50, 68, 17, shirt)
-      ctx.fillStyle = '#0000001f'
-      ctx.fillRect(-24 + lean / 2, 104, 48, 20)
-      for (const side of [-1, 1]) {
-        const at = side * 24 + lean / 2
-        if (cheers) {
-          line(shirt, 15, [at, 72], [at + side * 13, 50])
-          line(skin, 11, [at + side * 13, 48], [at + side * 9, 17])
-        } else {
-          line(shirt, 15, [at, 72], [at + side * 6, 96])
-          line(skin, 11, [at + side * 6, 98], [side * 9, 116])
-        }
-      }
-      round(-7 + lean, 46, 14, 18, 6, skin)
-      const hair = pick(HAIR)
-      ctx.fillStyle = hair
-      ctx.beginPath()
-      ctx.ellipse(lean, 32, 17, 20, 0, 0, 7)
-      ctx.fill()
-      if (random() < 0.4) round(lean - 17, 30, 34, 30, 9, hair)
-      ctx.fillStyle = skin
-      ctx.beginPath()
-      ctx.ellipse(lean, 37, 13, 16, 0, 0, 7)
-      ctx.fill()
-      ctx.restore()
-    }
+/** The back of one seat, to be repeated along a row. */
+function chair() {
+  return texture(64, 64, ctx => {
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.roundRect(5, 4, 54, 60, [13, 13, 0, 0])
+    ctx.fill()
+    ctx.fillStyle = '#b9bec4'
+    ctx.fillRect(5, 50, 54, 14)
   })
 }
 
@@ -119,10 +59,10 @@ function people() {
 function boards() {
   return texture(2048, 128, ctx => {
     const panels = [
-      ['#0c2f5c', '#ffffff', 'VOLLEYBALL'],
+      ['#1f5fae', '#ffffff', 'VOLLEYBALL'],
       ['#f2f5f7', '#0c2f5c', 'SERVE · SET · SPIKE'],
-      ['#0d7d7a', '#ffffff', 'VOLLEYBALL'],
-      ['#ffc83a', '#14283f', 'EVERY TOUCH COUNTS'],
+      ['#2b7a63', '#ffffff', 'VOLLEYBALL'],
+      ['#b8313c', '#ffffff', 'EVERY TOUCH COUNTS'],
     ] as const
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
@@ -188,13 +128,13 @@ function builder({ angle, front, shift }: Place) {
   return { quad, mesh }
 }
 
-function stand(place: Place, maps: { crowd: T.Texture | null; boards: T.Texture | null }) {
+function stand(place: Place, maps: { chair: T.Texture | null; boards: T.Texture | null }) {
   const { angle, front, width } = place
   const group = new T.Group()
   const random = randomness(Math.round(angle * 1000) + 5)
   const half = (out: number) => width / 2 + out * MITRE
   /** The lamps are over the court, so it gets darker with every row. */
-  const light = (out: number) => 0.13 + 0.62 * Math.exp(-out / 8)
+  const light = (out: number) => 0.12 + 0.6 * Math.exp(-out / 7)
   const seats = builder(place)
   const wall = (out: number, low: number, high: number, paint: string, strength = light(out)) =>
     seats.quad(
@@ -218,52 +158,45 @@ function stand(place: Place, maps: { crowd: T.Texture | null; boards: T.Texture 
       paint,
       light(from) * 0.8,
     )
-  const crowd = builder(place)
-  const taken: (() => void)[] = []
-  for (const { rows, out, low, rise, seat } of TIERS) {
-    wall(out, low - 0.75, low + 0.12, '#33475c')
+  const chairs = builder(place)
+  for (const { rows, out, low, rise } of TIERS) {
+    wall(out, low - 0.75, low + 0.12, '#1d2f4c')
     for (let row = 0; row < rows; row++) {
       const near = out + row * TREAD
       const up = low + row * rise
-      deck(near, near + TREAD, up, '#7d8790')
-      wall(near + TREAD * 0.92, up, up + rise + 0.34, seat)
-      // Two aisles, where nobody sits.
-      const space = half(near) - 0.35
-      const aisle = width * 0.26
-      for (let along = -space; along < space; along += SPACING) {
-        if (width > 9 && Math.abs(Math.abs(along) - aisle) < 0.55) continue
-        if (random() < 0.09) continue
-        const cell = Math.floor(random() * COLUMNS * LINES)
-        const [u, v] = [(cell % COLUMNS) / COLUMNS, 1 - Math.floor(cell / COLUMNS) / LINES]
-        const [w, h] = [0.36, 0.92 + random() * 0.12]
-        const middle = along + (random() - 0.5) * 0.1
-        const deep = near + TREAD * 0.6
-        const strength = light(near) * (0.58 + random() * 0.2)
-        taken.push(() =>
-          crowd.quad(
-            [
-              [middle - w, deep, up],
-              [middle + w, deep, up],
-              [middle + w, deep, up + h],
-              [middle - w, deep, up + h],
-            ],
-            '#ffffff',
-            strength,
-            [u, v - 1 / LINES, u + 1 / COLUMNS, v - 1 / LINES, u + 1 / COLUMNS, v, u, v],
-          ),
+      deck(near, near + TREAD, up, '#7d8288')
+      wall(near + TREAD, up, up + rise, '#5d656d')
+      // Blocks of seats between the aisles.
+      const deep = near + TREAD * 0.62
+      const space = half(near) - 0.3
+      const aisle = width > 9 ? width * 0.26 : Infinity
+      const blocks =
+        aisle < space
+          ? [
+              [-space, -aisle - 0.6],
+              [-aisle + 0.6, aisle - 0.6],
+              [aisle + 0.6, space],
+            ]
+          : [[-space, space]]
+      for (const [from, to] of blocks as [number, number][]) {
+        const count = Math.max(1, Math.floor((to - from) / SPACING))
+        chairs.quad(
+          [
+            [from, deep, up + 0.12],
+            [to, deep, up + 0.12],
+            [to, deep + 0.1, up + 0.8],
+            [from, deep + 0.1, up + 0.8],
+          ],
+          '#2c4d80',
+          light(near),
+          [0, 0, count, 0, count, 1, 0, 1],
         )
       }
     }
   }
-  // In mixed order, so that a part of the list is a part of every row.
-  for (let i = taken.length - 1; i > 0; i--) {
-    const other = Math.floor(random() * (i + 1))
-    ;[taken[i], taken[other]] = [taken[other]!, taken[i]!]
-  }
-  for (const sit of taken) sit()
   // The passage under the upper tier, its front, and the wall behind everybody.
   wall(9.4, 3.9, 5.3, '#0c141d', 1)
-  wall(10.35, 5.1, 6.15, '#0f3a63', 0.62)
+  wall(10.35, 5.1, 6.15, '#1b335a', 0.75)
   wall(18.6, 10.4, 17, '#131d28', 0.8)
   const bright = builder(place)
   const long = half(0)
@@ -278,27 +211,23 @@ function stand(place: Place, maps: { crowd: T.Texture | null; boards: T.Texture 
       [-long, 0, BOARD],
     ],
     '#ffffff',
-    0.8,
+    0.72,
     [start, 0, end, 0, end, 1, start, 1],
   )
   wall(0.02, 0, BOARD + 0.03, '#0b1219', 1)
+  wall(0.55, 0, 1.25, '#1b2f52', 0.95)
+  for (const up of [1.45, 1.62]) wall(0.56, up, up + 0.035, '#a9b0b6', 0.8)
   deck(0.02, TIERS[0].out, BOARD + 0.03, '#141d27')
   if (maps.boards) group.add(bright.mesh('boards', { map: maps.boards }))
   group.add(seats.mesh('seats'))
-  const audience = maps.crowd && crowd.mesh('crowd', { map: maps.crowd, alphaTest: 0.5 })
-  if (audience) group.add(audience)
+  if (maps.chair) group.add(chairs.mesh('chairs', { map: maps.chair, alphaTest: 0.5 }))
   const normal = new T.Vector2(Math.cos(angle), Math.sin(angle))
   /** Out of the picture as soon as the camera is where it stands. */
   function update(eye: T.Vector3) {
     const out = (eye.x - HALF_LENGTH) * normal.x + (eye.z - HALF_WIDTH) * normal.y
     group.visible = out < front - 0.4
   }
-  function fill(share: number) {
-    if (!audience) return
-    audience.visible = share > 0
-    audience.geometry.setDrawRange(0, Math.round(taken.length * share) * 6)
-  }
-  return { group, update, fill }
+  return { group, update }
 }
 
 /** Two rows of lamps on their trusses. */
@@ -332,8 +261,8 @@ function rig() {
 
 export function createArena() {
   const group = new T.Group()
-  const maps = { crowd: people(), boards: boards() }
-  if (maps.boards) maps.boards.wrapS = T.RepeatWrapping
+  const maps = { chair: chair(), boards: boards() }
+  for (const map of Object.values(maps)) if (map) map.wrapS = T.RepeatWrapping
   const stands = Array.from({ length: 8 }, (_, i) => {
     const angle = (i * Math.PI) / 4
     const [x, z] = [Math.cos(angle), Math.sin(angle)]
@@ -353,8 +282,5 @@ export function createArena() {
     for (const item of stands) item.update(eye)
     lamps.visible = eye.y < LAMPS - 1.5
   }
-  function fill(share: number) {
-    for (const item of stands) item.fill(share)
-  }
-  return { group, lamps, update, fill }
+  return { group, lamps, update }
 }

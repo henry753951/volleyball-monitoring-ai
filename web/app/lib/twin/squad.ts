@@ -82,6 +82,15 @@ function teammate(rig: Athlete) {
   return { group, mesh, pose }
 }
 
+/** A little of a difference between two players, always the same for one number. */
+function look(number: number) {
+  const share = (step: number) => (number * step) % 1
+  return {
+    skin: new T.Color().setScalar(0.92 + 0.22 * share(0.618)),
+    hair: new T.Color(1, 0.94, 0.88).multiplyScalar(0.8 + 1.1 * share(0.382)),
+  }
+}
+
 export function squad() {
   const group = new T.Group()
   const shade = createShadows(32)
@@ -112,7 +121,7 @@ export function squad() {
     if (!material) {
       const map = prints.get(number) ?? print(number)
       prints.set(number, map)
-      material = fabric(map, new T.Color(ink))
+      material = fabric(map, new T.Color(ink), look(number))
       numbers.set(id, material)
     }
     return { geometry, material }

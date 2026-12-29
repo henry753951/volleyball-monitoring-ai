@@ -617,6 +617,8 @@ export function sculpt({ rest, size }: Skeleton, dress: Dress) {
           at(ankle, -0.02, 0.034, 0.042, [[side.foot, 1]], -0.004),
         ],
         r => (r >= (dress.highSocks ? 5 : 7) ? sock : skin),
+        undefined,
+        r => (r >= (dress.highSocks ? 5 : 7) ? 'cloth' : 'skin'),
       )
       /** A pad covers front and sides. Its back is inside the leg, where a bend cannot fold it. */
       const cup = (z: number, w: number, d: number, f: Follow, y: number, lift: number) => {

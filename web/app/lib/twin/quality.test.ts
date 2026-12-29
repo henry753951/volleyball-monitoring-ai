@@ -7,28 +7,24 @@ const run = (pace: ReturnType<typeof createPace>, ms: number, looks: number) => 
 
 it('starts from what the device is', () => {
   expect(firstStep({ phone: false, cores: 16, memory: 8 })).toBe(0)
-  expect(firstStep({ phone: false, cores: 4, memory: 8 })).toBe(2)
-  expect(firstStep({ phone: true, cores: 8, memory: 8 })).toBe(3)
-  expect(firstStep({ phone: true, cores: 4, memory: 2 })).toBe(4)
+  expect(firstStep({ phone: false, cores: 4, memory: 8 })).toBe(1)
+  expect(firstStep({ phone: true, cores: 8, memory: 8 })).toBe(2)
+  expect(firstStep({ phone: true, cores: 4, memory: 2 })).toBe(3)
 })
 
 it('never gets better in one thing while it saves in another', () => {
   STEPS.slice(1).forEach((step, i) => {
     const before = STEPS[i]!
-    for (const key of ['sharp', 'shadow', 'crowd'] as const)
+    for (const key of ['sharp', 'shadow'] as const)
       expect(step[key]).toBeLessThanOrEqual(before[key])
     expect(Number(step.mirror)).toBeLessThanOrEqual(Number(before.mirror))
   })
 })
 
-it('empties the seats first and keeps the picture sharp for longest', () => {
+it('gives up light first and keeps the picture sharp for longest', () => {
   const first = (changed: (step: (typeof STEPS)[number]) => boolean) => STEPS.findIndex(changed)
-  const seats = first(step => step.crowd < 1)
-  const mirror = first(step => !step.mirror)
-  const sharp = first(step => step.sharp < 1)
-  expect(seats).toBe(1)
-  expect(mirror).toBeGreaterThan(seats)
-  expect(sharp).toBeGreaterThan(first(step => step.shadow === 0))
+  expect(first(step => !step.mirror)).toBe(1)
+  expect(first(step => step.sharp < 1)).toBeGreaterThan(first(step => step.shadow === 0))
 })
 
 it('gives way while the screen is slow and comes back when it is smooth again', () => {

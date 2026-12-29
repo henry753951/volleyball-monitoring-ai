@@ -10,19 +10,16 @@ export interface Quality {
   mirror: boolean
   /** Side of the shadow map; 0 leaves only the dark under the shoes. */
   shadow: number
-  /** Share of the seats that are taken. */
-  crowd: number
 }
 
-/** The seats go first, for nobody counts them. How sharp the players are goes last. */
+/** Light goes first. How sharp the players are goes last. */
 export const STEPS: readonly Quality[] = [
-  { sharp: 1, mirror: true, shadow: 2048, crowd: 1 },
-  { sharp: 1, mirror: true, shadow: 2048, crowd: 0.5 },
-  { sharp: 1, mirror: true, shadow: 1024, crowd: 0.2 },
-  { sharp: 1, mirror: false, shadow: 1024, crowd: 0.2 },
-  { sharp: 1, mirror: false, shadow: 0, crowd: 0.1 },
-  { sharp: 0.85, mirror: false, shadow: 0, crowd: 0.1 },
-  { sharp: 0.7, mirror: false, shadow: 0, crowd: 0 },
+  { sharp: 1, mirror: true, shadow: 2048 },
+  { sharp: 1, mirror: false, shadow: 2048 },
+  { sharp: 1, mirror: false, shadow: 1024 },
+  { sharp: 1, mirror: false, shadow: 0 },
+  { sharp: 0.85, mirror: false, shadow: 0 },
+  { sharp: 0.7, mirror: false, shadow: 0 },
 ]
 
 /** A screen of 60 pictures a second has 16.7 ms for each. */
@@ -54,8 +51,8 @@ function thisDevice(): Device {
 }
 
 export function firstStep({ phone, cores, memory }: Device) {
-  if (phone) return cores <= 4 || memory <= 3 ? 4 : 3
-  return cores <= 4 || memory <= 4 ? 2 : 0
+  if (phone) return cores <= 4 || memory <= 3 ? 3 : 2
+  return cores <= 4 || memory <= 4 ? 1 : 0
 }
 
 export function createPace(step: number) {

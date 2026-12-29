@@ -26,6 +26,7 @@ import { print } from './figure'
 import { createCourt } from './court'
 import { hallLight } from './light'
 import { quality } from './quality'
+import { filmTone } from './tone'
 import { squad, type Player } from './squad'
 import type { CourtCamera } from '../court/courtCamera'
 import {
@@ -70,9 +71,8 @@ function surface(stands = true) {
   if (!context) return null
   const renderer = new T.WebGLRenderer({ canvas, context, antialias: true, alpha: true })
   const scene = new T.Scene()
-  scene.background = new T.Color('#0a121a')
-  renderer.toneMapping = T.NeutralToneMapping
-  renderer.toneMappingExposure = 1.22
+  scene.background = new T.Color('#10161e')
+  filmTone(renderer)
   renderer.shadowMap.enabled = true
   const court = createCourt(stands)
   const light = hallLight()
