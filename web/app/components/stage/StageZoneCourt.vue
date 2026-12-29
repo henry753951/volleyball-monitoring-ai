@@ -71,7 +71,7 @@ function camera() {
   const wide = fitDistance({ turn: side, height: 30, zoom: 1 }, 1_250, 900)
   return {
     turn: turn + Math.sin(clock * 0.35) * 1.6,
-    height: 26 + near * 18,
+    height: 26 + near * 48,
     distance: wide * (1 - near * 0.3),
     screenX: 960 + 330 * (0.75 + near * 0.25),
     screenY: 610,

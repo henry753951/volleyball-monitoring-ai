@@ -10,10 +10,11 @@ import {
   stageSets,
   stageTeams,
 } from '../stage/stagePresentation'
-import type {
-  DistributionScene,
-  ConnectionsScene,
-  AttackersScene,
+import {
+  comesAgain,
+  type DistributionScene,
+  type ConnectionsScene,
+  type AttackersScene,
 } from '../stage/stageDistribution'
 import { routesTitle } from '../stage/stageSubject'
 
@@ -39,7 +40,7 @@ export function directorBoards(
   sheet: StageSheet | null,
   setNumber: number,
   leaders: { home: StageLeader[]; away: StageLeader[] } | null,
-  points: { named: number; total: number; enough: boolean } = { named: 0, total: 0, enough: true },
+  unnamed: { home: number; away: number } = { home: 0, away: 0 },
   distribution: DistributionScene | null = null,
   connections: ConnectionsScene | null = null,
   attackers: AttackersScene | null = null,
@@ -54,6 +55,7 @@ export function directorBoards(
     (left, right) => right.points - left.points,
   )[0]
   const set = results.find(item => item.number === setNumber)
+  const left = unnamed.home + unnamed.away
   return [
     {
       scene: { kind: 'live' },
@@ -105,30 +107,28 @@ export function directorBoards(
       scene: { kind: 'leaders' },
       label: '得分排行',
       detail: !best
-        ? '還沒有得分紀錄'
-        : points.enough
-          ? `#${best.jersey} ${best.points} 分領先`
-          : `${points.total} 分只認得 ${points.named} 分是誰`,
-      empty: !best || !points.enough,
+        ? '還沒有認出是誰得分'
+        : [`#${best.jersey} ${best.points} 分領先`, left && `另有 ${left} 分沒認出是誰`]
+            .filter(Boolean)
+            .join('，'),
+      empty: !best,
     },
     {
       scene: distribution ?? { kind: 'distribution', home: null, away: null },
       label: '舉球分配',
-      detail: distribution
-        ? `共 ${(distribution.home?.known ?? 0) + (distribution.away?.known ?? 0)} 次舉球配對`
-        : '尚無舉球配對',
+      detail: distribution ? '主要舉球員把球傳給誰' : '還沒有認出舉球給誰',
       empty: !distribution,
     },
     {
       scene: connections ?? { kind: 'connections', home: null, away: null },
       label: '接發路徑',
-      detail: connections ? '接發、舉球、攻擊的前三組搭配' : '尚無完整的三次觸球',
-      empty: !connections,
+      detail: comesAgain(connections) ? '一再出現的接發、舉球、攻擊' : '還沒有重複出現的組合',
+      empty: !comesAgain(connections),
     },
     {
       scene: attackers ?? { kind: 'attackers', home: null, away: null },
       label: '攻擊重心',
-      detail: attackers ? '各隊主要攻擊手、出手占比與搭配的舉球員' : '尚無攻擊紀錄',
+      detail: attackers ? '主要攻擊手，每次出手有沒有得分' : '還沒有攻擊紀錄',
       empty: !attackers,
     },
   ]

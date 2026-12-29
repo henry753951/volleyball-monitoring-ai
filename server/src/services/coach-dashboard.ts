@@ -542,6 +542,7 @@ export async function getCoachMatchState(
             : null,
         }
       }),
+      in_play: begun !== null,
       captures: match.captureSessions.map(capture => ({
         id: capture.id,
         source_kind: capture.sourceKind.toLowerCase(),

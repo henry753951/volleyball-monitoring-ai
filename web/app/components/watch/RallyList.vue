@@ -6,6 +6,7 @@ import { STAR_WHY } from '~/utils/director/lookWhy'
 import type { CoachRally } from '~/lib/coach/coachDomain'
 import type { Doubt } from '~/utils/annotate/rallyReview'
 import type { PointReason } from '~/utils/replay/pointReason'
+import { shortName } from '~/utils/stage/stageText'
 import { storyHead, storyTitle, workNote, type RallyStory } from '~/utils/match/rallyStory'
 
 /** The rallies of a set: the score, how the point was made and, below it, by whom. */
@@ -38,10 +39,6 @@ const below = (story: RallyStory) => {
   if (story.player) return shortName(story.player.name)
   return story.contacts ? `${story.contacts} 次觸球` : ''
 }
-/** There is room for one name, so a long one is told by its family name. */
-const SHORT = 11
-const shortName = (name: string) =>
-  name.length > SHORT ? (name.trim().split(/\s+/).at(-1) ?? name) : name
 const what = (story: RallyStory) =>
   storyTitle(story, props.names) +
   (story.player ? ` · ${story.player.jersey} ${story.player.name}` : '')

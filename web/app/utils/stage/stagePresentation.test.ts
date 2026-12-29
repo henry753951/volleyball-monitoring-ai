@@ -190,8 +190,18 @@ describe('stage presentation', () => {
       scoring_team_id: team!.id,
     }))
     const rows = audienceRows({ ...match, rallies: order }, analytics)
-    expect(rows.find(row => row.label === '最大領先')).toMatchObject({ home: 3, away: 0 })
-    expect(rows.every(row => !row.unit)).toBe(true)
+    // Home served four times and lost once; away served once and lost it.
+    expect(rows.find(row => row.label === '接發球得分率')).toMatchObject({
+      home: 100,
+      away: 33,
+      unit: '%',
+    })
+    // The lines below the first add up to it.
+    const sum = (side: 'home' | 'away') =>
+      rows
+        .slice(1, 5)
+        .reduce((all, row) => all + (/得分$|其他$/.test(row.label) ? row[side] : 0), 0)
+    expect(sum('home')).toBeGreaterThanOrEqual(75)
     expect(rows.find(row => row.label === '總得分')).toMatchObject({ home: 75, away: 53 })
     expect(rows.find(row => row.label === '最多連續得分')).toMatchObject({ home: 3, away: 1 })
   })

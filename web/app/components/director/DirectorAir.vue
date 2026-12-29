@@ -24,6 +24,7 @@ import {
 import { createStageFollower } from '~/utils/stage/stageFollower'
 import { createReplayClock } from '~/utils/replay/replayClock'
 import { replayTouches } from '~/utils/replay/replayTouches'
+import { programmeText } from '~/utils/director/programme'
 import { doneText, rallyAfter } from '~/utils/stage/stageAfter'
 import type StageProgram from '~/components/stage/StageProgram.vue'
 
@@ -151,6 +152,16 @@ function play(scene: StageScene) {
   choose(scene)
   take(scene)
 }
+/** The live match by itself, or a programme with replays and boards in its pauses. */
+const PROGRAMMES = [
+  { value: 'auto', label: '自動導播' },
+  { value: 'live', label: '只播現場' },
+]
+const runs = computed({
+  get: () => (link.cue.value.autoReplay ? 'auto' : 'live'),
+  set: value => props.desk.setAutoReplay(value === 'auto'),
+})
+const programme = computed(() => programmeText(props.match, air.value, link.cue.value.autoReplay))
 const settings = defineModel<boolean>('settings', { required: true })
 const paired = computed(() => link.remote.status.value === 'paired')
 const showMonitor = computed(() => !props.compact || props.monitor === 'air')
@@ -300,6 +311,10 @@ function cycleRate() {
         @pick="seek(Math.max(0, $event.seconds - 1))"
       />
     </div>
+    <div v-if="live && !queued && link.cue.value.scene.kind === 'live'" class="air__runs">
+      <UiTabs v-model="runs" as="filter" :options="PROGRAMMES" aria-label="直播怎麼播" />
+      <p role="status">{{ programme }}</p>
+    </div>
     <div v-if="compact" v-show="!queued" class="air__bar" data-own-enter>
       <UiButton
         v-if="plays && (!now || now.parts < 2)"
@@ -353,6 +368,21 @@ function cycleRate() {
 </template>
 
 <style scoped>
+.air__runs {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) 0;
+}
+.air__runs p {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .air {
   --tally: var(--line-2);
   min-width: 0;

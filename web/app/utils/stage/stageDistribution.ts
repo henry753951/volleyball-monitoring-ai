@@ -16,7 +16,9 @@ type TeamPasses = Record<(typeof positions)[number], Pass | null> & {
   known: number
   manual: number
 }
-/** A frozen, bounded picture. Stage sockets accept settings objects, not arrays or free text. */
+/**
+ * Where the setter who sets most sends the ball.
+ * A frozen, bounded picture. Stage sockets accept settings objects, not arrays or free text. */
 export interface DistributionScene {
   kind: 'distribution'
   home: TeamPasses | null
@@ -51,10 +53,10 @@ function validTeam(team: unknown): team is TeamPasses | null {
     team.manual > team.known
   )
     return false
-  const perSetter = new Map<string, { choices: number; shown: number }>()
   const seen = new Set<string>()
+  const main = team.first as Pass | null
   let previous = team.known
-  let known = 0
+  let shown = 0
   let manual = 0
   for (const key of positions) {
     const p = team[key]
@@ -73,27 +75,24 @@ function validTeam(team: unknown): team is TeamPasses | null {
       !count(p.choices) ||
       p.choices < p.count ||
       p.choices > team.known ||
+      p.setter !== main?.setter ||
+      p.choices !== main.choices ||
       !count(p.manual) ||
       p.manual > p.count
     )
       return false
-    const pair = p.setter + '/' + p.target
-    if (seen.has(pair)) return false
-    const totals = perSetter.get(p.setter) ?? { choices: p.choices, shown: 0 }
-    totals.shown += p.count
-    if (totals.choices !== p.choices || totals.shown > p.choices) return false
-    perSetter.set(p.setter, totals)
-    seen.add(pair)
-    known += p.count
+    if (seen.has(p.target)) return false
+    seen.add(p.target)
+    shown += p.count
     manual += p.manual
     previous = p.count
   }
-  // Counts for pairs outside the four largest must fit both remaining subtotals.
+  const choices = main?.choices ?? 0
   return (
-    [...perSetter.values()].reduce((sum, s) => sum + s.choices, 0) <= team.known &&
-    (seen.size === positions.length || known === team.known) &&
+    // Nothing is left out unless there are more than four to choose from.
+    (seen.size === positions.length ? shown <= choices : shown === choices) &&
     manual <= team.manual &&
-    known - manual <= team.known - team.manual
+    shown - manual <= team.known - team.manual
   )
 }
 
@@ -153,9 +152,10 @@ export function distributionScene(
     }
     if (!total) return null
     for (const pair of pairs.values()) pair.choices = choices.get(pair.setter)!
-    const [first = null, second = null, third = null, fourth = null] = [...pairs.values()].sort(
-      (a, b) => b.count - a.count || b.manual - a.manual,
-    )
+    const [main] = [...choices].toSorted((a, b) => b[1] - a[1])
+    const [first = null, second = null, third = null, fourth = null] = [...pairs.values()]
+      .filter(pair => pair.setter === main?.[0])
+      .sort((a, b) => b.count - a.count || b.manual - a.manual)
     return { team, total, known, manual, first, second, third, fourth }
   }
   const scene: DistributionScene = {
@@ -210,7 +210,13 @@ export function distributionView(
 const podium = ['first', 'second', 'third'] as const
 type Tally = { count: number; manual: number }
 type Connection = Tally & { receiver: string; setter: string; attacker: string }
-type Attacker = Tally & { attacker: string; setter: string | null; setterCount: number | null }
+type Attacker = Tally & {
+  attacker: string
+  setter: string | null
+  setterCount: number | null
+  /** Attacks that ended the rally in favour of the attacker. */
+  won: number
+}
 type Ranking<T> = Record<(typeof podium)[number], T | null> & {
   team: string
   total: number
@@ -255,7 +261,7 @@ function validRanking(value: unknown, kind: 'connections' | 'attackers') {
         'setter',
         'count',
         'manual',
-        kind === 'connections' ? 'receiver' : 'setterCount',
+        ...(kind === 'connections' ? ['receiver'] : ['setterCount', 'won']),
       ]) ||
       !identifier(row.attacker) ||
       !count(row.count) ||
@@ -281,6 +287,7 @@ function validRanking(value: unknown, kind: 'connections' | 'attackers') {
     ) {
       return false
     }
+    if (kind === 'attackers' && (!count(row.won) || row.won > row.count)) return false
     if (seen.has(id)) return false
     seen.add(id)
     shown += row.count
@@ -398,9 +405,12 @@ export function attackersScene(
 ): AttackersScene | null {
   if (analytics?.match.id !== match.id) return null
   const { players } = scoutRoster(analytics)
+  const winners = new Set(
+    (analytics.action_events ?? []).filter(hit => hit.wins_rally).map(hit => hit.id),
+  )
   function group(team?: string) {
     if (!team) return null
-    const tally = new Map<string, Tally & { setters: Map<string, number> }>()
+    const tally = new Map<string, Tally & { won: number; setters: Map<string, number> }>()
     let total = 0
     for (const row of rows) {
       if (
@@ -416,9 +426,11 @@ export function attackersScene(
       const entry = tally.get(attacker) ?? {
         count: 0,
         manual: 0,
+        won: 0,
         setters: new Map<string, number>(),
       }
       entry.count++
+      if (row.attackId && winners.has(row.attackId)) entry.won++
       if (row.sources.attackerId === 'manual') entry.manual++
       const setter = row.hasSet === true ? actor(row, 'setterId', players) : null
       if (setter && setter !== attacker)
@@ -426,13 +438,14 @@ export function attackersScene(
       tally.set(attacker, entry)
     }
     const hits: Attacker[] = []
-    for (const [attacker, { count, manual, setters }] of tally) {
+    for (const [attacker, { count, manual, won, setters }] of tally) {
       const [best, next] = [...setters].sort((a, b) => b[1] - a[1])
       const top = best && best[1] !== next?.[1] ? best : null
       hits.push({
         attacker,
         count,
         manual,
+        won,
         setter: top?.[0] ?? null,
         setterCount: top?.[1] ?? null,
       })
@@ -451,7 +464,8 @@ function rankingView<T extends Tally, R>(
   scene: RankedScene<string, T> | null,
   match: Match,
   analytics: CoachMatchAnalytics | null,
-  resolve: (row: T, label: (id: string) => string | null) => R | null,
+  /** `skip` leaves a row out, null means that a name is missing. */
+  resolve: (row: T, label: (id: string) => string | null) => R | null | 'skip',
 ) {
   const { players } = scoutRoster(analytics?.match.id === match.id ? analytics : null)
   return (['home', 'away'] as const).map((side, i) => {
@@ -465,6 +479,7 @@ function rankingView<T extends Tally, R>(
       const row = stats[key]
       if (!row) continue
       const labels = resolve(row, id => rosterLabel(players, stats.team, id))
+      if (labels === 'skip') continue
       if (!labels) return empty
       rows.push({ ...labels, count: row.count, manual: row.manual, ratio: row.count / stats.known })
     }
@@ -472,12 +487,18 @@ function rankingView<T extends Tally, R>(
   })
 }
 
+/** One time is no habit: only what came again is shown. */
+const AGAIN = 2
+export const comesAgain = (scene: ConnectionsScene | null) =>
+  [scene?.home, scene?.away].some(team => (team?.first?.count ?? 0) >= AGAIN)
+
 export function connectionsView(
   scene: ConnectionsScene,
   match: Match,
   analytics: CoachMatchAnalytics | null,
 ) {
   return rankingView(validConnections(scene) ? scene : null, match, analytics, (row, label) => {
+    if (row.count < AGAIN) return 'skip'
     const receiver = label(row.receiver)
     const setter = label(row.setter)
     const attacker = label(row.attacker)
@@ -493,6 +514,6 @@ export function attackersView(
     const attacker = label(row.attacker)
     const setter = row.setter ? label(row.setter) : null
     if (!attacker || (row.setter && !setter)) return null
-    return { attacker, setter, setterCount: row.setterCount }
+    return { attacker, setter, setterCount: row.setterCount, won: row.won }
   })
 }

@@ -7,6 +7,7 @@ import type { DistributionScene } from '~/utils/stage/stageDistribution'
 import type { DirectorBoard } from '~/utils/director/directorScenes'
 import type { StageScene } from '~/lib/stage/stageLink'
 import StageScoutStories from './StageScoutStories.vue'
+import StageSetterFan from './StageSetterFan.vue'
 import DirectorBoards from '../director/DirectorBoards.vue'
 
 const match = {
@@ -49,21 +50,27 @@ const scene: DistributionScene = {
 
 afterEach(() => vi.unstubAllGlobals())
 describe('stage distribution picture', () => {
-  it('shows the pass direction, denominator and unknown side without free text', async () => {
+  it('shows where the setter sends the ball, and says when nobody knows', async () => {
     const view = mount(StageScoutStories, {
       props: { match, scene, analytics, still: true },
-      global: { stubs: { StageFit: { props: ['text'], template: '<span>{{ text }}</span>' } } },
+      global: {
+        components: { StageSetterFan },
+        stubs: {
+          StageFit: { props: ['text'], template: '<span>{{ text }}</span>' },
+          StageCount: { props: ['to', 'suffix'], template: '<span>{{ to }}{{ suffix }}</span>' },
+        },
+      },
     })
-    expect(view.get('.home h2').text()).toContain('舉球配對 5 次')
-    expect(view.get('.home .share span').text()).toContain('5 / 5 次')
-    expect(view.findAll('.home .ball')).toHaveLength(1)
-    expect(view.get('.home .row').text()).toContain('2舉球員')
-    expect(view.get('.home .row').text()).toContain('15攻擊手')
-    expect(view.get('.home .row').text()).toContain('100%')
+    const fan = view.getComponent(StageSetterFan)
+    expect(fan.get('.setter').text()).toContain('舉球員')
+    expect(fan.get('.setter').text()).toContain('舉 5 球')
+    expect(fan.findAll('.way')).toHaveLength(1)
+    expect(fan.get('.target').text()).toContain('15攻擊手')
+    expect(fan.get('.target').text()).toContain('100%')
     expect(view.text()).not.toMatch(/人工|推測|已知/)
-    expect(view.get('.away .empty').text()).toContain('尚無舉球配對')
+    expect(view.get('.away p').text()).toBe('還沒有認出舉球給誰')
     await view.setProps({ analytics: null })
-    expect(view.find('.row').exists()).toBe(false)
+    expect(view.findComponent(StageSetterFan).exists()).toBe(false)
     expect(view.text()).not.toContain('p1')
     view.unmount()
   })

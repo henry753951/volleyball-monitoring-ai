@@ -174,6 +174,8 @@ export interface CoachMatchState {
     clip_post_roll_us: string
     teams: CoachTeam[]
     sets: CoachSet[]
+    /** The ball is being played now, as the search for rallies sees it. */
+    in_play?: boolean
     captures: CoachCapture[]
     drafts: CoachDraft[]
     rallies: CoachRally[]

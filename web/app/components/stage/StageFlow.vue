@@ -54,7 +54,7 @@ const across = (at: number) =>
             '--by': flow.most[side]!.by / flow.scale,
           }"
         >
-          最多贏 {{ flow.most[side]!.by }} 分
+          最多領先 {{ flow.most[side]!.by }} 分
         </p>
       </template>
     </div>
