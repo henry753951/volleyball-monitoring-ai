@@ -57,7 +57,7 @@ const SIDES = [0, 1] as const
         />
       </h2>
       <p v-if="!view.teams[at]!.rows.length">{{ words.none }}</p>
-      <StageSetterFan
+      <StageSetterNet
         v-else-if="view.kind === 'distribution'"
         :rows="view.teams[at]!.rows"
         :others="view.teams[at]!.others"

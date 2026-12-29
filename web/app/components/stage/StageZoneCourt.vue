@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { fitDistance } from '~/lib/court/ballCamera'
-import { projector, type Spot } from '~/lib/court/courtCamera'
+import type { Spot } from '~/lib/court/courtCamera'
 import { inkOn } from '~/lib/match/shirtColors'
 import { prefersStill } from '~/lib/stage/stageMotion'
-import { drawCourt } from '~/utils/court/ballCourtDrawing'
+import { drawCourt, OPEN_S, openCourt } from '~/utils/court/ballCourtDrawing'
 import { isIn, zoneCells, type ZoneSpot } from '~/utils/court/courtZones'
 
 /**
@@ -33,7 +33,7 @@ const emit = defineEmits<{ settled: [] }>()
 
 const WIDTH = 1920
 const HEIGHT = 1080
-const FIRST_S = 0.7
+const FIRST_S = OPEN_S
 const SHOWN_S = 4.2
 const LONGEST_GAP_S = 0.22
 const FLIGHT_S = 0.6
@@ -86,7 +86,8 @@ function draw() {
   const share = context.canvas.width / WIDTH
   context.setTransform(share, 0, 0, share, 0, 0)
   context.clearRect(0, 0, WIDTH, HEIGHT)
-  const project = projector(camera())
+  const { project, open } = openCourt(camera(), clock)
+  context.globalAlpha = Math.min(1, open * 2)
   const color = props.colors[props.hitter]
   const landed = (index: number) => clock >= FIRST_S + index * gap.value + FLIGHT_S
   const down = props.balls.filter((_, index) => landed(index))

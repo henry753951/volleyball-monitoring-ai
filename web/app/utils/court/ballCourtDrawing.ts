@@ -55,6 +55,21 @@ function liner(context: CanvasRenderingContext2D, project: Project): Line {
 }
 
 /** The floor with the two halves in the colours of the teams, the lines and the net. */
+/** A court comes on in this time: from the net it is rolled out to both ends, then the balls fly. */
+export const OPEN_S = 0.8
+export function openCourt(camera: CourtCamera, clock: number): { project: Project; open: number } {
+  const open = 1 - (1 - Math.min(1, Math.max(0, clock / OPEN_S))) ** 3
+  const project = projector({ ...camera, distance: camera.distance * (1.35 - 0.35 * open) })
+  if (open === 1) return { project, open }
+  return {
+    open,
+    project: ({ x, y, z = 0 }) => {
+      const spot = project({ x: x * open, y, z: z * open })
+      return spot && { ...spot, scale: spot.scale * open }
+    },
+  }
+}
+
 export function drawCourt(
   context: CanvasRenderingContext2D,
   project: Project,

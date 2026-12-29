@@ -134,7 +134,7 @@ describe('stage pairing', () => {
         known: 3,
         manual: 2,
         others: othersOf([]),
-        first: { setter: 'p1', target: 'p2', choices: 3, count: 3, manual: 2, won: 1 },
+        first: { setter: 'p1', target: 'p2', choices: 3, count: 3, manual: 2, won: 1, along: 0.2 },
         second: null,
         third: null,
         fourth: null,

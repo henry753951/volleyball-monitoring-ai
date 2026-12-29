@@ -44,9 +44,11 @@ import {
   stageCallLayout,
   playerCredit,
 } from '~/utils/stage/stageCallLayout'
+import type { BroadcastView } from '~/lib/twin/renderer'
 import { useStagePlaying } from '~/composables/stage/useStagePlaying'
 import { arcHeat } from '~/utils/replay/hitSpeed'
 import { ballRoute } from '~/utils/stage/stageBallRoute'
+import { hallPlaces } from '~/utils/stage/hallPlaces'
 import { rallyHits } from '~/utils/stage/stageRally'
 import { rallyEdition, stageTeams } from '~/utils/stage/stagePresentation'
 import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN } from '~/lib/stage/stageLink'
@@ -297,7 +299,7 @@ watch(runId, () => {
 })
 const unit = { x: 0, y: 0, width: 1, height: 1 }
 const miniReady = ref(false)
-const motion = useTemplateRef<{ refresh?: () => void }>('motion')
+const motion = useTemplateRef<{ refresh?: () => void; hall?: () => BroadcastView | null }>('motion')
 let lastFrame = -1
 let drawn = false
 const framesPerSecond = computed(() => {
@@ -359,12 +361,14 @@ const virtual = computed(
 )
 const showCalls = useStagePlaying(() => !props.highlight && props.layers.on && !props.waiting)
 const showMini = computed(() => showCourt.value && !(ready.value && firstView.value === 'window'))
-const virtualHit = shallowRef<(typeof hits.value)[number] | null>(null)
+type Hit = (typeof hits.value)[number]
+type Point = { x: number; y: number }
+/** The picture that the words lie on, the film or the virtual hall. */
+type Sight = { spotOf: (hit: Hit) => Point | null; path: Point[]; players: Iterable<StageBox> }
 // Speed follows the picture. Applying a layer during a pause, seeking past
 // contact or receiving analysis late must all give the same reading.
 const serveIndex = computed(() => {
-  if (!showCalls.value || !props.layers.speed || hidden.value || virtual.value || props.wide)
-    return -1
+  if (!showCalls.value || !props.layers.speed || hidden.value || props.wide) return -1
   const t = clock.at
   return hits.value.findLastIndex(
     hit =>
@@ -384,7 +388,10 @@ const speed = computed<Speed | null>(() => {
     kmh: hit.kmh,
     who: props.layers.names ? playerCredit(hit.name, hit.jersey) : null,
     side: hitSide(hit),
-    right: hit.ball ? hit.ball.x > 0.5 : hit.teamId === replay.value?.rally.right_team.id,
+    right:
+      hit.ball && !virtual.value
+        ? hit.ball.x > 0.5
+        : hit.teamId === replay.value?.rally.right_team.id,
   }
 })
 /** The stretch that was measured. It goes with the film, not with a word that may leave early. */
@@ -419,11 +426,10 @@ function dismiss(entry: Call) {
   calls.value = calls.value.filter(item => item !== entry)
 }
 function announce(
-  hit: (typeof hits.value)[number],
+  hit: Hit,
   id: number,
-  frame: number,
-  at: { x: number; y: number },
-  rect: ReturnType<typeof picture>,
+  at: Point,
+  { spotOf, path: flight, players: near }: Sight,
   existing?: Call,
 ) {
   const side = hitSide(hit)
@@ -431,8 +437,7 @@ function announce(
   const serve = hit.label === '發球'
   const accent = BIG.has(hit.label)
   const kmh = props.layers.speed && accent && readable(hit) ? hit.kmh : null
-  const available = frame < 0 ? [] : (data.nearby?.value ?? chunks)
-  const path = trailAt(available, frame + AHEAD_FRAMES, rect).flat()
+  const path = [...flight]
   const other =
     hit.label === '殺球' ? hits.value[id] : hit.label === '攔網' ? hits.value[id - 2] : null
   const attack = hit.label === '殺球' ? hit : other
@@ -445,7 +450,8 @@ function announce(
       { ...block, side: block.teamId },
       block.at - attack.at,
     )
-  const divider = paired && other?.ball ? (at.x + rect.x + other.ball.x * rect.width) / 2 : at.x
+  const across = paired && other ? spotOf(other) : null
+  const divider = across ? (at.x + across.x) / 2 : at.x
   const wing = paired
     ? side
       ? (side === 'away') === leftIsAway.value
@@ -469,18 +475,9 @@ function announce(
           hit.label,
           false,
         ) ?? hit.label)
-  // Reserve room for the player's jump and the next contact before the word opens.
-  const nearbyPlayers = [
-    ...boxes.values(),
-    ...available.flatMap(chunk => boxesAt(chunk, frame + 12, rect)),
-  ]
   for (const next of hits.value.slice(id, id + 2)) {
-    if (next.at - hit.at < 1 && next.ball)
-      path.push({
-        x: rect.x + next.ball.x * rect.width,
-        y: rect.y + next.ball.y * rect.height,
-        frame: frameAt(next.at),
-      })
+    const spot = next.at - hit.at < 1 ? spotOf(next) : null
+    if (spot) path.push(spot)
   }
   const what = crowded || detail.length > 9 ? hit.label : detail
   const decisive =
@@ -502,7 +499,7 @@ function announce(
           emphasis: featured ? 'featured' : accent ? 'strong' : 'normal',
           divider,
           letters: what.length,
-          players: nearbyPlayers,
+          players: [...near],
           blocked: [...stage.taken(), ...callAreas(existing)],
         })
   if (existing) {
@@ -534,7 +531,7 @@ function announce(
 watch([() => props.layers.names, () => props.layers.speed], () => {
   for (const call of calls.value) {
     const hit = hits.value[call.id - 1]
-    if (hit) announce(hit, call.id, frameAt(clock.at), call.at, picture(), call)
+    if (hit) announce(hit, call.id, call.at, sight(frameAt(clock.at)), call)
   }
   calls.value = [...calls.value]
 })
@@ -577,18 +574,19 @@ function draw() {
   if (!props.layers.on) return
   if (!video) return clear(context)
   clear(context)
-  if (props.highlight || props.wide || virtual.value) {
-    const hit = current.value
-    virtualHit.value = showCalls.value && hit && clock.at - hit.at < LABEL_S ? hit : null
+  if (props.highlight || props.wide) {
     called = count.value
     resetCalls()
     return
   }
-  virtualHit.value = null
+  if (virtual.value) {
+    announceDue(frame)
+    return
+  }
   // Contact positions come with the replay even when saving data skips frame chunks.
   if (!size || frame < 0) {
     boxes.clear()
-    announceDue(picture(), -1)
+    announceDue(-1)
     return
   }
   if (following.value && video.readyState >= 2) {
@@ -672,25 +670,48 @@ function paintSource(
       heat: arcHeat(speedArc.value, clock.at),
     })
   }
-  announceDue(rect, frame)
+  announceDue(frame, rect)
   lastFrame = frame
 }
 
-function announceDue(rect: ReturnType<typeof picture>, frame: number) {
-  const spotOf = (hit: (typeof hits.value)[number]) => {
-    if (hit.ball)
-      return { x: rect.x + hit.ball.x * rect.width, y: rect.y + hit.ball.y * rect.height }
-    const point = trailAt(chunks, frameAt(hit.at), rect).at(-1)?.at(-1)
-    if (point && Math.abs(point.frame - frameAt(hit.at)) <= 2) return point
-    const player = hit.trackId == null ? null : boxes.get(hit.trackId)
-    return player ? { x: player.x + player.width / 2, y: player.y } : null
+function sight(frame: number, rect = picture()): Sight {
+  if (virtual.value) {
+    const view = motion.value?.hall?.()
+    const hall = view && hallPlaces(view, frames.value[frame])
+    return {
+      spotOf: hit => hall?.spotOf(frames.value[frameAt(hit.at)], hit.trackId) ?? null,
+      path: [],
+      players: hall?.boxes ?? [],
+    }
   }
+  const available = frame < 0 ? [] : (data.nearby?.value ?? chunks)
+  return {
+    spotOf(hit) {
+      if (hit.ball)
+        return { x: rect.x + hit.ball.x * rect.width, y: rect.y + hit.ball.y * rect.height }
+      const point = trailAt(chunks, frameAt(hit.at), rect).at(-1)?.at(-1)
+      if (point && Math.abs(point.frame - frameAt(hit.at)) <= 2) return point
+      const player = hit.trackId == null ? null : boxes.get(hit.trackId)
+      return player ? { x: player.x + player.width / 2, y: player.y } : null
+    },
+    path: trailAt(available, frame + AHEAD_FRAMES, rect).flat(),
+    // Room for the player's jump as well.
+    players: [
+      ...boxes.values(),
+      ...available.flatMap(chunk => [...boxesAt(chunk, frame + 12, rect)]),
+    ],
+  }
+}
+
+function announceDue(frame: number, rect = picture()) {
   if (showCalls.value && !props.over) {
-    for (const item of pendingCalls(hits.value, called, count.value, clock.at)) {
-      const spot = spotOf(item.hit)
+    const due = pendingCalls(hits.value, called, count.value, clock.at)
+    const seen = due.length ? sight(frame, rect) : null
+    for (const item of due) {
+      const spot = seen?.spotOf(item.hit)
       if (!spot) continue
       called = item.id
-      announce(item.hit, item.id, frame, spot, rect)
+      announce(item.hit, item.id, spot, seen!)
     }
     if (current.value && clock.at - current.value.at >= CALL_WITHIN_S) called = count.value
   }
@@ -816,7 +837,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :paint-follow="paintFollow"
     :prepare-impact="candidate?.trackId != null && !hidden && !waiting"
     :ball-on-court="showMini && miniReady"
-    :announcing="!!((calls.length || virtualHit) && showCalls)"
+    :announcing="!!(calls.length && showCalls)"
     :run-id="runId"
     :video="video"
     :frame="motionNow"
@@ -864,26 +885,6 @@ const animated = computed(() => !import.meta.client || !prefersStill())
           :team="teams[heroSide].name"
           :known="titled"
           :kmh="heroKmh"
-        />
-      </StagePlace>
-    </Transition>
-    <Transition name="call">
-      <StagePlace
-        v-if="virtual && virtualHit && showCalls"
-        :key="virtualHit.id"
-        :places="['bottom']"
-        :order="4"
-      >
-        <StageCall
-          inline
-          :what="virtualHit.label"
-          :side="hitSide(virtualHit)"
-          :who="layers.names ? playerCredit(virtualHit.name, virtualHit.jersey) : null"
-          :at="{ x: 0, y: 0 }"
-          :place="null"
-          :hard="BIG.has(virtualHit.label) && virtualHit.label !== '發球'"
-          :size="BIG.has(virtualHit.label) ? 58 : 36"
-          :kmh="layers.speed && readable(virtualHit) ? virtualHit.kmh : null"
         />
       </StagePlace>
     </Transition>
