@@ -94,13 +94,17 @@ export function useStageRemote(matchId: string, role: 'stage' | 'director', peer
   }
   const active = () => socket !== null || key !== null
 
-  function drop() {
-    clearTimeout(timeout)
+  /** What waited for its turn was meant for the pair as it was. */
+  function forget() {
     clearTimeout(pending)
     pending = undefined
     clearTimeout(seekTimer)
     seekTimer = undefined
     seekAt = null
+  }
+  function drop() {
+    clearTimeout(timeout)
+    forget()
     const old = socket
     socket = null
     if (!old) return
@@ -210,6 +214,7 @@ export function useStageRemote(matchId: string, role: 'stage' | 'director', peer
       if (message.type === 'away') {
         // The other one is gone for now; this line stays and says when it is back.
         clearTimeout(timeout)
+        forget()
         linked = true
         status.value = 'away'
         return
@@ -267,6 +272,7 @@ export function useStageRemote(matchId: string, role: 'stage' | 'director', peer
         return
       // The screen was closed or loaded again. It has some time to come back.
       if (message.type === 'bye') {
+        forget()
         status.value = 'away'
         return
       }

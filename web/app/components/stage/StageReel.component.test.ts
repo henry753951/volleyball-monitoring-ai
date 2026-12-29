@@ -169,3 +169,32 @@ it('plays the full first pass before the optional scoring close-up', () => {
   expect(first.overlay).toMatchObject({ only: null, quiet: false })
   view.unmount()
 })
+
+it('goes on when a clip that was asked for cannot be read and the one on screen has ended', async () => {
+  vi.useFakeTimers()
+  const { view, player, clips } = mountReel()
+  player.control({ action: 'next' })
+  await vue.nextTick()
+  clips()[0]!.vm.$emit('done')
+  await vue.nextTick()
+  expect(view.emitted('ended')).toBeUndefined()
+  clips()[1]!.vm.$emit('state', 'failed')
+  await vue.nextTick()
+  // Nothing else is there to be shown: the reel is over instead of standing on its last picture.
+  vi.advanceTimersByTime(15_000)
+  expect(view.emitted('ended')).toHaveLength(1)
+  view.unmount()
+  vi.useRealTimers()
+})
+
+it('does not wait for ever for a clip that was asked for', async () => {
+  vi.useFakeTimers()
+  const { view, player, clips } = mountReel()
+  player.control({ action: 'next' })
+  await vue.nextTick()
+  clips()[0]!.vm.$emit('done')
+  vi.advanceTimersByTime(15_000)
+  expect(view.emitted('ended')).toHaveLength(1)
+  view.unmount()
+  vi.useRealTimers()
+})

@@ -52,7 +52,7 @@ const colors = computed(() => kitsOf(props.match.id, link.cue.value.colors))
 
 /** A replay ends without a new cue, so the time belongs to the name of the scene. */
 const mirrorCue = computed<StageCue>(() => {
-  const { scorebug, corner, playback } = link.cue.value as StageCue
+  const { scorebug, corner, playback, reel } = link.cue.value as StageCue
   const now = link.air.value
   const id = `${now.sceneId}:${now.at}:${now.scene.kind}`
   return {
@@ -61,6 +61,7 @@ const mirrorCue = computed<StageCue>(() => {
     corner,
     colors: colors.value,
     playback,
+    reel,
     id,
     sceneId: id,
     scene: now.scene as StageScene,

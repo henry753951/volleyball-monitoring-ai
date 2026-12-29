@@ -1,12 +1,7 @@
 <script setup lang="ts">
 const { $pwa } = useNuxtApp()
+/** Only the button loads the page again: nobody loses the rally they are watching. */
 const { updating, update } = useAppUpdate()
-/** A page that somebody works on is left alone; everywhere else the next step brings the news. */
-const BUSY = /^\/(stage|director|annotate)\//
-useRouter().afterEach((to, from) => {
-  if (!$pwa?.needRefresh || BUSY.test(to.path) || BUSY.test(from.path)) return
-  void update()
-})
 </script>
 
 <template>

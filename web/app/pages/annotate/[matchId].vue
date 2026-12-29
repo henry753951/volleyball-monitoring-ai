@@ -318,6 +318,8 @@ const legacyCursorMatchesWindow = computed(() => {
   )
 })
 const canMark = computed(() => {
+  // The playhead is at the new place already, the picture is not: nobody has seen that frame yet.
+  if (optimisticSeekCaptureTimeUs.value) return false
   if (omeDirectPlaybackActive.value)
     return omeCanonicalTimeValidated.value && cursorStatus.value === 'ready'
   // The browser cursor is enough to submit an annotation. The server resolves
@@ -1425,6 +1427,7 @@ const marksByHand = computed(
 )
 function moveCut(edge: 'start' | 'end') {
   const rally = selectedSubmittedRally.value
+  if (optimisticSeekCaptureTimeUs.value) return void toast.info('畫面還沒到，請再按一次')
   if (rally && visualPlayhead.value)
     void segmentManagement.setCut(rally.id, edge, String(visualPlayhead.value))
 }
@@ -1668,7 +1671,10 @@ async function refreshSelectedCapture(): Promise<CapturePollOutcome> {
   }
 }
 
+/** A question that was on its way when the page was left must not start the round again. */
+let timelineStopped = false
 function scheduleTimelineRefresh(delayMs = timelinePollDelayMs, replace = false) {
+  if (timelineStopped) return
   if (timelineRefreshTimer) {
     if (!replace) return
     clearTimeout(timelineRefreshTimer)
@@ -3156,6 +3162,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   aiScanStopped = true
+  timelineStopped = true
   if (aiScanTimer) clearTimeout(aiScanTimer)
   gapTransition = null
   annotation.setPlaybackCursor(null, null)

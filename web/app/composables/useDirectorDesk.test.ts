@@ -52,6 +52,21 @@ describe('useDirectorDesk', () => {
     desk.pick(rally)
     expect(Channel.sent.at(-1)).toMatchObject({ type: 'cue', cue: { scene: rally } })
   })
+  it('calls off a rally that still loads when the live picture is taken again', () => {
+    const desk = openDesk()
+    desk.rehearsed.value = { kind: 'live' }
+    desk.take(rally)
+    Channel.sent = []
+    desk.take({ kind: 'live' })
+    expect(Channel.sent).toMatchObject([{ type: 'cue', cue: { scene: { kind: 'live' } } }])
+    // Nothing waits any more, so the same button starts the picture over.
+    const control = vi.fn()
+    desk.rehearsal.value = { control }
+    Channel.sent = []
+    desk.take({ kind: 'live' })
+    expect(Channel.sent).toEqual([])
+    expect(control).toHaveBeenCalledWith({ action: 'again' })
+  })
   it('loads only the rally where the arrow keys stop', () => {
     const desk = openDesk()
     vi.advanceTimersByTime(500)

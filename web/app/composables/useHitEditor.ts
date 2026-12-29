@@ -19,6 +19,7 @@ export type HitWindowTarget = { x: number; y: number } & (
 )
 type Step = { what: string; undo: () => Promise<unknown> }
 const MOST_STEPS = 50
+const KIND_RETRY_MS = [0, 600, 2_000]
 
 /** Changes hits in one step: every choice is saved at once, and can be taken back. */
 export function useHitEditor(options: {
@@ -210,6 +211,18 @@ export function useHitEditor(options: {
     return 'hitter' in meaning ? setHitter(meaning.hitter) : namePerson(meaning.name, rosterEntryId)
   }
 
+  async function kindOfNew(input: { analysisRunId: string; contactId: string; kind: HitKind }) {
+    for (const wait of KIND_RETRY_MS) {
+      if (wait) await new Promise(resolve => setTimeout(resolve, wait))
+      try {
+        return await options.coach.setHitKind(input)
+      } catch (cause) {
+        console.warn('[hit editor]', cause)
+      }
+    }
+    options.notify({ level: 'error', title: '擊球加好了，但種類沒有存成，請再選一次' })
+  }
+
   /** Returns the new hit, or null when it could not be saved. */
   async function add(frame: number, kind: HitKind, trackId: number | null) {
     const analysis = run()
@@ -223,7 +236,8 @@ export function useHitEditor(options: {
         frame_index: String(frame),
         track_id: hitter,
       })
-      await options.coach.setHitKind({ analysisRunId: analysis.id, contactId: id, kind })
+      // The hit is there now. Without its kind it is only half said, never a reason to add it again.
+      await kindOfNew({ analysisRunId: analysis.id, contactId: id, kind })
       return {
         what: `新增${kindName(kind)}`,
         undo: () => patch(analysis, { op: 'delete_contact', contact_id: id }),

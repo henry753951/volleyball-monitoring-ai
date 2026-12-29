@@ -102,6 +102,22 @@ describe('stage pairing', () => {
     vi.useRealTimers()
   })
 
+  it('drops a seek that waited when the other side is gone', () => {
+    const { link, remote } = open('director')
+    remote.join('123456')
+    const ws = Socket.all[0]!
+    ws.onopen?.()
+    ws.receive({ type: 'paired', key: KEY })
+    ws.receive({ type: 'snapshot', snapshot })
+    link.control({ action: 'seek', at: 4 })
+    ws.receive({ type: 'away' })
+    ws.receive({ type: 'paired', key: KEY })
+    ws.receive({ type: 'snapshot', snapshot })
+    vi.advanceTimersByTime(500)
+    expect(ws.sent).not.toContainEqual(expect.objectContaining({ type: 'control' }))
+    expect(remote.status.value).toBe('paired')
+  })
+
   it('previews and takes the same distribution remotely without forwarding unexpected fields', () => {
     const { link, remote } = open('director')
     remote.join('123456')

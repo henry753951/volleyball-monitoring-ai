@@ -169,7 +169,17 @@ defineExpose({
     chase(true)
     const element = video.value
     if (!element) return
-    if (hls?.liveSyncPosition) element.currentTime = hls.liveSyncPosition
+    const { seekable } = element
+    // Without hls.js the browser plays the stream itself and only knows how far it reaches.
+    const edge =
+      hls?.liveSyncPosition ??
+      (!hls && seekable.length
+        ? Math.max(
+            seekable.start(seekable.length - 1),
+            seekable.end(seekable.length - 1) - BEHIND_S,
+          )
+        : null)
+    if (edge) element.currentTime = edge
     void element.play().catch(() => undefined)
   },
 })

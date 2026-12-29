@@ -30,6 +30,7 @@ import {
   stageSheets,
   type StageMoment,
 } from '~/utils/stageHighlights'
+import { AUTO_WITHIN_MS, createAutoReplay, stillOpen } from '~/utils/autoReplay'
 import { pointHero } from '~/utils/pointPlay'
 import { scoreProgressText } from '~/utils/scoreProgress'
 import { afterFor, rallyAfter, restScene } from '~/utils/stageAfter'
@@ -255,12 +256,6 @@ function forgetWanted() {
   wanted.value = null
   if (id !== preparedId.value) dropOverlays(overlay => overlay.id === id)
 }
-/** By itself nothing comes before what is on screen has been told to its end. */
-async function showInTurn(next: StageScene) {
-  const now = onAir.value
-  await gate.settled()
-  if (onAir.value === now && !wanted.value) show(next, true)
-}
 function show(next: StageScene, auto = false) {
   if (sameScene(next, wanted.value?.scene ?? onAir.value)) return
   lastFailed.value = false
@@ -282,8 +277,12 @@ function show(next: StageScene, auto = false) {
   if (url && overlay.stored) prefetchClips([url], 'air')
   settleWanted()
 }
-/** An automatic replay that comes too late would show an old point. */
-const AUTO_WITHIN_MS = 40_000
+watch(wanted, (now, _before, clean) => {
+  if (!now?.auto) return
+  // Also when nothing is heard of its clip any more.
+  const timer = setTimeout(() => wanted.value === now && forgetWanted(), AUTO_WITHIN_MS)
+  clean(() => clearTimeout(timer))
+})
 function settleWanted() {
   const now = wanted.value
   if (!now) return
@@ -503,6 +502,17 @@ watch(
 watch(
   () => props.prepare,
   next => load(next ?? null),
+)
+// A reel is fixed when it is loaded; one that nobody has seen yet follows the new rules.
+watch(
+  () => JSON.stringify(props.cue.reel),
+  () => {
+    const old = (item: Overlay) =>
+      item.scene.kind === 'reel' && !played.has(item.id) && item.id !== wanted.value?.id
+    if (!overlays.value.some(old)) return
+    dropOverlays(old)
+    load(props.prepare ?? null)
+  },
 )
 onUnmounted(() => (turn += 1))
 
@@ -726,12 +736,20 @@ watch(
 )
 /** The big screen plays every newly analysed rally once; only it decides that. */
 const known = new Set<string>()
+const autoReplay = createAutoReplay({
+  free: () => props.cue.autoReplay && !wanted.value && onAir.value.kind === 'live',
+  settled: gate.settled,
+  play: rallyId => show({ kind: 'rally', rallyId }, true),
+})
+watch([onAir, wanted, () => props.cue.autoReplay], () => void autoReplay.go(), { flush: 'post' })
+onUnmounted(autoReplay.clear)
 watch(
   [() => playableRallies(props.match), () => props.catchUp ?? 0] as const,
   ([rallies, turn], before) => {
     if (small.value || !turn) return
     if (turn !== before[1]) {
-      for (const rally of rallies) known.add(rally.id)
+      const open = holdLive.value ? stillOpen(rallies) : []
+      for (const rally of rallies) if (!open.includes(rally)) known.add(rally.id)
       return
     }
     const cut = rallies.filter(rally => !known.has(rally.id))
@@ -742,9 +760,7 @@ watch(
     const url = newest && rallyClipUrl(newest)
     // Its analysis takes a little longer than the clip, so the clip is here by then.
     if (url) prefetchClips([url], 'soon')
-    const latest = fresh.at(-1)
-    if (latest && !wanted.value && onAir.value.kind === 'live')
-      void showInTurn({ kind: 'rally', rallyId: latest.id })
+    autoReplay.add(fresh.map(rally => rally.id))
   },
   { immediate: true },
 )

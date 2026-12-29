@@ -138,10 +138,13 @@ function onState(at: number, state: ClipState) {
   if (!props.playing) void startWithReadable()
   if (at === asked.value) {
     if (state === 'ready') void answer()
-    else if (state === 'failed') asked.value = null
+    else if (state === 'failed') {
+      asked.value = null
+      if (due) advance()
+    }
     return
   }
-  if (due) advance()
+  if (due && asked.value === null) advance()
 }
 /** The reel starts with the first clip that can be read. */
 async function startWithReadable() {
@@ -269,10 +272,15 @@ function next(at: number) {
     if (clip && !clip.times().paused) clip.toggle()
     return
   }
-  if (asked.value !== null) return
   due = true
-  waiting = setTimeout(over, PATIENCE_MS)
+  waiting = setTimeout(giveUp, PATIENCE_MS)
+  // What the director asked for comes first, but it may never load.
+  if (asked.value === null) advance()
+}
+function giveUp() {
+  asked.value = null
   advance()
+  if (due) over()
 }
 // The preview shows only the first picture, and that one it loads by itself.
 if (!props.still)
