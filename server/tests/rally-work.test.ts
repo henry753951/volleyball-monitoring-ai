@@ -20,13 +20,13 @@ const done = { analysedAt: ago(300) }
 describe('how far a rally is', () => {
   it('names the step and counts what has to be done before', () => {
     const work = rallyWork(
-      [rally('old'), rally('running', { startedAt: ago(42) }), rally('new', { clipReady: false })],
+      [rally('old'), rally('running', { startedAt: ago(7) }), rally('new', { clipReady: false })],
       true,
       now,
     )
-    expect(work.get('running')).toEqual({ step: 'analysis', left_s: 30, total_s: 84 })
+    expect(work.get('running')).toEqual({ step: 'analysis', left_s: 20, total_s: 35 })
     // The newest goes first.
-    expect(work.get('new')).toMatchObject({ step: 'clip', left_s: 99 })
+    expect(work.get('new')).toMatchObject({ step: 'clip', left_s: 45 })
     expect(work.get('old')).toMatchObject({ step: 'queue' })
     expect(work.get('old')!.left_s!).toBeGreaterThan(work.get('new')!.left_s!)
   })
@@ -49,10 +49,10 @@ describe('how far a rally is', () => {
     expect(late.get('late')!.left_s).toBe(3)
   })
   it('waits with the point for the next rally instead of asking', () => {
-    const running = rally('b', { startedAt: ago(42) })
+    const running = rally('b', { startedAt: ago(7) })
     expect(rallyWork([rally('a', done), running], true, now).get('a')).toEqual({
       step: 'winner',
-      left_s: 42,
+      left_s: 32,
       total_s: null,
     })
     // The last one waits for a serve that is still to come, as long as the match runs.

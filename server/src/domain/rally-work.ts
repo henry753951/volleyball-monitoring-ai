@@ -27,9 +27,9 @@ export interface WorkRally {
   notPlayed: boolean
 }
 
-const CLIP_S = 12
-/** Measured on a live match: 50 to 105 seconds for clips of 5 to 25 seconds, two at a time. */
-const ANALYSIS_S = 50
+const CLIP_S = 8
+/** Measured on a live match: 19 to 49 seconds for clips of 6 to 20 seconds. */
+const ANALYSIS_S = 5
 const ANALYSIS_PER_CLIP_S = 2.2
 const AT_ONCE = 2
 /** An estimate never says that it is over; the result does. */
