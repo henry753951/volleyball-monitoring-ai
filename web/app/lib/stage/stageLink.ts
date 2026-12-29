@@ -80,6 +80,9 @@ export const STAGE_COVER: InjectionKey<
 /** Which corner the score has; graphics keep out of its way. */
 export const STAGE_CORNER: InjectionKey<Ref<string>> = Symbol('stage-corner')
 
+/** On the desk: puts what was pressed on a board on air. The big screen has no such thing. */
+export const STAGE_JUMP: InjectionKey<(scene: StageScene) => void> = Symbol('stage-jump')
+
 /** Local to a director's on-air player while the queued monitor covers it. */
 export const STAGE_PREVIEW_HIDDEN: InjectionKey<Readonly<Ref<boolean>>> =
   Symbol('stage-preview-hidden')

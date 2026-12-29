@@ -40,6 +40,7 @@ const lists = computed(() =>
         )
         return {
           id: flight.id,
+          rally: { kind: 'rally', rallyId: flight.hit.rally_id } as const,
           side,
           kmh: flight.kmh!,
           share: flight.kmh! / most,
@@ -68,7 +69,7 @@ const timing = (row: { share: number }, index: number) => ({
   <div class="speeds" :class="{ one: show, still }">
     <header>
       <h1>最快球速</h1>
-      <span>{{ setNumber ? `第 ${setNumber} 局` : '整場' }}　由 3D 球路估算</span>
+      <span>{{ setNumber ? `第 ${setNumber} 局` : '整場' }}　估算值</span>
     </header>
     <section v-for="list in lists" :key="list.kind">
       <div v-if="list.first" class="best" :class="list.first.side" :style="timing(list.first, 0)">
@@ -83,11 +84,13 @@ const timing = (row: { share: number }, index: number) => ({
             :width="380"
             :weight="760"
             :widest="106"
-          /><span>{{ list.first.when }}</span>
+          /><StageJump class="when" :to="list.first.rally" what="播這一球">{{
+            list.first.when
+          }}</StageJump>
         </p>
         <i class="best__ball"><StageBall :size="168" /></i>
       </div>
-      <p v-else class="none">{{ list.title }}　還沒有數據</p>
+      <p v-else class="none">{{ list.title }}　尚無資料</p>
       <ol>
         <li
           v-for="(row, index) in list.rest"
@@ -103,7 +106,7 @@ const timing = (row: { share: number }, index: number) => ({
               :width="300"
               :weight="660"
               :widest="104"
-            /><span>{{ row.when }}</span>
+            /><StageJump class="when" :to="row.rally" what="播這一球">{{ row.when }}</StageJump>
           </p>
           <div class="way">
             <i class="tail" />
@@ -205,7 +208,7 @@ h2 {
   font-size: 50px;
   font-weight: 840;
 }
-.best p span {
+.best p .when {
   font-size: 27px;
   font-weight: 600;
   opacity: 0.86;
@@ -240,7 +243,7 @@ li b {
   font-size: 34px;
   font-weight: 820;
 }
-li p span {
+li p .when {
   color: #aab4bf;
   font-size: 24px;
   font-weight: 560;

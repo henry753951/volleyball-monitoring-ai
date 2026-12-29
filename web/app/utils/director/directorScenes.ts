@@ -106,8 +106,8 @@ export function directorBoards(
       scene: { kind: 'leaders' },
       label: '得分排行',
       detail: !best
-        ? '還沒有認出是誰得分'
-        : [`#${best.jersey} ${best.points} 分領先`, left && `另有 ${left} 分沒認出是誰`]
+        ? '尚無得分紀錄'
+        : [`#${best.jersey} ${best.points} 分領先`, left && `未辨識 ${left} 分`]
             .filter(Boolean)
             .join('，'),
       empty: !best,
@@ -115,19 +115,19 @@ export function directorBoards(
     {
       scene: distribution ?? { kind: 'distribution', home: null, away: null },
       label: '舉球分配',
-      detail: distribution ? '舉球員把球傳給誰，可以換人' : '還沒有認出舉球給誰',
+      detail: distribution ? '舉球員與主要目標' : '尚無舉球紀錄',
       empty: !distribution,
     },
     {
       scene: connections ?? { kind: 'connections', home: null, away: null },
       label: '接發路徑',
-      detail: connections ? '誰接、誰舉、誰打，最常見的十種' : '還沒有完整的三次觸球',
+      detail: connections ? '接發、舉球、攻擊的組合' : '尚無完整的接發攻擊',
       empty: !connections,
     },
     {
       scene: attackers ?? { kind: 'attackers', home: null, away: null },
       label: '攻擊重心',
-      detail: attackers ? '主要攻擊手，每次出手有沒有得分' : '還沒有攻擊紀錄',
+      detail: attackers ? '主要攻擊手的得分與出手' : '尚無攻擊紀錄',
       empty: !attackers,
     },
   ]

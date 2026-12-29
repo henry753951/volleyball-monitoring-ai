@@ -84,7 +84,7 @@ describe('stage distribution', () => {
       manual: 5,
       first: { target: 'f', count: 2, choices: 6 },
     })
-    expect(distributionView(data, match, analytics)[0]!.rows).toHaveLength(4)
+    expect(distributionView(data, match, analytics)[0]!.rows).toHaveLength(5)
   })
   it('does not manufacture a score when there are no valid players, stale data or no set', () => {
     expect(distributionScene(match, null, [set()])).toBeNull()
@@ -188,6 +188,7 @@ describe('stage attack and connection cards', () => {
     expect(data.away).toMatchObject({ total: 1, known: 0, first: null })
     const view = connectionsView(data, match, analytics)
     expect(view[0]!.rows[0]).toEqual({
+      ids: ['b', 'a', 'c'],
       receiver: '#2 Player 1',
       setter: '#1 Player 0',
       attacker: '#3 Player 2',
@@ -229,6 +230,7 @@ describe('stage attack and connection cards', () => {
     const view = attackersView(data, match, analytics)
     expect(view[0]!.rows).toHaveLength(4)
     expect(view[0]!.rows[0]).toEqual({
+      id: 'c',
       attacker: '#3 Player 2',
       count: 4,
       manual: 3,

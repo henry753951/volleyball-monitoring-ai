@@ -19,20 +19,12 @@ const props = defineProps<{
 }>()
 
 const WORDS = {
-  distribution: {
-    title: '舉球分配',
-    sub: '舉球員把球傳給誰',
-    none: '還沒有認出舉球給誰',
-  },
-  connections: {
-    title: '接發路徑',
-    sub: '誰接、誰舉、誰打，最常走的在最上面',
-    none: '還沒有完整的三次觸球',
-  },
-  attackers: { title: '攻擊重心', sub: '一格一次出手，實心是得分', none: '還沒有攻擊紀錄' },
+  distribution: { title: '舉球分配', sub: '', none: '尚無舉球紀錄' },
+  connections: { title: '接發路徑', sub: '', none: '尚無完整的接發攻擊' },
+  attackers: { title: '攻擊重心', sub: '得分／出手', none: '尚無攻擊紀錄' },
 } as const
 const words = computed(() => WORDS[props.scene.kind])
-const part = computed(() => (props.scene.pick?.set ? `第 ${props.scene.pick.set} 局　` : ''))
+const part = computed(() => (props.scene.pick?.set ? `第 ${props.scene.pick.set} 局` : ''))
 type View =
   | { kind: 'distribution'; teams: ReturnType<typeof distributionView> }
   | { kind: 'connections'; teams: ReturnType<typeof connectionsView> }
@@ -52,7 +44,7 @@ const SIDES = [0, 1] as const
   <section class="stories" :aria-label="words.title" :class="{ still }">
     <header>
       <h1>{{ words.title }}</h1>
-      <span>{{ part }}{{ words.sub }}</span>
+      <span>{{ [part, words.sub].filter(Boolean).join('　') }}</span>
     </header>
     <section v-for="at in SIDES" :key="at" class="team" :class="view.teams[at]!.side">
       <h2>

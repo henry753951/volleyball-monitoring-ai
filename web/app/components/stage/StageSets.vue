@@ -70,7 +70,9 @@ const behind = (set: { home: number; away: number }, side: 'home' | 'away') =>
           <span v-for="side in SIDES" :key="side" :class="[side, { lost: behind(set, side) }]">{{
             set[side]
           }}</span>
-          <small>第 {{ set.number }} 局</small>
+          <StageJump class="set" :to="{ kind: 'flow', setNumber: set.number }" what="看這一局的走勢"
+            >第 {{ set.number }} 局</StageJump
+          >
         </p>
       </li>
     </ol>
@@ -199,7 +201,7 @@ p {
   margin: 0;
   animation: rise 0.4s calc(0.25s + var(--n) * 0.011s) both;
 }
-p span {
+p > :not(.set) {
   position: relative;
   padding-bottom: 10px;
   text-align: center;
@@ -209,7 +211,7 @@ p span {
   line-height: 0.95;
 }
 /* The colour of the team under its points; beside them a mark was read as a digit. */
-p span::before {
+p > :not(.set)::before {
   content: '';
   position: absolute;
   right: 8%;
@@ -222,7 +224,7 @@ p .lost {
   color: #ffffff80;
   font-weight: 640;
 }
-small {
+p .set {
   grid-column: 1 / -1;
   color: #c3cad3;
   font-size: 30px;

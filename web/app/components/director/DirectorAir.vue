@@ -13,6 +13,7 @@ import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
 import type { DirectorStatusState } from '~/composables/director/useDirectorStatus'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import {
+  STAGE_JUMP,
   DEFAULT_CUE,
   STAGE_LEAN,
   STAGE_PREVIEW_HIDDEN,
@@ -163,6 +164,8 @@ const runs = computed({
 })
 const programme = computed(() => programmeText(props.match, air.value, link.cue.value.autoReplay))
 const settings = defineModel<boolean>('settings', { required: true })
+// What stands on a board can be asked for: a press shows the rally or the player behind it.
+provide(STAGE_JUMP, scene => take(scene))
 const paired = computed(() => link.remote.status.value === 'paired')
 const showMonitor = computed(() => !props.compact || props.monitor === 'air')
 const queued = computed(() => !!props.compact && props.monitor === 'next')

@@ -5,6 +5,7 @@ import type { Unit } from './StageUnits.vue'
 /** Who gets the ball: a piece for every attack, solid when it won the point. */
 defineProps<{
   rows: readonly {
+    id: string
     attacker: string
     setter: string | null
     setterCount: number | null
@@ -25,13 +26,15 @@ const unitsOf = (row: { count: number; won: number }): Unit[] =>
     <li v-for="(row, index) in rows" :key="row.attacker" :style="{ '--i': index }">
       <b>{{ playerLabel(row.attacker).number }}</b>
       <div>
-        <StageFit
-          :text="playerLabel(row.attacker).name"
-          :size="rows.length > 3 ? 36 : 46"
-          :width="380"
-          :weight="740"
-          :widest="104"
-        />
+        <StageJump :to="{ kind: 'player', rosterEntryId: row.id }" what="看這位球員">
+          <StageFit
+            :text="playerLabel(row.attacker).name"
+            :size="rows.length > 3 ? 36 : 46"
+            :width="380"
+            :weight="740"
+            :widest="104"
+          />
+        </StageJump>
         <span><StageUnits :units="unitsOf(row)" :at="index" /></span>
         <small v-if="rows.length < 4 && row.setter && row.setterCount"
           >{{ row.setterCount }} 球由 {{ playerLabel(row.setter).number }} 號舉</small

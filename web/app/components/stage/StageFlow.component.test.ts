@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import type { CoachMatchState } from '~/lib/coach/coachDomain'
+import StageJump from './StageJump.vue'
 import StageFlow from './StageFlow.vue'
 
 function match(points: string): CoachMatchState['match'] {
@@ -27,10 +28,13 @@ function match(points: string): CoachMatchState['match'] {
 it('writes a run on the slope where it happened, and the score at the end of the lines', () => {
   const view = mount(StageFlow, {
     props: { match: match('ahahhhhha'), analytics: null, setNumber: 1, still: true },
-    global: { stubs: { StageFit: { props: ['text'], template: '<span>{{ text }}</span>' } } },
+    global: {
+      components: { StageJump },
+      stubs: { StageFit: { props: ['text'], template: '<span>{{ text }}</span>' } },
+    },
   })
   expect(view.get('.run__word').text()).toBe('連得 5 分1：2 → 6：2')
-  expect(view.get('.gap__word').text()).toBe('最多差 4 分')
+  expect(view.get('.gap__word').text()).toBe('最大領先 4 分')
   expect(view.findAll('.end').map(end => end.text())).toEqual(['Japan6', 'Germany3'])
   // Whoever won more points stands higher.
   const heights = view.findAll('.end').map(end => parseFloat(end.attributes('style')!.slice(5)))

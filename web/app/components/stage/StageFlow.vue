@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
+import { STAGE_JUMP } from '~/lib/stage/stageLink'
 import { rallyStories, setLead } from '~/utils/match/rallyStory'
 import { stageTeams } from '~/utils/stage/stagePresentation'
 
@@ -20,6 +21,7 @@ type Side = (typeof SIDES)[number]
 const [LEFT, RIGHT, TOP, BOTTOM] = [180, 1400, 236, 940]
 /** Two plates one above the other. */
 const PLATE = 132
+const jump = inject(STAGE_JUMP, null)
 const teams = computed(() => stageTeams(props.match))
 const all = computed(() => rallyStories(props.match, props.analytics))
 const number = computed(() =>
@@ -91,6 +93,7 @@ const run = computed(() => {
   return {
     side,
     points: found.points,
+    rally: { kind: 'rally', rallyId: stories.value[from]!.rallyId } as const,
     line: line(side, from, to),
     score: `${before.home}：${before.away} → ${after.home}：${after.away}`,
     above,
@@ -116,7 +119,6 @@ const gap = computed(() => {
   <div v-if="teams" class="flow" :class="{ still }">
     <header>
       <h1>第 {{ number }} 局走勢</h1>
-      <span>線越高分數越高，中間的寬度就是差幾分</span>
     </header>
     <svg viewBox="0 0 1920 1080" aria-hidden="true">
       <g v-for="points in grid" :key="points" class="grid">
@@ -143,13 +145,28 @@ const gap = computed(() => {
         />
         <polyline v-if="run" class="run" :points="run.line" />
       </g>
+      <!-- On the desk every point of the set can be asked for. -->
+      <template v-if="jump">
+        <rect
+          v-for="(story, index) in stories"
+          :key="story.rallyId"
+          class="point"
+          :x="x(index)"
+          :y="TOP - 20"
+          :width="x(index + 1) - x(index)"
+          :height="BOTTOM - TOP + 40"
+          @click="jump({ kind: 'rally', rallyId: story.rallyId })"
+        >
+          <title>第 {{ story.ordinal }} 球　{{ story.home }}：{{ story.away }}</title>
+        </rect>
+      </template>
     </svg>
     <p
       v-if="gap"
       class="gap__word"
       :style="{ left: `${gap.x}px`, top: `${(gap.high + gap.low) / 2}px` }"
     >
-      最多差 {{ gap.by }} 分
+      最大領先 {{ gap.by }} 分
     </p>
     <p
       v-if="run"
@@ -157,7 +174,9 @@ const gap = computed(() => {
       :class="run.side"
       :style="{ left: `${run.x}px`, top: `${run.y}px` }"
     >
-      <b>連得 {{ run.points }} 分</b><span>{{ run.score }}</span>
+      <StageJump class="run__text" :to="run.rally" what="從這一球開始播"
+        ><b>連得 {{ run.points }} 分</b><span>{{ run.score }}</span></StageJump
+      >
     </p>
     <div
       v-for="side in SIDES"
@@ -195,11 +214,6 @@ p {
 h1 {
   font-size: 76px;
   font-weight: 780;
-}
-header span {
-  color: #c3cad3;
-  font-size: 32px;
-  font-weight: 580;
 }
 svg {
   position: absolute;
@@ -271,6 +285,18 @@ svg {
   white-space: nowrap;
   transform: translateX(-50%);
   animation: show 0.3s 1.2s both;
+}
+.run__text {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.point {
+  fill: transparent;
+  cursor: pointer;
+}
+.point:hover {
+  fill: #ffffff1c;
 }
 .run__word b {
   font-size: 50px;

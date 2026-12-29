@@ -33,6 +33,13 @@ const leaders = computed(() =>
   props.analytics ? stageLeaders(props.match, props.analytics, moments.value) : null,
 )
 const left = computed(() => unnamedPoints(moments.value))
+const reelOf = (player: StageLeader) =>
+  ({
+    kind: 'reel',
+    reel: 'best',
+    setNumber: props.setNumber ?? null,
+    rosterEntryId: player.id,
+  }) as const
 /** Shades of one colour: a second set of colours looked like stickers on the kits. */
 const groupsOf = (player: StageLeader) =>
   KINDS.filter(({ key }) => player[key]).map(({ key, label }) => ({
@@ -52,13 +59,15 @@ const groupsOf = (player: StageLeader) =>
           <b>{{ player.jersey }}</b>
           <div>
             <small>{{ teams[side].name }}</small>
-            <StageFit
-              :text="shortName(player.name, 18)"
-              :size="56"
-              :width="232"
-              :weight="780"
-              :widest="106"
-            />
+            <StageJump :to="reelOf(player)" what="播這位球員的得分">
+              <StageFit
+                :text="shortName(player.name, 18)"
+                :size="56"
+                :width="232"
+                :weight="780"
+                :widest="106"
+              />
+            </StageJump>
           </div>
           <strong><StageCount :to="player.points" :still="still" /><em>分</em></strong>
           <span class="groups">
@@ -72,13 +81,15 @@ const groupsOf = (player: StageLeader) =>
         </div>
         <div v-else class="line" :style="{ '--i': index }">
           <b>{{ player.jersey }}</b>
-          <StageFit
-            :text="shortName(player.name, 18)"
-            :size="38"
-            :width="230"
-            :weight="640"
-            :widest="104"
-          />
+          <StageJump :to="reelOf(player)" what="播這位球員的得分">
+            <StageFit
+              :text="shortName(player.name, 18)"
+              :size="38"
+              :width="230"
+              :weight="640"
+              :widest="104"
+            />
+          </StageJump>
           <span class="groups">
             <span
               v-for="group in groupsOf(player)"
@@ -90,8 +101,8 @@ const groupsOf = (player: StageLeader) =>
           <strong><StageCount :to="player.points" :at="index * 3" :still="still" /></strong>
         </div>
       </template>
-      <p v-if="!leaders?.[side].length">{{ teams[side].name }}　還沒認出是誰得分</p>
-      <p v-if="left[side]" class="left">另有 {{ left[side] }} 分看不清楚是誰打的</p>
+      <p v-if="!leaders?.[side].length">{{ teams[side].name }}　尚無得分紀錄</p>
+      <p v-if="left[side]" class="left">未辨識 {{ left[side] }} 分</p>
     </section>
   </div>
 </template>

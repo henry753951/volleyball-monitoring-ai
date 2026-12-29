@@ -3,66 +3,93 @@ import { computed } from 'vue'
 import { playerLabel } from '~/utils/stage/stageText'
 
 /**
- * Three touches in a row, one lane for each way: who passes, who sets, who hits. Lanes never cross,
- * the most frequent one is on top and the thickest.
+ * Three touches in a row, one lane for each way: the ball flies from who passes to who sets to who
+ * hits. Lanes never cross, and the most frequent one is on top.
  */
 const props = defineProps<{
-  rows: readonly { receiver: string; setter: string; attacker: string; count: number }[]
+  rows: readonly {
+    ids: readonly string[]
+    receiver: string
+    setter: string
+    attacker: string
+    count: number
+  }[]
   /** All balls that are known, also those without a lane. */
   total: number
   still?: boolean
 }>()
 const LANES = 5
 const COLUMNS = ['接發', '舉球', '攻擊'] as const
+/** The middle of each shirt, and how high a pass and a set fly. */
+const X = [92, 338, 584] as const
+const [Y, PASS, SET] = [62, 6, -10]
+const WAY = `M${X[0] + 38} ${Y - 18} Q ${(X[0] + X[1]) / 2} ${PASS - 40} ${X[1] - 38} ${Y - 18} L ${X[1] + 38} ${Y - 18} Q ${(X[1] + X[2]) / 2} ${SET - 40} ${X[2] - 38} ${Y - 18}`
+const ARCS = [
+  `M${X[0] + 38} ${Y - 18} Q ${(X[0] + X[1]) / 2} ${PASS - 40} ${X[1] - 38} ${Y - 18}`,
+  `M${X[1] + 38} ${Y - 18} Q ${(X[1] + X[2]) / 2} ${SET - 40} ${X[2] - 38} ${Y - 18}`,
+]
 const lanes = computed(() =>
   props.rows.slice(0, LANES).map(row => ({
     count: row.count,
-    share: row.count / props.rows[0]!.count,
-    people: [row.receiver, row.setter, row.attacker].map(playerLabel),
+    people: [row.receiver, row.setter, row.attacker].map((label, index) => ({
+      id: row.ids[index]!,
+      ...playerLabel(label),
+    })),
   })),
 )
 const left = computed(() => props.total - lanes.value.reduce((sum, lane) => sum + lane.count, 0))
 </script>
 
 <template>
-  <div class="lanes" :class="{ still }">
+  <div class="lanes">
     <header>
-      <em v-for="column in COLUMNS" :key="column">{{ column }}</em>
+      <em
+        v-for="(column, place) in COLUMNS"
+        :key="column"
+        :style="{ left: `${X[place]! - 100}px` }"
+        >{{ column }}</em
+      >
     </header>
     <ol>
-      <li
-        v-for="(lane, index) in lanes"
-        :key="index"
-        :style="{ '--i': index, '--share': lane.share }"
-      >
-        <i class="way" />
-        <u v-if="!still" />
-        <div v-for="(person, place) in lane.people" :key="place" :style="{ '--c': place }">
+      <li v-for="(lane, index) in lanes" :key="index" :style="{ '--i': index }">
+        <svg viewBox="0 0 820 122" aria-hidden="true">
+          <path
+            v-for="(arc, place) in ARCS"
+            :key="place"
+            class="way"
+            :d="arc"
+            pathLength="1"
+            :style="{ '--c': place }"
+          />
+          <circle v-if="!still" class="flier" r="12" :style="{ offsetPath: `path('${WAY}')` }" />
+        </svg>
+        <StageJump
+          v-for="(person, place) in lane.people"
+          :key="place"
+          class="person"
+          :to="{ kind: 'player', rosterEntryId: person.id }"
+          what="看這位球員"
+          :style="{ left: `${X[place]! - 92}px`, '--c': place }"
+        >
           <b>{{ person.number || '?' }}</b>
-          <StageFit :text="person.name" :size="25" :width="176" :weight="640" :widest="102" />
-        </div>
+          <StageFit :text="person.name" :size="24" :width="184" :weight="640" :widest="102" />
+        </StageJump>
         <strong><StageCount :to="lane.count" :at="index * 3" :still="still" /><em>球</em></strong>
       </li>
     </ol>
-    <p v-if="left > 0">其他組合共 {{ left }} 球</p>
+    <p v-if="left > 0">其他 {{ left }} 球</p>
   </div>
 </template>
 
 <style scoped>
-.lanes {
-  --columns: 176px 176px 176px 1fr;
-}
-header,
-li {
-  display: grid;
-  grid-template-columns: var(--columns);
-  align-items: center;
-  column-gap: 52px;
-}
 header {
-  height: 62px;
+  position: relative;
+  height: 66px;
 }
 header em {
+  position: absolute;
+  top: 20px;
+  width: 200px;
   color: #c3cad3;
   font-size: 28px;
   font-style: normal;
@@ -70,68 +97,63 @@ header em {
   text-align: center;
 }
 ol {
-  display: grid;
-  grid-auto-rows: 122px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 li {
   position: relative;
-  isolation: isolate;
+  height: 128px;
 }
-/* From the first shirt to the last; the ball runs along it once. */
+svg {
+  position: absolute;
+  inset: 0;
+  width: 820px;
+  height: 122px;
+  overflow: visible;
+}
 .way {
-  position: absolute;
-  z-index: -1;
-  top: 44px;
-  left: 88px;
-  width: 456px;
-  height: calc(6px + var(--share) * 34px);
-  background: var(--kit);
-  transform: translateY(-50%);
-  transform-origin: left;
-  animation: draw 0.7s calc(0.2s + var(--i) * 0.12s) cubic-bezier(0.4, 0, 0.2, 1) both;
+  fill: none;
+  stroke: var(--kit);
+  stroke-linecap: round;
+  stroke-width: 6;
+  stroke-dasharray: 1 1;
+  animation: draw 0.42s calc(0.24s + var(--i) * 0.16s + var(--c) * 0.46s)
+    cubic-bezier(0.3, 0, 0.5, 1) both;
 }
-u {
-  position: absolute;
-  top: 32px;
-  left: 76px;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: #fff;
-  animation: run 0.7s calc(0.2s + var(--i) * 0.12s) cubic-bezier(0.4, 0, 0.2, 1) both;
+.flier {
+  fill: #fff;
+  offset-rotate: 0deg;
+  animation: fly 0.92s calc(0.22s + var(--i) * 0.16s) linear both;
 }
-div {
+.person {
+  position: absolute;
+  top: 22px;
+  width: 184px;
   display: grid;
   justify-items: center;
-  gap: 9px;
+  gap: 8px;
+  animation: rise 0.32s calc(0.12s + var(--i) * 0.16s + var(--c) * 0.42s) both;
 }
-li div {
-  animation: rise 0.34s calc(0.12s + var(--i) * 0.12s + var(--c) * 0.2s) both;
-}
-b {
-  min-width: 88px;
-  height: 78px;
+.person b {
+  width: 74px;
+  height: 74px;
   display: grid;
   place-items: center;
-  box-sizing: border-box;
-  padding: 0 14px;
-  background: #0b0d10;
-  box-shadow: inset 0 -6px 0 var(--kit);
-  font-size: 60px;
-  font-stretch: 86%;
-  font-weight: 830;
+  border-radius: 50%;
+  background: var(--kit);
+  color: var(--kit-ink);
+  font-size: 46px;
+  font-stretch: 84%;
+  font-weight: 840;
 }
 strong {
-  align-self: start;
-  padding-top: 8px;
-  font-size: 74px;
+  position: absolute;
+  top: 26px;
+  right: 0;
+  font-size: 70px;
   font-stretch: 88%;
   font-weight: 830;
-  line-height: 72px;
-  text-align: right;
   white-space: nowrap;
 }
 strong em {
@@ -142,26 +164,29 @@ strong em {
   font-weight: 600;
 }
 p {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   color: #98a2ae;
-  font-size: 26px;
+  font-size: 25px;
   text-align: right;
 }
 @keyframes draw {
   from {
-    transform: translateY(-50%) scaleX(0);
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
   }
 }
-@keyframes run {
+@keyframes fly {
   from {
-    transform: none;
+    offset-distance: 0%;
   }
-  90% {
+  92% {
     opacity: 1;
   }
   to {
+    offset-distance: 100%;
     opacity: 0;
-    transform: translateX(456px);
   }
 }
 @keyframes rise {

@@ -134,10 +134,11 @@ describe('stage pairing', () => {
         known: 3,
         manual: 2,
         others: othersOf([]),
-        first: { setter: 'p1', target: 'p2', choices: 3, count: 3, manual: 2 },
+        first: { setter: 'p1', target: 'p2', choices: 3, count: 3, manual: 2, won: 1 },
         second: null,
         third: null,
         fourth: null,
+        fifth: null,
       },
       away: null,
     } as const

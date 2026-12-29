@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import {
   placesOf,
@@ -7,6 +7,8 @@ import {
   type ConnectionsScene,
 } from '~/utils/stage/stageDistribution'
 import StageAttackers from './StageAttackers.vue'
+import { STAGE_JUMP } from '~/lib/stage/stageLink'
+import StageJump from './StageJump.vue'
 import StageLanes from './StageLanes.vue'
 import StageScoutStories from './StageScoutStories.vue'
 import StageUnits from './StageUnits.vue'
@@ -64,7 +66,7 @@ function show(scene: ConnectionsScene | AttackersScene, still = true) {
   return mount(StageScoutStories, {
     props: { match, analytics, scene, still },
     global: {
-      components: { StageAttackers, StageLanes, StageUnits },
+      components: { StageAttackers, StageJump, StageLanes, StageUnits },
       stubs: {
         StageFit: { props: ['text'], template: '<span class="fit">{{ text }}</span>' },
         StageCount: { props: ['to', 'suffix'], template: '<span>{{ to }}{{ suffix }}</span>' },
@@ -86,10 +88,22 @@ describe('stage scouting stories', () => {
     expect(view.text()).not.toContain('其他')
     view.unmount()
   })
+  it('asks for a player when the desk presses a name', async () => {
+    const jump = vi.fn()
+    const view = mount(StageJump, {
+      props: { to: { kind: 'player', rosterEntryId: 'h2' }, what: '看這位球員' },
+      slots: { default: 'Ran' },
+      global: { provide: { [STAGE_JUMP as symbol]: jump } },
+    })
+    await view.get('button').trigger('click')
+    expect(jump).toHaveBeenCalledExactlyOnceWith({ kind: 'player', rosterEntryId: 'h2' })
+    view.unmount()
+  })
   it('counts together what has no lane', () => {
     const view = mount(StageLanes, {
       props: {
         rows: Array.from({ length: 7 }, (_, index) => ({
+          ids: ['a', 'b', `c${index}`],
           receiver: '#1 甲',
           setter: '#2 乙',
           attacker: `#${index + 3} 丙`,
@@ -98,6 +112,7 @@ describe('stage scouting stories', () => {
         total: 9,
       },
       global: {
+        components: { StageJump },
         stubs: {
           StageFit: { props: ['text'], template: '<span>{{ text }}</span>' },
           StageCount: { props: ['to'], template: '<span>{{ to }}</span>' },
@@ -105,7 +120,7 @@ describe('stage scouting stories', () => {
       },
     })
     expect(view.findAll('li')).toHaveLength(5)
-    expect(view.get('p').text()).toBe('其他組合共 4 球')
+    expect(view.get('p').text()).toBe('其他 4 球')
     view.unmount()
   })
   it('shows every attack as a piece, solid when it won, and hides stale roster data', async () => {
@@ -117,7 +132,7 @@ describe('stage scouting stories', () => {
     expect(first!.findAll('.units .hollow')).toHaveLength(2)
     expect(first!.get('strong').text()).toBe('3／5')
     expect(second!.find('small').exists()).toBe(false)
-    expect(view.get('.away p').text()).toBe('還沒有攻擊紀錄')
+    expect(view.get('.away p').text()).toBe('尚無攻擊紀錄')
     await view.setProps({ analytics: null })
     expect(view.find('li').exists()).toBe(false)
     expect(view.text()).not.toContain('h2')

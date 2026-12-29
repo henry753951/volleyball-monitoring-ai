@@ -7,6 +7,7 @@ import { othersOf, type DistributionScene } from '~/utils/stage/stageDistributio
 import type { DirectorBoard } from '~/utils/director/directorScenes'
 import type { StageScene } from '~/lib/stage/stageLink'
 import StageScoutStories from './StageScoutStories.vue'
+import StageJump from './StageJump.vue'
 import StageSetterFan from './StageSetterFan.vue'
 import DirectorBoards from '../director/DirectorBoards.vue'
 
@@ -32,11 +33,12 @@ const scene: DistributionScene = {
     total: 8,
     known: 7,
     manual: 3,
-    others: othersOf([{ setter: 'p3', target: 'p2', count: 2 }]),
-    first: { setter: 'p1', target: 'p2', choices: 5, count: 5, manual: 3 },
+    others: othersOf([{ setter: 'p3', count: 2, targets: [{ target: 'p2', count: 2 }] }]),
+    first: { setter: 'p1', target: 'p2', choices: 5, count: 5, manual: 3, won: 2 },
     second: null,
     third: null,
     fourth: null,
+    fifth: null,
   },
   away: {
     team: 'a',
@@ -48,6 +50,7 @@ const scene: DistributionScene = {
     second: null,
     third: null,
     fourth: null,
+    fifth: null,
   },
 }
 
@@ -58,7 +61,7 @@ describe('stage distribution picture', () => {
     const view = mount(StageScoutStories, {
       props: { match, scene: chosen, analytics, still: true },
       global: {
-        components: { StageSetterFan },
+        components: { StageJump, StageSetterFan },
         stubs: {
           StageFit: { props: ['text'], template: '<span>{{ text }}</span>' },
           StageCount: { props: ['to', 'suffix'], template: '<span>{{ to }}{{ suffix }}</span>' },
@@ -71,11 +74,14 @@ describe('stage distribution picture', () => {
     expect(fan.findAll('.way')).toHaveLength(1)
     expect(fan.get('.target').text()).toContain('15攻擊手')
     expect(fan.get('.target').text()).toContain('100%')
+    expect(fan.get('.target').text()).toContain('5 球，得 2 分')
+    // The audience has nothing to press.
+    expect(view.find('button').exists()).toBe(false)
     expect(view.text()).not.toMatch(/人工|推測|已知/)
-    expect(view.get('.away p').text()).toBe('還沒有認出舉球給誰')
+    expect(view.get('.away p').text()).toBe('尚無舉球紀錄')
     expect(view.get('header').text()).toContain('第 2 局')
     // Everybody else who sets is there as well.
-    expect(fan.findAll('li').map(item => item.text())).toEqual(['7第二舉球舉 2 球，多給 15 號'])
+    expect(fan.findAll('li').map(item => item.text())).toEqual(['7第二舉球舉 2 球15 號2'])
     await view.setProps({ analytics: null })
     expect(view.findComponent(StageSetterFan).exists()).toBe(false)
     expect(view.text()).not.toContain('p1')
