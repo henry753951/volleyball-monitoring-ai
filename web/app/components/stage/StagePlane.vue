@@ -17,6 +17,8 @@ defineProps<{ name: string; side: 'home' | 'away'; low?: boolean }>()
 <style scoped>
 .plane {
   --own: var(--home);
+  --ink: 90%;
+  --light: 15%;
   position: absolute;
   z-index: -1;
   inset: 0;
@@ -25,14 +27,19 @@ defineProps<{ name: string; side: 'home' | 'away'; low?: boolean }>()
 }
 .plane.away {
   --own: var(--away);
+  /* The second colour is often a pale one, on which the same steps would not be seen. */
+  --ink: 86%;
+  --light: 26%;
 }
 u {
+  /* As wide as its text: half of that is exactly one copy, so the loop has no seam. */
+  width: max-content;
   height: 300px;
   display: flex;
-  color: color-mix(in srgb, var(--own) 90%, #000);
+  color: color-mix(in srgb, var(--own) var(--ink), #000);
   text-decoration: none;
   white-space: pre;
-  animation: drift 90s linear infinite;
+  animation: drift 260s linear infinite;
 }
 u:nth-of-type(2) {
   animation-direction: reverse;
@@ -52,14 +59,13 @@ i {
   bottom: 0;
   left: 58%;
   width: 150px;
-  background: color-mix(in srgb, var(--own) 86%, #fff);
-  opacity: 0.55;
+  background: color-mix(in srgb, #fff var(--light), transparent);
   transform: skewX(-8.4deg);
 }
 /* On a low strip only pieces of the letters are seen, so they stay further back. */
 .low u {
   margin-top: -52px;
-  color: color-mix(in srgb, var(--own) 95%, #000);
+  color: color-mix(in srgb, var(--own) calc(var(--ink) + 3%), #000);
 }
 .away u {
   margin-left: -340px;

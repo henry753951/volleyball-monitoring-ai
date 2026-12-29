@@ -195,28 +195,28 @@ p {
   grid-template-columns: auto auto;
   align-items: center;
   justify-content: center;
-  gap: 8px 30px;
+  gap: 20px 34px;
   margin: 0;
   animation: rise 0.4s calc(0.25s + var(--n) * 0.011s) both;
 }
 p span {
-  display: flex;
-  align-items: center;
-  gap: 16px;
+  position: relative;
+  padding-bottom: 10px;
+  text-align: center;
   font-size: 104px;
   font-stretch: 88%;
   font-weight: 820;
   line-height: 0.95;
 }
+/* The colour of the team under its points; beside them a mark was read as a digit. */
 p span::before {
-  width: 12px;
-  height: 66px;
-  background: var(--kit);
-  transform: skewX(-8.4deg);
   content: '';
-}
-p .away {
-  flex-direction: row-reverse;
+  position: absolute;
+  right: 8%;
+  bottom: 0;
+  left: 8%;
+  height: 6px;
+  background: var(--kit);
 }
 p .lost {
   color: #ffffff80;

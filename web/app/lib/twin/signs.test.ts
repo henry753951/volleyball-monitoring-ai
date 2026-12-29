@@ -19,7 +19,8 @@ it('puts every team behind its own half and nothing before the camera', () => {
   signs.write(kits)
   const [far, near, left, right] = signs.group.children
   expect(far!.children.map(item => Math.sign(item.position.x))).toEqual([-1, 1])
-  expect([left, right].map(wall => wall!.position.x)).toEqual([-5.6, 23.6])
+  expect(left!.position.x).toBeCloseTo(-7.12)
+  expect(right!.position.x).toBeCloseTo(25.12)
   const camera = new T.PerspectiveCamera()
   const seen = (x: number, z: number) => {
     camera.position.set(x, 6, z)

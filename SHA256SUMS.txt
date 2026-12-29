@@ -599,7 +599,7 @@ b7983f31cf486e0ea1f7c29c7336d6cca8d96319ff1ce83f2f1c0a0bc0bb3d65  ./server/tscon
 31e0dc4f866210bba1c6428f30a6c105a1db8f6330c008584c5a0292456988ce  ./server/tsconfig.test.json
 4fee5b9211b7dbf9472edf1a58e8536efec57ffbf9bb74f2f698f8a7cfb7bf54  ./tsconfig.base.json
 4f2a166f4db2c9ce410c0e5b62390965217be17709dd042520282d232ab1ee58  ./web/AGENTS.md
-261e15c23e8cc54099e7548b8d85799e211a14deab72ede5dd062c63f65d28b7  ./web/DESIGN.md
+f65fb207a7684d9e19e37dcc86fb1aea43caae3ccf3aad501d9f3724203a0eab  ./web/DESIGN.md
 624696eb71c3d6aeee9cb989f9ce5a60454815760bdc534b7ed029fd371df506  ./web/PRODUCT.md
 ec3ea382e97a2b05b70b0dd3a7d7d1cd435492647700352f08c63223afa8a63a  ./web/README.md
 3f8dc3e634c47e52c4f68eed4eb292c105a44b6cfd8d4681947e6b75e1b91514  ./web/app/app.vue
@@ -739,7 +739,7 @@ aa7300750366721ab4f28ae6b53437364f77de119a843afbda7ca1e0e237291a  ./web/app/comp
 f13999c5698b682034bfd4f173b789c69d2834593a9f426ac2ca5a13f78f6303  ./web/app/components/stage/StagePicture.vue
 9bcd77f848a381ce44a01de3d7884397cdb98c9aad594890427d44d533045f01  ./web/app/components/stage/StagePlace.component.test.ts
 a1d7c17b60ab02511baa490247851de885dc0bb0bf0531f3774128fc5510ce18  ./web/app/components/stage/StagePlace.vue
-dc57abcdc543f8b8f5ff1a10552e2904a4036fb78348a1b72751376e006191a0  ./web/app/components/stage/StagePlane.vue
+8e6d88741e994dfd957bd1e7f37ca153763c51b69130c0e44ae5406d7852d519  ./web/app/components/stage/StagePlane.vue
 a0b099fe5c7fc2b5d27fd13caf9714cd63f37b8ac2bbf29fd944a823784b8de3  ./web/app/components/stage/StagePlayer.vue
 fd0c7e9e7faefc9ccef7aa8bdc4a66ccc4131da39c7a4d428af823e70f5b1c9b  ./web/app/components/stage/StagePointMoment.vue
 037033290517a4ec68a76dd0b50a44acd74ae9cc1b094727cb5a62e8f8dac565  ./web/app/components/stage/StagePointResult.component.test.ts
@@ -752,7 +752,7 @@ fd0c7e9e7faefc9ccef7aa8bdc4a66ccc4131da39c7a4d428af823e70f5b1c9b  ./web/app/comp
 2a5de9a2acbb245f98f1dadb18d9bc7324b7436c9bdb9f572c5af1c1b6f09ce7  ./web/app/components/stage/StageRoutes.vue
 4ff618f85ea463a73cacfd0053f4e8a91d11936da039adcf3dd0b65adb3da626  ./web/app/components/stage/StageScoutStories.component.test.ts
 f0bbccd85f339e6040e9777d391b04140a1b79349c6391d480122e904de710a5  ./web/app/components/stage/StageScoutStories.vue
-99d4a7f77ce9fba9ec1ebc701ae1dd3412d22d5a7a9115a160b710601b583375  ./web/app/components/stage/StageSets.vue
+29d587807c5db3e6c11dbef6ad8b940d9c8fb1ce3c2e7b616d661854e1594387  ./web/app/components/stage/StageSets.vue
 17bde4692f4aa95202c1aeba1d3e3e1f765e1219197c3166acfa8d9bb51e6507  ./web/app/components/stage/StageSetterFan.vue
 c067b06c0a5e9612bcc6e1ec23918daa06f47682a4a33704be7f3622018b8136  ./web/app/components/stage/StageSpeed.vue
 8b1078ef536d69d704a3fe0844a3c77386939268838decceac4399cddc521ed4  ./web/app/components/stage/StageSpeeds.vue
@@ -966,11 +966,14 @@ f5db8b7ec774ba4d9e33e744ede4f8c99d3326d37980d5243b2728314bccc95b  ./web/app/lib/
 2dbcc4b103123f766d472fee804b170106da3d121648b24acb377293d190aef6  ./web/app/lib/twin/across.ts
 046b542d21639cce73850f04400f9652cc995db1800a687785f3b0407d22909f  ./web/app/lib/twin/annotations.test.ts
 33f025a812180995cf1d7d862b6d6eba78fa38bee91e96049db339ae454bcb3b  ./web/app/lib/twin/annotations.ts
+be2117131b39ec4814674b273e851cdb12144e22bcf68bb76ed89fab27ee0709  ./web/app/lib/twin/arena.test.ts
+cc4ee92f9c33e47849cef17cd0a626082c8b48e1cc5d3fdb2bb35737c9b87b8b  ./web/app/lib/twin/arena.ts
 eaac05509de4957d3b28a1091e1c240947e624c13e87307ea8385edf58257606  ./web/app/lib/twin/aura.ts
 7c88642139c84eaff5406a90bec6c7a0ffaca6f3cd119c015b69a83e39cd14be  ./web/app/lib/twin/ball.ts
+d00f4b811af106c7ea64b007bb2a60b10a86053e8cd6ea0f827954748b3994d2  ./web/app/lib/twin/beams.ts
 6eb5f5b542e96422c82c854caf1067ac3080a51dd71463dd10a614f00bc9b3ba  ./web/app/lib/twin/bones.ts
 ff28814add2f8b2af89d34ebf9e3b3f4f5afaf82561a126478a61cdf91bfd449  ./web/app/lib/twin/court.test.ts
-d70c849f6fef349b4572eb85d386cef9f3aa61504cbab2a53f95c60f29eb561f  ./web/app/lib/twin/court.ts
+5be6e49654fbf4dbfedff4b2f4b2c030ec67d620d58de65b36db30e0948826ab  ./web/app/lib/twin/court.ts
 51882e6bceceba2cb3c32032c2c19c35c13355700aaa2ee3fa76e36df761fb15  ./web/app/lib/twin/direction.test.ts
 2c015c5bd6a549cb4c45ec188b47dc38741e69e5d756594f221716c588c14f1a  ./web/app/lib/twin/direction.ts
 df2c785d6e3a9899ce6382d7877708ca479d1350f6b56862e5845de7f6bbf27c  ./web/app/lib/twin/director.test.ts
@@ -1002,8 +1005,8 @@ e99743ec4c318b73f96c4ea5837e24e642c1e62e3c15a989dc9e5e9a27343f44  ./web/app/lib/
 2f454e7562d727918d23cba329ca46b37401864e276ad8e43550fd3f761c8591  ./web/app/lib/twin/rig.ts
 ad4d5c44c51e2ab101e9915ba578d6fc61260b3fddfa524fc3bbf9cb9d658fcf  ./web/app/lib/twin/shadow.test.ts
 00d80d6f4ab06d6ecaf118d5876bfbacbad0e84543915b5cdd3ba2ac258b8f4c  ./web/app/lib/twin/shadow.ts
-a43b465d5006f1cbb03366a8fcfec178d0a2481dba87dd2aebd3c831dc0d6841  ./web/app/lib/twin/signs.test.ts
-837a062463632936b821a9ff28491c9322b597d020b0aabca929a7072796e876  ./web/app/lib/twin/signs.ts
+5efec04d4b9b6da363081a1ed6db0a30a32b1720f3fb85b76669b914a16fcd38  ./web/app/lib/twin/signs.test.ts
+5856659df37b04e2dfc4938f67e0cbe0bb066e78f445252dffb33399246f4142  ./web/app/lib/twin/signs.ts
 d218455f059a2c9ac959a13e9286d7aba311cc5d66aa22ecacdd3f3600b84c22  ./web/app/lib/twin/squad.test.ts
 7796961081b4394ced4b7cdf5e8d418d425b92b32e31607c4c78a6c16cb49d58  ./web/app/lib/twin/squad.ts
 ea0e96242978f66f54a83dc96e14e0be8654266e8c727b015322e8f1c2f0cc2f  ./web/app/lib/twin/stableCourt.test.ts
