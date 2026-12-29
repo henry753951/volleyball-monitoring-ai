@@ -213,10 +213,13 @@ const scenarios: Record<
     rate: 0.4,
   },
   技術: {
-    // Everything the analysis knows. `motionBoxes` draws the same boxes as `boxes`.
+    // Everything the analysis knows. `motionBoxes` draws the same boxes as `boxes`, and the floor
+    // (`maskCourt`) covers the picture and tells nothing: it is there for whoever asks for it.
     shows: [
       ...layerParts.map(part => part.key),
-      ...motionParts.map(part => part.key).filter(key => key !== 'motionBoxes'),
+      ...motionParts
+        .map(part => part.key)
+        .filter(key => key !== 'motionBoxes' && key !== 'maskCourt'),
     ],
     replay: 'orbit',
     rate: 0.25,

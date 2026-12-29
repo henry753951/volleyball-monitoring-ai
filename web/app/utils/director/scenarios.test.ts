@@ -101,6 +101,8 @@ describe('one definition of the scenarios', () => {
     expect(shown(scenarioLook('技術', 'stage', coach), 'stage')).toEqual(
       expect.arrayContaining(['lines', 'everyone', 'ballHeight', 'phase', 'group']),
     )
+    for (const name of ['轉播', '教練', '技術'] as const)
+      expect(shown(scenarioLook(name, 'stage', coach), 'stage')).not.toContain('maskCourt')
   })
   it('keeps the kind of replay while it is off', () => {
     const slow = withReplay(plain('stage'), 'slow', 'stage')
