@@ -46,8 +46,25 @@ export const WORK_WORDS = {
   clip: '剪輯中',
   queue: '排隊中',
   analysis: '分析中',
-  winner: '等下一球判得分',
+  serve: '等下一球發球',
+  winner: '核對誰得分',
+  set: '還看不出誰得分',
 } as const
+/** What the system waits for or does, in the line below. */
+const WORK_NOTES: Partial<Record<keyof typeof WORK_WORDS, string>> = {
+  serve: '下一球由誰發，就是誰得分',
+  winner: '下一球已經開始',
+  set: '整局打完再核對',
+}
+/** Below the head while something is still to come; `left` is how long that takes, in words. */
+export function workNote(story: Pick<RallyStory, 'side' | 'work'>, left: string) {
+  const step = story.work?.step
+  if (!step) return ''
+  if (!story.side) return left || WORK_NOTES[step] || ''
+  // The next serve may tell the winner before the rally itself was looked at.
+  if (step === 'set') return '暫定，整局打完再核對'
+  return ['正在看怎麼得分的', left].filter(Boolean).join(' · ')
+}
 export function storyHead(story: Pick<RallyStory, 'side' | 'working' | 'kind' | 'work'>) {
   if (!story.side && story.work) return WORK_WORDS[story.work.step]
   if (!story.side) return story.working ? '分析中' : POINT_WORDS.unknown

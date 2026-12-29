@@ -1,3 +1,4 @@
+import { othersOf } from '~/utils/stage/stageDistribution'
 import { mount } from '@vue/test-utils'
 import { isStageSetting } from '@volleyball-monitoring/contracts'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -132,10 +133,12 @@ describe('stage pairing', () => {
         total: 4,
         known: 3,
         manual: 2,
-        first: { setter: 'p1', target: 'p2', choices: 3, count: 3, manual: 2 },
+        others: othersOf([]),
+        first: { setter: 'p1', target: 'p2', choices: 3, count: 3, manual: 2, won: 1 },
         second: null,
         third: null,
         fourth: null,
+        fifth: null,
       },
       away: null,
     } as const

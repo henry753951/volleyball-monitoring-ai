@@ -1,3 +1,4 @@
+import { nameBehindNumber } from '../domain/player-name.js'
 import { readHitKinds, type HitKind } from './hit-kinds.js'
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import type { Prisma } from '@volleyball-monitoring/db/client'
@@ -271,10 +272,7 @@ export function projectReplayTrack(
           roster_entry_id: rosterEntry.id,
           jersey_number: rosterEntry.jerseyNumber,
           position: rosterEntry.position,
-          name:
-            rosterEntry.displayNameSnapshot ??
-            rosterEntry.player?.name ??
-            `#${rosterEntry.jerseyNumber}`,
+          name: nameBehindNumber(rosterEntry),
         }
       : null,
   }
@@ -460,10 +458,7 @@ export function projectEffectiveReplayEvents(
                   ? {
                       roster_entry_id: effectiveActorRosterEntry.id,
                       jersey_number: effectiveActorRosterEntry.jerseyNumber,
-                      name:
-                        effectiveActorRosterEntry.displayNameSnapshot ??
-                        effectiveActorRosterEntry.player?.name ??
-                        `#${effectiveActorRosterEntry.jerseyNumber}`,
+                      name: nameBehindNumber(effectiveActorRosterEntry),
                       track_id: effectiveTrackId,
                     }
                   : null,

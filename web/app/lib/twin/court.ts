@@ -1,15 +1,21 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { createArena } from './arena'
+import { createBeams } from './beams'
+import { createSigns, DUSK, type Kits } from './signs'
+import { createMirror } from './mirror'
+import type { Quality } from './quality'
 import { HALF_LENGTH as X, HALF_WIDTH as Z, NET_BOTTOM, NET_TOP } from '../court/courtCamera'
 
-const APRON = '#0b202c'
+const FREE = '#2a6a80'
+const FIELD = '#d4693a'
 const FLOOR_WIDTH = 32
-const FLOOR_DEPTH = 20
+const FLOOR_DEPTH = 23
 const POST = 0.8
 const EDGE = 0.35
 
-/** A single mipmapped floor, painted once in court metres. Its top edge is the far sideline. */
-function parquet() {
+/** The floor painted once in court metres: sports vinyl in two colours. */
+function markings() {
   const canvas = document.createElement('canvas')
   const pixels = 80
   canvas.width = FLOOR_WIDTH * pixels
@@ -18,58 +24,12 @@ function parquet() {
   if (!ctx) return null
   ctx.scale(pixels, pixels)
   ctx.translate(FLOOR_WIDTH / 2 - X, FLOOR_DEPTH / 2 - Z)
-  ctx.fillStyle = APRON
-  ctx.fillRect(-7, -5.5, FLOOR_WIDTH, FLOOR_DEPTH)
-
-  const teal = ctx.createLinearGradient(0, -3.5, 0, 12.5)
-  teal.addColorStop(0, '#0d6170')
-  teal.addColorStop(0.46, '#139090')
-  teal.addColorStop(1, '#0d6878')
-  ctx.fillStyle = teal
-  ctx.fillRect(-5, -3.5, 28, 16)
-  ctx.lineWidth = 0.022
-  ctx.strokeStyle = '#95e7df55'
-  ctx.strokeRect(-4.8, -3.3, 27.6, 15.6)
-
-  // Stagger the joins. Neighbouring boards have different grain, even in the grazing view.
-  let seed = 1342
-  function random() {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed / 4294967296
-  }
-  ctx.save()
-  ctx.beginPath()
-  ctx.rect(0, 0, 18, 9)
-  ctx.clip()
-  ctx.fillStyle = '#d48440'
+  ctx.fillStyle = FREE
+  ctx.fillRect(-7, -7, FLOOR_WIDTH, FLOOR_DEPTH)
+  ctx.fillStyle = FIELD
   ctx.fillRect(0, 0, 18, 9)
-  for (let row = 0; row < 54; row++) {
-    const z = row / 6
-    for (let x = -random() * 2; x < 18;) {
-      const length = 1.6 + random() * 1.7
-      ctx.fillStyle = `hsl(${24 + random() * 4} 78% ${57 + random() * 7}%)`
-      ctx.fillRect(x, z, length + 0.002, 1 / 6 + 0.002)
-      ctx.fillStyle = '#77351935'
-      ctx.fillRect(x, z, length, 0.008)
-      ctx.fillRect(x, z, 0.008, 1 / 6)
-      for (let i = 0; i < 6; i++) {
-        const start = x + length * 0.3 * random()
-        const y = z + 0.015 + random() * 0.13
-        ctx.lineWidth = 0.004 + 0.01 * random()
-        ctx.strokeStyle = i % 2 ? '#ffc57869' : '#8d42141c'
-        ctx.beginPath()
-        ctx.moveTo(start, y)
-        ctx.quadraticCurveTo(x + length * 0.55, y + (random() - 0.5) * 0.045, x + length, y)
-        ctx.stroke()
-      }
-      x += length
-    }
-  }
-  ctx.fillStyle = '#ffdd8738'
-  ctx.fillRect(6, 0, 6, 9)
-  ctx.restore()
 
-  ctx.fillStyle = '#fffdf1'
+  ctx.fillStyle = '#e9e7e0'
   for (const z of [0, 8.95]) ctx.fillRect(0, z, 18, 0.05)
   for (const x of [0, 6, 8.975, 11.95, 17.95]) ctx.fillRect(x, 0, 0.05, 9)
   for (const sign of [-1, 1]) {
@@ -78,87 +38,81 @@ function parquet() {
       for (let i = 0; i < 5; i++)
         ctx.fillRect(x, Z + sign * (Z + 0.2 + 0.35 * i), 0.05, sign * 0.15)
   }
-
-  // Soft pools of overhead light, and the narrow shadow of the net on the varnish.
-  function pool(x: number, z: number, width: number, depth: number, color: string) {
-    if (!ctx) return
+  ctx.font = 'italic 900 1.15px Archivo, Arial, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillStyle = '#e9e7e0b0'
+  for (const [z, turn] of [
+    [-3, Math.PI],
+    [12, 0],
+  ] as const) {
     ctx.save()
-    ctx.translate(x, z)
-    ctx.scale(width, depth)
-    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
-    glow.addColorStop(0, color)
-    glow.addColorStop(1, color.slice(0, 7) + '00')
-    ctx.fillStyle = glow
-    ctx.fillRect(-1, -1, 2, 2)
+    ctx.translate(X, z)
+    ctx.rotate(turn)
+    ctx.fillText('VOLLEYBALL', 0, 0)
     ctx.restore()
   }
-  for (const x of [3.4, 14.6]) {
-    pool(x, 4.5, 7.7, 8.2, '#fff1be28')
-    pool(x, 2.2, 5.7, 0.72, '#fffae520')
-  }
-  pool(X - 0.13, Z, 0.23, 6.2, '#4d24172c')
-  for (const z of [-POST, 9 + POST]) pool(X - 0.06, z, 0.61, 0.37, '#001022a6')
   const map = new T.CanvasTexture(canvas)
   map.colorSpace = T.SRGBColorSpace
-  map.anisotropy = 8
+  map.anisotropy = 16
   return map
 }
 
-function floor() {
-  const map = parquet()
-  const finish = new T.MeshBasicMaterial({ map, color: map ? '#ffffff' : '#e79651' })
-  // Reflect soft overhead strips in the polished wood. The reflection moves with the camera.
-  if (map)
-    finish.onBeforeCompile = shader => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `
-      vec2 point = vec2(vMapUv.x * 32.0 - 7.0, 14.5 - vMapUv.y * 20.0);
-      vec2 ceiling = point + (point - cameraPosition.xz) * (7.0 / max(0.5, cameraPosition.y));
-      float footprint = (1.0 - smoothstep(8.0, 14.0, abs(ceiling.x - 9.0)))
-                      * (1.0 - smoothstep(8.0, 12.0, abs(ceiling.y - 4.5)));
-      footprint *= (1.0 - smoothstep(9.0, 12.0, abs(point.x - 9.0)))
-                 * (1.0 - smoothstep(4.5, 6.5, abs(point.y - 4.5)));
-      float strip = abs(fract((ceiling.y - 4.5) / 7.0 + 0.5) - 0.5);
-      float sheen = 0.055 * (1.0 - smoothstep(0.0, 0.32, strip))
-                  + 0.033 * (1.0 - smoothstep(0.03, 0.09, strip));
-      outgoingLight += vec3(1.0, 0.93, 0.81) * footprint * sheen;
-      #include <opaque_fragment>
-    `,
+function floor(glass: ReturnType<typeof createMirror>) {
+  const map = markings()
+  const finish = new T.MeshStandardMaterial({
+    map,
+    color: map ? '#ffffff' : FIELD,
+    roughness: 0.9,
+  })
+  finish.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, glass.uniforms)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 onFloor;')
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nonFloor=(modelMatrix*vec4(transformed,1.)).xyz;',
       )
-    }
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 onFloor;
+        uniform sampler2D glass;uniform mat4 glassView;uniform float glassOn;
+        float speck(vec2 p){return fract(sin(dot(floor(p),vec2(12.99,78.23)))*43758.55);}
+        float cloud(vec2 p){vec2 f=fract(p);f=f*f*(3.-2.*f);return mix(mix(speck(p),speck(p+vec2(1.,0.)),f.x),mix(speck(p+vec2(0.,1.)),speck(p+1.),f.x),f.y);}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        // Rolls of vinyl, a metre and a half wide, with a little wear.
+        float wear=cloud(onFloor.xz*.7)*.6+cloud(onFloor.xz*2.9)*.4;
+        float near=1.-smoothstep(6.,16.,length(vViewPosition));
+        float seam=1.-smoothstep(.003,.012,abs(fract(onFloor.z/1.5)-.5)*1.5);
+        diffuseColor.rgb*=.93+.12*wear+.05*near*(speck(onFloor.xz*240.)-.5)-.07*seam*near;`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `vec3 eye=normalize(cameraPosition-onFloor);
+        float flat_=pow(1.-clamp(eye.y,0.,1.),2.6);
+        // The rows of lamps, drawn out by the varnish.
+        vec2 roof=onFloor.xz-eye.xz/max(.08,eye.y)*12.4;
+        float row=abs(abs(roof.y-4.5)-7.4);
+        outgoingLight+=vec3(1.,.95,.86)*(.012+.1*flat_)*(1.-smoothstep(.2,4.,row))*(1.-smoothstep(11.,16.,abs(roof.x-9.)));
+        if(glassOn>.5){
+          vec4 at=glassView*vec4(onFloor,1.);vec2 uv=at.xy/at.w;vec3 seen=vec3(0.);float sum=0.;
+          for(int i=-3;i<=3;i++){float k=exp(-float(i*i)*.12);seen+=k*texture2D(glass,uv+vec2((wear-.5)*.004,float(i)*.0075)).rgb;sum+=k;}
+          outgoingLight=mix(outgoingLight,seen/sum,(.015+.2*flat_)*(.7+.6*wear));
+        }
+        #include <opaque_fragment>`,
+      )
+  }
   const surface = new T.Mesh(new T.PlaneGeometry(FLOOR_WIDTH, FLOOR_DEPTH), finish)
-  surface.name = 'parquet'
+  surface.name = 'floor'
   surface.rotation.x = -Math.PI / 2
   surface.position.set(X, 0, Z)
+  surface.receiveShadow = true
   return surface
-}
-
-/** The horizon surrounds the camera even when the director goes behind the player. */
-function horizon() {
-  const dome = new T.SphereGeometry(1, 32, 64)
-  const position = dome.getAttribute('position')
-  const colors = []
-  const low = new T.Color(APRON)
-  const high = new T.Color('#040b18')
-  const haze = new T.Color('#264456')
-  for (let i = 0; i < position.count; i++) {
-    const y = position.getY(i)
-    const color = low.clone().lerp(high, T.MathUtils.smoothstep(y, 0.02, 0.32))
-    color.lerp(haze, 0.72 * Math.exp(-(((y - 0.05) / 0.075) ** 2)))
-    colors.push(color.r, color.g, color.b)
-  }
-  dome.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  const sky = new T.Mesh(
-    dome,
-    new T.MeshBasicMaterial({
-      vertexColors: true,
-      side: T.BackSide,
-      depthWrite: false,
-    }),
-  )
-  sky.renderOrder = -2
-  return sky
 }
 
 const lift = (z: number) => 0.018 * ((z - Z) / (Z + EDGE)) ** 2
@@ -200,10 +154,10 @@ function fittings() {
 
 function post(z: number) {
   const { cylinder, mesh } = fittings()
-  cylinder(z, 0, 0.055, 0.2, '#0b253d')
-  cylinder(z, 0.055, 1.92, 0.145, '#126084')
-  for (const y of [0.14, 1.78, 1.88]) cylinder(z, y, 0.032, 0.147, '#55d5d5')
-  cylinder(z, 1.975, 0.04, 0.15, '#0e3554')
+  cylinder(z, 0, 0.055, 0.2, '#16263f')
+  cylinder(z, 0.055, 1.92, 0.145, '#1f4680')
+  for (const y of [0.14, 1.78, 1.88]) cylinder(z, y, 0.032, 0.147, '#e4e6e8')
+  cylinder(z, 1.975, 0.04, 0.15, '#1a3a68')
   cylinder(z, 2.015, 0.54, 0.051, '#c8d5db')
   cylinder(z, 2.52, 0.05, 0.058, '#092437')
   return mesh(z < 0 ? 'far-post' : 'near-post')
@@ -236,6 +190,7 @@ function volleyballNet() {
     }),
   )
   net.name = 'mesh'
+  net.castShadow = true
   add(new T.BoxGeometry(0.028, 0.07, span, 1, 1, 40), '#ffffff', NET_TOP - 0.035, Z, true)
   add(new T.BoxGeometry(0.021, 0.05, span, 1, 1, 40), '#f6faf9', NET_BOTTOM + 0.025, Z, true)
   for (const sign of [-1, 1]) {
@@ -254,25 +209,38 @@ function volleyballNet() {
   return { net, tape: mesh('tape') }
 }
 
-export function createCourt() {
+/** `hall` puts the arena around the court; a small tactical picture is clearer without. */
+export function createCourt(hall = true) {
   const group = new T.Group()
-  const sky = horizon()
   const { net, tape } = volleyballNet()
   const posts = [post(-POST), post(9 + POST)]
+  const glass = createMirror()
+  const ground = new T.Group()
   const surround = new T.Mesh(
     new T.PlaneGeometry(160, 160),
-    new T.MeshBasicMaterial({
-      color: APRON,
-      depthWrite: false,
-    }),
+    new T.MeshBasicMaterial({ color: DUSK, depthWrite: false, toneMapped: false }),
   )
   surround.rotation.x = -Math.PI / 2
+  surround.position.y = -0.02
   surround.renderOrder = -1
-  group.add(sky, surround, floor(), net, tape, ...posts)
+  ground.add(surround, floor(glass))
+  const signs = createSigns()
+  const arena = hall ? createArena() : null
+  const beams = createBeams()
+  group.add(ground, net, tape, ...posts)
+  if (arena) group.add(arena.group, signs.group, beams.group)
+  /** Before the picture itself: what the floor mirrors. */
+  function reflect(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.PerspectiveCamera) {
+    glass.draw(renderer, scene, camera, arena ? [ground, arena.lamps, beams.group] : [ground])
+  }
+  function set({ mirror }: Quality) {
+    beams.group.visible = mirror
+    glass.uniforms.glassOn.value = mirror && hall ? 1 : 0
+  }
   function update(focusX: number, focusY: number, camera: T.PerspectiveCamera) {
     const eye = camera.position
-    sky.position.copy(eye)
-    sky.scale.setScalar(camera.far * 0.9)
+    signs.update(camera)
+    arena?.update(eye)
     const dx = focusX - eye.x,
       dz = focusY - eye.z
     const length = Math.hypot(dx, dz)
@@ -303,5 +271,10 @@ export function createCourt() {
         close * 0.92 * (1 - T.MathUtils.smoothstep(distance(index ? 9 + POST : -POST), 0.15, 0.78))
     })
   }
-  return { group, update }
+  const write = (kits: Kits | undefined) => {
+    if (!arena || !signs.write(kits)) return
+    arena.write(kits)
+    beams.write(kits)
+  }
+  return { group, update, reflect, set, write }
 }

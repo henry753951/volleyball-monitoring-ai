@@ -28,14 +28,10 @@ describe('hitColors', () => {
     expect(actionColor('setting')).toBe(HIT_COLORS.set)
   })
 
-  it('colours the way of the ball by the hit that sent it, where that decides something', () => {
-    const plain = flightColor(undefined)
-    expect(['serve', 'attack', 'block'].map(key => flightColor(hitGroup(key)))).toEqual([
-      HIT_COLORS.serve,
-      HIT_COLORS.attack,
-      HIT_COLORS.block,
-    ])
-    expect(flightColor('set')).toBe(plain)
+  it('gives the way of the ball the colour of the hit that sent it', () => {
+    for (const [group, color] of Object.entries(HIT_COLORS))
+      expect(flightColor(hitGroup(group))).toBe(color)
+    expect(Object.values(HIT_COLORS)).not.toContain(flightColor(undefined))
   })
 
   it('keeps unknown names neutral', () => {

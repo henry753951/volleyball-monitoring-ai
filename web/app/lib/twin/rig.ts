@@ -2,7 +2,7 @@ import * as T from 'three'
 import { COUNT, followers, REST, SIDES, skeleton } from './bones'
 import { uniform, type XYZ } from './dress'
 import { sculpt } from './figure'
-import { matte } from './finish'
+import { fabric } from './finish'
 
 const up = new T.Vector3(0, 0, 1)
 const hand = Array.from({ length: 19 }, (_, i) => (i === 18 ? 0.7 : i < 3 ? 0 : 0.12))
@@ -45,11 +45,9 @@ export function createAthlete(color: string) {
     colors.needsUpdate = true
     color = next
   }
-  const mesh = new T.SkinnedMesh(
-    geometry,
-    matte(null, ink, { quiet: { value: 0 }, glow: { value: 0 } }),
-  )
+  const mesh = new T.SkinnedMesh(geometry, fabric(null, ink))
   mesh.frustumCulled = false
+  mesh.castShadow = mesh.receiveShadow = true
   const group = new T.Group()
   group.rotation.x = -Math.PI / 2
   group.add(mesh, ...bones)

@@ -88,6 +88,19 @@ describe('where a set begins', () => {
     expect(setStarts(shown, target, false)).toEqual([winners.length])
   })
 
+  it('stays quick through a whole match in which the teams never change sides', () => {
+    // Serves that are not clear leave many counts open; a live match is judged every few seconds.
+    const match = Array.from({ length: 4 }, () => both.slice(0, winners.length)).flat()
+    const unclear = match.map((rally, index) => ({
+      ...rally,
+      served: rally.served * (index % 3 ? 0.4 : 0.1),
+      pauseS: index % 7 ? 21 : 65,
+    }))
+    const begun = performance.now()
+    setStarts(unclear, target, false)
+    expect(performance.now() - begun).toBeLessThan(1_500)
+  })
+
   it('leaves one set alone, whether it still runs or a change of sides ends it', () => {
     expect(setStarts(played(winners), target, true)).toEqual([])
     expect(setStarts(played(winners.slice(0, 20)), target, false)).toEqual([])

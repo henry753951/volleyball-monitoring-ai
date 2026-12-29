@@ -24,7 +24,7 @@ function setup() {
 
 it('uses the match coordinates and the competition net height', () => {
   const { part } = setup()
-  const floor = new T.Box3().setFromObject(part('parquet'))
+  const floor = new T.Box3().setFromObject(part('floor'))
   expect(floor.getCenter(new T.Vector3()).toArray()).toEqual([9, 0, 4.5])
   const net = new T.Box3().setFromObject(part('mesh'))
   expect(net.min.x).toBe(9)

@@ -27,6 +27,6 @@ export const lookWhy: Record<LookKey, string> = {
   parts: '頭、手、身體、腳各一個顏色。',
   maskBall: '沿著球的邊緣描。',
   maskNet: '沿著球網的邊緣描。',
-  maskCourt: '沿著球場的邊緣描。',
+  maskCourt: '看得到的地板上色；特寫看不到整個球場時不畫。',
 }
 export const STAR_WHY = '收進精彩回顧。一局挑 8 球，長回合、發球和攔網得分、追平和局末的球優先。'

@@ -1,9 +1,17 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
-import { BOARD } from '~/lib/stage/stageMotion'
+import { describe, expect, it, vi } from 'vitest'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
-import type { AttackersScene, ConnectionsScene } from '~/utils/stage/stageDistribution'
+import {
+  placesOf,
+  type AttackersScene,
+  type ConnectionsScene,
+} from '~/utils/stage/stageDistribution'
+import StageAttackers from './StageAttackers.vue'
+import { STAGE_JUMP } from '~/lib/stage/stageLink'
+import StageJump from './StageJump.vue'
+import StageLanes from './StageLanes.vue'
 import StageScoutStories from './StageScoutStories.vue'
+import StageUnits from './StageUnits.vue'
 
 const match = {
   id: 'm',
@@ -34,11 +42,9 @@ function lines(team: string) {
   return {
     team,
     total: 15,
-    known: 12,
+    known: 11,
     manual: 0,
-    first: row(2, 8),
-    second: row(3, 3),
-    third: row(4, 1),
+    ...placesOf('connections', [row(2, 7), row(3, 3), row(4, 1)]),
   }
 }
 const connections: ConnectionsScene = { kind: 'connections', home: lines('h'), away: lines('a') }
@@ -49,9 +55,10 @@ const attackers: AttackersScene = {
     total: 10,
     known: 8,
     manual: 0,
-    first: { attacker: 'h2', setter: 'h1', setterCount: 3, count: 5, manual: 0 },
-    second: { attacker: 'h4', setter: null, setterCount: null, count: 3, manual: 0 },
-    third: null,
+    ...placesOf('attackers', [
+      { attacker: 'h2', setter: 'h1', setterCount: 3, count: 5, won: 3, manual: 0 },
+      { attacker: 'h4', setter: null, setterCount: null, count: 3, won: 0, manual: 0 },
+    ]),
   },
   away: null,
 }
@@ -59,57 +66,73 @@ function show(scene: ConnectionsScene | AttackersScene, still = true) {
   return mount(StageScoutStories, {
     props: { match, analytics, scene, still },
     global: {
+      components: { StageAttackers, StageJump, StageLanes, StageUnits },
       stubs: {
-        StageFit: { props: ['text', 'width'], template: '<span>{{ text }}</span>' },
-        BitsCountUp: {
-          name: 'BitsCountUp',
-          props: ['to', 'suffix', 'duration', 'delay'],
-          template: '<span>{{ to }}{{ suffix }}</span>',
-        },
+        StageFit: { props: ['text'], template: '<span class="fit">{{ text }}</span>' },
+        StageCount: { props: ['to', 'suffix'], template: '<span>{{ to }}{{ suffix }}</span>' },
       },
     },
   })
 }
 
 describe('stage scouting stories', () => {
-  it('fits all three contacts in each row, preserving names even without a jersey', () => {
+  it('gives every way a lane of its own, the most frequent on top', () => {
     const view = show(connections)
-    expect(view.classes()).toContain('still')
-    expect(view.findAll('.chain')).toHaveLength(6)
-    const first = view.get('.home li')
-    expect(first.findAll('.actor').map(v => v.text())).toEqual(['1接發員', '2舉球員', '3攻擊手'])
-    expect(first.get('.share strong').text()).toBe('66.7%')
-    expect(first.get('.share span').text()).toBe('8 次')
-    expect(view.get('.away').text()).toContain('Player With A Long Surname')
-    expect(view.get('.away li:last-child .actor:last-child').text()).toBe('左翼')
-    expect(view.get('.home h2 small').text()).toContain('12 次')
-    expect(view.findComponent({ name: 'BitsCountUp' }).exists()).toBe(false)
+    const lanes = view.get('.home').getComponent(StageLanes).findAll('li')
+    expect(lanes.map(lane => lane.findAll('b').map(shirt => shirt.text()))).toEqual([
+      ['1', '2', '3'],
+      ['1', '2', '4'],
+      ['1', '2', '?'],
+    ])
+    expect(lanes.map(lane => lane.get('strong').text())).toEqual(['7球', '3球', '1球'])
+    expect(view.text()).not.toContain('其他')
     view.unmount()
   })
-  it('uses a single moving ball on the drawn path, with the board timing for each percentage', () => {
-    const view = show(connections, false)
-    expect(view.classes()).not.toContain('still')
-    for (const [i, item] of view.findAll('.away li').entries()) {
-      expect(item.findAll('.ball')).toHaveLength(1)
-      expect(item.get('.ball').attributes('style')).toContain(item.get('.trace').attributes('d'))
-      const count = item.getComponent({ name: 'BitsCountUp' })
-      expect(count.props()).toMatchObject({
-        duration: BOARD.count,
-        delay: BOARD.inDelay + i * BOARD.step,
-      })
-    }
+  it('asks for a player when the desk presses a name', async () => {
+    const jump = vi.fn()
+    const view = mount(StageJump, {
+      props: { to: { kind: 'player', rosterEntryId: 'h2' }, what: '看這位球員' },
+      slots: { default: 'Ran' },
+      global: { provide: { [STAGE_JUMP as symbol]: jump } },
+    })
+    await view.get('button').trigger('click')
+    expect(jump).toHaveBeenCalledExactlyOnceWith({ kind: 'player', rosterEntryId: 'h2' })
     view.unmount()
   })
-  it('pairs attackers only with a unique leading setter and hides stale roster data', async () => {
+  it('counts together what has no lane', () => {
+    const view = mount(StageLanes, {
+      props: {
+        rows: Array.from({ length: 7 }, (_, index) => ({
+          ids: ['a', 'b', `c${index}`],
+          receiver: '#1 甲',
+          setter: '#2 乙',
+          attacker: `#${index + 3} 丙`,
+          count: 1,
+        })),
+        total: 9,
+      },
+      global: {
+        components: { StageJump },
+        stubs: {
+          StageFit: { props: ['text'], template: '<span>{{ text }}</span>' },
+          StageCount: { props: ['to'], template: '<span>{{ to }}</span>' },
+        },
+      },
+    })
+    expect(view.findAll('li')).toHaveLength(5)
+    expect(view.get('p').text()).toBe('其他 4 球')
+    view.unmount()
+  })
+  it('shows every attack as a piece, solid when it won, and hides stale roster data', async () => {
     const view = show(attackers)
     expect(view.get('h1').text()).toBe('攻擊重心')
-    expect(view.get('.home .attack .number').text()).toBe('3')
-    expect(view.get('.home .setter').text()).toContain('#2 舉球員')
-    expect(view.get('.home .setter').text()).toContain('3 次')
-    expect(view.get('.home .share strong').text()).toBe('62.5%')
-    expect(view.get('.home li:last-child').find('.setter').exists()).toBe(false)
-    expect(view.get('.away').find('li').exists()).toBe(false)
-    expect(view.find('.flight').exists()).toBe(false)
+    const [first, second] = view.get('.home').getComponent(StageAttackers).findAll('li')
+    expect(first!.text()).toContain('3 球由 2 號舉')
+    expect(first!.findAll('.units i')).toHaveLength(5)
+    expect(first!.findAll('.units .hollow')).toHaveLength(2)
+    expect(first!.get('strong').text()).toBe('3／5')
+    expect(second!.find('small').exists()).toBe(false)
+    expect(view.get('.away p').text()).toBe('尚無攻擊紀錄')
     await view.setProps({ analytics: null })
     expect(view.find('li').exists()).toBe(false)
     expect(view.text()).not.toContain('h2')

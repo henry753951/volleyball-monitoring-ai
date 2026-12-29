@@ -341,11 +341,13 @@ export function reelSeconds(reel: readonly StageMoment[]) {
   return Math.round(reel.reduce((sum, moment) => sum + moment.to - moment.from, 0))
 }
 
-/** Of how many winning hits the player is known. A ranking from half of them would be wrong. */
-export function namedPoints(moments: readonly StageMoment[]) {
-  const won = moments.filter(moment => moment.kind !== 'long' && isEarned(moment.kind))
-  const named = won.filter(moment => moment.player).length
-  return { named, total: won.length, enough: won.length > 0 && named / won.length >= 0.8 }
+/** Winning hits of which nobody could read the shirt; a ranking says how many it leaves out. */
+export function unnamedPoints(moments: readonly StageMoment[]): Record<Side, number> {
+  const left = { home: 0, away: 0 }
+  for (const moment of moments)
+    if (moment.side && moment.kind !== 'long' && isEarned(moment.kind) && !moment.player)
+      left[moment.side] += 1
+  return left
 }
 
 /** Points scored by a player's own spike, block or serve. */

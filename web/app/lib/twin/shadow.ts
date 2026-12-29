@@ -65,7 +65,7 @@ export function createShadows(capacity: number) {
     const ankle = (foot: number[] | undefined) => (foot?.[2] ?? 0.09) + y
     const lift = T.MathUtils.clamp(Math.min(ankle(left), ankle(right)) - 0.09, 0, 1)
     // The overhead key casts slightly away from the player's centre as they rise.
-    place(x - 0.14 * lift, z + 0.07 * lift, 1.42 + lift, 0.86 + lift, 0.36 - 0.2 * lift)
+    place(x - 0.14 * lift, z + 0.07 * lift, 1.42 + lift, 0.86 + lift, 0.2 - 0.12 * lift)
     if (!ground || !left || !right) return
     for (const foot of [left, right]) {
       const weight = 1 - T.MathUtils.smoothstep(ankle(foot), 0.09, 0.42)

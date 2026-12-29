@@ -11,6 +11,7 @@ import { Move, X, MoveDiagonal2 } from 'lucide-vue-next'
 import { followCrop, followEntry, frameFollow, rallyCrop } from '~/lib/twin/framing'
 import { filmImpact } from '~/lib/twin/impact'
 import type { HeroMark } from '~/lib/twin/aura'
+import type { Kits } from '~/lib/twin/signs'
 import { film } from '~/lib/twin/graphics'
 import { chunkAt, videoBall } from '~/lib/twin/tracks'
 import { useElementSize, useEventListener, usePreferredReducedMotion } from '@vueuse/core'
@@ -57,7 +58,7 @@ const props = defineProps<{
   /** Whom a replay is about, for the light and the name on the film. */
   hero?: HeroMark
   color?: string
-  kits?: { left: string; right: string }
+  kits?: Kits
   announcing?: boolean
   ballOnCourt?: boolean
   /** Full image rectangle after the same crop used by drawImage, in canvas fractions. */
@@ -521,7 +522,6 @@ function paint() {
       fr,
       p,
       o,
-      scope: props.scope,
       seg,
       focus: props.focus,
     })

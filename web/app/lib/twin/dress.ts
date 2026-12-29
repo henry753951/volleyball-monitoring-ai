@@ -23,21 +23,21 @@ export interface Dress {
 export function uniform(color: string): Dress {
   return {
     shirt: color,
-    trim: '#f5faf6',
-    shorts: '#123244',
+    trim: '#ecece8',
+    shorts: '#1a2a44',
     pads: '#151f33',
-    sole: '#38f4c4',
+    sole: '#5a8fc4',
     sleeves: true,
     long: false,
-    skin: '#c48962',
+    skin: '#c08a68',
     hair: '#251d23',
     style: 'short_a',
     part: 1,
     padded: 'both',
     armSleeve: 'none',
-    sock: '#e2edf0',
+    sock: '#e6e6e2',
     highSocks: false,
-    shoe: '#f3f5fb',
+    shoe: '#ececea',
     girth: {},
   }
 }

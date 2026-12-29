@@ -2,7 +2,7 @@ import * as T from 'three'
 import { alignedPose, type Contact } from './refine'
 import { createAthlete } from './rig'
 import { print } from './figure'
-import { matte } from './finish'
+import { fabric } from './finish'
 import { createShadows } from './shadow'
 import type { MotionFrame, MotionPerson } from '~/utils/replay/motionLayers'
 
@@ -67,6 +67,7 @@ function teammate(rig: Athlete) {
   mesh.bind(new T.Skeleton(bones, source.boneInverses), rig.mesh.bindMatrix)
   // A fixed local bound covers a jump. Avoid CPU skinning every vertex for culling.
   mesh.boundingSphere = new T.Sphere(new T.Vector3(0, 0, 1.55), 2.35)
+  mesh.castShadow = mesh.receiveShadow = true
   group.add(mesh, ...bones)
   let last: number[][] | undefined
   function pose(joints: number[][], ground: number[]) {
@@ -81,6 +82,15 @@ function teammate(rig: Athlete) {
   return { group, mesh, pose }
 }
 
+/** A little of a difference between two players, always the same for one number. */
+function look(number: number) {
+  const share = (step: number) => (number * step) % 1
+  return {
+    skin: new T.Color().setScalar(0.92 + 0.22 * share(0.618)),
+    hair: new T.Color(1, 0.94, 0.88).multiplyScalar(0.8 + 1.1 * share(0.382)),
+  }
+}
+
 export function squad() {
   const group = new T.Group()
   const shade = createShadows(32)
@@ -89,13 +99,11 @@ export function squad() {
     new T.MeshBasicMaterial({ color: 0xeaff67, side: T.DoubleSide }),
   )
   flag.rotation.x = -Math.PI / 2
-  const key = new T.DirectionalLight(0xfff4e6, 1.65)
-  key.position.set(-4, 10, 7)
-  group.add(key, new T.HemisphereLight(0xeafaff, 0xffdbb0, 1.95), shade.mesh, flag)
+  group.add(shade.mesh, flag)
   const playersOnCourt: ReturnType<typeof teammate>[] = []
   const uniforms = new Map<string, T.BufferGeometry>()
   const prints = new Map<number, T.Texture>()
-  const numbers = new Map<string, T.MeshLambertMaterial>()
+  const numbers = new Map<string, T.MeshStandardMaterial>()
   const tint = new T.Color()
   let rig: Athlete | undefined
 
@@ -113,7 +121,7 @@ export function squad() {
     if (!material) {
       const map = prints.get(number) ?? print(number)
       prints.set(number, map)
-      material = matte(map, new T.Color(ink), { quiet: { value: 0 }, glow: { value: 0 } })
+      material = fabric(map, new T.Color(ink), look(number))
       numbers.set(id, material)
     }
     return { geometry, material }

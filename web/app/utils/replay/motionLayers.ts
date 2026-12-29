@@ -11,7 +11,7 @@ export interface MotionPerson {
   airborne: boolean
   /** Place, joints and height went through the engine's pass over the whole track. */
   steady?: boolean
-  /** Out of sight: where they are is remembered. For the 3D view only, nothing is read from it. */
+  /** Where they are is remembered. For the 3D view only, nothing is measured on it. */
   held?: boolean
   action: string
   body: string
@@ -19,6 +19,17 @@ export interface MotionPerson {
   skill: string
   prob: number
 }
+/** The film shows this person. While the lines of the court are not found the place on the floor
+ * is remembered, and only then a remembered person has no `foot`: outline and joints are real. */
+export const inPicture = (person: MotionPerson) => !person.held || !person.foot
+
+/** Where a person stands in the picture: under the ankles when the court is not known. */
+export function footOf({ foot, uv }: MotionPerson) {
+  if (foot) return foot
+  const [left, right] = [uv[15], uv[16]]
+  return left && right ? [(left[0]! + right[0]!) / 2, Math.max(left[1]!, right[1]!)] : null
+}
+
 export interface MotionFrame {
   people: MotionPerson[]
   phase: string | null
@@ -51,7 +62,6 @@ export interface MotionOptions {
   zoom: boolean
   masks: boolean
   parts: boolean
-  individualMasks?: boolean
   maskNet?: boolean
   maskCourt?: boolean
   maskBall?: boolean
@@ -83,7 +93,6 @@ export const motionDefaults: MotionOptions = {
   zoom: false,
   masks: false,
   parts: false,
-  individualMasks: false,
   maskNet: false,
   maskCourt: false,
   maskBall: false,
@@ -112,16 +121,6 @@ export function showsOriginalView(view: MotionOptions['view'], ready: boolean, r
   return !replaying && (!ready || view === 'video' || view === 'window')
 }
 
-export function motionSegments(o: MotionOptions, scope: MotionScope) {
-  // Preserve existing whole-scene presets until the first per-mask edit.
-  const whole = scope !== 'coach' && !o.individualMasks && o.masks
-  return {
-    people: o.masks,
-    court: whole || !!o.maskCourt,
-    net: whole || !!o.maskNet,
-    ball: whole || !!o.maskBall,
-  }
-}
 export function needsSegments(o: MotionOptions) {
   return (
     (o.view === 'video' || o.view === 'window') &&

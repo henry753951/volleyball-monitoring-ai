@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
-import { fitsFilter, pointRuns, rallyStories, setLead, type RallyStory } from './rallyStory'
+import {
+  fitsFilter,
+  pointRuns,
+  rallyStories,
+  setLead,
+  storyHead,
+  workNote,
+  type RallyStory,
+} from './rallyStory'
 
 const rally = (ordinal: number, winner: string | null, score: [number, number]) => ({
   id: `r${ordinal}`,
@@ -97,4 +105,31 @@ it('tells how a set went as the lead of one team', () => {
   expect(flow.most).toEqual({ home: { at: 1, by: 2 }, away: { at: 5, by: 2 } })
   expect(flow.run).toEqual({ side: 'away', from: 2, to: 5, points: 4 })
   expect(flow.scale).toBe(5)
+})
+
+describe('what the system is doing with a rally', () => {
+  type Step = NonNullable<RallyStory['work']>['step']
+  const at = (step: Step, side: RallyStory['side'] = null, left = '') => {
+    const story = {
+      side,
+      kind: side ? 'point' : 'unknown',
+      working: false,
+      work: { step, left_s: null, total_s: null },
+    } as const
+    return [storyHead(story), workNote(story, left)]
+  }
+
+  it('waits for the next serve before it says that nobody knows', () => {
+    expect(at('serve')).toEqual(['等下一球發球', '下一球由誰發，就是誰得分'])
+    expect(at('winner', null, '約 10 秒')).toEqual(['核對誰得分', '約 10 秒'])
+    expect(at('set')).toEqual(['還看不出誰得分', '整局打完再核對'])
+    expect(storyHead({ side: null, kind: 'unknown', working: false, work: null })).toBe(
+      '不知道誰得分',
+    )
+  })
+
+  it('goes on with a rally whose winner the next serve already told', () => {
+    expect(at('analysis', 'home', '約 20 秒')).toEqual(['得分', '正在看怎麼得分的 · 約 20 秒'])
+    expect(at('set', 'home')).toEqual(['得分', '暫定，整局打完再核對'])
+  })
 })

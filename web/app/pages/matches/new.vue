@@ -5,6 +5,7 @@ import type { CreateMatchSetupInput, RosterEditInput } from '~/lib/app/coreDomai
 import {
   isYoutubeAddress,
   lastRosterOf,
+  localDateTime,
   shortNamesOf,
   validateMatchSetup,
 } from '~/utils/match/matchSetup'
@@ -45,7 +46,7 @@ const last = computed(() => teams.value.map(team => lastRosterOf(list.matches.va
 
 const title = ref('')
 const venue = ref('')
-const scheduledAt = ref('')
+const scheduledAt = ref(localDateTime(new Date().toISOString()))
 const usualTitle = computed(() => {
   const [left, right] = teams.value
   return left.name.trim() && right.name.trim() ? `${left.name.trim()} 對 ${right.name.trim()}` : ''
@@ -137,7 +138,7 @@ async function create() {
 
         <section class="new__rosters" aria-labelledby="roster-title">
           <h2 id="roster-title">名單</h2>
-          <p>有背號才能自動標人名。</p>
+          <p>有背號才能自動標人名。不知道名字就只打背號，例如 1 2 5 8 12。</p>
           <div>
             <SetupRosterBox
               v-for="(team, index) in teams"

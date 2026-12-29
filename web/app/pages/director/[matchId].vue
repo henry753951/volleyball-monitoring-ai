@@ -12,7 +12,12 @@ import { useEventListener, useLocalStorage, useMediaQuery, useWindowSize } from 
 import { readState } from '~/lib/app/readState'
 import { openStageWindow, raiseStageWindow } from '~/lib/stage/stageWindow'
 import { directorBoards, directorReturnPath, sceneLabel } from '~/utils/director/directorScenes'
-import { namedPoints, stageLeaders, stageMoments, stageSheets } from '~/utils/stage/stageHighlights'
+import {
+  unnamedPoints,
+  stageLeaders,
+  stageMoments,
+  stageSheets,
+} from '~/utils/stage/stageHighlights'
 import { playableRallies } from '~/utils/stage/stagePresentation'
 
 definePageMeta({ layout: false })
@@ -70,7 +75,7 @@ const boards = computed(() =>
         sheet.value,
         setNumber.value,
         leaders.value,
-        namedPoints(moments.value),
+        unnamedPoints(moments.value),
         analysisBoards.value?.distribution,
         analysisBoards.value?.connections,
         analysisBoards.value?.attackers,
@@ -380,6 +385,7 @@ const teamKits = computed(() => {
             :playable="playable"
             :sheets="sheets"
             :live="live"
+            :scouting="scouting.rows.value"
             @take="take"
           >
             <template v-if="!compact" #look="{ folded }">

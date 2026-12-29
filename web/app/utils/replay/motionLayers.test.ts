@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
+  footOf,
+  inPicture,
   contactDetail,
   motionDefaults,
   motionEnabled,
@@ -8,7 +10,6 @@ import {
   motionPanels,
   programmePanels,
   programmeBall,
-  motionSegments,
   needsSegments,
   smoothedPerson,
   monoTrail,
@@ -76,29 +77,6 @@ describe('optional motion layers', () => {
       expect(needsSegments({ ...options, view: 'figure' })).toBe(false)
     }
     expect(motionEnabled({ ...motionDefaults, parts: true })).toBe(false)
-  })
-  it('separates the scene masks for match playback while keeping existing controls intact', () => {
-    const people = { ...motionDefaults, masks: true }
-    expect(motionSegments(people, 'coach')).toEqual({
-      people: true,
-      court: false,
-      net: false,
-      ball: false,
-    })
-    expect(motionSegments({ ...motionDefaults, maskNet: true }, 'coach')).toEqual({
-      people: false,
-      court: false,
-      net: true,
-      ball: false,
-    })
-    for (const scope of ['annotation', 'stage'] as const) {
-      expect(motionSegments(people, scope)).toEqual({
-        people: true,
-        court: true,
-        net: true,
-        ball: true,
-      })
-    }
   })
   it('keeps raw diagnostics off the picture and suppresses duplicate or empty observations', () => {
     const p = { ...person(0, 1), action: 'spiking', detail: 'spike', height: 0.52, body: 'jumping' }
@@ -223,4 +201,19 @@ it('keeps one detail at the hit and never borrows another player’s jump', () =
   expect(contactDetail(frames, 0, 4, opts, '殺球', true)).toBeUndefined()
   expect(contactDetail(frames, 0, 9, opts, '舉球', false)).toBe('舉球 · 離地 34 cm')
   expect(contactDetail([], 0, 9, opts, '舉球', false)).toBe('舉球')
+})
+
+describe('somebody whose place on the court is only remembered', () => {
+  const uv = Array.from({ length: 17 }, (_, i) => [100 + i, 200 + i])
+  const person = (more: object) => ({ id: 1, sourceId: 1, uv, foot: null, ...more }) as never
+  it('is still in the picture while the lines of the court are not found', () => {
+    expect(inPicture(person({ held: true }))).toBe(true)
+    expect(inPicture(person({ foot: [3, 4] }))).toBe(true)
+    expect(inPicture(person({ held: true, foot: [3, 4] }))).toBe(false)
+  })
+  it('stands under the ankles then', () => {
+    expect(footOf(person({ held: true }))).toEqual([115.5, 216])
+    expect(footOf(person({ foot: [3, 4] }))).toEqual([3, 4])
+    expect(footOf(person({ uv: [] }))).toBeNull()
+  })
 })

@@ -286,6 +286,38 @@ function pointCounts(match: Match, analytics: CoachMatchAnalytics) {
     won.filter(p => p.team === id && p.hit?.action_key === key).length
 }
 
+/** Of the rallies in which the other team served, how many were won. Whoever wins a point serves next. */
+function sideOut(match: Match, teams: NonNullable<ReturnType<typeof stageTeams>>) {
+  const received = { home: 0, away: 0 }
+  const won = { home: 0, away: 0 }
+  const rallies = match.rallies.toSorted(
+    (left, right) =>
+      left.display_set_number - right.display_set_number ||
+      left.display_ordinal - right.display_ordinal,
+  )
+  const sideOf = (rally?: Match['rallies'][number]) =>
+    rally?.scoring_team_id
+      ? rally.scoring_team_id === teams.home.id
+        ? ('home' as const)
+        : ('away' as const)
+      : null
+  rallies.forEach((rally, index) => {
+    const before = rallies[index - 1]
+    const winner = sideOf(rally)
+    const server =
+      before?.display_set_number === rally.display_set_number && !before.missed_point_team_id
+        ? sideOf(before)
+        : null
+    if (!winner || !server) return
+    const receiver = server === 'home' ? 'away' : 'home'
+    received[receiver] += 1
+    if (winner === receiver) won[receiver] += 1
+  })
+  const share = (side: Side) =>
+    received[side] ? Math.round((100 * won[side]) / received[side]) : 0
+  return { home: share('home'), away: share('away') }
+}
+
 /**
  * What an audience may read: only figures that come from the score, or from the hit that ended a
  * rally. Rates and speeds are estimates and stay with the coach.
@@ -295,7 +327,6 @@ export function audienceRows(match: Match, analytics: CoachMatchAnalytics): Stag
   if (!teams) return []
   const total = { home: 0, away: 0 }
   const run = { home: 0, away: 0 }
-  const lead = { home: 0, away: 0 }
   for (const set of stageSets(match)) {
     total.home += set.home
     total.away += set.away
@@ -303,13 +334,10 @@ export function audienceRows(match: Match, analytics: CoachMatchAnalytics): Stag
       .filter(rally => rally.display_set_number === set.number && rally.scoring_team_id)
       .toSorted((left, right) => left.display_ordinal - right.display_ordinal)
       .map(rally => (rally.scoring_team_id === teams.home.id ? 'home' : 'away'))
-    let [length, ahead] = [0, 0]
+    let length = 0
     won.forEach((side, index) => {
       length = won[index - 1] === side ? length + 1 : 1
-      ahead += side === 'home' ? 1 : -1
       run[side] = Math.max(run[side], length)
-      lead.home = Math.max(lead.home, ahead)
-      lead.away = Math.max(lead.away, -ahead)
     })
   }
   const wonBy = pointCounts(match, analytics)
@@ -317,13 +345,20 @@ export function audienceRows(match: Match, analytics: CoachMatchAnalytics): Stag
     home: wonBy(teams.home.id, key),
     away: wonBy(teams.away.id, key),
   })
-  return [
-    { label: '總得分', ...total },
+  const hits = [
     { label: '殺球得分', ...byHit('spike') },
     { label: '攔網得分', ...byHit('block') },
     { label: '發球得分', ...byHit('serve') },
+  ]
+  // Every point is in one of these lines, so they add up to the first.
+  const given = (side: Side) =>
+    Math.max(0, total[side] - hits.reduce((sum, item) => sum + item[side], 0))
+  return [
+    { label: '總得分', ...total },
+    ...hits,
+    { label: '對手失誤與其他', home: given('home'), away: given('away') },
+    { label: '接發球得分率', ...sideOut(match, teams), unit: '%' },
     { label: '最多連續得分', ...run },
-    { label: '最大領先', ...lead },
   ].filter(item => item.home > 0 || item.away > 0)
 }
 
@@ -365,6 +400,20 @@ export function stageTeamRows(match: Match, analytics: CoachMatchAnalytics): Sta
     },
     row('最快發球（約）', id => topSpeed(of(id, 'serve')), 'km/h'),
   ].filter(item => item.home > 0 || item.away > 0)
+}
+
+/** The rally played last; the list comes in the order in which rallies were added. */
+export function newestRally(match: Match) {
+  return match.rallies.reduce<CoachRally | null>(
+    (last, rally) =>
+      !last ||
+      rally.display_set_number > last.display_set_number ||
+      (rally.display_set_number === last.display_set_number &&
+        rally.display_ordinal > last.display_ordinal)
+        ? rally
+        : last,
+    null,
+  )
 }
 
 /** Which team stands on which side of the picture in this rally. */

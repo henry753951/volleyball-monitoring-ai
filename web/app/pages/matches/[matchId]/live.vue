@@ -15,6 +15,7 @@ import {
 import { scoreProgressText } from '~/utils/match/scoreProgress'
 import {
   liveCaptureId,
+  newestRally,
   sidesOf,
   stageScore,
   stageSets,
@@ -231,7 +232,7 @@ const because = computed(() => {
           :capture-id="captureId"
           :started-at="startedAt"
           :stories="stories"
-          :sides="sidesOf(match, match.rallies.at(-1))"
+          :sides="sidesOf(match, newestRally(match))"
           @live="running = $event"
           @delay="delay = $event"
         >

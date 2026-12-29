@@ -31,16 +31,7 @@ const props = defineProps<{
   namesOnly?: boolean
 }>()
 const advanced = defineModel<boolean>('advanced', { required: true })
-const {
-  look: state,
-  link,
-  transport,
-  control,
-  setAutoReplay,
-  setColor,
-  setCorner,
-  setPlayback,
-} = props.desk
+const { look: state, link, transport, control, setColor, setCorner, setPlayback } = props.desk
 const { look, pending, changed, apply } = state
 
 const QUICK = { court: 'c', names: 'n', speed: 'v' } as const
@@ -137,12 +128,6 @@ function recolor(side: 'home' | 'away', input: HTMLInputElement) {
       >
         <section class="screen" aria-label="大螢幕">
           <h3 v-if="compact">大螢幕</h3>
-          <LookToggle
-            v-if="live"
-            label="新的一球自動回放"
-            :on="link.cue.value.autoReplay"
-            @click="setAutoReplay(!link.cue.value.autoReplay)"
-          />
           <div class="row">
             <span>角落比分</span
             ><UiTabs v-model="corner" as="filter" :options="CORNERS" aria-label="角落比分" />

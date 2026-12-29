@@ -22,6 +22,15 @@ import { cueWord } from '~/utils/director/cueWord'
 import { ENOUGH_BALLS, isIn, sceneSpots, type ZonesScene } from '~/utils/court/courtZones'
 import { rallyStories, storyTitle } from '~/utils/match/rallyStory'
 import { showShare } from '~/utils/director/directorStatus'
+import type { ScoutRow } from '~/utils/scout/scouting'
+import {
+  attackersScene,
+  connectionsScene,
+  distributionScene,
+  EVERYTHING,
+  settersOf,
+  type ScoutPick,
+} from '~/utils/stage/stageDistribution'
 import type { StageSheet } from '~/utils/stage/stageHighlights'
 import { rallyClipUrl, stageTeams } from '~/utils/stage/stagePresentation'
 import { holdClip } from '~/composables/media/useClipStore'
@@ -40,6 +49,7 @@ const props = defineProps<{
   playable: readonly CoachRally[]
   sheets: readonly StageSheet[]
   live: boolean
+  scouting: readonly ScoutRow[]
   /** The details of the look are open. */
   trying?: boolean
 }>()
@@ -341,8 +351,73 @@ const speeds = computed(() => (next.value.kind === 'speeds' ? next.value : null)
 const speedShow = computed({
   get: () => (speeds.value?.show ?? 'both') as string,
   set: value =>
-    choose({ kind: 'speeds', ...(value === 'both' ? {} : { show: value }) } as StageScene),
+    choose({
+      kind: 'speeds',
+      setNumber: speeds.value?.setNumber ?? null,
+      ...(value === 'both' ? {} : { show: value }),
+    } as StageScene),
 })
+const boardSet = computed({
+  get: () => {
+    const scene = next.value
+    const set =
+      scene.kind === 'speeds' || scene.kind === 'leaders'
+        ? scene.setNumber
+        : 'pick' in scene
+          ? scene.pick?.set
+          : null
+    return String(set ?? 'all')
+  },
+  set: value => {
+    const set = value === 'all' ? null : Number(value)
+    const scene = next.value
+    if (scene.kind === 'speeds' || scene.kind === 'leaders') choose({ ...scene, setNumber: set })
+    else pickScout({ set })
+  },
+})
+const everySet = computed(() => [{ value: 'all', label: '整場' }, ...sets.value])
+/* How the teams play: which set, and whose balls */
+const SCOUTS = {
+  distribution: distributionScene,
+  connections: connectionsScene,
+  attackers: attackersScene,
+} as const
+const scout = computed(() => {
+  const scene = next.value
+  return scene.kind === 'distribution' || scene.kind === 'connections' || scene.kind === 'attackers'
+    ? scene
+    : null
+})
+const pick = computed(() => scout.value?.pick ?? EVERYTHING)
+const setters = computed(() =>
+  settersOf(props.match, props.analytics, props.scouting, pick.value.set),
+)
+const nothing = ref('')
+watch(next, () => (nothing.value = ''))
+function pickScout(part: Partial<ScoutPick>) {
+  if (!scout.value) return
+  const wanted = { ...pick.value, ...part }
+  // Somebody who did not set in that set cannot stay chosen.
+  const there = settersOf(props.match, props.analytics, props.scouting, wanted.set)
+  for (const side of ['home', 'away'] as const)
+    if (!there[side].some(item => item.id === wanted[side])) wanted[side] = null
+  const scene = SCOUTS[scout.value.kind](props.match, props.analytics, props.scouting, wanted)
+  if (scene) choose(scene)
+  else nothing.value = '這樣選沒有紀錄'
+}
+const setterOf = (side: 'home' | 'away') =>
+  computed({
+    get: () =>
+      pick.value[side] ??
+      (scout.value?.kind === 'distribution' ? (scout.value[side]?.first?.setter ?? '') : 'all'),
+    set: id => pickScout({ [side]: id === 'all' ? null : id }),
+  })
+const homeSetter = setterOf('home')
+const awaySetter = setterOf('away')
+const setterOptions = (side: 'home' | 'away') => [
+  ...(scout.value?.kind === 'connections' ? [{ value: 'all', label: '全部舉球員' }] : []),
+  ...setters.value[side].map(({ id, label }) => ({ value: id, label })),
+]
 /* Every ball in the air */
 const routes = computed(() => (next.value.kind === 'routes' ? next.value : null))
 const routeSide = computed({
@@ -369,7 +444,8 @@ const ROUTES = [
 /** A board that is set up here and shows no rally. */
 const ownSettings = computed(
   () =>
-    featured.value.length > 0 || ['flow', 'zones', 'speeds', 'routes'].includes(next.value.kind),
+    scout.value !== null ||
+    ['flow', 'zones', 'speeds', 'routes', 'leaders'].includes(next.value.kind),
 )
 const few = computed(() => {
   if (!zones.value || !teams.value || !props.analytics) return null
@@ -535,16 +611,43 @@ const few = computed(() => {
         @pointerover="hover"
         @pointerleave="over = null"
       >
-        <div v-if="featured.length" class="featured">
-          <span>球員特寫</span>
-          <UiButton
-            v-for="player in featured"
-            :key="player.id"
-            variant="secondary"
-            @click="choose({ kind: 'player', rosterEntryId: player.id })"
-            >{{ player.label }}</UiButton
-          >
-        </div>
+        <template v-if="scout">
+          <UiTabs
+            v-if="sets.length > 1"
+            v-model="boardSet"
+            as="filter"
+            fill
+            :options="everySet"
+            aria-label="第幾局"
+          />
+          <div v-if="scout.kind !== 'attackers'" class="setters">
+            <label v-if="setters.home.length"
+              ><span>{{ teams?.home.name }} 舉球員</span
+              ><UiSelect
+                v-model="homeSetter"
+                :options="setterOptions('home')"
+                :aria-label="`${teams?.home.name} 的舉球員`"
+            /></label>
+            <label v-if="setters.away.length"
+              ><span>{{ teams?.away.name }} 舉球員</span
+              ><UiSelect
+                v-model="awaySetter"
+                :options="setterOptions('away')"
+                :aria-label="`${teams?.away.name} 的舉球員`"
+            /></label>
+          </div>
+          <p v-if="nothing" role="status">{{ nothing }}</p>
+          <div v-if="featured.length" class="featured">
+            <span>球員特寫</span>
+            <UiButton
+              v-for="player in featured"
+              :key="player.id"
+              variant="secondary"
+              @click="choose({ kind: 'player', rosterEntryId: player.id })"
+              >{{ player.label }}</UiButton
+            >
+          </div>
+        </template>
         <template v-else-if="next.kind === 'live' && !live">
           <UiSelect
             v-model="from"
@@ -598,7 +701,23 @@ const few = computed(() => {
             ]"
             aria-label="看哪一種"
           />
+          <UiTabs
+            v-if="sets.length > 1"
+            v-model="boardSet"
+            as="filter"
+            fill
+            :options="everySet"
+            aria-label="第幾局"
+          />
         </template>
+        <UiTabs
+          v-else-if="next.kind === 'leaders' && sets.length > 1"
+          v-model="boardSet"
+          as="filter"
+          fill
+          :options="everySet"
+          aria-label="第幾局"
+        />
         <template v-else-if="routes">
           <UiTabs
             v-model="routeSide"
@@ -617,6 +736,23 @@ const few = computed(() => {
 </template>
 
 <style scoped>
+.setters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+.setters label {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.setters span {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .next {
   min-width: 0;
   min-height: 0;

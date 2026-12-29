@@ -2,7 +2,11 @@
  * How far every new rally is, for the list on the desk: which step it is in and about how many
  * seconds are left. Pure rules without database access.
  */
-export type WorkStep = 'clip' | 'queue' | 'analysis' | 'winner'
+/**
+ * `serve` waits until somebody serves again: whoever won does that. `winner` works the point out,
+ * the next rally has begun. `set` cannot tell now; the count of the whole set is asked at its end.
+ */
+export type WorkStep = 'clip' | 'queue' | 'analysis' | 'serve' | 'winner' | 'set'
 export interface RallyWork {
   step: WorkStep
   /** Null when nobody can tell. */
@@ -23,6 +27,9 @@ export interface WorkRally {
   startedAt: Date | null
   /** Who got the point is known, was given by hand, or nobody asks for it. */
   settled: boolean
+  /** Settled, but only by what fits the score so far. */
+  guessed: boolean
+  setNumber: number
   /** A piece without a point: the rally before does not wait for it. */
   notPlayed: boolean
 }
@@ -42,8 +49,11 @@ export const WAITS_AT_MOST_S = 120
 
 const analysisTime = (rally: WorkRally) => ANALYSIS_S + ANALYSIS_PER_CLIP_S * rally.clipSeconds
 
-/** In playing order. */
-export function rallyWork(rallies: readonly WorkRally[], live: boolean, now: Date) {
+/** In playing order. `playing` says that a rally after the last one has begun. */
+export function rallyWork(
+  rallies: readonly WorkRally[],
+  { live, playing = false, now }: { live: boolean; playing?: boolean; now: Date },
+) {
   const work = new Map<string, RallyWork>()
   const readyIn = new Map<string, number>()
   const open = rallies.filter(rally => !rally.analysedAt && !rally.failed)
@@ -77,17 +87,25 @@ export function rallyWork(rallies: readonly WorkRally[], live: boolean, now: Dat
     )
     ahead += analysisTime(rally)
   }
+  const setInPlay = live ? rallies.at(-1)?.setNumber : undefined
+  const later = (rally: WorkRally) => {
+    if (rally.setNumber === setInPlay)
+      work.set(rally.id, { step: 'set', left_s: null, total_s: null })
+  }
   rallies.forEach((rally, index) => {
-    if (!rally.analysedAt || rally.settled || rally.notPlayed) return
+    if (!rally.analysedAt || rally.notPlayed) return
+    if (rally.settled) return rally.guessed ? later(rally) : undefined
     const next = rallies.slice(index + 1).find(item => !item.notPlayed && !item.failed)
     if (!next) {
-      if (live) work.set(rally.id, { step: 'winner', left_s: null, total_s: null })
+      if (live)
+        work.set(rally.id, { step: playing ? 'winner' : 'serve', left_s: null, total_s: null })
       return
     }
     const left = next.analysedAt
       ? SETTLES_S - since(next.analysedAt)
       : (readyIn.get(next.id) ?? 0) + SETTLES_S
     if (left > 0) work.set(rally.id, { step: 'winner', left_s: Math.round(left), total_s: null })
+    else later(rally)
   })
   return work
 }

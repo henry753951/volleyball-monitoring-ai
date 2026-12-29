@@ -31,3 +31,17 @@ export function fitText(
   const stretch = Math.floor(NARROWEST + (width / size - widths.narrow) / slope)
   return { size, stretch, width: at(stretch) * size }
 }
+
+/** A name too long to be read from the stands is told by its family name. */
+export function shortName(name: string, most = 11) {
+  return name.length > most ? (name.trim().split(/\s+/).at(-1) ?? name) : name
+}
+
+/** 「#8 Yeh En Hung」 as the number on the shirt and a name that can be read from the stands. */
+export function playerLabel(label: string) {
+  const shirt = /^#(\S+)(?:\s+|$)/.exec(label)
+  return {
+    number: shirt?.[1] ?? '',
+    name: shortName(label.slice(shirt?.[0].length ?? 0), 18),
+  }
+}

@@ -9,7 +9,7 @@ import {
   showsOriginalView,
   type MotionScope,
 } from '../replay/motionLayers'
-import { allowsMotionOption, motionDetailSettings, toggleMotion } from '../replay/motionSwitches'
+import { allowsMotionOption, toggleMotion } from '../replay/motionSwitches'
 import {
   isScenario,
   lookChanges,
@@ -101,6 +101,8 @@ describe('one definition of the scenarios', () => {
     expect(shown(scenarioLook('技術', 'stage', coach), 'stage')).toEqual(
       expect.arrayContaining(['lines', 'everyone', 'ballHeight', 'phase', 'group']),
     )
+    for (const name of ['轉播', '教練', '技術'] as const)
+      expect(shown(scenarioLook(name, 'stage', coach), 'stage')).not.toContain('maskCourt')
   })
   it('keeps the kind of replay while it is off', () => {
     const slow = withReplay(plain('stage'), 'slow', 'stage')
@@ -150,16 +152,16 @@ describe('settings from before the scenarios', () => {
     expect(coachMotion({ ...motionDefaults, autoHighlight: true }).reprise).toBe('off')
     expect(coachMotion({ view: 'split', angle: 200 })).toMatchObject({ view: 'figure', angle: 180 })
   })
-  it('preserves existing whole-scene settings when one mask is disabled', () => {
-    for (const scope of ['stage', 'annotation'] as const) {
-      const detail = motionDetailSettings({ ...motionDefaults, masks: true }, scope)
-      expect(toggleMotion(detail, 'maskNet')).toMatchObject({
-        maskNet: false,
-        maskBall: true,
-        maskCourt: true,
+  it('gives every outline its own switch: the players never bring the floor along', () => {
+    for (const scope of ['stage', 'annotation', 'coach'] as const) {
+      const shown = toggleMotion(motionDefaults, 'masks')
+      expect(shown).toMatchObject({
         masks: true,
+        maskCourt: false,
+        maskNet: false,
+        maskBall: false,
       })
-      expect(allowsMotionOption({ ...detail, view: 'follow' }, scope, 'maskNet')).toBe(false)
+      expect(allowsMotionOption({ ...shown, view: 'follow' }, scope, 'maskNet')).toBe(false)
     }
   })
 })

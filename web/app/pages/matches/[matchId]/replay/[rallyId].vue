@@ -31,6 +31,7 @@ import {
   trackSides,
   type ReplayTouch,
 } from '~/utils/replay/replayTouches'
+import { hallSigns } from '~/utils/stage/hallSigns'
 import { ballRoute } from '~/utils/stage/stageBallRoute'
 import { rallyClipUrl, rallyEdition } from '~/utils/stage/stagePresentation'
 import { MOMENT_LABELS, stageMoments, type StageMoment } from '~/utils/stage/stageHighlights'
@@ -114,9 +115,10 @@ const kits = matchKits
 const colors = computed(() => {
   const home = match.value?.teams[0]?.id
   const swapped = Boolean(home) && replay.value?.rally.right_team.id === home
-  return swapped
+  const own = swapped
     ? { left: kits.value.away, right: kits.value.home }
     : { left: kits.value.home, right: kits.value.away }
+  return { ...own, signs: match.value ? hallSigns(match.value, activeRally.value) : null }
 })
 const teamName = (side: 'left' | 'right') => {
   const rally = replay.value?.rally

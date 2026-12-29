@@ -163,6 +163,8 @@ function best(
 /** A new set without a break, as in films that leave it out, or a break in the middle of a set. */
 const NO_BREAK = -2
 const BREAK_S = 100
+/** A count so much less likely than the best one is given up; without that every rally costs more. */
+const HOPELESS = 24
 /** The first rally of a set was not filmed, so its server looks like the wrong one. */
 const WRONG_OPENER = -3
 
@@ -248,7 +250,9 @@ export function setStarts(
         }
       }
     }
-    counts = [...next.values()]
+    const values = [...next.values()]
+    const most = values.reduce((top, { value }) => Math.max(top, value), -Infinity)
+    counts = values.filter(({ value }) => value >= most - HOPELESS)
   })
   const fair = ({ left, right, value, starts }: Count) =>
     closed && !over(left, right, targetOf(starts.length)) ? value + PLAYS_ON : value

@@ -13,6 +13,7 @@ export interface MotionFigureInput {
   projection: boolean
   zoom: number
   color: string
+  kits?: import('~/lib/twin/signs').Kits
   leftColor?: string
   rightColor?: string
   jersey?: string | null

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, useTemplateRef, watch } from 'vue'
+import type { StageScene } from '~/lib/stage/stageLink'
 import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import { DEFAULT_CUE, type StageCue } from '~/lib/stage/stageLink'
@@ -16,13 +17,21 @@ const props = defineProps<{
 }>()
 const { cueState, pick, link, next, air } = props.desk
 const tall = computed(() => !props.compact)
-const stateOf = (item: DirectorBoard) =>
-  // The same picture, whatever team or kind of ball it shows.
-  item.scene.kind === 'zones'
-    ? { next: next.value.kind === 'zones', air: air.value?.kind === 'zones' }
-    : item.scene.kind === 'routes'
-      ? { next: next.value.kind === 'routes', air: air.value?.kind === 'routes' }
-      : cueState(item.scene)
+/** The same picture, whatever team, set, player or kind of ball is chosen for it. */
+const CHOICES = new Set<StageScene['kind']>([
+  'zones',
+  'routes',
+  'speeds',
+  'leaders',
+  'distribution',
+  'connections',
+  'attackers',
+])
+function stateOf({ scene }: DirectorBoard) {
+  return CHOICES.has(scene.kind)
+    ? { next: next.value.kind === scene.kind, air: air.value?.kind === scene.kind }
+    : cueState(scene)
+}
 const strip = useTemplateRef<HTMLElement>('strip')
 /** A wheel only turns up and down; a track pad slides sideways by itself. */
 function wheel(event: WheelEvent) {

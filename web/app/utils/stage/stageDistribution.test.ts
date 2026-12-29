@@ -12,6 +12,8 @@ import {
   validAttackers,
   validConnections,
   validDistribution,
+  placesOf,
+  settersOf,
 } from './stageDistribution'
 
 const match = {
@@ -82,7 +84,7 @@ describe('stage distribution', () => {
       manual: 5,
       first: { target: 'f', count: 2, choices: 6 },
     })
-    expect(distributionView(data, match, analytics)[0]!.rows).toHaveLength(4)
+    expect(distributionView(data, match, analytics)[0]!.rows).toHaveLength(5)
   })
   it('does not manufacture a score when there are no valid players, stale data or no set', () => {
     expect(distributionScene(match, null, [set()])).toBeNull()
@@ -186,6 +188,7 @@ describe('stage attack and connection cards', () => {
     expect(data.away).toMatchObject({ total: 1, known: 0, first: null })
     const view = connectionsView(data, match, analytics)
     expect(view[0]!.rows[0]).toEqual({
+      ids: ['b', 'a', 'c'],
       receiver: '#2 Player 1',
       setter: '#1 Player 0',
       attacker: '#3 Player 2',
@@ -217,16 +220,21 @@ describe('stage attack and connection cards', () => {
       total: 11,
       known: 8,
       manual: 7,
-      first: { attacker: 'c', count: 4, manual: 3, setter: 'a', setterCount: 2 },
-      second: { attacker: 'b', count: 2, manual: 2, setter: null, setterCount: null },
-      third: { attacker: 'd', count: 1, manual: 1, setter: null, setterCount: null },
+      ...placesOf('attackers', [
+        { attacker: 'c', count: 4, manual: 3, won: 0, setter: 'a', setterCount: 2 },
+        { attacker: 'b', count: 2, manual: 2, won: 0, setter: null, setterCount: null },
+        { attacker: 'd', count: 1, manual: 1, won: 0, setter: null, setterCount: null },
+        { attacker: 'f', count: 1, manual: 1, won: 0, setter: 'a', setterCount: 1 },
+      ]),
     })
     const view = attackersView(data, match, analytics)
-    expect(view[0]!.rows).toHaveLength(3)
+    expect(view[0]!.rows).toHaveLength(4)
     expect(view[0]!.rows[0]).toEqual({
+      id: 'c',
       attacker: '#3 Player 2',
       count: 4,
       manual: 3,
+      won: 0,
       setter: '#1 Player 0',
       setterCount: 2,
       ratio: 0.5,
@@ -234,8 +242,46 @@ describe('stage attack and connection cards', () => {
     expect(view[0]!.rows[1]).toMatchObject({ setter: null, setterCount: null, ratio: 0.25 })
     expect(view[1]!.stats).toBeNull()
     const chains = connectionsScene(match, analytics, plays)!
-    expect(connectionsView(chains, match, analytics)[0]!.rows).toHaveLength(3)
-    expect(chains.home!.known).toBe(6)
+    const rows = connectionsView(chains, match, analytics)[0]!.rows
+    expect(rows.reduce((sum, row) => sum + row.count, 0)).toBe(chains.home!.known)
+  })
+  it('shows every setter, or the one and the set that were chosen', () => {
+    const plays = [
+      play(),
+      play(),
+      play({ setterId: 'd', targetId: 'b' }),
+      play({ setterId: 'd', targetId: 'b', setNumber: 2 }),
+    ]
+    const all = distributionScene(match, analytics, plays)!
+    expect(distributionView(all, match, analytics)[0]!.others).toMatchObject([{ count: 2 }])
+    const other = distributionScene(match, analytics, plays, { set: null, home: 'd', away: null })!
+    expect(other.home!.first).toMatchObject({ setter: 'd', count: 2 })
+    expect(other.home!.others.a).toMatchObject({ setter: 'a', count: 2 })
+    const second = distributionScene(match, analytics, plays, { set: 2, home: null, away: null })!
+    expect(second.home!.known).toBe(1)
+    expect(settersOf(match, analytics, plays, null).home.map(item => item.id)).toEqual(['a', 'd'])
+    expect(settersOf(match, analytics, plays, 2).home.map(item => item.id)).toEqual(['d'])
+    expect(validDistribution({ ...all, pick: { set: 'x', home: null, away: null } })).toBe(false)
+  })
+  it('counts an attack as won when it ended the rally', () => {
+    const hits = { ...analytics, action_events: [{ id: 'k1', wins_rally: true }, { id: 'k2' }] }
+    const data = attackersScene(match, hits as unknown as CoachMatchAnalytics, [
+      play({ attackId: 'k1' }),
+      play({ attackId: 'k2' }),
+    ])!
+    expect(data.home!.first).toMatchObject({ count: 2, won: 1 })
+  })
+  it('follows the setter who sets most, not the one with a single target', () => {
+    const data = distributionScene(match, analytics, [
+      ...['b', 'b', 'c', 'd'].map(id => set(id)),
+      ...['e', 'e', 'e'].map(id => set(id, true, { setterId: 'f' })),
+    ])!
+    expect(data.home).toMatchObject({
+      known: 7,
+      first: { setter: 'a', target: 'b', count: 2, choices: 4 },
+      third: { setter: 'a' },
+      fourth: null,
+    })
   })
   it('ignores invalid setter information without substituting the intended target', () => {
     const data = attackersScene(match, analytics, [
@@ -248,6 +294,7 @@ describe('stage attack and connection cards', () => {
       attacker: 'c',
       count: 4,
       manual: 4,
+      won: 0,
       setter: null,
       setterCount: null,
     })
@@ -269,7 +316,8 @@ describe('stage attack and connection cards', () => {
       players: analytics.players.filter(p => p.roster_entry_id !== 'a'),
     }
     expect(
-      connectionsView(connectionsScene(match, analytics, [play()])!, match, stale)[0]!.stats,
+      connectionsView(connectionsScene(match, analytics, [play(), play()])!, match, stale)[0]!
+        .stats,
     ).toBeNull()
     expect(
       attackersView(attackersScene(match, analytics, [play()])!, match, stale)[0]!.stats,
@@ -306,6 +354,8 @@ describe('stage attack and connection cards', () => {
               { setterCount: null },
               { setter: null },
               { receiver: 'b' },
+              { won: 3 },
+              { won: -1 },
             ]),
       ]
       for (const invalid of [

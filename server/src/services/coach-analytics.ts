@@ -1,3 +1,4 @@
+import { nameBehindNumber } from '../domain/player-name.js'
 import { readHitKinds } from './hit-kinds.js'
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import { IdentitySource, JobStatus, Prisma, UserRole } from '@volleyball-monitoring/db/client'
@@ -1269,7 +1270,7 @@ export async function getCoachMatchAnalytics(
       team_id: entry.teamId,
       jersey_number: entry.jerseyNumber,
       position: entry.position,
-      name: entry.displayNameSnapshot ?? entry.player?.name ?? `#${entry.jerseyNumber}`,
+      name: nameBehindNumber(entry),
       contact_count: playerContacts.get(entry.id) ?? 0,
       sample_count: playerContacts.get(entry.id) ?? 0,
       rally_count: playerRallies.get(entry.id)?.size ?? 0,

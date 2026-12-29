@@ -1,4 +1,5 @@
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
+import type { Kits } from '~/lib/twin/signs'
 import { computed, getCurrentInstance, ref, watch, type Ref } from 'vue'
 import {
   motionEnabled,
@@ -24,7 +25,7 @@ interface CoachPlayback extends Omit<HighlightPlayer, 'reprise'> {
   motion: Readonly<Ref<MotionOptions>>
   chunk: Readonly<Ref<AnalysisFrameChunk | null>>
   route?: Readonly<Ref<BallRoute | null>>
-  kits: Readonly<Ref<{ left: string; right: string }>>
+  kits: Readonly<Ref<Kits>>
   /** A player page can lock a single track and stop after one contact. */
   focus?: () => number | null | undefined
   singleTouch?: () => boolean

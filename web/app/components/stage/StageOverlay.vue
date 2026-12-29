@@ -16,6 +16,7 @@ import {
   withHitters,
   type RallyHighlight,
 } from '~/utils/replay/rallyHighlight'
+import { hallSigns } from '~/utils/stage/hallSigns'
 import type { StageCloseUp } from '~/utils/stage/stageCloseUp'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
@@ -246,11 +247,13 @@ const teams = computed(() => stageTeams(props.match))
 const leftIsAway = computed(
   () => replay.value !== null && replay.value.rally.left_team.id === teams.value?.away.id,
 )
-const kits = computed(() =>
-  leftIsAway.value
+const kits = computed(() => {
+  const own = leftIsAway.value
     ? { left: props.colors.away, right: props.colors.home }
-    : { left: props.colors.home, right: props.colors.away },
-)
+    : { left: props.colors.home, right: props.colors.away }
+  const played = props.match.rallies.find(rally => rally.id === replay.value?.rally.id)
+  return { ...own, signs: hallSigns(props.match, played) }
+})
 const hits = computed(() => {
   if (props.quiet) return []
   const all = rallyHits(
