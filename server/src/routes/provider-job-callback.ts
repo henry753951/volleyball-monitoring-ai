@@ -19,8 +19,13 @@ import {
 import Ajv2020 from 'ajv/dist/2020.js'
 import type { FastifyPluginAsync, FastifyReply } from 'fastify'
 import { Client } from 'minio'
+import { failAnalysisWork, showOnRally } from '../services/analysis-work.js'
 import { isProviderArtifactLink } from '../services/provider-artifact-link.js'
-import { acceptedProviderResultKinds, providerResultShapeError } from '../services/provider-jobs.js'
+import {
+  acceptedProviderResultKinds,
+  providerResultShapeError,
+  retryDelayMs,
+} from '../services/provider-jobs.js'
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const sha256Pattern = /^[a-f0-9]{64}$/i
@@ -146,6 +151,25 @@ function resultDescriptors(metadata: Record<string, unknown>): ResultDescriptor[
     : []
 }
 
+/**
+ * An upload takes a while. In the meantime the job may have been cancelled, or given to another
+ * engine, whose credential then replaced this one. Locks the job for the rest of the transaction.
+ */
+async function stillGiven(
+  transaction: Prisma.TransactionClient,
+  job: { id: string; callbackTokenHash: string },
+) {
+  await transaction.$queryRaw`SELECT id FROM "ProviderJob" WHERE id = ${job.id}::uuid FOR UPDATE`
+  const now = await transaction.providerJob.findUnique({
+    where: { id: job.id },
+    select: { status: true, callbackTokenHash: true },
+  })
+  return (
+    now?.callbackTokenHash === job.callbackTokenHash &&
+    (now.status === JobStatus.QUEUED || now.status === JobStatus.RUNNING)
+  )
+}
+
 export interface ProviderJobCallbackDependencies {
   database: PrismaClient
   storage?: ProviderResultStorage
@@ -248,6 +272,7 @@ export const providerJobCallbackRoutes =
             )
 
           const callbackId = String(metadata.callback_id)
+          const notActive = () => reject(reply, 409, 'JOB_NOT_ACTIVE', 'Provider job is not active')
           const linkedAiJobId =
             isRecord(job.requestPayload) && typeof job.requestPayload.ai_job_id === 'string'
               ? job.requestPayload.ai_job_id
@@ -277,7 +302,7 @@ export const providerJobCallbackRoutes =
             job.status === JobStatus.SUPERSEDED ||
             job.status === JobStatus.COMPLETED
           )
-            return reject(reply, 409, 'JOB_NOT_ACTIVE', 'Provider job is not active')
+            return notActive()
 
           const response = {
             schema_version: '1.0.0',
@@ -293,7 +318,8 @@ export const providerJobCallbackRoutes =
                 'INVALID_CALLBACK',
                 'Processing callback cannot upload artifacts',
               )
-            await database.$transaction(async transaction => {
+            const current = await database.$transaction(async transaction => {
+              if (!(await stillGiven(transaction, job))) return false
               await transaction.providerCallbackReceipt.create({
                 data: {
                   providerJobId,
@@ -318,7 +344,7 @@ export const providerJobCallbackRoutes =
               if (job.workKind === ProviderWorkKind.ANALYSIS && linkedAiJobId) {
                 const linked = await transaction.aiJob.findUnique({
                   where: { id: linkedAiJobId },
-                  select: { submission: { select: { rallyId: true } } },
+                  select: { submissionId: true },
                 })
                 if (linked) {
                   await transaction.aiJob.update({
@@ -331,13 +357,16 @@ export const providerJobCallbackRoutes =
                       lastCallbackAt: new Date(),
                     },
                   })
-                  await transaction.rally.update({
-                    where: { id: linked.submission.rallyId },
-                    data: { processingStatus: ProcessingStatus.AI_PROCESSING },
-                  })
+                  await showOnRally(
+                    transaction,
+                    linked.submissionId,
+                    ProcessingStatus.AI_PROCESSING,
+                  )
                 }
               }
+              return true
             })
+            if (!current) return notActive()
             return reply.send(response)
           }
 
@@ -352,7 +381,8 @@ export const providerJobCallbackRoutes =
             const failure = isRecord(metadata.error) ? metadata.error : {}
             const retry = failure.retryable === true && job.attemptCount < job.maxAttempts
             const now = new Date()
-            await database.$transaction(async transaction => {
+            const current = await database.$transaction(async transaction => {
+              if (!(await stillGiven(transaction, job))) return false
               await transaction.providerCallbackReceipt.create({
                 data: {
                   providerJobId,
@@ -372,7 +402,7 @@ export const providerJobCallbackRoutes =
                   providerInstanceId: retry ? null : job.providerInstanceId,
                   deliveryId: retry ? null : job.deliveryId,
                   leasedUntil: null,
-                  availableAt: now,
+                  availableAt: new Date(now.getTime() + retryDelayMs(job.attemptCount)),
                   errorCode: String(failure.code ?? 'PROVIDER_FAILED').slice(0, 128),
                   errorMessage: String(failure.message ?? 'provider failed').slice(0, 1_000),
                   stage: retry ? 'provider_retry_queued' : 'provider_failed',
@@ -380,29 +410,19 @@ export const providerJobCallbackRoutes =
                   completedAt: retry ? null : now,
                 },
               })
-              if (job.workKind === ProviderWorkKind.ANALYSIS && linkedAiJobId && !retry) {
-                const linked = await transaction.aiJob.findUnique({
-                  where: { id: linkedAiJobId },
-                  select: { submission: { select: { rallyId: true } } },
-                })
-                if (linked) {
-                  await transaction.aiJob.update({
-                    where: { id: linkedAiJobId },
-                    data: {
-                      status: JobStatus.FAILED,
-                      errorCode: String(failure.code ?? 'PROVIDER_FAILED').slice(0, 128),
-                      errorMessage: String(failure.message ?? 'provider failed').slice(0, 500),
-                      lastCallbackAt: now,
-                      completedAt: now,
-                    },
-                  })
-                  await transaction.rally.update({
-                    where: { id: linked.submission.rallyId },
-                    data: { processingStatus: ProcessingStatus.FAILED },
-                  })
-                }
-              }
+              if (!retry)
+                await failAnalysisWork(
+                  transaction,
+                  providerJobId,
+                  {
+                    code: String(failure.code ?? 'PROVIDER_FAILED'),
+                    message: String(failure.message ?? 'provider failed'),
+                  },
+                  now,
+                )
+              return true
             })
+            if (!current) return notActive()
             return reply.send(response)
           }
 
@@ -459,7 +479,7 @@ export const providerJobCallbackRoutes =
           }
           const now = new Date()
           const commitOutcome = await database.$transaction(async transaction => {
-            await transaction.$queryRaw`SELECT id FROM "ProviderJob" WHERE id = ${providerJobId}::uuid FOR UPDATE`
+            const current = await stillGiven(transaction, job)
             const existingOutputs = await transaction.providerJobArtifact.findMany({
               where: { providerJobId, direction: ProviderArtifactDirection.OUTPUT },
               orderBy: { ordinal: 'asc' },
@@ -493,22 +513,9 @@ export const providerJobCallbackRoutes =
                   responseBody: json(response),
                 },
               })
-              await transaction.providerJob.update({
-                where: { id: providerJobId },
-                data: {
-                  status: JobStatus.COMPLETED,
-                  progress: 1,
-                  stage:
-                    job.workKind === ProviderWorkKind.ANALYSIS ? 'artifacts_ready' : 'completed',
-                  lastCallbackAt: now,
-                  completedAt: now,
-                  leasedUntil: null,
-                  errorCode: null,
-                  errorMessage: null,
-                },
-              })
               return 'reused' as const
             }
+            if (!current) return 'stale' as const
             for (const [ordinal, asset] of assets.entries()) {
               await transaction.mediaAsset.create({
                 data: {
@@ -566,7 +573,7 @@ export const providerJobCallbackRoutes =
             if (job.workKind === ProviderWorkKind.ANALYSIS && linkedAiJobId) {
               const linked = await transaction.aiJob.findUnique({
                 where: { id: linkedAiJobId },
-                select: { submission: { select: { rallyId: true } } },
+                select: { submissionId: true },
               })
               if (linked) {
                 await transaction.aiJob.update({
@@ -578,10 +585,11 @@ export const providerJobCallbackRoutes =
                     lastCallbackAt: now,
                   },
                 })
-                await transaction.rally.update({
-                  where: { id: linked.submission.rallyId },
-                  data: { processingStatus: ProcessingStatus.ARTIFACT_INGESTING },
-                })
+                await showOnRally(
+                  transaction,
+                  linked.submissionId,
+                  ProcessingStatus.ARTIFACT_INGESTING,
+                )
                 await transaction.outboxEvent.create({
                   data: {
                     aggregateType: 'ProviderJob',
@@ -606,6 +614,7 @@ export const providerJobCallbackRoutes =
             }
             return 'created' as const
           })
+          if (commitOutcome === 'stale') return notActive()
           if (commitOutcome === 'conflict')
             return reject(
               reply,

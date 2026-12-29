@@ -1,6 +1,5 @@
 import type { PrismaClient } from '@volleyball-monitoring/db'
 import type { PollingLifecycle } from './workflow/poller.js'
-import { createAnalysisIngestWorker } from './roles/analysis-ingest.js'
 import { createClipWorker } from './roles/clip-worker.js'
 import { createContactAssociationWorker } from './roles/contact-association-worker.js'
 import { createIdentityPreviewWorker } from './roles/identity-preview-worker.js'
@@ -20,7 +19,6 @@ import type { WorkerComponentHealth } from './runtime-health.js'
 export const workflowModuleNames = [
   'clip',
   'playback-cleanup',
-  'analysis-convergence',
   'provider-analysis-materializer',
   'contact-association',
   'reid-feature',
@@ -204,13 +202,6 @@ export function createWorkflowComposition(
         lifecycle: createPlaybackPackagerWorker(database, {
           ...sharedOptions,
           onError: report('playback-cleanup'),
-        }),
-      },
-      {
-        name: 'analysis-convergence',
-        lifecycle: createAnalysisIngestWorker(database, {
-          ...sharedOptions,
-          onError: report('analysis-convergence'),
         }),
       },
       {

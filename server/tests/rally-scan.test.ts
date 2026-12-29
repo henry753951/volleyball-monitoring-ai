@@ -53,6 +53,7 @@ describe('acceptRallyProposals', () => {
   const setup = (responses: unknown[]) => {
     const database = {
       match: { findFirst: vi.fn().mockResolvedValue({ id: 'match' }) },
+      rally: { findFirst: vi.fn().mockResolvedValue(null) },
       rallyProposal: {
         findMany: vi.fn().mockResolvedValue([
           {

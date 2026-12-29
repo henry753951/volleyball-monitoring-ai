@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import {
-  chunkAnalysisData,
+  analysisDataChunks,
   encodeAnalysisFrameChunk,
   parseAnalysisData,
   type AnalysisData,
@@ -26,9 +26,12 @@ import {
   SegmentEndpoint,
 } from '@volleyball-monitoring/db/client'
 import Ajv2020 from 'ajv/dist/2020.js'
+import { matchTracks } from './track-matches.js'
 import { createPollingLifecycle, type PollingLifecycle } from '../workflow/poller.js'
 import { createWorkflowMinio, readVerifiedObject, type WorkflowMinio } from '../workflow/minio.js'
 
+/** Reads the analysis before this one as well when a person had corrected it. */
+const TRANSACTION = { timeout: 30_000 }
 const MATERIALIZATION_LEASE_MS = 5 * 60_000
 const ANALYSIS_DATA_MAX_BYTES = 512n * 1024n * 1024n
 const JSON_ARTIFACT_MAX_BYTES = 16n * 1024n * 1024n
@@ -132,15 +135,14 @@ function findPriorRun(
     },
     orderBy: [{ activatedAt: 'desc' }, { createdAt: 'desc' }],
     include: {
+      rawAnalysisDataAsset: true,
       ballCorrections: true,
       playerBBoxCorrections: true,
       actionCorrections: true,
       contactActorCorrections: true,
       contactTimeCorrections: true,
       contactEdits: true,
-      contactEvents: {
-        select: { keyPointId: true, anchorFrameIndex: true, actors: { select: { trackId: true } } },
-      },
+      contactEvents: { select: { keyPointId: true, anchorFrameIndex: true } },
       aiJob: { select: { clipJob: { select: { actualStartCaptureUs: true } } } },
     },
   })
@@ -354,6 +356,14 @@ function artifactByReference(
   return artifact
 }
 
+/** Whether the rally still shows this version. Locks it for the rest of the transaction. */
+export async function isStillWanted(tx: Prisma.TransactionClient, submissionId: string) {
+  const rows = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "Rally"
+    WHERE "activeSubmissionId" = ${submissionId}::uuid AND "voidedAt" IS NULL FOR UPDATE`
+  return rows.length > 0
+}
+
 export async function materializeProviderAnalysis(
   database: PrismaClient,
   storage: WorkflowMinio,
@@ -412,25 +422,39 @@ export async function materializeProviderAnalysis(
       'AnalysisData chunk configuration is invalid',
       false,
     )
-  const browserChunks = chunkAnalysisData(analysisData, chunkFrameCount).map(chunk => {
-    const bytes = Buffer.from(encodeAnalysisFrameChunk(chunk))
-    return { chunk, bytes, sha256: sha256(bytes) }
-  })
   const observedFrameRanges = buildObservedFrameRanges(analysisData)
-  for (const item of browserChunks) {
-    const objectKey = `analysis/${job.submissionId}/${providerJob.id}/frame-chunks/${item.chunk.chunkIndex}.fb`
+  // One after the other: all of them at once are as large as the analysis itself.
+  const browserChunks: Array<{
+    objectKey: string
+    chunkIndex: number
+    startFrameIndex: bigint
+    frameCount: number
+    byteLength: bigint
+    sha256: string
+  }> = []
+  for (const chunk of analysisDataChunks(analysisData, chunkFrameCount)) {
+    const bytes = Buffer.from(encodeAnalysisFrameChunk(chunk))
+    const item = {
+      objectKey: `analysis/${job.submissionId}/${providerJob.id}/frame-chunks/${chunk.chunkIndex}.fb`,
+      chunkIndex: chunk.chunkIndex,
+      startFrameIndex: chunk.startFrameIndex,
+      frameCount: chunk.frameCount,
+      byteLength: BigInt(bytes.byteLength),
+      sha256: sha256(bytes),
+    }
     await storage.client.putObject(
       storage.analysisBucket,
-      objectKey,
-      item.bytes,
-      item.bytes.byteLength,
+      item.objectKey,
+      bytes,
+      bytes.byteLength,
       {
         'Content-Type': 'application/vnd.volleyball.analysis-frame-chunk+flatbuffers;version=1',
         'x-amz-meta-sha256': item.sha256,
-        'x-amz-meta-byte-length': String(item.bytes.byteLength),
+        'x-amz-meta-byte-length': String(item.byteLength),
         'x-amz-meta-artifact-kind': 'analysis-frame-chunk',
       },
     )
+    browserChunks.push(item)
   }
 
   const evidenceArtifact = exactlyOneArtifact(providerJob.artifacts, 'ANALYSIS_EVIDENCE_MANIFEST')
@@ -460,10 +484,27 @@ export async function materializeProviderAnalysis(
     ? requestPayloadRoot.analysis_plan
     : {}
   const preserveManualCorrections = requestAnalysisPlan.preserve_manual_corrections !== false
+  const peopleOf = (prior: PriorRun) => async (shift: number) =>
+    prior.rawAnalysisDataAsset
+      ? matchTracks(
+          parseAnalysisData(
+            await readVerifiedObject(
+              storage.client,
+              prior.rawAnalysisDataAsset,
+              ANALYSIS_DATA_MAX_BYTES,
+            ),
+          ),
+          analysisData,
+          shift,
+        )
+      : new Map<number, number>()
   const result = await database.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "ProviderJob" WHERE id = ${providerJob.id}::uuid FOR UPDATE`
     const already = await tx.analysisRun.findUnique({ where: { aiJobId } })
     if (already) return already.id
+    // A person may have cancelled this version or sent a newer one while the engine worked on it.
+    if (!(await isStillWanted(tx, job.submissionId)))
+      throw new ProviderAnalysisMaterializationError('linked submission is no longer active', false)
 
     const predecessorSubmissionId = job.submission.supersedesSubmissionId
     const priorRun = preserveManualCorrections
@@ -513,14 +554,13 @@ export async function materializeProviderAnalysis(
       },
     })
     for (const item of browserChunks) {
-      const objectKey = `analysis/${job.submissionId}/${providerJob.id}/frame-chunks/${item.chunk.chunkIndex}.fb`
       const asset = await tx.mediaAsset.create({
         data: {
           kind: MediaAssetKind.ANALYSIS_FRAME_CHUNK,
           bucket: storage.analysisBucket,
-          objectKey,
+          objectKey: item.objectKey,
           contentType: 'application/vnd.volleyball.analysis-frame-chunk+flatbuffers;version=1',
-          byteLength: BigInt(item.bytes.byteLength),
+          byteLength: item.byteLength,
           sha256: item.sha256,
           internalSchemaVersion: '1.0.0',
           state: ArtifactState.READY,
@@ -530,11 +570,11 @@ export async function materializeProviderAnalysis(
       await tx.analysisFrameChunk.create({
         data: {
           analysisRunId: analysisRun.id,
-          chunkIndex: item.chunk.chunkIndex,
-          startFrameIndex: item.chunk.startFrameIndex,
-          frameCount: item.chunk.frameCount,
+          chunkIndex: item.chunkIndex,
+          startFrameIndex: item.startFrameIndex,
+          frameCount: item.frameCount,
           assetId: asset.id,
-          byteLength: BigInt(item.bytes.byteLength),
+          byteLength: item.byteLength,
           sha256: item.sha256,
         },
       })
@@ -731,7 +771,7 @@ export async function materializeProviderAnalysis(
       artifacts: providerJob.artifacts,
     })
     if (priorRun)
-      await copyCorrections(tx, priorRun, analysisRun.id, tracks, domain, {
+      await copyCorrections(tx, priorRun, analysisRun.id, domain, peopleOf(priorRun), {
         sameClip: priorRun.submissionId === job.submissionId,
         startUs: job.clipJob.actualStartCaptureUs,
         fps: analysisData.fpsNum / analysisData.fpsDen,
@@ -769,7 +809,7 @@ export async function materializeProviderAnalysis(
       data: { processingStatus: ProcessingStatus.COMPLETED },
     })
     return analysisRun.id
-  })
+  }, TRANSACTION)
   // The run ID only exists after commit. A missing optional layer must never retry
   // the transaction or create another analysis run for this submission.
   const root = process.env.VOLLYAI_MOTION_SPOOL
@@ -924,21 +964,20 @@ const SAME_HIT_S = 0.12
 
 /**
  * Where the corrections of the analysis before belong in the new one. After a cut the clip begins
- * at another moment, and the hits and tracks that the AI found have other numbers: a hit is found
- * again by its time, and a person by the hits that they made.
+ * at another moment, and the hits that the AI found have other numbers: they are found again by
+ * their time.
  */
 export function carriedPlaces(
   prior: {
     startUs: bigint | null
-    contacts: ReadonlyArray<{ id: string; frame: bigint; trackId: number | null }>
+    contacts: ReadonlyArray<{ id: string; frame: bigint }>
   },
   next: {
     sameClip: boolean
     startUs: bigint | null
     fps: number
     totalFrames: bigint
-    contacts: ReadonlyArray<{ id: string; frame: bigint; trackId: number | null }>
-    trackIds: ReadonlySet<number>
+    contacts: ReadonlyArray<{ id: string; frame: bigint }>
   },
 ) {
   const shift =
@@ -947,7 +986,6 @@ export function carriedPlaces(
       : Math.round((Number(prior.startUs - next.startUs) * next.fps) / 1_000_000)
   const near = Math.max(1, Math.round(SAME_HIT_S * next.fps))
   const hits = new Map<string, string>()
-  const tracks = new Map<number, number>()
   const free = new Map(next.contacts.map(contact => [contact.id, contact]))
   for (const old of prior.contacts) {
     const at = Number(old.frame) + shift
@@ -961,15 +999,10 @@ export function carriedPlaces(
     if (!same) continue
     free.delete(same.id)
     hits.set(old.id, same.id)
-    if (old.trackId !== null && same.trackId !== null && !tracks.has(old.trackId))
-      tracks.set(old.trackId, same.trackId)
   }
   return {
-    hits,
-    tracks,
+    shift,
     hit: (id: string) => hits.get(id) ?? null,
-    track: (id: number) =>
-      next.sameClip ? (next.trackIds.has(id) ? id : null) : (tracks.get(id) ?? null),
     /** Nothing, when the moment was cut away. */
     frame: (frame: bigint) => {
       const at = frame + BigInt(shift)
@@ -982,8 +1015,9 @@ async function copyCorrections(
   tx: Prisma.TransactionClient,
   priorRun: PriorRun,
   analysisRunId: string,
-  tracks: Record<string, unknown>[],
   domain: Record<string, unknown>,
+  /** Who of the earlier analysis is who in this one, by the frames between the two clips. */
+  people: (shift: number) => Promise<ReadonlyMap<number, number>>,
   clip: { sameClip: boolean; startUs: bigint | null; fps: number; totalFrames: bigint },
 ) {
   const place = carriedPlaces(
@@ -992,22 +1026,28 @@ async function copyCorrections(
       contacts: priorRun.contactEvents.map(event => ({
         id: event.keyPointId,
         frame: event.anchorFrameIndex,
-        trackId: event.actors[0]?.trackId ?? null,
       })),
     },
     {
       ...clip,
-      contacts: records(domain.contact_events).map(event => {
-        const actor = records(event.actors)[0]
-        return {
-          id: String(event.key_point_id),
-          frame: BigInt(String(event.anchor_frame_index)),
-          trackId: actor ? Number(actor.track_id) : null,
-        }
-      }),
-      trackIds: new Set(tracks.map(track => Number(track.track_id))),
+      contacts: records(domain.contact_events).map(event => ({
+        id: String(event.key_point_id),
+        frame: BigInt(String(event.anchor_frame_index)),
+      })),
     },
   )
+  const named = await tx.trackIdentityAssignment.findMany({
+    where: { analysisRunId: priorRun.id, assignedByUserId: { not: null } },
+  })
+  const tracks =
+    named.length ||
+    priorRun.playerBBoxCorrections.length ||
+    priorRun.actionCorrections.length ||
+    priorRun.contactActorCorrections.length ||
+    priorRun.contactEdits.length
+      ? await people(place.shift)
+      : new Map<number, number>()
+  const trackNow = (id: number) => tracks.get(id) ?? null
   const by = (item: { revision: bigint; updatedByUserId: string }) => ({
     analysisRunId,
     revision: item.revision,
@@ -1029,7 +1069,7 @@ async function copyCorrections(
   })
   if (ballCorrections.length) await tx.analysisBallCorrection.createMany({ data: ballCorrections })
   const boxes = priorRun.playerBBoxCorrections.flatMap(item => {
-    const [frameIndex, trackId] = [place.frame(item.frameIndex), place.track(item.trackId)]
+    const [frameIndex, trackId] = [place.frame(item.frameIndex), trackNow(item.trackId)]
     return frameIndex === null || trackId === null
       ? []
       : [
@@ -1047,7 +1087,7 @@ async function copyCorrections(
   if (boxes.length)
     await tx.analysisPlayerBBoxCorrection.createMany({ data: boxes, skipDuplicates: true })
   const actions = priorRun.actionCorrections.flatMap(item => {
-    const [frameIndex, trackId] = [place.frame(item.frameIndex), place.track(item.trackId)]
+    const [frameIndex, trackId] = [place.frame(item.frameIndex), trackNow(item.trackId)]
     return frameIndex === null || trackId === null
       ? []
       : [{ ...by(item), frameIndex, trackId, action: item.action }]
@@ -1056,7 +1096,7 @@ async function copyCorrections(
     await tx.analysisActionCorrection.createMany({ data: actions, skipDuplicates: true })
   const actors = priorRun.contactActorCorrections.flatMap(item => {
     const keyPointId = place.hit(item.keyPointId)
-    const trackId = item.trackId === null ? null : place.track(item.trackId)
+    const trackId = item.trackId === null ? null : trackNow(item.trackId)
     return !keyPointId || (item.trackId !== null && trackId === null)
       ? []
       : [{ ...by(item), keyPointId, trackId }]
@@ -1077,7 +1117,7 @@ async function copyCorrections(
         contactId: item.contactId === item.baseKeyPointId ? base! : item.contactId,
         baseKeyPointId: base,
         frameIndex,
-        trackId: item.trackId === null ? null : place.track(item.trackId),
+        trackId: item.trackId === null ? null : trackNow(item.trackId),
         deleted: item.deleted,
       },
     ]
@@ -1103,38 +1143,20 @@ async function copyCorrections(
         ON CONFLICT DO NOTHING
       `
   }
-  const [named, seen] = await Promise.all([
-    tx.trackIdentityAssignment.findMany({
-      where: { analysisRunId: priorRun.id, assignedByUserId: { not: null } },
-      include: { track: { select: { firstFrame: true, lastFrame: true } } },
-    }),
-    tx.analysisTrack.findMany({
-      where: { analysisRunId },
-      select: { trackId: true, firstFrame: true, lastFrame: true },
-    }),
-  ])
-  const close = (left: bigint, right: bigint) => left - right <= 15n && right - left <= 15n
   const names = named.flatMap(item => {
-    const trackId = place.track(item.trackId)
-    const now = seen.find(track => track.trackId === trackId)
-    // In the same clip a track is the same person as long as it is seen at the same time.
-    const same =
-      now &&
-      (!clip.sameClip ||
-        (close(now.firstFrame, item.track.firstFrame) &&
-          close(now.lastFrame, item.track.lastFrame)))
-    return same
-      ? [
+    const trackId = trackNow(item.trackId)
+    return trackId === null
+      ? []
+      : [
           {
             analysisRunId,
-            trackId: now.trackId,
+            trackId,
             rosterEntryId: item.rosterEntryId,
             source: item.source,
             assignedByUserId: item.assignedByUserId,
             confidence: item.confidence,
           },
         ]
-      : []
   })
   if (names.length)
     await tx.trackIdentityAssignment.createMany({ data: names, skipDuplicates: true })
@@ -1214,7 +1236,7 @@ export function createProviderAnalysisMaterializerWorker(
         if (terminal && aiJobId) {
           const linked = await tx.aiJob.findUnique({
             where: { id: aiJobId },
-            select: { submission: { select: { rallyId: true } } },
+            select: { submissionId: true },
           })
           if (linked) {
             await tx.aiJob.update({
@@ -1226,8 +1248,8 @@ export function createProviderAnalysisMaterializerWorker(
                 completedAt: new Date(),
               },
             })
-            await tx.rally.update({
-              where: { id: linked.submission.rallyId },
+            await tx.rally.updateMany({
+              where: { activeSubmissionId: linked.submissionId, voidedAt: null },
               data: { processingStatus: ProcessingStatus.FAILED },
             })
           }

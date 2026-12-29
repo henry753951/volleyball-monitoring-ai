@@ -8,11 +8,18 @@ import {
 } from '@volleyball-monitoring/db/client'
 import Ajv2020 from 'ajv/dist/2020.js'
 import { isRecord, verifiedSemanticContentSha } from '../services/reid-artifacts.js'
-import { createWorkflowMinio, readVerifiedObject, type WorkflowMinio } from '../workflow/minio.js'
+import {
+  createWorkflowMinio,
+  readVerifiedObject,
+  UnreadableObjectError,
+  type WorkflowMinio,
+} from '../workflow/minio.js'
 import { createPollingLifecycle } from '../workflow/poller.js'
 
 const JSON_MAX_BYTES = 4n * 1024n * 1024n
 const LEASE_MS = 60_000
+/** The next piece of a live match waits for this result, so it is not tried for ever. */
+const PATIENCE_MS = 5 * 60_000
 const contractsRoot = new URL('../../../packages/contracts/ai/', import.meta.url)
 const validateResult = new Ajv2020({ allErrors: true, strict: false }).compile(
   JSON.parse(await readFile(new URL('rally-scan-result.schema.json', contractsRoot), 'utf8')),
@@ -285,7 +292,10 @@ export function createRallyScanWorker(
     try {
       await materializeRallyScan(database, storage, candidate)
     } catch (error) {
-      const terminal = error instanceof RallyScanMaterializationError && !error.retryable
+      const terminal =
+        error instanceof UnreadableObjectError ||
+        (error instanceof RallyScanMaterializationError && !error.retryable) ||
+        now.getTime() - (candidate.completedAt ?? candidate.createdAt).getTime() > PATIENCE_MS
       const message = (
         error instanceof Error ? error.message : 'unknown rally scan materialization failure'
       ).slice(0, 1_000)

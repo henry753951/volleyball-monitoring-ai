@@ -10,6 +10,7 @@ import { UserRole } from '@volleyball-monitoring/db/client'
 import type { AnnotationIdentity, AnnotationRoom } from './room.js'
 import { isSubmissionBallEventValid } from './ball-event-submission-validation.js'
 import { CLIP_CANONICALIZATION_PROFILE, CLIP_POLICY_VERSION } from '../../config/clip-policy.js'
+import { cancelAnalysisWork } from '../../services/analysis-work.js'
 import type { MediaObjectReader } from '../../media/playback-domain.js'
 import { reuseCompletedSubmissionGeometry } from './submission-geometry-reuse.js'
 
@@ -544,7 +545,12 @@ export async function submitRally(
   const immutableSubmissions = await tx.rallySubmission.findMany({
     where: {
       status: 'ACTIVE',
-      rally: { matchId: room.matchId, id: { not: rally.id }, voidedAt: null },
+      // Every recording of a match has a clock of its own.
+      rally: {
+        program: { captureSessionId: room.captureSessionId },
+        id: { not: rally.id },
+        voidedAt: null,
+      },
     },
     select: {
       boundaries: { select: { captureTimeUs: true } },
@@ -796,6 +802,7 @@ export async function submitRally(
         where: { submissionId: superseded.id, status: { not: 'COMPLETED' } },
         data: { status: 'SUPERSEDED', leasedUntil: null },
       }),
+      cancelAnalysisWork(tx, [superseded.id]),
     ])
   }
 

@@ -497,7 +497,14 @@ export async function acceptRallyProposals(
         message,
         retryable,
       })
-    let openRevision: string | null = null
+    // A restart may have come between the commands. Sent again with a new window they are not the
+    // same commands any more, so only what is still missing is sent.
+    const begun = await database.rally.findFirst({
+      where: { id: rallyId, voidedAt: null },
+      select: { annotationRevision: true, boundaries: { select: { kind: true } } },
+    })
+    const finished = begun?.boundaries.some(boundary => boundary.kind === 'END') ?? false
+    let openRevision = begun?.annotationRevision.toString() ?? null
     const voidOpenRally = async (revision: string) => {
       await deps.annotation.apply(
         {
@@ -512,47 +519,51 @@ export async function acceptRallyProposals(
         identity,
       )
     }
-    try {
-      // Resolve both ends first so missing media cannot leave a half-open rally behind.
-      const viewer = { id: identity.userId, role: identity.role }
-      const startWindow = await deps.createPlaybackWindow(
-        captureSessionId,
-        proposal.startUs,
-        viewer,
-      )
-      const endWindow = await deps.createPlaybackWindow(captureSessionId, proposal.endUs, viewer)
-      const started = await boundaryCommand(deps, {
-        ...shared,
-        kind: 'START_RALLY',
-        window: startWindow,
-        commandId: proposalUuid(proposal.id, 'start'),
-        baseRevision: '0',
-      })
-      if (started.type !== 'command_ack') {
-        reject(started.message ?? started.code)
+    if (!finished)
+      try {
+        // Resolve both ends first so missing media cannot leave a half-open rally behind.
+        const viewer = { id: identity.userId, role: identity.role }
+        const startWindow = await deps.createPlaybackWindow(
+          captureSessionId,
+          proposal.startUs,
+          viewer,
+        )
+        const endWindow = await deps.createPlaybackWindow(captureSessionId, proposal.endUs, viewer)
+        if (openRevision === null) {
+          const started = await boundaryCommand(deps, {
+            ...shared,
+            kind: 'START_RALLY',
+            window: startWindow,
+            commandId: proposalUuid(proposal.id, 'start'),
+            baseRevision: '0',
+          })
+          if (started.type !== 'command_ack') {
+            reject(started.message ?? started.code)
+            continue
+          }
+          openRevision = started.result_revision
+        }
+        const baseRevision = openRevision
+        const ended = await persistently(() =>
+          boundaryCommand(deps, {
+            ...shared,
+            kind: 'END_RALLY',
+            window: endWindow,
+            commandId: proposalUuid(proposal.id, 'end'),
+            baseRevision,
+          }),
+        )
+        if (ended.type !== 'command_ack') {
+          await voidOpenRally(baseRevision)
+          reject(ended.message ?? ended.code)
+          continue
+        }
+      } catch (error) {
+        if (openRevision !== null)
+          await persistently(() => voidOpenRally(openRevision!)).catch(() => undefined)
+        reject(error instanceof Error ? error.message : '無法建立回合草稿', openRevision === null)
         continue
       }
-      openRevision = started.result_revision
-      const ended = await persistently(() =>
-        boundaryCommand(deps, {
-          ...shared,
-          kind: 'END_RALLY',
-          window: endWindow,
-          commandId: proposalUuid(proposal.id, 'end'),
-          baseRevision: started.result_revision,
-        }),
-      )
-      if (ended.type !== 'command_ack') {
-        await voidOpenRally(started.result_revision)
-        reject(ended.message ?? ended.code)
-        continue
-      }
-    } catch (error) {
-      if (openRevision !== null)
-        await persistently(() => voidOpenRally(openRevision!)).catch(() => undefined)
-      reject(error instanceof Error ? error.message : '無法建立回合草稿', openRevision === null)
-      continue
-    }
     await database.rallyProposal.update({
       where: { id: proposal.id },
       data: {

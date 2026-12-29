@@ -30,7 +30,7 @@ describe('workflow composition', () => {
       [
         moduleLifecycle('clip', events),
         moduleLifecycle('playback-cleanup', events),
-        moduleLifecycle('analysis-convergence', events),
+        moduleLifecycle('rally-scan', events),
         moduleLifecycle('outbox', events),
       ],
       async () => {
@@ -50,10 +50,10 @@ describe('workflow composition', () => {
     expect(events).toEqual([
       'start:clip',
       'start:playback-cleanup',
-      'start:analysis-convergence',
+      'start:rally-scan',
       'start:outbox',
       'stop:outbox',
-      'stop:analysis-convergence',
+      'stop:rally-scan',
       'stop:playback-cleanup',
       'stop:clip',
       'disconnect',

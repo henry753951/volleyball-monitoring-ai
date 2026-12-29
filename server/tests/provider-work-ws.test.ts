@@ -183,7 +183,16 @@ describe('Provider Work v2 scheduling', () => {
           { id: 'exhausted', attemptCount: 3, maxAttempts: 3, status: JobStatus.QUEUED },
         ]),
         updateMany,
+        findUnique: vi.fn(async ({ where }) => ({
+          status: where.id === 'exhausted' ? JobStatus.FAILED : JobStatus.QUEUED,
+        })),
       },
+      aiJob: {
+        findFirst: vi.fn().mockResolvedValue({ id: 'ai', submissionId: 'submission' }),
+        update: vi.fn(),
+      },
+      rally: { updateMany: vi.fn() },
+      $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(database),
     } as unknown as PrismaClient
     const now = new Date('2026-08-15T12:00:00.000Z')
 
@@ -200,6 +209,12 @@ describe('Provider Work v2 scheduling', () => {
       status: JobStatus.FAILED,
       errorCode: 'PROVIDER_EXECUTION_LEASE_EXHAUSTED',
       completedAt: now,
+    })
+    // The rally that waited for it can be tried again, and only that one.
+    expect(database.rally.updateMany).toHaveBeenCalledTimes(1)
+    expect(database.rally.updateMany).toHaveBeenCalledWith({
+      where: { activeSubmissionId: 'submission', voidedAt: null },
+      data: { processingStatus: 'FAILED' },
     })
   })
 
@@ -220,6 +235,11 @@ describe('Provider Work v2 scheduling', () => {
     expect(givenBack(broken, { attemptCount: 5, maxAttempts: 5 }, now)).toMatchObject({
       status: JobStatus.FAILED,
       completedAt: now,
+    })
+    // A piece of film that is not in the storage yet needs a moment, not five tries at once.
+    expect(givenBack(broken, { attemptCount: 3, maxAttempts: 5 }, now)).toMatchObject({
+      status: JobStatus.QUEUED,
+      availableAt: new Date('2026-12-28T20:00:08.000Z'),
     })
   })
 })

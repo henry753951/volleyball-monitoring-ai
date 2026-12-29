@@ -77,15 +77,18 @@ export async function appendVerifiedObject(
     throw new Error('source media asset verification failed')
 }
 
+/** Reading it again would end the same way. */
+export class UnreadableObjectError extends Error {}
+
 export async function readVerifiedObject(
   client: Client,
   asset: { bucket: string; objectKey: string; byteLength: bigint | null; sha256: string | null },
   maxBytes = 64n * 1024n * 1024n,
 ): Promise<Buffer> {
   if (asset.byteLength === null || asset.sha256 === null)
-    throw new Error('source media asset metadata is incomplete')
+    throw new UnreadableObjectError('source media asset metadata is incomplete')
   if (asset.byteLength < 0n || asset.byteLength > maxBytes)
-    throw new Error('source media asset exceeds the bounded read limit')
+    throw new UnreadableObjectError('source media asset exceeds the bounded read limit')
   const hotPath = await hotObjectPath(asset)
   const source = hotPath
     ? createReadStream(hotPath)

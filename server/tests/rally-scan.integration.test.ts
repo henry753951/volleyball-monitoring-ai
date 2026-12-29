@@ -4,7 +4,7 @@ import { parseAnnotationCommand, type ResolvedMediaAnchor } from '@volleyball-mo
 import { db } from '@volleyball-monitoring/db'
 import { JobStatus, MediaAssetKind, UserRole } from '@volleyball-monitoring/db/client'
 import Ajv2020 from 'ajv/dist/2020.js'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createAnnotationCommandService } from '../src/services/annotation-command.js'
 import { createCorrectionDraft } from '../src/services/correction-draft.js'
 import { reopenLastSet, startNextSet, swapCourtSides } from '../src/services/core-domain.js'
@@ -27,6 +27,7 @@ import {
   dismissRallyProposals,
   followCaptures,
   getRallyScan,
+  proposalUuid,
   setAutoScan,
   startRallyScan,
 } from '../src/services/rally-scan.js'
@@ -327,6 +328,38 @@ describe('rally scan lifecycle', () => {
     expect(await dismissRallyProposals(db, operator, [ignored.id])).toBe(1)
     const state = await getRallyScan(db, operator, target)
     expect(state).toMatchObject({ accepted_count: 2, dismissed_count: 1, proposals: [] })
+  })
+
+  it('goes on where a restart interrupted it', async () => {
+    const add = (startUs: bigint) =>
+      db.rallyProposal.create({
+        data: { scanRunId: runId, startUs, endUs: startUs + 6_000_000n, confidencePermille: 900 },
+      })
+    // The start is stored, but the program ends before the end is.
+    const open = await add(330_000_000n)
+    const dying = {
+      apply: async (...input: Parameters<typeof annotation.apply>) => {
+        if (input[0].kind !== 'START_RALLY') await new Promise(() => undefined)
+        return annotation.apply(...input)
+      },
+    }
+    void acceptRallyProposals(db, { annotation: dying, createPlaybackWindow }, identity, [open.id])
+    await vi.waitFor(async () =>
+      expect(
+        await db.rally.count({ where: { id: proposalUuid(open.id, 'rally'), voidedAt: null } }),
+      ).toBe(1),
+    )
+    expect((await accept([open.id]))[0]).toMatchObject({ accepted: true })
+    // Both are stored, but not that the proposal was accepted.
+    await db.rallyProposal.update({ where: { id: open.id }, data: { status: 'PENDING' } })
+    expect((await accept([open.id]))[0]).toMatchObject({ accepted: true })
+    const rally = await db.rally.findUniqueOrThrow({
+      where: { id: proposalUuid(open.id, 'rally') },
+      include: { boundaries: true },
+    })
+    expect(rally).toMatchObject({ annotationStatus: 'READY', voidedAt: null })
+    expect(rally.boundaries).toHaveLength(2)
+    await db.rally.update({ where: { id: rally.id }, data: { voidedAt: new Date() } })
   })
 
   it('cancels outstanding provider work', async () => {

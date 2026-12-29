@@ -15,7 +15,7 @@ import {
   sha256Hex,
   verifiedSemanticContentSha,
 } from '../services/reid-artifacts.js'
-import { createPollingLifecycle } from '../workflow/poller.js'
+import { createPollingLifecycle, recently } from '../workflow/poller.js'
 import { createWorkflowMinio, readVerifiedObject, type WorkflowMinio } from '../workflow/minio.js'
 
 const PREVIEW_LEASE_MS = 5 * 60_000
@@ -112,10 +112,23 @@ export function selectIdentityPreviewFrames(input: {
   ].map(BigInt)
 }
 
-export async function scheduleIdentityPreview(database: PrismaClient): Promise<boolean> {
+export async function scheduleIdentityPreview(
+  database: PrismaClient,
+  since = new Date(0),
+): Promise<boolean> {
   const candidate = await database.reidTracklet.findFirst({
     where: {
-      evidenceSet: { status: ArtifactState.READY, supersededAt: null },
+      evidenceSet: {
+        status: ArtifactState.READY,
+        supersededAt: null,
+        createdAt: { gte: since },
+        // One without all of these would stand in the way of those behind it.
+        analysisEvidenceBundle: {
+          cropSourceManifestAssetId: { not: null },
+          poseManifests: { some: { status: ArtifactState.READY } },
+        },
+        analysisRun: { aiJob: { clipJob: { clipAssetId: { not: null } } } },
+      },
       previews: { none: { recipeNamespace: PREVIEW_RECIPE } },
     },
     orderBy: { createdAt: 'asc' },
@@ -403,12 +416,14 @@ export function createIdentityPreviewWorker(
 ) {
   const storage = options.storage ?? createWorkflowMinio()
   const now = options.now ?? (() => new Date())
+  let since: Date | undefined
   async function processNext(): Promise<boolean> {
     const currentTime = now()
     const candidate = await database.providerJob.findFirst({
       where: {
         workKind: ProviderWorkKind.IDENTITY_PREVIEW_GENERATION,
         status: JobStatus.COMPLETED,
+        availableAt: { lte: currentTime },
         OR: [
           { stage: 'completed' },
           { stage: 'preview_materializing', leasedUntil: { lt: currentTime } },
@@ -429,12 +444,15 @@ export function createIdentityPreviewWorker(
         data: { status: ArtifactState.FAILED },
       })
       if (failed.count > 0) return true
-      return scheduleIdentityPreview(database)
+      const scheduled = await scheduleIdentityPreview(database, since)
+      if (!scheduled) since = recently(currentTime)
+      return scheduled
     }
     const claimed = await database.providerJob.updateMany({
       where: {
         id: candidate.id,
         status: JobStatus.COMPLETED,
+        availableAt: { lte: currentTime },
         OR: [
           { stage: 'completed' },
           { stage: 'preview_materializing', leasedUntil: { lt: currentTime } },
@@ -478,7 +496,8 @@ export function createIdentityPreviewWorker(
     return true
   }
   return createPollingLifecycle(processNext, {
-    ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
+    // Nobody waits for these pictures.
+    idleMs: options.idleMs ?? 5_000,
     onError: error => {
       console.error(
         'identity-preview-worker loop error',

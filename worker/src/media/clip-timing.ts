@@ -156,7 +156,9 @@ export function selectCanonicalClipRange(
       // Compute from cumulative epoch-relative PTS once. Summing individually
       // rounded frame durations would create a false 1 µs discontinuity at
       // rates such as 60000/1001, even though the PTS identity is exact.
-      if (sample.captureTimeUs !== expectedCaptureTimeUs) {
+      // This piece may start later than the epoch it is counted from: both ends are rounded then.
+      const apart = sample.captureTimeUs - expectedCaptureTimeUs
+      if (apart > 1n || apart < -1n) {
         throw new Error('canonical sample capture time does not match source PTS')
       }
       const selectedSample = { ...sample, captureEpochId: segment.captureEpochId }

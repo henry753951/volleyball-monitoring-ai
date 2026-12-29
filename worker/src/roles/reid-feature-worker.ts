@@ -22,7 +22,7 @@ import {
   UUID_PATTERN,
   verifiedSemanticContentSha,
 } from '../services/reid-artifacts.js'
-import { createPollingLifecycle } from '../workflow/poller.js'
+import { createPollingLifecycle, recently } from '../workflow/poller.js'
 import {
   createWorkflowMinio,
   putVerifiedBuffer,
@@ -604,6 +604,7 @@ export async function materializeReidFeatureResult(
 export async function scheduleReidFeatureExtraction(
   database: PrismaClient,
   storage: WorkflowMinio,
+  since = new Date(0),
 ) {
   const failedRebuilds = await database.reidFeatureRebuildRequest.findMany({
     where: {
@@ -634,8 +635,14 @@ export async function scheduleReidFeatureExtraction(
         }
       : {
           status: ArtifactState.READY,
+          createdAt: { gte: since },
+          // One without all of these would stand in the way of those behind it.
+          cropSourceManifestAssetId: { not: null },
+          poseManifests: { some: { status: ArtifactState.READY } },
           analysisRun: {
             status: JobStatus.COMPLETED,
+            rawAnalysisDataAssetId: { not: null },
+            aiJob: { clipJob: { clipAssetId: { not: null } } },
             providerJobs: { none: { workKind: ProviderWorkKind.REID_FEATURE_EXTRACTION } },
           },
         },
@@ -870,6 +877,7 @@ export function createReidFeatureWorker(
 ) {
   const storage = options.storage ?? createWorkflowMinio()
   const now = options.now ?? (() => new Date())
+  let since: Date | undefined
 
   async function processNext(): Promise<boolean> {
     const currentTime = now()
@@ -877,6 +885,7 @@ export function createReidFeatureWorker(
       where: {
         workKind: ProviderWorkKind.REID_FEATURE_EXTRACTION,
         status: JobStatus.COMPLETED,
+        availableAt: { lte: currentTime },
         OR: [
           { stage: 'completed' },
           { stage: 'feature_materializing', leasedUntil: { lt: currentTime } },
@@ -891,11 +900,16 @@ export function createReidFeatureWorker(
         },
       },
     })
-    if (!candidate) return scheduleReidFeatureExtraction(database, storage)
+    if (!candidate) {
+      const scheduled = await scheduleReidFeatureExtraction(database, storage, since)
+      if (!scheduled) since = recently(currentTime)
+      return scheduled
+    }
     const claimed = await database.providerJob.updateMany({
       where: {
         id: candidate.id,
         status: JobStatus.COMPLETED,
+        availableAt: { lte: currentTime },
         OR: [
           { stage: 'completed' },
           { stage: 'feature_materializing', leasedUntil: { lt: currentTime } },

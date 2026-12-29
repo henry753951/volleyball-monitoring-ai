@@ -22,10 +22,12 @@ import { Client } from 'minio'
 import type { RawData } from 'ws'
 import { WAITS_AT_MOST_S } from '../domain/rally-work.js'
 import { authenticateAiWorkerToken } from '../services/ai-worker-access.js'
+import { failAnalysisWork } from '../services/analysis-work.js'
 import {
   acceptedProviderResultKinds,
   newProviderCallbackCredential,
   providerRequestSha256,
+  retryDelayMs,
 } from '../services/provider-jobs.js'
 import { providerArtifactPath } from '../services/provider-artifact-link.js'
 
@@ -261,12 +263,32 @@ export function givenBack(
   return {
     ...freed,
     status: retry ? JobStatus.QUEUED : JobStatus.FAILED,
-    availableAt: now,
+    availableAt: new Date(now.getTime() + retryDelayMs(job.attemptCount)),
     completedAt: retry ? null : now,
     stage: message.type,
     errorCode: message.code.slice(0, 128),
     errorMessage: message.message.slice(0, 1_000),
   }
+}
+
+/** Changes a job; when that was its end, the rally that waits for it hears of it as well. */
+async function endingWork(
+  database: PrismaClient,
+  jobId: string,
+  change: (tx: Prisma.TransactionClient) => Promise<{ count: number }>,
+) {
+  await database.$transaction(async tx => {
+    if (!(await change(tx)).count) return
+    const job = await tx.providerJob.findUnique({
+      where: { id: jobId },
+      select: { status: true, errorCode: true, errorMessage: true },
+    })
+    if (job?.status === JobStatus.FAILED)
+      await failAnalysisWork(tx, jobId, {
+        code: job.errorCode ?? 'PROVIDER_FAILED',
+        message: job.errorMessage ?? 'provider failed',
+      })
+  })
 }
 
 export async function recoverExpiredProviderJobs(database: PrismaClient, now: Date) {
@@ -280,31 +302,33 @@ export async function recoverExpiredProviderJobs(database: PrismaClient, now: Da
   })
   for (const job of expired) {
     const terminal = job.attemptCount >= job.maxAttempts
-    await database.providerJob.updateMany({
-      where: {
-        id: job.id,
-        status: job.status,
-        leasedUntil: { lt: now },
-      },
-      data: {
-        status: terminal ? JobStatus.FAILED : JobStatus.QUEUED,
-        providerInstanceId: null,
-        deliveryId: null,
-        providerExecutionId: null,
-        leasedUntil: null,
-        acceptedAt: null,
-        startedAt: null,
-        completedAt: terminal ? now : null,
-        lastCallbackAt: null,
-        progress: null,
-        stage: terminal ? 'execution_lease_exhausted' : 'worker_lease_expired',
-        errorCode: terminal ? 'PROVIDER_EXECUTION_LEASE_EXHAUSTED' : null,
-        errorMessage: terminal
-          ? 'Provider stopped renewing the execution lease before all attempts completed'
-          : null,
-        availableAt: now,
-      },
-    })
+    await endingWork(database, job.id, tx =>
+      tx.providerJob.updateMany({
+        where: {
+          id: job.id,
+          status: job.status,
+          leasedUntil: { lt: now },
+        },
+        data: {
+          status: terminal ? JobStatus.FAILED : JobStatus.QUEUED,
+          providerInstanceId: null,
+          deliveryId: null,
+          providerExecutionId: null,
+          leasedUntil: null,
+          acceptedAt: null,
+          startedAt: null,
+          completedAt: terminal ? now : null,
+          lastCallbackAt: null,
+          progress: null,
+          stage: terminal ? 'execution_lease_exhausted' : 'worker_lease_expired',
+          errorCode: terminal ? 'PROVIDER_EXECUTION_LEASE_EXHAUSTED' : null,
+          errorMessage: terminal
+            ? 'Provider stopped renewing the execution lease before all attempts completed'
+            : null,
+          availableAt: now,
+        },
+      }),
+    )
   }
 }
 
@@ -463,14 +487,11 @@ export const providerWorkWebSocketRoutes =
               continue
             }
             held.add(job.id)
-            await database.providerJob.update({
-              where: { id: job.id },
-              data: {
-                leasedUntil,
-                progress: active.progress ?? job.progress,
-                lastCallbackAt: now,
-              },
-            })
+            await updateDelivery(
+              database,
+              { id: job.id, deliveryId: active.delivery_id, providerInstanceId: instanceId },
+              { leasedUntil, progress: active.progress ?? job.progress, lastCallbackAt: now },
+            )
             if (resume) {
               send({
                 schema_version: '2.0.0',
@@ -619,15 +640,17 @@ export const providerWorkWebSocketRoutes =
             !isRecord(job.requestPayload) ||
             providerRequestSha256(job.requestPayload) !== job.requestPayloadHash
           ) {
-            await database.providerJob.update({
-              where: { id: job.id },
-              data: {
-                status: JobStatus.FAILED,
-                errorCode: 'REQUEST_HASH_MISMATCH',
-                errorMessage: 'Persisted provider request does not match its immutable hash',
-                completedAt: new Date(),
-              },
-            })
+            await endingWork(database, job.id, tx =>
+              tx.providerJob.updateMany({
+                where: { id: job.id, status: JobStatus.QUEUED },
+                data: {
+                  status: JobStatus.FAILED,
+                  errorCode: 'REQUEST_HASH_MISMATCH',
+                  errorMessage: 'Persisted provider request does not match its immutable hash',
+                  completedAt: new Date(),
+                },
+              }),
+            )
             return
           }
           const now = new Date()
@@ -773,7 +796,9 @@ export const providerWorkWebSocketRoutes =
               break
             case 'job_rejected':
             case 'job_failed': {
-              await updateDelivery(database, where, givenBack(message, job, now))
+              await endingWork(database, job.id, async tx => ({
+                count: Number(await updateDelivery(tx, where, givenBack(message, job, now))),
+              }))
               break
             }
             case 'abort_ack':
