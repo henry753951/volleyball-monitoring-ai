@@ -95,7 +95,7 @@ describe('one analysis', () => {
     },
   }
   it('is read into the few signs that count', () => {
-    const signs = readRallySigns(domain, 4)!
+    const signs = readRallySigns(domain, FPS)!
     expect(signs).toMatchObject({ flight: 'LEFT', celebrating: 'LEFT', landing: 'LEFT' })
     // What is called a serve after the reception is none.
     expect(signs.serving!.left).toBeCloseTo(1.35)
@@ -107,9 +107,9 @@ describe('one analysis', () => {
         group_activity: { frames: play('l_pass', 0, 90) },
       },
     }
-    expect(readRallySigns(older, 4)).toMatchObject({ serving: null, flight: null })
-    expect(readRallySigns({}, 4)).toBeNull()
-    expect(readRallySigns(null, 4)).toBeNull()
+    expect(readRallySigns(older, FPS)).toMatchObject({ serving: null, flight: null })
+    expect(readRallySigns({}, FPS)).toBeNull()
+    expect(readRallySigns(null, FPS)).toBeNull()
   })
 })
 

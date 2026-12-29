@@ -13,9 +13,13 @@ import {
   advanceAutomaticScans,
   automateMatch,
   createMatchAutomation,
+  HUMAN_RESULT,
+  humanResults,
   writeLayout,
   type MatchAutomationDependencies,
 } from '../src/services/match-automation.js'
+import { getCoachMatchAnalytics } from '../src/services/coach-analytics.js'
+import { setRallyCut, setRallyPoint } from '../src/services/rally-edit.js'
 import { providerRequestSha256 } from '../src/services/provider-jobs.js'
 import {
   acceptRallyProposals,
@@ -173,6 +177,8 @@ afterAll(async () => {
     data: { supersedesSubmissionId: null },
   })
   await db.rallySubmissionBoundary.deleteMany({ where: { submission } })
+  await db.rallySubmissionBallEvent.deleteMany({ where: { submissionKeyPoint: { submission } } })
+  await db.rallySubmissionKeyPoint.deleteMany({ where: { submission } })
   await db.rallySubmission.deleteMany({ where: submission })
   await db.rally.deleteMany({ where: { matchId: id.match } })
   await db.providerJob.deleteMany({
@@ -208,31 +214,31 @@ async function createPlaybackWindow(_capture: string, captureTimeUs: bigint) {
   } as never
 }
 
-const annotation = createAnnotationCommandService({
-  database: db,
-  resolveCursor: async cursor => {
-    if (!('playback_window_id' in cursor)) throw new Error('unexpected live cursor')
-    const window = await db.playbackWindow.findUniqueOrThrow({
-      where: { id: cursor.playback_window_id },
-      include: { segments: true },
-    })
-    const time = window.presentationOriginCaptureUs + BigInt(cursor.player_media_time_us)
-    return {
-      playback_window_id: window.id,
-      capture_session_id: id.capture,
-      capture_epoch_id: id.epoch,
-      dvr_segment_id: window.segments[0]!.dvrSegmentId,
-      source_pts: time.toString(),
-      source_time_base: { num: 1, den: 1_000_000 },
-      capture_time_us: time.toString(),
-      capture_frame_index: ((time * 30n) / 1_000_000n).toString(),
-      resolved_player_media_time_us: cursor.player_media_time_us,
-      mapping_version: 1,
-      snap_distance_us: '0',
-      timing_precision: 'frame_exact',
-    } as unknown as ResolvedMediaAnchor
-  },
-})
+const resolveCursor: Parameters<
+  typeof createAnnotationCommandService
+>[0]['resolveCursor'] = async cursor => {
+  if (!('playback_window_id' in cursor)) throw new Error('unexpected live cursor')
+  const window = await db.playbackWindow.findUniqueOrThrow({
+    where: { id: cursor.playback_window_id },
+    include: { segments: true },
+  })
+  const time = window.presentationOriginCaptureUs + BigInt(cursor.player_media_time_us)
+  return {
+    playback_window_id: window.id,
+    capture_session_id: id.capture,
+    capture_epoch_id: id.epoch,
+    dvr_segment_id: window.segments[0]!.dvrSegmentId,
+    source_pts: time.toString(),
+    source_time_base: { num: 1, den: 1_000_000 },
+    capture_time_us: time.toString(),
+    capture_frame_index: ((time * 30n) / 1_000_000n).toString(),
+    resolved_player_media_time_us: cursor.player_media_time_us,
+    mapping_version: 1,
+    snap_distance_us: '0',
+    timing_precision: 'frame_exact',
+  } as unknown as ResolvedMediaAnchor
+}
+const annotation = createAnnotationCommandService({ database: db, resolveCursor })
 const accept = (ids: string[]) =>
   acceptRallyProposals(db, { annotation, createPlaybackWindow }, identity, ids)
 
@@ -538,7 +544,26 @@ describe('rally scan lifecycle', () => {
         expectedLeftTeamId: left,
         expectedRightTeamId: right,
       })
+    // The statistics name the same winner as every other page.
+    const winners = async () => {
+      const { segmentById } = await loadCanonicalMatchProjection(db, id.match)
+      const { rallies } = (await getCoachMatchAnalytics(db, {
+        matchId: id.match,
+        userId: id.user,
+        role: UserRole.OPERATOR,
+      }))!
+      expect(rallies.map(rally => [rally.id, rally.scoring_team_id])).toEqual(
+        rallies.map(rally => [rally.id, segmentById.get(rally.id)!.scoringTeamId]),
+      )
+      return segmentById.get(ids[1]!)!.scoringTeamId
+    }
+    await db.rallySubmission.updateMany({
+      where: { rallyId: ids[1]! },
+      data: { autoScoringCourtSide: 'LEFT', autoScoringBasis: 'next_serve' },
+    })
+    expect(await winners()).toBe(id.left)
     await swap(id.left, id.right)
+    expect(await winners()).toBe(id.right)
     expect(await sides()).toEqual(before.map(left => !left))
     const match = await db.match.findUniqueOrThrow({ where: { id: id.match } })
     expect(match.layoutByHumanAt).toBeNull()
@@ -610,6 +635,63 @@ describe('rally scan lifecycle', () => {
     expect(published).toBe(1)
     await automation.tick()
     expect(published).toBe(1)
+
+    // The serve of the second rally was none: its real one came from the other side.
+    const ids = (await loadCanonicalMatchProjection(db, id.match)).orderedSegmentIds
+    const run = await db.analysisRun.findFirstOrThrow({
+      where: { submission: { rallyId: ids[1]! } },
+      include: { contactEvents: { include: { actors: true } } },
+    })
+    const first = run.contactEvents[0]!
+    const winner = async () =>
+      (await db.rallySubmission.findFirstOrThrow({ where: { rallyId: ids[0]!, status: 'ACTIVE' } }))
+        .autoScoringCourtSide
+    const before = first.actors[0]!
+    await db.contactEvent.create({
+      data: {
+        analysisRunId: run.id,
+        keyPointId: randomUUID(),
+        sequenceIndex: 1,
+        anchorFrameIndex: 90n,
+        anchorTimeUs: 1_500_000n,
+        markerKind: 'CONTACT',
+        isTerminal: false,
+        associationState: 'RESOLVED_SINGLE',
+        ballState: 'OBSERVED',
+        qualityFlags: [],
+        anchorOrigin: 'ai_detected',
+        actors: {
+          create: {
+            trackId: 1,
+            observationFrameIndex: 90n,
+            courtX: 1 - before.courtX!,
+            courtY: 0.5,
+            action: { label: 'serving' },
+          },
+        },
+      },
+    })
+    await db.rally.update({
+      where: { id: ids[0]! },
+      data: { scoreResolutionState: 'PENDING', scoringCourtSide: null, scoringTeamId: null },
+    })
+    await automation.tick()
+    const was = await winner()
+    expect(was).toBe(before.courtX! < 0.5 ? 'LEFT' : 'RIGHT')
+    await db.analysisContactEdit.create({
+      data: {
+        analysisRunId: run.id,
+        contactId: first.keyPointId,
+        baseKeyPointId: first.keyPointId,
+        frameIndex: first.anchorFrameIndex,
+        deleted: true,
+        revision: 1n,
+        updatedByUserId: id.user,
+      },
+    })
+    await db.analysisRun.update({ where: { id: run.id }, data: { reviewRevision: 1n } })
+    await automation.tick()
+    expect(await winner()).toBe(was === 'LEFT' ? 'RIGHT' : 'LEFT')
   })
 
   it('credits a corrected rally to the team that stands there after a side change', async () => {
@@ -679,6 +761,75 @@ describe('rally scan lifecycle', () => {
     await db.match.update({ where: { id: id.match }, data: { layoutByHumanAt: null } })
     const wanted = [{ rallyId: ids[1]!, leftTeamId: id.right, rightTeamId: id.left, ended: null }]
     expect(await writeLayout(db, id.match, wanted, 'older results')).toBe(false)
+
+    // A point given with one press is stored by side: it must not move to the other team either.
+    const seen = humanResults(
+      await db.rally.findMany({
+        where: { matchId: id.match, voidedAt: null, activeSubmissionId: { not: null } },
+        select: HUMAN_RESULT,
+      }),
+    )
+    await setRallyPoint(db, annotation, identity, { rallyId: ids[2]!, point: 'left' })
+    expect(await writeLayout(db, id.match, wanted, seen)).toBe(false)
+  })
+
+  it('cuts a rally at its start, takes out the touch before and numbers the rest again', async () => {
+    const rallyId = randomUUID()
+    const command = (kind: string, base: number, payload: object) =>
+      annotation.apply(
+        parseAnnotationCommand({
+          schema_version: '3.0.0',
+          command_id: randomUUID(),
+          room_id: `match:${id.match}:capture:${id.capture}`,
+          base_revision: String(base),
+          rally_id: rallyId,
+          kind,
+          payload,
+        }),
+        identity,
+      )
+    const at = async (seconds: number) => {
+      const window: { playback_window_id: string; target_player_media_time_us: string } =
+        await createPlaybackWindow(id.capture, BigInt(seconds) * 1_000_000n)
+      return {
+        playback_cursor: {
+          playback_window_id: window.playback_window_id,
+          mapping_version: 1,
+          player_media_time_us: window.target_player_media_time_us,
+          observation_source: 'current_time_fallback',
+          presented_frames: null,
+          seek_generation: 0,
+          cursor_status: 'ready',
+        },
+      }
+    }
+    const kinds = ['START_RALLY', ...Array(3).fill('CREATE_CONTACT_KEY_POINT'), 'END_RALLY']
+    for (const [base, seconds] of [362, 363, 365, 367, 369].entries())
+      expect(await command(kinds[base]!, base, await at(seconds))).toMatchObject({
+        type: 'command_ack',
+      })
+    expect(await command('SUBMIT_RALLY', 5, {})).toMatchObject({ type: 'command_ack' })
+    await setRallyCut(
+      db,
+      {
+        annotation,
+        resolveFrame: async (_capture, time) => {
+          const { playback_cursor: cursor } = await at(Number(time) / 1_000_000)
+          return { anchor: await resolveCursor(cursor as never, operator), cursor }
+        },
+      },
+      identity,
+      { rallyId, edge: 'start', captureTimeUs: 364_000_000n },
+    )
+    const submission = await db.rallySubmission.findFirstOrThrow({
+      where: { rallyId, status: 'ACTIVE' },
+      include: { keyPoints: { orderBy: { sequenceIndex: 'asc' } } },
+    })
+    expect(submission.keyPoints.map(point => [point.sequenceIndex, point.captureTimeUs])).toEqual([
+      [0, 365_000_000n],
+      [1, 367_000_000n],
+    ])
+    await db.rally.update({ where: { id: rallyId }, data: { voidedAt: new Date() } })
   })
 
   it('does not overrule a deliberate unknown', async () => {

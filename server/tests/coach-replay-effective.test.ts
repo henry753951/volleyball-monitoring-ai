@@ -32,6 +32,7 @@ describe('coach replay effective contact projection', () => {
         analysisRuns: [
           {
             id: 'analysis-1',
+            status: 'COMPLETED',
             analysisId: 'provider-analysis-1',
             analysisVersion: '1.0.0',
             producerName: 'fixture',

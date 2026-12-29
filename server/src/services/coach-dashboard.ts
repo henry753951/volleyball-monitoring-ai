@@ -10,22 +10,12 @@ import {
   type ClipFrameTimeline,
 } from '../media/clip-timing-coverage.js'
 import type { MediaObjectReader } from '../media/playback-domain.js'
+import { displayResult } from './display-result.js'
 import { resolveEffectiveContactFrame } from './effective-contact-frame.js'
 import { isDecidedByHand, projectCanonicalMatch } from './canonical-match-projection.js'
 
 interface CoachDashboardDependencies {
   timingManifestReader?: MediaObjectReader
-}
-
-export function selectDisplayAnalysis<T extends { status: string }>(
-  current: T | null | undefined,
-  previous: T | null | undefined,
-  reused: T | null | undefined = null,
-) {
-  if (current?.status === 'COMPLETED') return { analysis: current, source: 'current' as const }
-  if (reused?.status === 'COMPLETED') return { analysis: reused, source: 'reused' as const }
-  if (previous?.status === 'COMPLETED') return { analysis: previous, source: 'previous' as const }
-  return { analysis: null, source: null }
 }
 
 const dashboardClipSelect = {
@@ -410,23 +400,7 @@ export async function getCoachMatchState(
     match.rallies.flatMap(rally => {
       const submission = rally.activeSubmission
       if (!submission) return []
-      const displayAnalysis = selectDisplayAnalysis(
-        submission.analysisRuns[0],
-        submission.supersedes?.analysisRuns[0],
-        submission.analysisSourceRun,
-      )
-      return [
-        [
-          submission.id,
-          {
-            analysis: displayAnalysis.analysis,
-            clip:
-              displayAnalysis.source === 'previous'
-                ? (submission.supersedes?.clipJobs[0] ?? submission.clipJobs[0] ?? null)
-                : (submission.clipJobs[0] ?? submission.supersedes?.clipJobs[0] ?? null),
-          },
-        ] as const,
-      ]
+      return [[submission.id, displayResult(submission)] as const]
     }),
   )
   const clipUs = (rally: (typeof match.rallies)[number]) => {
@@ -535,6 +509,8 @@ export async function getCoachMatchState(
         const lastRally = lastRallyId ? match.rallies.find(rally => rally.id === lastRallyId) : null
         const set =
           (projectedSet.winnerSetId ? setById.get(projectedSet.winnerSetId) : null) ??
+          // A scanned match has all its rallies on the row of the first set, which may be over.
+          openSetRows.find(row => row.setNumber === projectedSet.setNumber) ??
           (lastRally ? setById.get(lastRally.set.id) : null) ??
           openSetRows.at(-1) ??
           match.sets.at(-1)!

@@ -71,8 +71,11 @@ function readLanding(
     at,
     along: x * COURT_M,
     across: y * WIDTH_M,
-    // Seen to jump up from there, although just the picture of the bounce itself may be missing.
-    seen: lands.seen === true || (lands.calculated !== true && !calculated(Math.round(at * fps))),
+    // The engine says itself whether the ball was seen to jump up from there; older ones do not.
+    seen:
+      typeof lands.seen === 'boolean'
+        ? lands.seen
+        : lands.calculated !== true && !calculated(Math.round(at * fps)),
   }
 }
 

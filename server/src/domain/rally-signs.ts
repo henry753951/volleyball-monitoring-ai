@@ -171,13 +171,15 @@ function readTouches(domain: Record<string, unknown>): Touch[] {
   })
 }
 
-/** Null when the analysis says nothing about its own length. */
-export function readRallySigns(value: unknown, durationS: number): RallySigns | null {
+/**
+ * Null when the analysis says nothing about its own length. `fps` is the rate of the analysed clip:
+ * the clip is longer than the rally, so it does not follow from the length of the rally.
+ */
+export function readRallySigns(value: unknown, fps: number): RallySigns | null {
   const domain = record(value)
   const extensions = record(domain.extensions)
   const frames = Number(extensions.canonical_frame_count)
-  if (!(frames > 0) || !(durationS > 0)) return null
-  const fps = frames / durationS
+  if (!(frames > 0) || !(fps > 0)) return null
   const activities = readActivities(record(extensions.group_activity).frames)
   const touches = readTouches(domain)
   // Every picture counts here, but only those that show the ball: the rest proves nothing.

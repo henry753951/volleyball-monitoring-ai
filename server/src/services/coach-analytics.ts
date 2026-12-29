@@ -4,8 +4,11 @@ import { IdentitySource, JobStatus, Prisma, UserRole } from '@volleyball-monitor
 import { GraphQLError } from 'graphql'
 import {
   projectCanonicalMatch,
+  submittedSegment,
   loadCanonicalMatchProjection,
 } from './canonical-match-projection.js'
+import { effectiveContactTimeUs } from './effective-contact-frame.js'
+import { markOfContact } from './effective-contact-mark.js'
 
 const quality = (entries: Iterable<string>) => {
   const counts: Record<string, number> = {}
@@ -419,6 +422,7 @@ const coachAnalysisRunSelect = {
       },
     },
   },
+  analysisDataManifest: { select: { fpsNum: true, fpsDen: true } },
   contactActorCorrections: { select: { keyPointId: true, trackId: true } },
   contactAssociationJobs: {
     where: {
@@ -445,6 +449,7 @@ const coachAnalysisRunSelect = {
   contactEvents: {
     select: {
       keyPointId: true,
+      sourceKeyPointId: true,
       sequenceIndex: true,
       detectionEvidence: true,
       anchorFrameIndex: true,
@@ -576,6 +581,8 @@ export async function getCoachMatchAnalytics(
           scoreResolutionState: true,
           scoringCourtSide: true,
           scoringTeamId: true,
+          sideAssignmentReversed: true,
+          sideAssignment: { select: { leftTeamId: true, rightTeamId: true } },
           set: { select: { setNumber: true } },
           activeSubmission: {
             select: {
@@ -636,39 +643,10 @@ export async function getCoachMatchAnalytics(
   const rallies = match.rallies.flatMap(rally =>
     rally.activeSubmission ? [{ ...rally, submission: rally.activeSubmission }] : [],
   )
-  const rallyStartTimeUs = (rally: (typeof rallies)[number]) => {
-    const startBoundary = (rally.submission.boundaries ?? []).find(
-      boundary => boundary.kind.toUpperCase() === 'START',
-    )
-    if (startBoundary) return startBoundary.captureTimeUs
-    const servicePoint = (rally.submission.keyPoints ?? []).find(
-      point => point.markerKind.toUpperCase() === 'SERVICE',
-    )
-    if (servicePoint) return servicePoint.captureTimeUs
-    return (rally.submission.keyPoints ?? []).reduce<bigint | null>(
-      (earliest, point) =>
-        earliest === null || point.captureTimeUs < earliest ? point.captureTimeUs : earliest,
-      null,
-    )
-  }
   const matchProjection = projectCanonicalMatch({
     sets: match.sets,
     courtSideBoundaries: match.courtSideSwapMarkers ?? [],
-    segments: rallies.map(rally => ({
-      id: rally.id,
-      rawSetNumber: rally.set.setNumber,
-      rawOrdinal: rally.ordinal,
-      startCaptureTimeUs: rallyStartTimeUs(rally),
-      createdAt: rally.createdAt,
-      submitted: true,
-      scoreResolutionState: rally.scoreResolutionState ?? rally.submission.scoreResolutionState,
-      scoringCourtSide: rally.scoringCourtSide ?? rally.submission.scoringCourtSide,
-      scoringTeamId: rally.scoringTeamId ?? rally.submission.scoringTeamId,
-      autoScoringCourtSide: rally.submission.autoScoringCourtSide,
-      autoScoringBasis: rally.submission.autoScoringBasis,
-      baseLeftTeamId: rally.submission.leftTeamId,
-      baseRightTeamId: rally.submission.rightTeamId,
-    })),
+    segments: rallies.map(rally => submittedSegment(rally, rally.submission)),
   })
   /** Teams change sides during a match, so the stored submission alone is not enough. */
   const sidesForRally = (rally: (typeof rallies)[number]) => {
@@ -695,9 +673,7 @@ export async function getCoachMatchAnalytics(
     analyzed.map(entry => entry.run.id),
   )
   const events = analyzed.flatMap(entry => {
-    const explicitByOrdinal = new Map(
-      entry.rally.submission.ballEvents.map(event => [event.ordinal, event]),
-    )
+    const markOf = markOfContact(entry.run.contactEvents, entry.rally.submission.ballEvents)
     const submissionFrameByPoint = new Map(
       entry.rally.submission.clipJobs?.[0]?.keyPointMappings.map(mapping => [
         mapping.submissionKeyPointId,
@@ -733,14 +709,14 @@ export async function getCoachMatchAnalytics(
     const baseEvents = entry.run.contactEvents
       .filter(event => !edits.get(event.keyPointId)?.deleted)
       .map(event => {
-        const explicit = explicitByOrdinal.get(event.sequenceIndex + 1)
+        const mark = markOf(event)
         const submissionFrame = entry.usesSourceAnalysis
-          ? submissionFrameByPoint.get(explicit?.submissionKeyPointId ?? '')
+          ? submissionFrameByPoint.get(mark?.submissionKeyPointId ?? '')
           : undefined
         const correctedTrackId = corrections.get(event.keyPointId)
         const hasCorrection = corrections.has(event.keyPointId)
         const associationJob =
-          (explicit ? latestAssociationByPoint.get(explicit.submissionKeyPointId) : undefined) ??
+          (mark ? latestAssociationByPoint.get(mark.submissionKeyPointId) : undefined) ??
           latestAssociationByPoint.get(event.keyPointId)
         const associationProjection =
           associationJob?.status === JobStatus.COMPLETED ? associationJob.projection : null
@@ -781,7 +757,13 @@ export async function getCoachMatchAnalytics(
         }))
         return {
           ...event,
+          mark,
           frameIndex,
+          timeUs: effectiveContactTimeUs(
+            event.anchorTimeUs,
+            submissionFrame ?? timeCorrections.get(event.keyPointId),
+            entry.run.analysisDataManifest,
+          ),
           actors,
           actorCorrected: hasCorrection,
           representativePositions:
@@ -820,7 +802,8 @@ export async function getCoachMatchAnalytics(
         const effectiveTrackId = edit.trackId ?? associationProjection?.trackId ?? null
         return {
           keyPointId: edit.contactId,
-          sequenceIndex: null,
+          mark: null,
+          timeUs: effectiveContactTimeUs(null, edit.frameIndex, entry.run.analysisDataManifest),
           actorCorrected: false,
           detectionEvidence: null,
           anchorFrameIndex: edit.frameIndex,
@@ -876,28 +859,21 @@ export async function getCoachMatchAnalytics(
         submission: rally.submission,
       }))
     return effectiveEvents.map((sourceEvent, index) => {
-      const explicit =
-        sourceEvent.sequenceIndex === null
-          ? undefined
-          : rally.submission.ballEvents.find(
-              event => event.ordinal === sourceEvent.sequenceIndex! + 1,
-            )
+      const { mark } = sourceEvent
       return {
         ordinal: index + 1,
         // What the engine saw beats the place in the order: a serve can be missed.
         kind:
-          explicit?.kind ??
+          mark?.kind ??
           (hitterActionKey(sourceEvent.actors[0]?.action)
             ? ('CONTACT' as const)
             : index === 0
               ? ('SERVE' as const)
               : ('CONTACT' as const)),
-        result: explicit?.result ?? null,
-        actorRosterEntryId: explicit?.actorRosterEntryId ?? null,
-        submissionKeyPointId: explicit?.submissionKeyPointId ?? null,
-        submissionKeyPoint: explicit?.submissionKeyPoint ?? {
-          captureTimeUs: sourceEvent.frameIndex,
-        },
+        result: mark?.result ?? null,
+        actorRosterEntryId: mark?.actorRosterEntryId ?? null,
+        submissionKeyPointId: mark?.submissionKeyPointId ?? null,
+        submissionKeyPoint: mark?.submissionKeyPoint ?? null,
         rallyId: rally.id,
         setNumber: setNumberForRally(rally.id),
         submission: rally.submission,
@@ -1027,17 +1003,18 @@ export async function getCoachMatchAnalytics(
         ? trackSide
         : (providerSemantic?.courtSide ?? sideOfPosition(sourceEvent?.actors[0]?.courtX)))
     const teamId = (courtSide && sides?.[courtSide]) ?? null
-    const sourceAnchorTimeUs =
-      sourceEvent && 'anchorTimeUs' in sourceEvent ? sourceEvent.anchorTimeUs : null
     // A cut may already be playable while its analysis is still queued.
     const anchor =
-      sourceAnchorTimeUs ??
+      sourceEvent?.timeUs ??
       rally?.submission.clipJobs?.[0]?.keyPointMappings.find(
         mapping => mapping.submissionKeyPointId === submissionKeyPointId,
       )?.clipTimeUs ??
-      event.submissionKeyPoint.captureTimeUs
+      event.submissionKeyPoint?.captureTimeUs ??
+      0n
     return {
       id: `ball:${event.rallyId}:${event.ordinal}`,
+      /** Stays with the hit, while `id` counts places. Null before the analysis is there. */
+      contact_id: sourceEvent?.keyPointId ?? null,
       inferredContact:
         event.kind === 'CONTACT' &&
         !correctedKind &&

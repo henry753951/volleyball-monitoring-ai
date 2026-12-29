@@ -415,6 +415,64 @@ export async function loadCanonicalCourtSideBoundaries(
   })
 }
 
+type SubmittedRally = {
+  id: string
+  ordinal: number
+  createdAt: Date
+  scoreResolutionState: string | null
+  scoringCourtSide: string | null
+  scoringTeamId: string | null
+  sideAssignmentReversed: boolean
+  sideAssignment: { leftTeamId: string; rightTeamId: string } | null
+  set: { setNumber: number }
+}
+type SubmissionOfRally = {
+  scoreResolutionState: string
+  scoringCourtSide: string | null
+  scoringTeamId: string | null
+  autoScoringCourtSide: string | null
+  autoScoringBasis: string | null
+  leftTeamId: string
+  rightTeamId: string
+  boundaries: readonly { kind: string; captureTimeUs: bigint }[]
+  keyPoints: readonly { markerKind: string; captureTimeUs: bigint }[]
+}
+
+/** A submitted rally as the projection reads it; every page has to say the same about it. */
+export function submittedSegment(
+  rally: SubmittedRally,
+  submission: SubmissionOfRally,
+): CanonicalMatchSegmentInput {
+  const startBoundary = submission.boundaries.find(
+    boundary => normalized(boundary.kind) === 'START',
+  )
+  const legacyStart = submission.keyPoints.find(point => normalized(point.markerKind) === 'SERVICE')
+  const startCaptureTimeUs =
+    startBoundary?.captureTimeUs ??
+    legacyStart?.captureTimeUs ??
+    submission.keyPoints.reduce<bigint | null>(
+      (earliest, point) =>
+        earliest === null || point.captureTimeUs < earliest ? point.captureTimeUs : earliest,
+      null,
+    )
+  return {
+    id: rally.id,
+    rawSetNumber: rally.set.setNumber,
+    rawOrdinal: rally.ordinal,
+    startCaptureTimeUs,
+    createdAt: rally.createdAt,
+    submitted: true,
+    scoreResolutionState: rally.scoreResolutionState ?? submission.scoreResolutionState,
+    scoringCourtSide: rally.scoringCourtSide ?? submission.scoringCourtSide,
+    scoringTeamId: rally.scoringTeamId ?? submission.scoringTeamId,
+    autoScoringCourtSide: submission.autoScoringCourtSide,
+    autoScoringBasis: submission.autoScoringBasis,
+    baseLeftTeamId: rally.sideAssignment?.leftTeamId ?? submission.leftTeamId,
+    baseRightTeamId: rally.sideAssignment?.rightTeamId ?? submission.rightTeamId,
+    sideAssignmentReversed: rally.sideAssignment ? rally.sideAssignmentReversed : false,
+  }
+}
+
 export async function loadCanonicalMatchProjection(database: PrismaClient, matchId: string) {
   const [sets, rallies, courtSideBoundaries] = await Promise.all([
     database.matchSet.findMany({
@@ -462,41 +520,8 @@ export async function loadCanonicalMatchProjection(database: PrismaClient, match
   return projectCanonicalMatch({
     sets,
     courtSideBoundaries,
-    segments: rallies.flatMap(rally => {
-      const submission = rally.activeSubmission
-      if (!submission) return []
-      const startBoundary = submission.boundaries.find(
-        boundary => normalized(boundary.kind) === 'START',
-      )
-      const legacyStart = submission.keyPoints.find(
-        point => normalized(point.markerKind) === 'SERVICE',
-      )
-      const startCaptureTimeUs =
-        startBoundary?.captureTimeUs ??
-        legacyStart?.captureTimeUs ??
-        submission.keyPoints.reduce<bigint | null>(
-          (earliest, point) =>
-            earliest === null || point.captureTimeUs < earliest ? point.captureTimeUs : earliest,
-          null,
-        )
-      return [
-        {
-          id: rally.id,
-          rawSetNumber: rally.set.setNumber,
-          rawOrdinal: rally.ordinal,
-          startCaptureTimeUs,
-          createdAt: rally.createdAt,
-          submitted: true,
-          scoreResolutionState: rally.scoreResolutionState ?? submission.scoreResolutionState,
-          scoringCourtSide: rally.scoringCourtSide ?? submission.scoringCourtSide,
-          scoringTeamId: rally.scoringTeamId ?? submission.scoringTeamId,
-          autoScoringCourtSide: submission.autoScoringCourtSide,
-          autoScoringBasis: submission.autoScoringBasis,
-          baseLeftTeamId: rally.sideAssignment?.leftTeamId ?? submission.leftTeamId,
-          baseRightTeamId: rally.sideAssignment?.rightTeamId ?? submission.rightTeamId,
-          sideAssignmentReversed: rally.sideAssignment ? rally.sideAssignmentReversed : false,
-        },
-      ]
-    }),
+    segments: rallies.flatMap(rally =>
+      rally.activeSubmission ? [submittedSegment(rally, rally.activeSubmission)] : [],
+    ),
   })
 }

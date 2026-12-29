@@ -30,6 +30,7 @@ import {
   withMissed,
   type CanonicalMatchProjection,
 } from './canonical-match-projection.js'
+import { resolveEffectiveContactFrame } from './effective-contact-frame.js'
 import { nameByNumbers, newJerseyNameMemory } from './jersey-names.js'
 import {
   acceptRallyProposals,
@@ -107,7 +108,9 @@ function loadRallies(database: PrismaClient, matchId: string) {
         orderBy: { resultRevision: 'asc' },
         select: { operationKind: true, payload: true },
       },
-      program: { select: { captureSession: { select: { status: true } } } },
+      program: {
+        select: { fpsNum: true, fpsDen: true, captureSession: { select: { status: true } } },
+      },
       activeSubmission: {
         select: {
           id: true,
@@ -132,25 +135,80 @@ function loadRallies(database: PrismaClient, matchId: string) {
 const automationRunSelect = {
   id: true,
   rawAnalysisDataAsset: { select: { bucket: true, objectKey: true, byteLength: true } },
-  _count: { select: { contactEvents: true } },
-  // Only the first touch is read in full: it tells who served.
+  analysisDataManifest: { select: { fpsNum: true, fpsDen: true } },
   contactEvents: {
     orderBy: { sequenceIndex: 'asc' },
-    take: 1,
     select: {
+      keyPointId: true,
+      anchorFrameIndex: true,
+      resolvedFrameIndex: true,
       actors: {
         orderBy: { associationConfidence: { sort: 'desc', nulls: 'last' } },
-        take: 1,
-        select: { courtX: true, action: true },
+        select: { trackId: true, courtX: true, action: true },
       },
     },
   },
+  contactEdits: {
+    select: { contactId: true, baseKeyPointId: true, frameIndex: true, deleted: true },
+  },
+  contactTimeCorrections: { select: { keyPointId: true, frameIndex: true } },
+  contactActorCorrections: { select: { keyPointId: true, trackId: true } },
+  hitKinds: { select: { contactId: true, kind: true } },
 } satisfies Prisma.AnalysisRunSelect
 
 type LoadedRally = Awaited<ReturnType<typeof loadRallies>>[number]
 type Submission = NonNullable<LoadedRally['activeSubmission']>
 const analysisOf = (submission: Submission) =>
   submission.analysisRuns[0] ?? submission.analysisSourceRun
+
+type AutomationRun = NonNullable<ReturnType<typeof analysisOf>>
+
+/** How many touches a rally has and what the first one was, with everything a person put right. */
+export function reviewedTouches(
+  run: Pick<
+    AutomationRun,
+    | 'contactEvents'
+    | 'contactEdits'
+    | 'contactTimeCorrections'
+    | 'contactActorCorrections'
+    | 'hitKinds'
+  >,
+) {
+  const deleted = new Set(
+    run.contactEdits.flatMap(edit => (edit.deleted ? [edit.baseKeyPointId ?? edit.contactId] : [])),
+  )
+  const moved = new Map(run.contactTimeCorrections.map(item => [item.keyPointId, item.frameIndex]))
+  const named = new Map(run.contactActorCorrections.map(item => [item.keyPointId, item.trackId]))
+  const touches = [
+    ...run.contactEvents
+      .filter(event => !deleted.has(event.keyPointId))
+      .map(event => ({
+        id: event.keyPointId,
+        frame: resolveEffectiveContactFrame(event, moved),
+        actor:
+          (named.has(event.keyPointId)
+            ? event.actors.find(actor => actor.trackId === named.get(event.keyPointId))
+            : event.actors[0]) ?? null,
+      })),
+    ...run.contactEdits
+      .filter(edit => !edit.baseKeyPointId && !edit.deleted)
+      .map(edit => ({ id: edit.contactId, frame: edit.frameIndex, actor: null })),
+  ].toSorted((a, b) => Number(a.frame - b.frame))
+  const first = touches[0]
+  const kind = run.hitKinds.find(item => item.contactId === first?.id)?.kind ?? null
+  const label = record(first?.actor?.action)?.label
+  return {
+    count: touches.length,
+    first: first
+      ? {
+          courtX: first.actor?.courtX ?? null,
+          kind,
+          isServe: kind ? kind === 'serve' : label === 'serving',
+          isReception: kind ? kind === 'receive' : label === 'digging',
+        }
+      : null,
+  }
+}
 
 /** What the players of each court side wear, averaged per analysis. */
 async function loadLooks(database: PrismaClient, runIds: string[]) {
@@ -196,12 +254,26 @@ function saidUnknown(rally: LoadedRally) {
   )
 }
 
-const humanResults = (
-  rallies: readonly { id: string; scoreResolutionState: string; scoringTeamId: string | null }[],
+export const HUMAN_RESULT = {
+  id: true,
+  scoreResolutionState: true,
+  scoringTeamId: true,
+  activeSubmission: {
+    select: { id: true, autoScoringBasis: true, autoScoringCourtSide: true },
+  },
+} satisfies Prisma.RallySelect
+/** A point given by hand in an automatic match is stored by side, so it counts here as well. */
+export const humanResults = (
+  rallies: readonly Prisma.RallyGetPayload<{ select: typeof HUMAN_RESULT }>[],
 ) =>
   rallies
-    .filter(rally => rally.scoreResolutionState === 'RESOLVED')
-    .map(rally => `${rally.id}:${rally.scoringTeamId}`)
+    .flatMap(({ id, scoreResolutionState, scoringTeamId, activeSubmission: submission }) =>
+      scoreResolutionState === 'RESOLVED'
+        ? [`${id}:${scoringTeamId}`]
+        : isDecidedByHand(submission?.autoScoringBasis)
+          ? [`${id}:${submission!.id}:${submission!.autoScoringCourtSide}`]
+          : [],
+    )
     .toSorted()
     .join()
 
@@ -249,7 +321,7 @@ export async function writeLayout(
     if (knownResults !== undefined) {
       const results = await tx.rally.findMany({
         where: { matchId, activeSubmissionId: { not: null }, voidedAt: null },
-        select: { id: true, scoreResolutionState: true, scoringTeamId: true },
+        select: HUMAN_RESULT,
       })
       if (humanResults(results) !== knownResults) return false
     }
@@ -428,10 +500,12 @@ export async function automateMatch(
     }
   }
 
+  const touched = new Map(
+    [...analyses].flatMap(([id, run]) => (run ? [[id, reviewedTouches(run)] as const] : [])),
+  )
   const outcomeRallies = rallies.map((rally, index): OutcomeRally => {
     const times = rally.activeSubmission!.boundaries.map(boundary => boundary.captureTimeUs)
-    const actor = analyses.get(rally.id)?.contactEvents[0]?.actors[0]
-    const label = record(actor?.action)?.label
+    const first = touched.get(rally.id)?.first
     return {
       id: rally.id,
       programId: rally.dvrProgramId,
@@ -441,14 +515,14 @@ export async function automateMatch(
       human: human.get(rally.id) ?? null,
       noPoint: noPoint.has(rally.id) || doubtful.has(rally.id),
       setWinner: automatic ? null : namedSetWinner(projected(rally)),
-      firstContact: actor
+      firstContact: first
         ? {
-            courtX: actor.courtX,
+            courtX: first.courtX,
             isServe:
               // Without a place on the court it is a throw as well as a serve.
-              (label === 'serving' && actor.courtX !== null) ||
-              rally.activeSubmission!.ballEvents[0]?.kind === 'SERVE',
-            isReception: label === 'digging',
+              (first.isServe && (first.kind !== null || first.courtX !== null)) ||
+              (first.kind === null && rally.activeSubmission!.ballEvents[0]?.kind === 'SERVE'),
+            isReception: first.isReception,
           }
         : null,
       sidesChanged: layout[index]!.sidesChanged,
@@ -466,15 +540,13 @@ export async function automateMatch(
     const analysis = analyses.get(rally.id)
     const asset = analysis?.rawAnalysisDataAsset
     if (!asset || Number(asset.byteLength ?? 0) > MAXIMUM_ANALYSIS_BYTES) continue
-    const key = `${rallies[index]!.activeSubmission!.id}:${analysis.id}`
+    const rate = analysis.analysisDataManifest ?? rallies[index]!.program
+    const key = analysis.id
     if (!memory.has(key))
       try {
         memory.set(
           key,
-          readRallySigns(
-            await deps.readAnalysisDomain(asset),
-            Number(rally.endUs - rally.startUs) / 1_000_000,
-          ),
+          readRallySigns(await deps.readAnalysisDomain(asset), rate.fpsNum / rate.fpsDen),
         )
       } catch (error) {
         unread.add(rally.id)
@@ -485,22 +557,18 @@ export async function automateMatch(
   }
   const notPlayed = piecesNotPlayed(
     outcomeRallies.map((rally, index) => {
-      const analysis = analyses.get(rally.id)
+      const touches = touched.get(rally.id)?.count
       return {
         id: rally.id,
         startUs: rally.startUs,
         endUs: rally.endUs,
         startsSet: layout[index]!.startsSet,
-        ...(analysis ? { touches: analysis._count.contactEvents } : {}),
+        ...(touches === undefined ? {} : { touches }),
         // What a person decided is a rally, whatever the analysis saw.
         touched:
-          !isOpen(rally) || !analysis || unread.has(rally.id)
+          !isOpen(rally) || touches === undefined || unread.has(rally.id)
             ? null
-            : wasPlayed(
-                rally.signs,
-                analysis._count.contactEvents,
-                rally.firstContact?.isServe ?? false,
-              ),
+            : wasPlayed(rally.signs, touches, rally.firstContact?.isServe ?? false),
       }
     }),
   )
@@ -756,7 +824,9 @@ async function openMatches(database: PrismaClient) {
     SELECT open.id::text AS "matchId", concat_ws('|',
       (SELECT "layoutByHumanAt" FROM "Match" WHERE id = open.id),
       (SELECT md5(string_agg(concat_ws(':', rally.id, rally."activeSubmissionId",
-          rally."scoreResolutionState", rally."scoringCourtSide", rally."scoringTeamId", run.id,
+          rally."scoreResolutionState", rally."scoringCourtSide", rally."scoringTeamId", run.id, run."reviewRevision",
+          (SELECT string_agg(concat(kind."contactId", kind.kind), ',' ORDER BY kind."contactId")
+            FROM "AnalysisHitKind" kind WHERE kind."analysisRunId" = run.id),
           evidence.id, capture.status,
           rally."processingStatus" IN ('FAILED', 'CANCELLED'),
           CASE WHEN submission."autoScoringBasis" IN ('manual', 'not_play_manual')
