@@ -23,9 +23,11 @@ export interface Crew {
 /** Nobody waits longer than this for a hall with people in it. */
 const LONGEST_WAIT_MS = 4_000
 
-/** Asks for clothes ahead of time, so that they are ready when the camera arrives. */
+/** Asks for clothes ahead of time, so that they are ready when the camera arrives. True when they are. */
 export function dressFor(player: Player, close = false) {
-  people()?.look(player, pictureSize(close))
+  void callPeople()
+  const studio = people()
+  return studio === null || !!studio?.look(player, pictureSize(close))
 }
 
 /** `close` is for the one player whom the camera goes up to: finer, and never waited for. */

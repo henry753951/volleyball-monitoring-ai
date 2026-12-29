@@ -80,6 +80,9 @@ export const STAGE_COVER: InjectionKey<
 /** Which corner the score has; graphics keep out of its way. */
 export const STAGE_CORNER: InjectionKey<Ref<string>> = Symbol('stage-corner')
 
+/** Counts the serves that were seen on the picture, for the ball on the scoreboard. */
+export const STAGE_SERVED: InjectionKey<Ref<number>> = Symbol('stage-served')
+
 /** On the desk: puts what was pressed on a board on air. The big screen has no such thing. */
 export const STAGE_JUMP: InjectionKey<(scene: StageScene) => void> = Symbol('stage-jump')
 

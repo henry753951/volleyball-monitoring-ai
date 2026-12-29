@@ -52,7 +52,7 @@ import { ballRoute } from '~/utils/stage/stageBallRoute'
 import { hallPlaces } from '~/utils/stage/hallPlaces'
 import { rallyHits } from '~/utils/stage/stageRally'
 import { rallyEdition, stageTeams } from '~/utils/stage/stagePresentation'
-import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN } from '~/lib/stage/stageLink'
+import { STAGE_CORNER, STAGE_PREVIEW_HIDDEN, STAGE_SERVED } from '~/lib/stage/stageLink'
 import type StageCall from './StageCall.vue'
 import type StageSpeed from './StageSpeed.vue'
 
@@ -167,7 +167,14 @@ const runId = computed(() => {
   // An answer from before the analysis was ready knows less than the match does by now.
   return replay.value?.analysis?.id ?? (known?.status === 'completed' ? known.id : null)
 })
-const data = useAnalysisFrameChunks(() => runId.value, block, needsData)
+/** The end of the highlight: its camera is planned as a whole, before it begins. */
+const planned = ref<number | null>(null)
+const data = useAnalysisFrameChunks(
+  () => runId.value,
+  block,
+  needsData,
+  () => planned.value,
+)
 const frames = shallowRef<MotionFrame[]>([])
 watch([runId, motionActive, () => props.wanted], () => {
   frames.value = []
@@ -219,7 +226,10 @@ const candidate = computed(() => {
       motionHits.value.some(item => item.id === touch.id && !!focusHit.value?.(item)),
   )
 })
-watch(candidate, value => emit('candidate', value))
+watch(candidate, value => {
+  planned.value = value ? frameAt(value.script.dead) : null
+  emit('candidate', value)
+})
 /** The block before stays, so the trail does not break where a new one begins. */
 let chunks: AnalysisFrameChunk[] = []
 watch(data.currentChunk, chunk => {
@@ -288,6 +298,15 @@ const hits = computed(() => {
 /** The number of touches so far. */
 const count = ref(0)
 const current = computed(() => hits.value[count.value - 1] ?? null)
+const served = inject(STAGE_SERVED, null)
+watch(
+  () => current.value?.id,
+  () => {
+    const hit = current.value
+    // Only as it is struck; after a jump into the rally nothing is told again.
+    if (served && !props.waiting && hit?.label === '發球' && clock.at - hit.at < 0.4) served.value++
+  },
+)
 const hitSide = (hit: (typeof hits.value)[number]) =>
   hit.teamId ? (hit.teamId === teams.value?.home.id ? 'home' : 'away') : null
 const pixels = computed(() => {
@@ -866,6 +885,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :chunk="data.currentChunk.value"
     :nearby="data.nearby?.value"
     :highlight="auto && !highlight?.slow ? (highlight ?? null) : null"
+    :upcoming="motionSettings.orbitHighlight === false ? null : candidate"
     :camera-shot="auto && highlight?.slow ? highlight : null"
     @orbit-ready="emit('orbitReady', $event)"
     @ready="frames = $event"

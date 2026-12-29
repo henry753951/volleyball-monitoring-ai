@@ -1,7 +1,10 @@
 import { flightColor, hitGroup } from '~/utils/replay/hitColors'
 import { directedCamera } from './direction'
 import { broadcastBall, broadcastCamera } from './director'
-import { blockPair, rallyCrop } from './framing'
+import { rallyCrop, steadied } from './cameraPlan'
+import { blockPair } from './framing'
+import { inHall } from './inHall'
+import { lensAt, lensOf } from './lensPath'
 import type { BallPlace } from '~/utils/stage/stageBallRoute'
 import { matchBall } from './ball'
 import { poseAcross } from './across'
@@ -9,17 +12,7 @@ import { chunkAt } from './tracks'
 import { createShadows } from './shadow'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { createHalo } from './halo'
-import { stableCourt } from './stableCourt'
-import {
-  solveLens,
-  fromFilm,
-  orbitFrame,
-  guardOrbit,
-  place,
-  register,
-  type Take,
-  type Lens,
-} from './lens'
+import { fromFilm, orbitFrame, guardOrbit, place, register, type Take, type Lens } from './lens'
 import * as T from 'three'
 import { createPlayers, dressFor } from './players'
 import { createCourt } from './court'
@@ -43,7 +36,7 @@ import { filmImpact } from './impact'
 import { impactFlash } from '~/utils/replay/ballLight'
 import type { HeroMark } from './aura'
 import type { Segments } from '~/composables/replay/useMotionMedia'
-import { shot, film } from './graphics'
+import { shot, film, filmFrame } from './graphics'
 import {
   motionPerson,
   monoTrail,
@@ -133,13 +126,15 @@ const TURN = 40
 /** Without a kit of their own. */
 const COLOURS = { left: '#edf2f8', right: '#088566' }
 /** Everybody around a hit, before the camera leaves the film. */
+/** True when everybody is dressed. */
 function dressScene(people: readonly MotionPerson[], star: number | null, kits: Kits | undefined) {
+  let ready = true
   for (const { id, ground } of people)
-    if (id !== null && ground && id !== star)
-      dressFor({
-        who: id,
-        color: ground[0]! < 9 ? (kits?.left ?? COLOURS.left) : (kits?.right ?? COLOURS.right),
-      })
+    if (id !== null && ground && id !== star) {
+      const color = ground[0]! < 9 ? (kits?.left ?? COLOURS.left) : (kits?.right ?? COLOURS.right)
+      ready = dressFor({ who: id, color }) && ready
+    }
+  return ready
 }
 function cinema(view: View) {
   const actor = createPlayers(true)
@@ -441,19 +436,6 @@ export function courtView(
   }
 }
 
-const lenses = new WeakMap<MotionFrame, Lens | null>()
-function capture(chunk: AnalysisFrameChunk | null | undefined, media: MotionMedia, index: number) {
-  const key = media.frames[index]
-  if (!key) return null
-  if (lenses.has(key)) return lenses.get(key)
-  if (!chunk) return null
-  const local = index - Number(chunk.startFrameIndex)
-  if (local < 0 || local >= chunk.frameCount) return null
-  const lens = solveLens(stableCourt(chunk, local), media.width / media.height)
-  lenses.set(key, lens)
-  return lens
-}
-
 function complete(point: number[] | null | undefined, dimensions = 3) {
   return !!point && point.length >= dimensions && point.slice(0, dimensions).every(Number.isFinite)
 }
@@ -479,7 +461,7 @@ function handAtBall(media: MotionMedia, hit: Contact) {
 }
 function orbitLens(media: MotionMedia, hit: Contact, chunk: AnalysisFrameChunk | null | undefined) {
   const joints = handAtBall(media, hit)
-  const lens = joints && capture(chunk, media, hit.frame)
+  const lens = joints && lensOf(media, chunk, hit.frame)
   return lens ? { lens, anchor: bodyAnchor(joints) } : null
 }
 
@@ -535,6 +517,23 @@ interface Playback {
   destination?: { x: number; y: number }
   landing?: { x: number; y: number }
 }
+/**
+ * Draws the hall once where nobody sees it. The first picture of it takes half a second to get
+ * ready, and that would stand still in the middle of the move. False while clothes are missing.
+ */
+export function rehearse(w: number, h: number, options: Playback & { edit: Edit }) {
+  const { edit, hit, kits, media } = options
+  const color = (hit?.side && kits?.[hit.side]) || options.color
+  const star = dressFor({ color, jersey: hit?.person?.jersey, who: edit.trackId }, true)
+  const others = dressScene(media.frames[edit.hitFrame]?.people ?? [], edit.trackId, kits)
+  if (!star || !others) return false
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (ctx) render(ctx, w, h, options)
+  return true
+}
 export function render(ctx: Ctx, w: number, h: number, options: Playback) {
   const { media, index, video, mode, track, hit, kits } = options
   const pair = options.edit && blockPair(media, options.edit, options.nearby ?? options.chunk)
@@ -550,15 +549,10 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
     : actor && samplePose(frames, index, actor, at, hit, width, height, mode.smooth)
   const ball = options.ball ? broadcastBall(media, at) : null
   if (edit && video && move) {
-    const crop = rallyCrop(
-      media,
-      at,
-      options.edit!,
-      true,
-      options.destination,
-      options.nearby ?? options.chunk,
-    )
-    const framing = film(ctx, video, w, h, crop.x, crop.y, options.reduced ? 1 : crop.zoom)
+    const pieces = options.nearby ?? options.chunk
+    const crop = rallyCrop(media, options.edit!, options.destination, pieces)
+    const shown = steadied(crop, media, pieces, index, at)
+    const framing = film(ctx, video, w, h, shown.x, shown.y, options.reduced ? 1 : crop.zoom)
     if (!options.reduced && move.blend < 1)
       filmImpact(
         ctx,
@@ -609,7 +603,10 @@ export function render(ctx: Ctx, w: number, h: number, options: Playback) {
       chunkAt(options.nearby, edit.hitFrame) ?? options.chunk,
     )
     if (!camera) return true
-    take = { ...camera, crop: framing, imageBall: options.imageBall }
+    // The hall is seen by the camera of this very moment; that of the hit is somewhere else by now.
+    const lens = lensAt(media, pieces, at) ?? camera.lens
+    const frame = filmFrame(video, w, h, crop.x, crop.y, options.reduced ? 1 : crop.zoom)
+    take = { ...camera, lens, crop: frame, imageBall: options.imageBall }
     if (pair) {
       const contact = options.blocker
       const other: Participant =
@@ -696,7 +693,7 @@ export function broadcast(
 ): BroadcastView | null {
   const frames = media.frames
   const frame = frames[index]
-  if (!frame) return null
+  if (!frame || !inHall(media, index, fps)) return null
   const players: Player[] = []
   // Prefer linked roster tracks. An unlinked observation is still a real
   // pose, but must not inherit a jersey or touch from another player.

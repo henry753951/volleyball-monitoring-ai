@@ -6,6 +6,7 @@ import {
   coachDefaults,
   motionDefaults,
   type MotionOptions,
+  type ReelView,
   type MotionScope,
 } from '../replay/motionLayers'
 import {
@@ -26,6 +27,12 @@ export const directorViews = [
   { value: 'follow', label: '跟拍' },
   { value: 'figure', label: '虛擬球員' },
 ] as const
+/** A reel plays every point once: told as a highlight, or shown whole from one place. */
+export const reelViews = [
+  { value: 'orbit', label: '精華，3D 環繞' },
+  { value: 'slow', label: '精華，慢動作' },
+  ...directorViews,
+] as const satisfies readonly { value: ReelView; label: string }[]
 export type Replay = 'off' | 'slow' | 'orbit'
 export const replayChoices = [
   { value: 'off', label: '不重播' },
@@ -265,6 +272,8 @@ export function scenarioLook(name: ScenarioName, scope: MotionScope, now: Look):
   for (const { key } of layerParts) layers[key] = shows.includes(key)
   const motion: MotionOptions = {
     ...(scope === 'coach' ? coachDefaults : motionDefaults),
+    // Reels are chosen for themselves; no scenario speaks of them.
+    ...(now.motion.reel ? { reel: now.motion.reel } : {}),
     rate,
   }
   for (const { key } of motionParts)
@@ -325,6 +334,13 @@ export function lookChanges(from: Look, to: Look, scope: MotionScope): LookChang
       key: 'replay',
       label: { off: '重播', slow: '慢動作重播', orbit: '3D 重播' }[replay],
       on: replay !== 'off',
+    })
+  const reelOf = ({ motion }: Look) => motion.reel ?? 'orbit'
+  if (scope === 'stage' && reelOf(to) !== reelOf(from))
+    changes.push({
+      key: 'reel',
+      label: `集錦${reelViews.find(item => item.value === reelOf(to))!.label}`,
+      on: true,
     })
   if (scope === 'stage' && replay !== 'off' && to.motion.rate !== from.motion.rate)
     changes.push({ key: 'rate', label: `${to.motion.rate}×`, on: true })

@@ -61,8 +61,8 @@ export function shot(edit: Edit) {
   }
 }
 
-export function film(
-  ctx: CanvasRenderingContext2D,
+/** Where the whole picture of the film lies when this part of it fills the screen. */
+export function filmFrame(
   v: HTMLVideoElement,
   w: number,
   h: number,
@@ -77,6 +77,21 @@ export function film(
     height = v.videoHeight * scale
   const x = Math.min(0, Math.max(w - width, w * anchorX - u * width))
   const top = Math.min(0, Math.max(h - height, h * anchorY - y * height))
-  ctx.drawImage(v, x, top, width, height)
   return { x, top, width, height }
+}
+
+export function film(
+  ctx: CanvasRenderingContext2D,
+  v: HTMLVideoElement,
+  w: number,
+  h: number,
+  u: number,
+  y: number,
+  zoom: number,
+  anchorX = 0.5,
+  anchorY = 0.5,
+) {
+  const frame = filmFrame(v, w, h, u, y, zoom, anchorX, anchorY)
+  ctx.drawImage(v, frame.x, frame.top, frame.width, frame.height)
+  return frame
 }

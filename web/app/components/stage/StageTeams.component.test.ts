@@ -28,7 +28,10 @@ const mountScore = (about: string) =>
   mount(StageTeams, {
     props: { score: score(6, 6), shown: true, about },
     global: {
-      stubs: { StageFit: { props: ['text'], template: '<span>{{ text }}</span>' } },
+      stubs: {
+        StageServe: true,
+        StageFit: { props: ['text'], template: '<span>{{ text }}</span>' },
+      },
     },
   })
 
@@ -67,6 +70,20 @@ it('never carries an announcement over a cut, set change or hidden scoreboard', 
   await view.setProps({ shown: true, score: score(11, 8, 2) })
   expect(view.find('.bug__winner').exists()).toBe(false)
   expect(view.get('.bug__points.home').text()).toBe('11')
+  view.unmount()
+})
+
+it('moves the ball of the serve when the call of the point is over', async () => {
+  const view = mountScore('rally-13')
+  await view.setProps({ serving: 'home' })
+  const row = () => view.get('stage-serve-stub').attributes('side')
+  expect(row()).toBe('home')
+  await view.setProps({ score: score(6, 7), serving: 'away' })
+  expect(row()).toBe('home')
+  await vi.advanceTimersByTimeAsync(POINT_RESULT_MS)
+  expect(row()).toBe('away')
+  await view.setProps({ serving: null })
+  expect(view.find('stage-serve-stub').exists()).toBe(false)
   view.unmount()
 })
 

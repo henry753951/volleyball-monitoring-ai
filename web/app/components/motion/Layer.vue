@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { drawingWidth, smallScreen } from '~/utils/app/smallScreen'
+import { STAGE_HEIGHT, STAGE_WIDTH } from '~/lib/stage/stageMotion'
 import { tieBall } from '~/lib/twin/tie'
 import { useMotionPaint, motionFrameTime } from '~/composables/replay/useMotionPaint'
-import type { StageCloseUp } from '~/utils/stage/stageCloseUp'
+import { closeUpAt, type StageCloseUp } from '~/utils/stage/stageCloseUp'
+import type { RallyHighlight } from '~/utils/replay/rallyHighlight'
 import { drawAnnotations } from '~/lib/twin/annotations'
 import { useMotionMedia, type SegmentMedia } from '~/composables/replay/useMotionMedia'
 import type { AnalysisFrameChunk } from '@volleyball-monitoring/contracts'
 import { stablePose, type Edit } from '~/lib/twin/refine'
 import { Move, X, MoveDiagonal2 } from 'lucide-vue-next'
-import { followCrop, followEntry, frameFollow, rallyCrop } from '~/lib/twin/framing'
+import { rallyCrop, steadied } from '~/lib/twin/cameraPlan'
+import { followCrop, followEntry, frameFollow } from '~/lib/twin/framing'
 import { filmImpact } from '~/lib/twin/impact'
 import type { HeroMark } from '~/lib/twin/aura'
 import type { BroadcastView } from '~/lib/twin/renderer'
@@ -72,6 +75,8 @@ const props = defineProps<{
   highlight?: StageCloseUp | null
   prepareImpact?: boolean
   cameraShot?: StageCloseUp | null
+  /** The highlight that may come next: its hall is set up before it begins. */
+  upcoming?: RallyHighlight | null
   fps?: number
   suspended?: boolean
   wide?: boolean
@@ -195,6 +200,7 @@ const shotCheck = computed(() => {
 watch(shotCheck, lack => emit('orbitReady', lack === null))
 
 const renderer = shallowRef<typeof import('~/lib/twin/renderer').render>()
+const rehearse = shallowRef<typeof import('~/lib/twin/renderer').rehearse>()
 /** The players are dressed one after the other; a picture that stands still is drawn again then. */
 let stopWaiting: (() => void) | undefined
 onBeforeUnmount(() => stopWaiting?.())
@@ -214,7 +220,11 @@ watchEffect(() => {
       renderer.value = module.render
       wideRenderer.value = module.broadcast
       orbitLack.value = module.orbitLack
-      stopWaiting = module.onDressed(() => invalidate())
+      rehearse.value = module.rehearse
+      stopWaiting = module.onDressed(() => {
+        invalidate()
+        prepare()
+      })
     })
     .catch(() => {
       /* Keep Canvas 2D available offline. */
@@ -281,6 +291,79 @@ function drawWide(
   context.restore()
   return view
 }
+const goalOf = (edit: Edit) =>
+  props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ??
+  videoBall(props.nearby ?? props.chunk, edit.flightEndFrame)
+/** Everything that a picture of a highlight is made of. */
+function shotOptions(
+  media: MotionMedia,
+  edit: Edit,
+  index: number,
+  at: number,
+  seen: Pick<Parameters<typeof import('~/lib/twin/renderer').render>[3], 'seg' | 'imageBall'> = {},
+) {
+  const pieces = props.nearby ?? props.chunk
+  const hit = props.hits
+    .filter(q => q.trackId === edit.trackId)
+    .sort((a, b) => Math.abs(a.frame - edit.hitFrame) - Math.abs(b.frame - edit.hitFrame))[0]
+  return {
+    media,
+    chunk: props.chunk,
+    nearby: props.nearby,
+    index,
+    frameTime: at,
+    edit,
+    hit,
+    blocker: edit.block
+      ? props.hits.find(
+          q =>
+            q.frame === edit.block?.frame &&
+            q.trackId === edit.block.trackId &&
+            q.group === 'block',
+        )
+      : undefined,
+    kits: props.kits,
+    color: props.color ?? '#29b18c',
+    track: edit.trackId,
+    video: props.video,
+    mode: opts.value,
+    ball: props.showBall !== false,
+    reduced: reduced.value === 'reduce',
+    ...seen,
+    hero: props.hero,
+    destination: goalOf(edit),
+    landing: edit.landed
+      ? (videoBall(pieces, edit.flightEndFrame) ??
+        props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ??
+        undefined)
+      : undefined,
+  }
+}
+const rehearsed = new WeakSet<object>()
+let soon: ReturnType<typeof setTimeout> | undefined
+/** The hall of the next highlight, drawn once behind the scenes as soon as everything is there. */
+function prepare() {
+  clearTimeout(soon)
+  soon = setTimeout(() => {
+    const { upcoming, video } = props
+    const run = media.value
+    if (!upcoming?.twin || rehearsed.has(upcoming.script) || props.highlight) return
+    if (!rehearse.value || !run || run.runId !== props.runId || !video?.videoWidth) return
+    const { script, hitFrame, fps = 60 } = upcoming
+    const end = Math.min(
+      run.frames.length - 1,
+      Math.round(hitFrame + (script.dead - script.hit) * fps),
+    )
+    // The way of the camera is planned here as well, and for that all of the analysis is needed.
+    if (!chunkAt(props.nearby, end) || !chunkAt(props.nearby, hitFrame)) return
+    const edit = closeUpAt(upcoming, upcoming.script.last, { struck: true })
+    const index = upcoming.block?.frame ?? upcoming.hitFrame
+    const options = { ...shotOptions(run, edit, index, index), edit }
+    if (rehearse.value(STAGE_WIDTH, STAGE_HEIGHT, options)) rehearsed.add(upcoming.script)
+  }, 60)
+}
+watch([() => props.upcoming, media, rehearse, () => props.nearby, () => props.video], prepare)
+onBeforeUnmount(() => clearTimeout(soon))
 function paint() {
   if (props.suspended) return
   const c = canvas.value,
@@ -341,22 +424,21 @@ function paint() {
               : 'sample',
         )
   const ballAt = (frame: number | undefined) => videoBall(props.nearby ?? props.chunk, frame)
-  const destination = (edit: Edit) =>
-    props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ?? ballAt(edit.flightEndFrame)
   const seg =
     segments.value?.runId === m.runId && segments.value.sha256 === m.sha256
       ? segments.value.frames[idx]
       : null
   const imageBall = props.showBall === false ? undefined : ballAt(idx)
   if (props.cameraShot && props.video) {
-    const crop = rallyCrop(
+    const pieces = props.nearby ?? props.chunk
+    const whole = rallyCrop(
       m,
-      at,
       sampleShot(props.cameraShot, time, at),
+      goalOf(props.cameraShot),
+      pieces,
       props.scope === 'stage' || opts.value.reprise === 'orbit',
-      destination(props.cameraShot),
-      props.nearby ?? props.chunk,
     )
+    const crop = steadied(whole, m, pieces, idx, at)
     if (reduced.value !== 'reduce') {
       const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
       filmImpact(
@@ -426,48 +508,12 @@ function paint() {
   }
   if (props.highlight) {
     const edit = sampleShot(props.highlight, time, at)
-    const hit = props.hits
-      .filter(q => q.trackId === id)
-      .sort((a, b) => Math.abs(a.frame - edit.hitFrame) - Math.abs(b.frame - edit.hitFrame))[0]
-    if (
-      renderer.value?.(ctx, w, h, {
-        media: m,
-        chunk: props.chunk,
-        nearby: props.nearby,
-        index: idx,
-        frameTime: at,
-        edit,
-        hit,
-        blocker: edit.block
-          ? props.hits.find(
-              q =>
-                q.frame === edit.block?.frame &&
-                q.trackId === edit.block.trackId &&
-                q.group === 'block',
-            )
-          : undefined,
-        kits: props.kits,
-        color: tone,
-        track: id,
-        video: props.video,
-        mode: o,
-        ball: props.showBall !== false,
-        reduced: reduced.value === 'reduce',
-        imageBall,
-        seg,
-        hero: props.hero,
-        destination: destination(edit),
-        landing: edit.landed
-          ? (ballAt(edit.flightEndFrame) ??
-            props.hits.find(q => q.frame === edit.flightEndFrame)?.ball ??
-            undefined)
-          : undefined,
-      })
-    )
-      return
+    if (renderer.value?.(ctx, w, h, shotOptions(m, edit, idx, at, { seg, imageBall }))) return
     // A slow WebGL import must not force a wide frame mid-approach.
     if (props.video && reduced.value !== 'reduce') {
-      const crop = rallyCrop(m, at, edit, true, destination(edit), props.nearby ?? props.chunk)
+      const pieces = props.nearby ?? props.chunk
+      const whole = rallyCrop(m, edit, goalOf(edit), pieces)
+      const crop = steadied(whole, m, pieces, idx, at)
       const framing = film(ctx, props.video, w, h, crop.x, crop.y, crop.zoom)
       filmImpact(ctx, framing, m, idx, edit, seg, imageBall, props.hero)
     }

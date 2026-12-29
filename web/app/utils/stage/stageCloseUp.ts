@@ -23,8 +23,8 @@ export function closeUpAt(
   at: number,
   state: Pick<StageCloseUp, 'impact' | 'struck' | 'slow'> = {},
 ): StageCloseUp {
-  const { trackId, hitFrame, ball, block, flightEndFrame, landed, script } = hit
-  return { trackId, hitFrame, ball, block, flightEndFrame, landed, script, at, ...state }
+  const { trackId, hitFrame, fps, ball, block, flightEndFrame, landed, script } = hit
+  return { trackId, hitFrame, fps, ball, block, flightEndFrame, landed, script, at, ...state }
 }
 
 /** A player that reached the very end would start over with the next `play`. */

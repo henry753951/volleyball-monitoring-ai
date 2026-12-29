@@ -102,6 +102,8 @@ export function overlayRetryDelay(attempts: number) {
 
 /** Chunks behind the picture stay, so a small step back needs no request. */
 const KEPT_BEHIND = 2
+/** A highlight with a long way of the ball goes through so many pieces. */
+const MOST_AHEAD = 4
 const LATER = '疊圖稍後補上'
 const MISSING = '這個回合沒有疊圖資料'
 
@@ -112,6 +114,8 @@ export function createAnalysisFrameChunksService(
   analysisRunId: MaybeRefOrGetter<string | null>,
   frame: MaybeRefOrGetter<number>,
   enabled: MaybeRefOrGetter<boolean> = true,
+  /** The last frame of what is played in one go: it is there before that begins. */
+  until: () => number | null = () => null,
 ) {
   const manifest = shallowRef<AnalysisDataManifest | null>(null)
   const chunks = shallowRef(new Map<number, AnalysisFrameChunk>())
@@ -259,10 +263,17 @@ export function createAnalysisFrameChunksService(
       : null
   })
 
+  /** The next piece, or as far as is played in one go. */
+  const lastWanted = (target: number) => {
+    const size = manifest.value?.chunk_frame_count
+    const end = until()
+    if (!size || end === null) return target + 1
+    return Math.max(target + 1, Math.min(target + MOST_AHEAD, Math.floor(end / size)))
+  }
   function loadAround(target: number) {
     const currentManifest = manifest.value
     if (!currentManifest || !toValue(enabled)) return
-    for (const index of [target, target + 1]) {
+    for (let index = target; index <= lastWanted(target); index++) {
       const meta = currentManifest.chunks.find(chunk => chunk.chunk_index === index)
       if (meta) void loadChunk(meta, generation)
     }
@@ -279,10 +290,11 @@ export function createAnalysisFrameChunksService(
 
   // Follows the chunk, not the frame: this runs every two seconds instead of on every picture.
   const stopChunkWatch = watch(
-    targetChunk,
-    target => {
+    [targetChunk, () => until()] as const,
+    ([target]) => {
       if (target === null) return
-      const wanted = (index: number) => index === target || index === target + 1
+      const last = lastWanted(target)
+      const wanted = (index: number) => index >= target && index <= last
       for (const [index, controller] of controllers)
         if (!wanted(index)) {
           controller.abort()
@@ -290,7 +302,7 @@ export function createAnalysisFrameChunksService(
         }
       for (const index of failed.keys()) if (!wanted(index)) failed.delete(index)
       const kept = [...chunks.value].filter(
-        ([index]) => index >= target - KEPT_BEHIND && index <= target + 1,
+        ([index]) => index >= target - KEPT_BEHIND && index <= last,
       )
       if (kept.length !== chunks.value.size) chunks.value = new Map(kept)
       loadAround(target)

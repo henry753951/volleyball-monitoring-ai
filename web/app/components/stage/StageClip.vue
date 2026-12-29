@@ -8,8 +8,8 @@ import { useStageCloseUp } from '~/composables/stage/useStageCloseUp'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 
 /**
- * One stretch of a rally. In a reel a winning hit is told by its highlight alone. When the figures
- * come too late for that, the passage plays through first and the highlight follows it.
+ * One stretch of a rally. In a reel a winning hit is told by its highlight alone, so the clip is
+ * ready only when its figures are. When they do not come, the passage itself is shown, once.
  */
 const props = withDefaults(
   defineProps<{
@@ -121,13 +121,35 @@ watch(
   [video, () => props.rate, () => motionSettings.value.rate, () => !!highlight.value],
   applySpeed,
 )
-watch(clip.state, value => emit('state', value), { immediate: true })
+/** The film can be there before the figures; the doors stay closed a little longer for them. */
+const FIGURES_WAIT_MS = 3_000
+const waited = ref(false)
+let patience: ReturnType<typeof setTimeout> | undefined
+const told = computed(() => props.hit === undefined || !allowHighlight.value)
+const state = computed(() =>
+  clip.state.value === 'ready' && !told.value && !candidate.value && !waited.value
+    ? 'loading'
+    : clip.state.value,
+)
+watch(
+  clip.state,
+  value => {
+    clearTimeout(patience)
+    if (value === 'ready') patience = setTimeout(() => (waited.value = true), FIGURES_WAIT_MS)
+  },
+  { immediate: true },
+)
+watch(state, value => emit('state', value), { immediate: true })
 watch(clip.progress, value => emit('progress', value))
 
+const opens = (element: HTMLVideoElement) =>
+  props.hit !== undefined && !props.loop && element.currentTime < props.from + OPENING_S
 const canRun = useStagePlaying(() => props.active)
 function play() {
   if (paused.value || frozen.value || finished.value || !canRun.value) return
   if (highlight.value && video.value?.ended) return
+  // Before the first picture moves: the hall is being set up now, and the page may miss a moment.
+  if (video.value && opens(video.value) && replay(video.value)) return
   void video.value?.play().catch(() => undefined)
 }
 const held = useTemplateRef<{ hold: (video: HTMLVideoElement | null) => void }>('held')
@@ -152,7 +174,7 @@ function end() {
     return
   }
   decided = props.decidedAt !== undefined && element.currentTime >= props.decidedAt
-  if (!replay(element)) void finish()
+  if (props.hit !== undefined || !replay(element)) void finish()
 }
 /** Hold the last picture while the one score announcement completes. */
 async function finish() {
@@ -173,9 +195,8 @@ function tick() {
   if (element && !element.seeking && !paused.value && !finished.value && !highlight.value) {
     const at = element.currentTime
     if (props.loop) applySpeed()
-    const opening = props.hit !== undefined && !props.loop && at < props.from + OPENING_S
     if (at >= props.to) end()
-    else if (opening) replay(element)
+    else if (opens(element)) replay(element)
   }
   frame = requestAnimationFrame(tick)
 }
@@ -210,7 +231,8 @@ function failed() {
   else void finish()
 }
 useStalledVideo(() => video.value, {
-  playing: () => props.active && !props.loop && !finished.value && !paused.value && !frozen.value,
+  // Behind the doors it stands still on purpose.
+  playing: () => canRun.value && !props.loop && !finished.value && !paused.value && !frozen.value,
   patienceMs: 7_000,
   onStalled: finish,
 })
@@ -234,6 +256,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clear()
   cancelAnimationFrame(frame)
+  clearTimeout(patience)
   round += 1
 })
 </script>

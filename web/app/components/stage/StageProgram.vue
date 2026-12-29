@@ -47,6 +47,8 @@ import {
 import { routesTitle, sameSubject, subjectOf } from '~/utils/stage/stageSubject'
 import type StageCurtain from './StageCurtain.vue'
 import type StageStinger from './StageStinger.vue'
+import { STAGE_SERVED } from '~/lib/stage/stageLink'
+import { servingTeam } from '~/utils/stage/servingTeam'
 import type { StingerFace } from './StageStinger.vue'
 import type StagePicture from './StagePicture.vue'
 
@@ -700,6 +702,19 @@ const intoReel = computed(
       scoreAbout.value!,
     ),
 )
+const served = ref(0)
+provide(STAGE_SERVED, served)
+const serving = computed(() => {
+  // Whoever wins the point serves next: the ball goes over while everybody looks at the score.
+  if (pointWinner.value) return pointWinner.value
+  const team = servingTeam(props.analytics, shownRally.value)
+  if (!team || !score.value) return null
+  return team === score.value.home.team.id
+    ? 'home'
+    : team === score.value.away.team.id
+      ? 'away'
+      : null
+})
 const caption = computed(() => {
   if (!score.value) return null
   const rally = shownRally.value
@@ -1058,6 +1073,8 @@ defineExpose({
         class="above scoreboard"
         :score="score"
         :shown="showsScore"
+        :serving="serving"
+        :served="served"
         :about="scoreAbout"
         :corner="cue.corner"
         :note="caption"

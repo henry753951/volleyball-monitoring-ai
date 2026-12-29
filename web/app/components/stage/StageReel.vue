@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, provide } from 'vue'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import type {
   StageClipState,
@@ -16,6 +17,8 @@ import {
   type StageMoment,
 } from '~/utils/stage/stageHighlights'
 import type { ReelRules } from '~/utils/director/reelRules'
+import { PREVIEW_MOTION, useMotionSettings } from '~/composables/replay/useMotionSettings'
+import { reelMotion } from '~/utils/replay/motionLayers'
 import { isEarned } from '~/utils/replay/pointPlay'
 import { rallyClipUrl } from '~/utils/stage/stagePresentation'
 import type StageClipView from './StageClip.vue'
@@ -52,6 +55,13 @@ const emit = defineEmits<{
   decided: []
   closeUp: [visible: boolean]
 }>()
+
+// Everything in here goes by the choice for reels. The view of the match must not shine through.
+const motion = useMotionSettings('stage')
+provide(
+  PREVIEW_MOTION,
+  computed(() => reelMotion(motion.value)),
+)
 
 /** With no other clip ready the last picture stays for a while; then the reel is over. */
 const PATIENCE_MS = 15_000

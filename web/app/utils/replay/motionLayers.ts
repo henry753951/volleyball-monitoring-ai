@@ -45,10 +45,14 @@ export interface MotionMedia {
   height: number
   frames: MotionFrame[]
 }
+export const REEL_VIEWS = ['orbit', 'slow', 'video', 'follow', 'figure'] as const
+export type ReelView = (typeof REEL_VIEWS)[number]
 export type MotionScope = 'stage' | 'coach' | 'annotation'
 export interface MotionOptions {
   view: 'video' | 'follow' | 'figure' | 'split' | 'window'
   reprise?: 'off' | 'slow' | 'orbit'
+  /** How a reel shows its points. Each is played once, so there is one choice and not two. */
+  reel?: ReelView
   autoOrbit?: boolean
   autoHighlight: boolean
   /** Cut to the orbit at contact during a stage highlight. */
@@ -84,6 +88,7 @@ export const motionDefaults: MotionOptions = {
   autoOrbit: true,
   autoHighlight: true,
   orbitHighlight: true,
+  reel: 'orbit',
   skeleton: false,
   projection: false,
   info: false,
@@ -119,6 +124,14 @@ export const coachDefaults: MotionOptions = {
 /** Source-space graphics are valid only while the original camera fills the picture. */
 export function showsOriginalView(view: MotionOptions['view'], ready: boolean, replaying: boolean) {
   return !replaying && (!ready || view === 'video' || view === 'window')
+}
+
+/** The settings while a reel runs: a highlight begins on the film, and a view stays to the end. */
+export function reelMotion(o: MotionOptions): MotionOptions {
+  const { reel = 'orbit' } = o
+  return reel === 'orbit' || reel === 'slow'
+    ? { ...o, view: 'video', autoHighlight: true, orbitHighlight: reel === 'orbit' }
+    : { ...o, view: reel, autoHighlight: false }
 }
 
 export function needsSegments(o: MotionOptions) {
