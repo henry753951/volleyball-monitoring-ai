@@ -49,11 +49,20 @@ function wordsOf(line: string) {
   )
 }
 
+/** 「1 2 5 8」 is a team of which only the shirts are known: every number is a player. */
+function shirtsOf(words: string[]): string[][] {
+  const numbers = words.map(numberIn)
+  const shirts =
+    words.length > 1 && numbers.every(number => number !== null && Number(number) < 100)
+  return shirts ? words.map(word => [word]) : [words]
+}
+
 /** One player a line, with number, name and position in any order. */
 export function parseRosterText(text: string): RosterInput[] {
   const lines = text
     .split(/\r?\n/)
     .map(wordsOf)
+    .flatMap(shirtsOf)
     .filter(words => words.length && !words.every(word => HEADINGS.has(bare(word) || word)))
   // A first column that only counts the lines is not the number on a shirt.
   const counted =

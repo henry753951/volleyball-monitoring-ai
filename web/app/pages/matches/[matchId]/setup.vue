@@ -705,10 +705,22 @@ async function remove() {
         </div>
       </section>
 
+      <section v-if="live && active && capture?.startedAt" class="part">
+        <h2>球場線</h2>
+        <div class="part__body">
+          <p class="hint">
+            平常會自動找。機器固定不動、線卻對不準時，看著畫面鎖定一次，整場都照用。
+          </p>
+          <UiButton class="turn" variant="secondary" :to="`/annotate/${matchId}?court=open`"
+            >看球場線準不準</UiButton
+          >
+        </div>
+      </section>
+
       <section class="part">
         <h2>名單</h2>
         <div class="part__body">
-          <p class="hint">有背號才能自動標人名。</p>
+          <p class="hint">有背號才能自動標人名。不知道名字就只打背號，例如 1 2 5 8 12。</p>
           <div v-if="sides" class="rosters">
             <div v-for="side in [sides.left, sides.right]" :key="side.id">
               <h3>{{ side.name }}</h3>

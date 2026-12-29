@@ -40,6 +40,14 @@ describe('a pasted roster', () => {
       { jerseyNumber: '9', name: '李四', position: 'UNSPECIFIED' },
     ])
   })
+  it('takes a line of nothing but numbers for that many players', () => {
+    const shirts = (text: string) => parseRosterText(text).map(row => row.jerseyNumber)
+    expect(shirts('1 2 5 8 12')).toEqual(['1', '2', '5', '8', '12'])
+    expect(shirts('1、2、5\n8, 12')).toEqual(['1', '2', '5', '8', '12'])
+    // A height beside a number is not a player.
+    expect(shirts('8 183')).toEqual(['8'])
+  })
+
   it('does not take a column that counts the lines for the number', () => {
     expect(parseRosterText('1\t18\t甲\n2\t7\t乙\n3\t10\t丙').map(row => row.jerseyNumber)).toEqual([
       '18',

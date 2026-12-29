@@ -1016,7 +1016,7 @@ ce113546c7d5b90bba6c690c2bdcf6c497ee3a0d2dde987ddf671c1de70453e2  ./web/app/lib/
 a2a0bb8020a068cbede88e003da67467a0782f410ed1c421ff225d63e9bb60e9  ./web/app/lib/twin/tone.ts
 07d76c15fe46ab6cb4ffb57ca4107e9b66b5940a151f75a62205f0d5d8e0cb88  ./web/app/lib/twin/tracks.ts
 6c9bb0cde63480b7524b58dd584bbc01c5a731ced5db3c7deefa95b56d349bc9  ./web/app/middleware/auth.global.ts
-b8e13ea25e0d39f3887793c95431fddac2e89afd0466d6a18a1064eb0c2be580  ./web/app/pages/annotate/[matchId].vue
+c136374b4853900dc0f0eb8a0e12e42e022c825a96d84c130a0fd7fc399b2532  ./web/app/pages/annotate/[matchId].vue
 8d8ba2f782d724e8a6aa6c21b2a9d592e34eaed64e359291cce24dad8ed19253  ./web/app/pages/control/index.vue
 fc2913896cca20ae0e6faeae66c34352c495fce8f39aae4a155a563b6835617c  ./web/app/pages/director/[matchId].vue
 6ab4ef59c73215af35a1ad3d92847be3d4f4a639250089184f5dbe3a173d1f0a  ./web/app/pages/experiments/compare.vue
@@ -1029,9 +1029,9 @@ c25d39139f3b1dcfeb8b78dbae730180c2bfb7c620508f14fafa532c2a55e7a0  ./web/app/page
 9b461c0ad34cd435284dbd266707058fd7f5a18f98e71e38584784e936cc90bb  ./web/app/pages/matches/[matchId]/players.vue
 2f77e3a0b9ca75ed27bc72a5dbbf769e6b8fd256a155c750cc86be9e55593f56  ./web/app/pages/matches/[matchId]/rallies.vue
 7b1f64c707928500d36e045f76ed7730e9b560732a4893c04b18fa6925e8286c  ./web/app/pages/matches/[matchId]/replay/[rallyId].vue
-05700a9e9550a330575f2ddeff7a4267c8af875566d0ff88f8d3818897524baf  ./web/app/pages/matches/[matchId]/setup.vue
+a418cb4b027b1363bbf5df6437de6ddb3025754ba510f6b48285fa1bcbaa3966  ./web/app/pages/matches/[matchId]/setup.vue
 718aa356b5191d16791d6d3415f908ec4d42aef892aa5667ab8d537dc0ff1429  ./web/app/pages/matches/[matchId]/stats.vue
-a32aa7ecbfefaf4f9071f1befa7771a020c48c7cdb6f7723b5b7c9073e20d40c  ./web/app/pages/matches/new.vue
+ec97d279db6120dba469f739cba8228a794768e5c5aa4bf0179c3185cfbe695d  ./web/app/pages/matches/new.vue
 30fa2d67f65b6f3dfa97f217ab45adf3c81682e7ee1b83d3fc26e0fa0ffa972b  ./web/app/pages/stage/[matchId].vue
 f321b5e476cddfd6bec1e20a0ba30cae571fb7af2f90b26b293f313d2fea0e96  ./web/app/plugins/pagesReady.client.ts
 7d4e0cbd9b1275750d376432cd14c8e1c928ab97aff7475a2c4e0bb6aa72588c  ./web/app/services/annotation-workstation/analysis-frame-chunks.service.ts
@@ -1161,8 +1161,8 @@ c2b167d37a326a43a3b8a1a0ed10e0219d9d3e5a5da2c0d61bc3e1555eda89ed  ./web/app/util
 64257300f79b6bb64d229403ccb7a08af4654dc2160a227500c2a0586e6eb576  ./web/app/utils/match/rallyName.ts
 c9ebe6ee10a9aa3c29b84090b2ecefbd2c39e527352f6a97da133d4010062372  ./web/app/utils/match/rallyStory.test.ts
 24e424aa3eb97f04d8939556097943fd3616a3e46d23ba448c168f30b937a85b  ./web/app/utils/match/rallyStory.ts
-15462941eb6075999bef202b292ce9ab81636581b654b4ddbc0a8fb58d09b5cf  ./web/app/utils/match/rosterText.test.ts
-07bd134900f03ae413f660a9b6668afedb17d44b65a826224e1f9b0fe75727fe  ./web/app/utils/match/rosterText.ts
+308fbb47e95de996272404bc028ee75d043c86b31657f19133ae684154bd3418  ./web/app/utils/match/rosterText.test.ts
+33e7cbf18287f4e01b5b8ad888be44ec99be98011d0360d749dbe47452c11739  ./web/app/utils/match/rosterText.ts
 897c42881ec51d21b879a86db701dbad3d16cc9928030d7f8d63b5dd131518b5  ./web/app/utils/match/runList.test.ts
 1bf5c45d731acb00d52bcd1142fdaffca9ce5c500a2987c03d9c3bb4dab5865e  ./web/app/utils/match/runList.ts
 96e258c81d00920214db1747e1e1e7de3ee48c070f4d42c41b736a330e7b455d  ./web/app/utils/match/scoreProgress.ts

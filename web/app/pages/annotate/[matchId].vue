@@ -1465,6 +1465,15 @@ const visualPlayhead = computed(() => {
   const end = BigInt(window.window_capture_end_us)
   return (projected < start ? start : projected > end ? end : projected).toString()
 })
+/** The setup page leads here to have a look at the lines; as soon as there is a picture. */
+const showsCourt = watch(
+  () => (route.query.court === 'open' && selectedCapture.value ? visualPlayhead.value : null),
+  playhead => {
+    if (!playhead || !video.value?.videoWidth) return
+    showsCourt()
+    if (!court.open.value) toggleCourt()
+  },
+)
 // A paused VOD frame can remain visually stable while the browser cursor
 // briefly reports stale/seeking during a window refresh. Reuse the current
 // window mapping and canonical visual playhead for commands in that narrow
