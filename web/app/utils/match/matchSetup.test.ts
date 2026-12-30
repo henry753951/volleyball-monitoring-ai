@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { isYoutubeAddress, lastRosterOf, shortNamesOf, validateMatchSetup } from './matchSetup'
+import {
+  isYoutubeAddress,
+  lastRosterOf,
+  retitled,
+  shortNamesOf,
+  validateMatchSetup,
+} from './matchSetup'
 
 const valid = {
   title: '決賽',
@@ -66,6 +72,12 @@ describe('match setup validation', () => {
     const [one, two] = shortNamesOf(`${long}同同同甲`, `${long}同同同乙`)
     expect(one).not.toBe(two)
     expect([...one].length).toBeLessThanOrEqual(24)
+  })
+  it('lets a title made of the names follow them', () => {
+    expect(retitled('甲 對 乙', ['甲', '乙'], ['成大', '乙'])).toBe('成大 對 乙')
+    expect(retitled('甲 對 乙', ['乙', '甲'], ['乙', '成大'])).toBe('成大 對 乙')
+    expect(retitled('甲 對 乙', ['甲', '乙'], ['', '乙'])).toBe('甲 對 乙')
+    expect(retitled('決賽', ['甲', '乙'], ['成大', '乙'])).toBe('決賽')
   })
   it('finds the last roster of a team by its name', () => {
     const match = (id: string, roster: string[]) => ({

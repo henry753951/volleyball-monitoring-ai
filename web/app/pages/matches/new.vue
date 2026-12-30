@@ -7,6 +7,7 @@ import {
   lastRosterOf,
   localDateTime,
   shortNamesOf,
+  usualTitle,
   validateMatchSetup,
 } from '~/utils/match/matchSetup'
 import { cleanRoster } from '~/utils/match/rosterText'
@@ -47,12 +48,9 @@ const last = computed(() => teams.value.map(team => lastRosterOf(list.matches.va
 const title = ref('')
 const venue = ref('')
 const scheduledAt = ref(localDateTime(new Date().toISOString()))
-const usualTitle = computed(() => {
-  const [left, right] = teams.value
-  return left.name.trim() && right.name.trim() ? `${left.name.trim()} 對 ${right.name.trim()}` : ''
-})
+const ownTitle = computed(() => usualTitle(teams.value[0].name, teams.value[1].name))
 const input = computed<CreateMatchSetupInput>(() => ({
-  title: title.value.trim() || usualTitle.value,
+  title: title.value.trim() || ownTitle.value,
   venue: venue.value.trim() || undefined,
   scheduledAt: scheduledAt.value ? new Date(scheduledAt.value).toISOString() : undefined,
   teams: teams.value.map((team, index) => ({
@@ -160,7 +158,7 @@ async function create() {
                 class="field"
                 maxlength="120"
                 autocomplete="off"
-                :placeholder="usualTitle || '左隊 對 右隊'"
+                :placeholder="ownTitle || '左隊 對 右隊'"
             /></label>
             <label v-for="(team, index) in teams" :key="keys[index]"
               ><span class="field-label">{{ index ? '右邊的簡稱' : '左邊的簡稱' }}</span

@@ -9,7 +9,13 @@ import { createMediaSourceClient, type RtmpSourceCredentials } from '~/lib/media
 import { isScanActive } from '~/lib/match/rallyScan'
 import { isDefaultKit } from '~/lib/match/shirtColors'
 import { isLiveCaptureSource } from '~/lib/media/mediaTimeline'
-import { isYoutubeAddress, lastRosterOf, localDateTime } from '~/utils/match/matchSetup'
+import {
+  isYoutubeAddress,
+  lastRosterOf,
+  localDateTime,
+  retitled,
+  shortNamesOf,
+} from '~/utils/match/matchSetup'
 import { reviewReasons } from '~/utils/annotate/rallyReview'
 import {
   cleanRoster,
@@ -464,30 +470,70 @@ async function saveRosters() {
 }
 
 /* Title, place and time. */
-const form = ref({ title: '', venue: '', scheduledAt: '' })
+const form = ref({ title: '', venue: '', scheduledAt: '', names: ['', ''] })
 const formOf = (match: Match) => ({
   title: match.title,
   venue: match.venue ?? '',
   scheduledAt: localDateTime(match.scheduledAt),
+  names: match.teams.map(team => team.name),
 })
+const namesChanged = computed(() =>
+  Boolean(core.value?.teams.some((team, index) => team.name !== form.value.names[index]?.trim())),
+)
+/** What keeps the names from being saved, in words. */
+const namesProblem = computed(() => {
+  const [first, second] = form.value.names.map(name => name.trim().toLowerCase())
+  if (!first || !second) return '兩隊都要有名字。'
+  return first === second ? '兩隊的名字不能一樣。' : ''
+})
+/** The saved title with other names; what somebody typed over it stays. */
+const titleWith = (names: readonly string[]) =>
+  core.value
+    ? retitled(
+        core.value.title,
+        core.value.teams.map(team => team.name),
+        names,
+      )
+    : ''
+function rename(index: number, name: string) {
+  const { names, title } = form.value
+  const next = names.map((item, at) => (at === index ? name : item))
+  form.value = {
+    ...form.value,
+    names: next,
+    title: title === titleWith(names) ? titleWith(next) : title,
+  }
+}
 const formChanged = ref(false)
 const formFailed = ref('')
 async function saveForm() {
-  if (saving.value || !core.value || !form.value.title.trim()) return
+  if (saving.value || !core.value || !form.value.title.trim() || namesProblem.value) return
   saving.value = 'form'
   formFailed.value = ''
   try {
+    const { names } = form.value
+    const shorts = shortNamesOf(names[0]!, names[1]!)
     const match = await domain.updateMatch({
       matchId: matchId.value,
       title: form.value.title.trim(),
       venue: form.value.venue.trim() || null,
       scheduledAt: form.value.scheduledAt ? new Date(form.value.scheduledAt).toISOString() : null,
       status: core.value.status,
+      ...(namesChanged.value
+        ? {
+            teams: core.value.teams.map((team, index) => ({
+              id: team.id,
+              name: names[index]!.trim(),
+              shortName: shorts[index]!,
+            })),
+          }
+        : {}),
     })
     formChanged.value = false
     core.value = {
       ...core.value,
       title: match.title,
+      teams: match.teams,
       venue: match.venue,
       scheduledAt: match.scheduledAt,
     }
@@ -800,6 +846,15 @@ async function remove() {
         <h2>場次資料</h2>
         <form class="part__body" @submit.prevent="saveForm" @input="formChanged = true">
           <div class="fields">
+            <label v-for="(name, index) in form.names" :key="index"
+              ><span class="field-label">{{ index ? '隊伍二' : '隊伍一' }}</span
+              ><input
+                :value="name"
+                class="field"
+                maxlength="100"
+                autocomplete="off"
+                @input="rename(index, ($event.target as HTMLInputElement).value)"
+            /></label>
             <label class="wide"
               ><span class="field-label">場次名稱</span
               ><input v-model="form.title" class="field" maxlength="120" autocomplete="off"
@@ -813,9 +868,13 @@ async function remove() {
               ><input v-model="form.scheduledAt" class="field" type="datetime-local"
             /></label>
           </div>
+          <p v-if="namesProblem" class="bad" role="alert">{{ namesProblem }}</p>
           <p v-if="formFailed" class="bad" role="alert">{{ formFailed }}</p>
           <div v-if="formChanged" class="acts">
-            <UiButton type="submit" :loading="saving === 'form'" :disabled="!form.title.trim()"
+            <UiButton
+              type="submit"
+              :loading="saving === 'form'"
+              :disabled="!form.title.trim() || Boolean(namesProblem)"
               >儲存</UiButton
             >
           </div>

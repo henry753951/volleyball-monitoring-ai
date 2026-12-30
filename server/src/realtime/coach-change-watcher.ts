@@ -56,7 +56,16 @@ export function createCoachChangeWatcher(options: ChangeWatcherOptions) {
       }),
       options.database.match.findMany({
         where: { updatedAt: { gte: since } },
-        select: { id: true, title: true, status: true, identityRevision: true },
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          identityRevision: true,
+          matchTeams: {
+            orderBy: { teamId: 'asc' },
+            select: { team: { select: { name: true, shortName: true } } },
+          },
+        },
       }),
       options.database.matchSet.findMany({
         where: { updatedAt: { gte: since } },

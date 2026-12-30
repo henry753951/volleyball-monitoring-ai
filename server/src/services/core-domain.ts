@@ -52,10 +52,18 @@ export interface UpdateMatchClipPolicyInput {
   postRollSeconds: number
 }
 
+export interface TeamNameInput {
+  id: string
+  name: string
+  shortName: string
+}
+
 export interface UpdateMatchInput {
   matchId: string
   scheduledAt?: Date | null | undefined
   status: MatchStatus
+  /** Both teams, when they get other names. */
+  teams?: TeamNameInput[] | null | undefined
   title: string
   venue?: string | null | undefined
 }
@@ -140,18 +148,33 @@ function normalizeTeam(input: TeamSetupInput, field: string): NormalizedTeamSetu
   return { name, shortName, roster }
 }
 
+type TeamNames = Pick<TeamNameInput, 'name' | 'shortName'>
+function requireDistinctNames(first: TeamNames, second: TeamNames): void {
+  if (comparisonKey(first.name) === comparisonKey(second.name))
+    domainError('Team names must be distinct', 'BAD_USER_INPUT')
+  if (comparisonKey(first.shortName) === comparisonKey(second.shortName))
+    domainError('Team short names must be distinct', 'BAD_USER_INPUT')
+}
+
+function normalizeTeamNames(teams: readonly TeamNameInput[]): TeamNameInput[] {
+  const names = teams.map((team, index) => ({
+    id: requireUuid(team.id, `teams[${index}].id`),
+    name: requireText(team.name, `teams[${index}].name`),
+    shortName: requireText(team.shortName, `teams[${index}].shortName`),
+  }))
+  const [first, second] = names
+  if (names.length !== 2 || first!.id === second!.id)
+    domainError('Exactly two teams are required', 'BAD_USER_INPUT')
+  requireDistinctNames(first!, second!)
+  return names
+}
+
 export function normalizeMatchSetup(input: CreateMatchSetupInput): NormalizedMatchSetup {
   const title = requireText(input.title, 'title')
   if (input.teams.length !== 2) domainError('Exactly two teams are required', 'BAD_USER_INPUT')
   const firstTeam = normalizeTeam(input.teams[0]!, 'teams[0]')
   const secondTeam = normalizeTeam(input.teams[1]!, 'teams[1]')
-
-  if (comparisonKey(firstTeam.name) === comparisonKey(secondTeam.name)) {
-    domainError('Team names must be distinct', 'BAD_USER_INPUT')
-  }
-  if (comparisonKey(firstTeam.shortName) === comparisonKey(secondTeam.shortName)) {
-    domainError('Team short names must be distinct', 'BAD_USER_INPUT')
-  }
+  requireDistinctNames(firstTeam, secondTeam)
 
   const scheduledAt = input.scheduledAt ?? null
   if (scheduledAt && Number.isNaN(scheduledAt.getTime())) {
@@ -282,8 +305,9 @@ export async function updateMatch(
   const scheduledAt = input.scheduledAt ?? null
   if (scheduledAt && Number.isNaN(scheduledAt.getTime()))
     domainError('scheduledAt must be a valid DateTime', 'BAD_USER_INPUT')
+  const teams = input.teams ? normalizeTeamNames(input.teams) : []
   const existing = await db.match.findFirst({
-    select: { id: true },
+    select: { id: true, matchTeams: { select: { teamId: true } } },
     where: {
       deletionRequestedAt: null,
       id: matchId,
@@ -297,9 +321,15 @@ export async function updateMatch(
     },
   })
   if (!existing) domainError('Match was not found', 'NOT_FOUND')
-  return db.match.update({
-    data: { scheduledAt, status: input.status, title, venue },
-    where: { id: matchId },
+  const own = new Set(existing.matchTeams.map(item => item.teamId))
+  if (teams.some(team => !own.has(team.id))) domainError('Match team not found', 'BAD_USER_INPUT')
+  return db.$transaction(async tx => {
+    for (const { id, name, shortName } of teams)
+      await tx.team.update({ data: { name, shortName }, where: { id } })
+    return tx.match.update({
+      data: { scheduledAt, status: input.status, title, venue },
+      where: { id: matchId },
+    })
   })
 }
 
