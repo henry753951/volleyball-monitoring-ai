@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.12.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.11.0...v2.12.0) (2026-12-30)
+
+
+### Features
+
+* **web:** every ball of a setter to choose from, by how the serve was received ([8ee7a26](https://github.com/henry753951/volleyball-monitoring-ai/commit/8ee7a269174f53d688e212017d4ca01591b19c20))
+* **web:** every ball of a setter to choose from, by how the serve was received ([c4106a3](https://github.com/henry753951/volleyball-monitoring-ai/commit/c4106a3ac35714f634441c51d9d104cda4948619))
+
 ## [2.11.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.10.1...v2.11.0) (2026-12-30)
 
 
