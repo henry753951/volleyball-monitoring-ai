@@ -1071,6 +1071,36 @@ describe('following a capture', () => {
       final: true,
     })
     expect(await follow()).toBe(0)
+    // What a stream showed during a pause is left out, unless it was a slip of the finger.
+    const resumeAt = async (sourceKind: string, endUs: bigint) => {
+      await db.captureSession.update({
+        where: { id: id.capture },
+        data: { sourceKind, status: 'LIVE' },
+      })
+      await db.rallyScanRun.update({
+        where: { id: run.id },
+        data: { status: JobStatus.RUNNING, cursorUs: endUs, endUs, openStartUs: endUs },
+      })
+      await setAutoScan(db, operator, { ...target, enabled: false })
+      await setAutoScan(db, operator, { ...target, enabled: true })
+      return db.rallyScanRun.findUniqueOrThrow({ where: { id: run.id } })
+    }
+    const { captureEndUs: newest } = await db.dvrSegment.findFirstOrThrow({
+      where: { dvrProgramId: id.program, readyAt: { not: null }, isGap: false },
+      orderBy: { captureEndUs: 'desc' },
+    })
+    expect(await resumeAt('rtmp', MINUTE)).toMatchObject({
+      cursorUs: newest,
+      endUs: newest,
+      openStartUs: null,
+    })
+    expect((await resumeAt('rtmp', newest - 5_000_000n)).cursorUs).toBe(newest - 5_000_000n)
+    expect((await resumeAt('local_mp4', MINUTE)).cursorUs).toBe(MINUTE)
+    await db.captureSession.update({
+      where: { id: id.capture },
+      data: { sourceKind: 'fixture', status: 'FINISHED' },
+    })
+
     const jobs = await db.rallyScanChunk.findMany({ where: { scanRunId: run.id } })
     await db.rallyScanRun.delete({ where: { id: run.id } })
     await db.providerJob.deleteMany({ where: { id: { in: jobs.map(job => job.providerJobId) } } })

@@ -11,7 +11,6 @@ import {
   movePin,
   nextPoint,
   project,
-  sidesRatio,
   sortCorners,
   toStored,
   type CourtLayout,
@@ -25,8 +24,6 @@ const LOOK_AGAIN_MS = 10_000
 const MOST_STEPS = 80
 /** Measured on the live host, where two rallies are analysed at once. */
 const RALLY_SECONDS = 35
-/** Wrong by this factor, the shape is no court of 18 by 9 metres any more. */
-const ODD_SHAPE = 1.7
 
 interface Draft {
   layout: CourtLayout
@@ -77,13 +74,8 @@ export function useCourtEditor(options: {
   const matrix = computed<CourtMatrix | null>(() =>
     plan.value ? toStored(plan.value, draft.value.layout, options.aspect()) : null,
   )
-  const problem = computed(() => {
-    if (plan.value) {
-      const ratio = sidesRatio(plan.value, options.aspect())
-      return ratio > ODD_SHAPE || ratio < 1 / ODD_SHAPE ? '形狀不像球場' : null
-    }
-    return placed.value >= 4 ? '這四點圍不成球場' : null
-  })
+  /** Only what cannot be saved. Whether the lines lie right is seen on the picture. */
+  const problem = computed(() => (!plan.value && placed.value >= 4 ? '這四點圍不成球場' : null))
   /** Every point that is drawn: placed by hand, or where it follows from the others. */
   const handles = computed(() =>
     points.value.flatMap(item => {

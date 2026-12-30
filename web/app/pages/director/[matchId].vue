@@ -299,7 +299,9 @@ const teamKits = computed(() => {
       :compact="compact"
       @open="openStage"
       @raise="raiseStage"
-    />
+    >
+      <DirectorAnalysis v-if="match && compact" :match="match" />
+    </DirectorBar>
     <p v-if="notice" class="director__notice" role="alert">
       {{ notice }}<UiButton variant="ghost" @click="notice = null">知道了</UiButton>
     </p>
@@ -475,7 +477,9 @@ const teamKits = computed(() => {
           :can-open="canOpen"
           @open="openStage"
           @raise="raiseStage"
-        />
+        >
+          <DirectorAnalysis :match="match" />
+        </DirectorBar>
       </DirectorStatusBar>
     </template>
     <UiState

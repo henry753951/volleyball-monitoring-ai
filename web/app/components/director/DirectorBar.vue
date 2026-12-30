@@ -70,6 +70,7 @@ function raise() {
     </template>
     <template v-if="part !== 'title'">
       <p v-if="link.unanswered.value" class="bar__air warn" role="status">大螢幕沒有回應</p>
+      <slot />
       <DirectorPair
         v-if="compact || ['paired', 'away'].includes(link.remote.status.value)"
         :remote="link.remote"
