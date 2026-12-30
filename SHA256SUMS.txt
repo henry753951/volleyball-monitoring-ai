@@ -660,7 +660,7 @@ c465079b6a5eeb1d92ac52efb926585c742735d50ddd4656e215d02f1550422c  ./web/app/comp
 72ae43dd107080e606dbb1aa0290354664837a5ad93ce87e05c25ed349d2872f  ./web/app/components/court/PathView.component.test.ts
 2e79de9a7119d2186da179a439aa22565bd673b7f6023df32b5220fbc74d7058  ./web/app/components/court/PathView.vue
 3bf18acc08c697ba0e77b49a4916a55c0dd589b6cdc5109d645818feec16fa75  ./web/app/components/court/Zones.vue
-3d66868c886849f67d6cd72ff152a4213284811d4eb1e84676dbfdbff58c1365  ./web/app/components/director/DirectorAir.vue
+7233330aaf13cba630d757577a576225df3e252e1552159b3d08f08470ac2c31  ./web/app/components/director/DirectorAir.vue
 1a1e25a2b42527591dc9f65c7264d2b69c96e0a38310285f382e1167a06a04ab  ./web/app/components/director/DirectorAnalysis.vue
 a156a36f403a575440c6cdc8538fa61549d599b3ccc7f2f4ea47a59a000df6a8  ./web/app/components/director/DirectorBar.vue
 19a9004045431a78220f80d200032299a3a2259b859f58929ae7df487b6db4a0  ./web/app/components/director/DirectorBoards.vue
@@ -802,7 +802,7 @@ c7ef7a3342a6f0c6359b7371d315bc8335fb4f84c0af5aa361e23fc9b0e2cbc4  ./web/app/comp
 5ed5629ad86cca31d9d076f3fb92694236b122e2d7bbd86a1da119f574097bf8  ./web/app/components/ui/Tooltip.vue
 9359542dd1befdce4352ce88268575373f747882975d4d0599867462b4ad9ff2  ./web/app/components/watch/DoubtAnswer.vue
 3c27f5bd352e741ee34e328ad2ac59bca638c702bd5cec61e134e66ae86f7c3a  ./web/app/components/watch/LivePlayer.vue
-10600e5ddbdc42839c36fcec2a37e1e66e9c77f52728ee5d581ef1ada522a46b  ./web/app/components/watch/RallyList.vue
+4859809c527544e67e578bae0ce60c4c31de87c47c2a71112b2ab72b25678d60  ./web/app/components/watch/RallyList.vue
 5a614cd58af7c691aba15f95f8eb9260255534df8f83de9999146ab9eb48adfb  ./web/app/components/watch/RallyMenu.vue
 d89620ad609a4f82a04753bb21fb6a6cd2c1ede1355158c6f8a942e77f541b6a  ./web/app/components/watch/RallyPlayer.vue
 a27410b929c7ffea15c010ee720bbf318b07a438e8f945e440d4228b6d61c6fc  ./web/app/components/watch/RemoveRally.vue

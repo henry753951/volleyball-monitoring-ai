@@ -163,6 +163,10 @@ const runs = computed({
   get: () => (link.cue.value.automatic ? 'auto' : 'live'),
   set: value => take({ kind: value as 'auto' | 'live' }),
 })
+/** While something plays this place belongs to its line of time. */
+const choosesProgramme = computed(
+  () => link.cue.value.automatic || (props.live && link.cue.value.scene.kind === 'live'),
+)
 const programme = computed(() => programmeText(props.match, air.value, link.cue.value.automatic))
 const settings = defineModel<boolean>('settings', { required: true })
 // What stands on a board can be asked for: a press shows the rally or the player behind it.
@@ -315,10 +319,7 @@ function cycleRate() {
         @pick="seek(Math.max(0, $event.seconds - 1))"
       />
     </div>
-    <div
-      v-if="!queued && (link.cue.value.automatic || (live && link.cue.value.scene.kind === 'live'))"
-      class="air__runs"
-    >
+    <div v-if="!queued && !(plays && now) && !done && choosesProgramme" class="air__runs">
       <UiTabs v-model="runs" as="filter" :options="PROGRAMMES" aria-label="直播怎麼播" />
       <p role="status">{{ programme }}</p>
     </div>

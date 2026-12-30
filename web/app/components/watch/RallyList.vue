@@ -319,11 +319,8 @@ onMounted(follow)
   padding-right: 0;
 }
 /* The question beside the line needs the room; how long the clip is can wait. */
-.rallies .asks /* Nothing to say there: the words get the room. */
-.rallies__end:not(:has(*)) {
-  display: none;
-}
-.rallies__end {
+.rallies .asks .rallies__end,
+.rallies .rallies__end:not(:has(*)) {
   display: none;
 }
 .rallies__end {
