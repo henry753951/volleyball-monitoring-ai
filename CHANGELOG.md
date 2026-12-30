@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.13.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.12.0...v2.13.0) (2026-12-30)
+
+
+### Features
+
+* automatic programme a rally behind, corrections at the desk, reasons that the ball allows ([38584ed](https://github.com/henry753951/volleyball-monitoring-ai/commit/38584ed4e2120aa1a02a209b4ac2e82b46381811))
+* **web:** an automatic programme that runs a rally behind, and corrections at the desk ([e99c568](https://github.com/henry753951/volleyball-monitoring-ai/commit/e99c5681baa0c85f04f2be8071b6ef6654096646))
+
+
+### Bug Fixes
+
+* every point has a reason that the ball allows, and a short rally is not thrown out ([5a2ba76](https://github.com/henry753951/volleyball-monitoring-ai/commit/5a2ba767c5da5702c333eedf950e24c1beef4b4a))
+* **web:** the words in the desk's list have room, and the shelf stays where it is ([be3c8b4](https://github.com/henry753951/volleyball-monitoring-ai/commit/be3c8b45cb958bc7260f082e45edb8f0b0224fa4))
+
+
+### Tests
+
+* the signs of a rally say whether it is whole ([94315c5](https://github.com/henry753951/volleyball-monitoring-ai/commit/94315c599e15efb105ec78ca6bdf9ffa9f6c3fb1))
+
 ## [2.12.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.11.0...v2.12.0) (2026-12-30)
 
 
