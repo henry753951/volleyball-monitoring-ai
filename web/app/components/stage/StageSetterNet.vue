@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { StageScene } from '~/lib/stage/stageLink'
+import type { PlayerBalls } from '~/utils/stage/stageBalls'
 import { playerLabel } from '~/utils/stage/stageText'
 
 /**
@@ -27,8 +29,19 @@ const props = defineProps<{
   }[]
   /** Balls of setters who have no line of their own. */
   left?: number
+  /** The set they are from; null is the whole match. */
+  set?: number | null
   still?: boolean
 }>()
+const ballsOf = (
+  rosterEntryId: string,
+  show: PlayerBalls['show'],
+  other: string | null = null,
+): StageScene => ({
+  kind: 'player',
+  rosterEntryId,
+  balls: { show, with: other, set: props.set ?? null, rallyId: null },
+})
 const [WIDTH, TAPE, SETTER_Y] = [820, 236, 424]
 const COLUMN = 162
 const [SMALL, LARGE] = [76, 148]
@@ -86,8 +99,8 @@ const targets = computed(() => {
       v-for="(item, index) in targets"
       :key="item.id"
       class="target"
-      :to="{ kind: 'player', rosterEntryId: item.id }"
-      what="看這位球員"
+      :to="ballsOf(item.id, 'hits', item.setterId)"
+      what="看給他的每一球"
       :style="{ left: `${item.x - COLUMN / 2}px`, width: `${COLUMN}px`, '--i': index }"
     >
       <span class="share" :style="{ height: `${item.y - item.size / 2 - 8}px` }"
@@ -122,8 +135,8 @@ const targets = computed(() => {
     </template>
     <StageJump
       class="setter"
-      :to="rows[0] ? { kind: 'player', rosterEntryId: rows[0].setterId } : null"
-      what="看這位球員"
+      :to="rows[0] ? ballsOf(rows[0].setterId, 'sets') : null"
+      what="看他舉的每一球"
       :style="{ top: `${SETTER_Y - 50}px` }"
     >
       <em>舉球</em>
@@ -141,8 +154,8 @@ const targets = computed(() => {
         v-for="(strip, index) in strips"
         :key="strip.id"
         class="other"
-        :to="{ kind: 'player', rosterEntryId: strip.id }"
-        what="看這位球員"
+        :to="ballsOf(strip.id, 'sets')"
+        what="看他舉的每一球"
         :style="{ '--i': index }"
       >
         <b>{{ strip.player.number || '?' }}</b>
@@ -228,6 +241,8 @@ small {
   height: 24px;
   border-radius: 50%;
   background: #fff;
+  /* It stays where it landed, on the one who can be pressed. */
+  pointer-events: none;
   animation: fly 0.46s calc(0.24s + var(--i) * 0.12s) cubic-bezier(0.3, 0, 0.6, 1) both;
 }
 .setter {

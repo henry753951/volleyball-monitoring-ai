@@ -8,6 +8,7 @@ import {
   type AttackersScene,
   type DistributionScene,
 } from '~/utils/stage/stageDistribution'
+import { validBalls, type PlayerBalls } from '~/utils/stage/stageBalls'
 import type { CoachRally } from '../coach/coachDomain'
 
 /** What the big screen shows, and how the director's window tells it. */
@@ -57,7 +58,8 @@ export type StageScene =
     }
   /** Without a choice: serves and attacks. */
   | { kind: 'speeds'; show?: 'serve' | 'spike'; setNumber?: number | null }
-  | { kind: 'player'; rosterEntryId: string }
+  /** With `balls` what they set or attacked lies beside them, to choose from. */
+  | { kind: 'player'; rosterEntryId: string; balls?: PlayerBalls }
   | { kind: 'rally'; rallyId: string }
   | {
       kind: 'reel'
@@ -83,7 +85,7 @@ export const STAGE_CORNER: InjectionKey<Ref<string>> = Symbol('stage-corner')
 /** Counts the serves that were seen on the picture, for the ball on the scoreboard. */
 export const STAGE_SERVED: InjectionKey<Ref<number>> = Symbol('stage-served')
 
-/** On the desk: puts what was pressed on a board on air. The big screen has no such thing. */
+/** Puts what was pressed on a board on air: at the desk, or on the big screen itself. */
 export const STAGE_JUMP: InjectionKey<(scene: StageScene) => void> = Symbol('stage-jump')
 
 /** Local to a director's on-air player while the queued monitor covers it. */
@@ -378,7 +380,12 @@ export function parseStageScene(value: unknown): StageScene | null {
     !isNumberOrNull(scene.setNumber ?? null)
   )
     return null
-  if (scene.kind === 'player' && typeof scene.rosterEntryId !== 'string') return null
+  if (
+    scene.kind === 'player' &&
+    (typeof scene.rosterEntryId !== 'string' ||
+      (scene.balls !== undefined && !validBalls(scene.balls)))
+  )
+    return null
   if (scene.kind === 'rally' && typeof scene.rallyId !== 'string') return null
   if (scene.kind === 'flow' && !isNumberOrNull(scene.setNumber)) return null
   if (

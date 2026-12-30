@@ -68,7 +68,8 @@ The stage is always 1920x1080 and scaled to its window. Its language is solid: b
 - Everything that moves in a highlight reads one clock (`showClock`), and the film only pulls at it gently (`evenClock`): the film stops a little after the contact and starts again late, and each of that was a leap of the camera.
 - A drawn court is rolled out from the net (`openCourt`) before the first ball flies; it never just stands there.
 - Words on a board are those of a caption: a title, a unit, a count. No sentence explains how to read the picture; a picture that needs one is drawn anew.
-- What stands on a board can be asked for (`StageJump`): on the desk a press on a rally, a player or a set puts it on air. It looks like the text it is, and for the audience it is nothing but text.
+- What stands on a board can be asked for (`StageJump`): a press on a rally, a player or a set puts it on air, at the desk and on the big screen itself. It looks like the text it is.
+- A press on a player of the setter board never goes straight into a rally. It opens every ball they set or attacked (`StagePlayerBalls`): one tile for each, under how the serve was received, so it is seen who gets the ball in which situation. The film on the left changes in place, so one can go from ball to ball.
 - A bar is as long as its figure. A board styles its teams by class, so a shared surface (`StagePlane`) takes its side as data.
 - The live picture has no score: that belongs to a rally that is over. `StageLiveStatus` says what happens on the court and what the system does.
 - Without anybody at the desk (`utils/director/programme.ts`) a rally that is played is never left. The replay comes in the pause, a long pause gets boards, the next serve brings the match back.

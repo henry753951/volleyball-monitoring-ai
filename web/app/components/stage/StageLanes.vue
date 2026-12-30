@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { StageScene } from '~/lib/stage/stageLink'
 import { playerLabel } from '~/utils/stage/stageText'
 
 /**
@@ -16,6 +17,8 @@ const props = defineProps<{
   }[]
   /** All balls that are known, also those without a lane. */
   total: number
+  /** The set they are from; null is the whole match. */
+  set?: number | null
   still?: boolean
 }>()
 const LANES = 5
@@ -28,11 +31,27 @@ const ARCS = [
   `M${X[0] + 38} ${Y - 18} Q ${(X[0] + X[1]) / 2} ${PASS - 40} ${X[1] - 38} ${Y - 18}`,
   `M${X[1] + 38} ${Y - 18} Q ${(X[1] + X[2]) / 2} ${SET - 40} ${X[2] - 38} ${Y - 18}`,
 ]
+/** The setter with what went to this attacker, the attacker with what came from this setter. */
+function sceneOf([receiver, setter, attacker]: readonly string[], place: number): StageScene {
+  if (!place) return { kind: 'player', rosterEntryId: receiver! }
+  const balls = { set: props.set ?? null, rallyId: null }
+  return place === 1
+    ? {
+        kind: 'player',
+        rosterEntryId: setter!,
+        balls: { ...balls, show: 'sets', with: attacker! },
+      }
+    : {
+        kind: 'player',
+        rosterEntryId: attacker!,
+        balls: { ...balls, show: 'hits', with: setter! },
+      }
+}
 const lanes = computed(() =>
   props.rows.slice(0, LANES).map(row => ({
     count: row.count,
     people: [row.receiver, row.setter, row.attacker].map((label, index) => ({
-      id: row.ids[index]!,
+      to: sceneOf(row.ids, index),
       ...playerLabel(label),
     })),
   })),
@@ -67,7 +86,7 @@ const left = computed(() => props.total - lanes.value.reduce((sum, lane) => sum 
           v-for="(person, place) in lane.people"
           :key="place"
           class="person"
-          :to="{ kind: 'player', rosterEntryId: person.id }"
+          :to="person.to"
           what="看這位球員"
           :style="{ left: `${X[place]! - 92}px`, '--c': place }"
         >
@@ -123,6 +142,7 @@ svg {
 }
 .flier {
   fill: #fff;
+  pointer-events: none;
   offset-rotate: 0deg;
   animation: fly 0.92s calc(0.22s + var(--i) * 0.16s) linear both;
 }

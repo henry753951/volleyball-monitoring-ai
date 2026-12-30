@@ -62,15 +62,17 @@ const SIDES = [0, 1] as const
         :rows="view.teams[at]!.rows"
         :others="view.teams[at]!.others"
         :left="view.teams[at]!.left"
+        :set="scene.pick?.set"
         :still="still"
       />
       <StageLanes
         v-else-if="view.kind === 'connections'"
         :rows="view.teams[at]!.rows"
         :total="view.teams[at]!.stats?.known ?? 0"
+        :set="scene.pick?.set"
         :still="still"
       />
-      <StageAttackers v-else :rows="view.teams[at]!.rows" :still="still" />
+      <StageAttackers v-else :rows="view.teams[at]!.rows" :set="scene.pick?.set" :still="still" />
     </section>
   </section>
 </template>

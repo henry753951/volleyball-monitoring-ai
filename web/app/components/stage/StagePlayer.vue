@@ -24,14 +24,6 @@ const props = defineProps<{
   picture?: StagePictureMessage | null
 }>()
 const teams = computed(() => stageTeams(props.match))
-const stats = computed(() =>
-  [
-    { label: '得分', value: props.points },
-    { label: '殺球', value: props.player.spikes },
-    { label: '發球', value: props.player.serves },
-    { label: '接球', value: props.player.receives },
-  ].filter(stat => stat.value),
-)
 const spots = computed(() =>
   teams.value
     ? sceneSpots(props.analytics, teams.value, {
@@ -169,12 +161,7 @@ watch(
         殺球落點<template v-if="top">，最常打到{{ zoneName(top) }}</template>
       </p>
     </div>
-    <dl v-if="stats.length">
-      <div v-for="stat in stats" :key="stat.label">
-        <dt>{{ stat.label }}</dt>
-        <dd>{{ stat.value }}</dd>
-      </div>
-    </dl>
+    <StagePlayerFigures :player="player" :points="points" />
   </div>
 </template>
 
@@ -212,27 +199,6 @@ watch(
   color: #d5dbe2;
   font-size: 32px;
   font-weight: 550;
-}
-.player dl {
-  position: absolute;
-  bottom: 70px;
-  left: 110px;
-  display: flex;
-  gap: 76px;
-  margin: 0;
-  animation: rise var(--board-in) 0.18s both;
-}
-.player dt {
-  color: #c3cad3;
-  font-size: 28px;
-  font-weight: 550;
-}
-.player dd {
-  margin: 4px 0 0;
-  font-size: 104px;
-  font-stretch: 92%;
-  font-weight: 760;
-  line-height: 1;
 }
 .player__court {
   position: absolute;

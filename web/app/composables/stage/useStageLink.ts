@@ -207,6 +207,20 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
     store(airKey, air.value)
     alive()
   }
+  /** Somebody pressed what stands on the big screen: it changes there, and every desk hears of it. */
+  function jump(scene: StageScene) {
+    if (!parseStageScene(scene)) return
+    cue.value = plain({
+      ...cue.value,
+      scene,
+      id: crypto.randomUUID(),
+      sceneId: crypto.randomUUID(),
+      takenAt: Date.now(),
+    })
+    store(storageKey, cue.value)
+    channel?.postMessage({ type: 'cue', cue: cue.value })
+    relay.snapshot()
+  }
   function reportHealth(value: StageHealth) {
     health.value = value
     post({ type: 'health', health: plain(value) })
@@ -402,6 +416,7 @@ export function useStageLink(matchId: string, role: 'director' | 'stage') {
     send,
     prepare,
     report,
+    jump,
     reportHealth,
     reportFailed,
     sendPicture,

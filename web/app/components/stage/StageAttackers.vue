@@ -12,6 +12,8 @@ defineProps<{
     count: number
     won: number
   }[]
+  /** The set they are from; null is the whole match. */
+  set?: number | null
   still?: boolean
 }>()
 const unitsOf = (row: { count: number; won: number }): Unit[] =>
@@ -26,7 +28,14 @@ const unitsOf = (row: { count: number; won: number }): Unit[] =>
     <li v-for="(row, index) in rows" :key="row.attacker" :style="{ '--i': index }">
       <b>{{ playerLabel(row.attacker).number }}</b>
       <div>
-        <StageJump :to="{ kind: 'player', rosterEntryId: row.id }" what="看這位球員">
+        <StageJump
+          :to="{
+            kind: 'player',
+            rosterEntryId: row.id,
+            balls: { show: 'hits', with: null, set: set ?? null, rallyId: null },
+          }"
+          what="看他的每一球"
+        >
           <StageFit
             :text="playerLabel(row.attacker).name"
             :size="rows.length > 3 ? 36 : 46"
