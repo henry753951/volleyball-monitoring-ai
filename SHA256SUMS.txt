@@ -579,7 +579,7 @@ ed851854d526ab574a5c21a9e0034d99aa172fa8f37ce86ed18bc446339ff474  ./server/tests
 04440cd07643ff0898c11bb5168d8cbf6240f67e946c865d664373d56b425788  ./server/tests/provider-job-callback.integration.test.ts
 2ebe7d436272af7970e92a206c864ef46b577b0f7dd66e9898fabfef5e067963  ./server/tests/provider-work-ws.test.ts
 8173891721cea793262cc122c1e76dd33222c1f47ba93e9cb5718dd747089fcd  ./server/tests/rally-administration.integration.test.ts
-6fcd612306455caba463114b19eeb2cb80670e0ac35158ca8532c8bba7836f72  ./server/tests/rally-outcome.test.ts
+85d83df651717d6963eeda97b86cf7c4d81a71814200b7ff6e9477f04bfdfec0  ./server/tests/rally-outcome.test.ts
 81f855cb3b853f0bfb4cac0a70a609045f7e5a8687fafb9305dd677bcf27dff1  ./server/tests/rally-scan.integration.test.ts
 ae9f3e72b97523e4a227b93e09175bb2e0076e54500ef29bee46cc58c0c77cd9  ./server/tests/rally-scan.test.ts
 63af8be1802bf36cd930d22d410b6ef7230380787eba70f748269a59633d516c  ./server/tests/rally-signs.test.ts
