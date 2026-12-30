@@ -8,9 +8,9 @@ b395c52a1ad69331d58e5d8b5be82f34bcd337996b1c81fa6ef77c05ea1cb8cf  ./.github/work
 93c6dbce4e4ea47a337f83a19dd9bac9a7d8fa091dfbc60e11b25f7407f1e208  ./.oxfmtrc.json
 3877de021c19f9c73b7e885f6f71ee388bfefc82e7c01c9db33b8dcee058b4e6  ./.oxlintrc.json
 89bca2bb5b1d934901dfb58af0bc8ddd248710746043c55e2dc4bd36053d4629  ./.release-please-config.json
-d0cf170d9ebbd502da2ad46d457b28a1d1c1621eafb122d2030462ff9e52a271  ./.release-please-manifest.json
+69d99dbd45afdef94d5b089bb03d3caacf5b367d18ed8f7570177919c85bd61f  ./.release-please-manifest.json
 8f4e25dfa58182f19d3efde466f8beb7e54d23d25006448879f987dd323713c3  ./AGENTS.md
-c0a2a919c671238987235092e7968a07e171296c3fecfc1e44dbe91059c67aa0  ./CHANGELOG.md
+e1e432ce091575fee8b2247bd113c94a4359b233e9211470e184fa4101fd998e  ./CHANGELOG.md
 336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49  ./CLAUDE.md
 fb51590b2c08fd24d1a31e54f0ee1ba6764b6046315c77ee0623d89c89b715b3  ./README.md
 02a3d8e98655fa4540cb8fb7d8c8236ddfa3a2b36f3afc6aff64f0bf1531eea2  ./bun.lock
