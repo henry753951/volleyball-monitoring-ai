@@ -33,6 +33,7 @@ import {
   type CanonicalMatchProjection,
 } from './canonical-match-projection.js'
 import { resolveEffectiveContactFrame } from './effective-contact-frame.js'
+import { findHallCourts } from './hall-court.js'
 import { nameByNumbers, newJerseyNameMemory } from './jersey-names.js'
 import {
   acceptRallyProposals,
@@ -935,6 +936,11 @@ export function createMatchAutomation(
 
   /** Names, points and sides, once there are analyses. */
   async function judge() {
+    try {
+      for (const matchId of await findHallCourts(deps)) deps.publish(matchId)
+    } catch (error) {
+      deps.onError(error, null)
+    }
     try {
       for (const matchId of await nameByNumbers(deps, names)) deps.publish(matchId)
     } catch (error) {

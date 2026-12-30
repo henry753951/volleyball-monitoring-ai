@@ -30,15 +30,15 @@ describe('the court of a match', () => {
   })
 
   it('leaves the court to the model until it is locked, and keeps the lock to go back to', () => {
-    expect(parseCourtLines(null)).toEqual({ mode: 'auto', locks: [] })
+    expect(parseCourtLines(null)).toEqual({ mode: 'auto', locks: [], seen: [] })
     expect(parseCourtLines({ mode: 'locked', locks: [] }).mode).toBe('auto')
-    const locked = withLock({ mode: 'auto', locks: [] }, court, null)
+    const locked = withLock({ mode: 'auto', locks: [], seen: [] }, court, null)
     expect(courtAt(locked, one, 5n)).toEqual(court)
     expect(courtAt({ ...locked, mode: 'auto' }, one, 5n)).toBeNull()
   })
 
   it('changes only what comes after the moment the camera moved', () => {
-    const first = withLock({ mode: 'auto', locks: [] }, court, null)
+    const first = withLock({ mode: 'auto', locks: [], seen: [] }, court, null)
     const moved = withLock(first, other, { captureSessionId: one, fromUs: '100' })
     expect(courtAt(moved, one, 99n)).toEqual(court)
     expect(courtAt(moved, one, 100n)).toEqual(other)
@@ -70,7 +70,7 @@ describe('the court of a match', () => {
   })
 
   it('gives a rally that still waits the new court, and analyses only the others again', async () => {
-    const lines = withLock({ mode: 'auto', locks: [] }, court, null)
+    const lines = withLock({ mode: 'auto', locks: [], seen: [] }, court, null)
     const row = (id: string, state: object) => ({
       id,
       captureSessionId: one,
