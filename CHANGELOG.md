@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.14.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.13.0...v2.14.0) (2026-12-30)
+
+
+### Features
+
+* **server:** the court of a still camera is found without anybody ([c804a5b](https://github.com/henry753951/volleyball-monitoring-ai/commit/c804a5b06cde73d3d0d0ba022d9ac0c86a7249d2))
+* **server:** who was seen to serve counts for every point ([6d50013](https://github.com/henry753951/volleyball-monitoring-ai/commit/6d500131db2d3352fd7a60f26c6b13cea5713354))
+* the court of a still camera is found by itself, and seen serves count for every point ([c0caaac](https://github.com/henry753951/volleyball-monitoring-ai/commit/c0caaac4028ee6d0c21ba9286ce1dd71d71532ea))
+
+
+### Bug Fixes
+
+* **server:** a shirt number names only players who are still in the team ([6e44276](https://github.com/henry753951/volleyball-monitoring-ai/commit/6e442760a818ffedfdcd4813c4dbbe5ce952dde6))
+* **server:** the answer about the court is plain JSON, and a failed step says why ([d84f45a](https://github.com/henry753951/volleyball-monitoring-ai/commit/d84f45a2b492a20abdffb673acdc8abdbabfe393))
+* **server:** where a serve was seen a rally was played, and the second look has its turn ([9ca1eda](https://github.com/henry753951/volleyball-monitoring-ai/commit/9ca1eda307d400f8e135f54cdbe725cbd5a9b03c))
+
 ## [2.13.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.12.0...v2.13.0) (2026-12-30)
 
 
