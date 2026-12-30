@@ -596,6 +596,16 @@ export const providerWorkWebSocketRoutes =
             const patience = new Date(Date.now() - WAITS_AT_MOST_S * 1_000)
             return (await next({ createdAt: { lt: patience } }, 'asc')) ?? (await next({}, 'desc'))
           }
+          const nextScan = async (scanRun: Prisma.RallyScanRunWhereInput) =>
+            (
+              await database.providerJob.findMany({
+                ...following,
+                where: {
+                  ...following.where,
+                  rallyScanChunk: { is: { scanRun: { is: scanRun } } },
+                },
+              })
+            ).find(isOfferable)
           const job =
             (supportedWorkKinds.includes(ProviderWorkKind.RALLY_SCAN)
               ? (
@@ -621,20 +631,21 @@ export const providerWorkWebSocketRoutes =
             (supportedWorkKinds.includes(ProviderWorkKind.ANALYSIS)
               ? await nextLiveAnalysis()
               : undefined) ??
+            // The first minutes are looked at again once the court is known. That is short, and what
+            // was missed there is wanted now.
+            (live.length && supportedWorkKinds.includes(ProviderWorkKind.RALLY_SCAN)
+              ? await nextScan({ matchId: { in: live.map(capture => capture.matchId) } })
+              : undefined) ??
             (await nextReady(normalKinds)) ??
+            // One look at five minutes of another film would hold up the next look at the match.
+            (!live.length && supportedWorkKinds.includes(ProviderWorkKind.RALLY_SCAN)
+              ? await nextScan({})
+              : undefined) ??
             // Every rally asks for two dozen moving pictures of its players, and each decodes the whole
             // clip. During a match that work slows the rallies themselves; it is done afterwards.
             (!live.length &&
             supportedWorkKinds.includes(ProviderWorkKind.IDENTITY_PREVIEW_GENERATION)
               ? await nextReady([ProviderWorkKind.IDENTITY_PREVIEW_GENERATION])
-              : undefined) ??
-            // One look at five minutes of another film would hold up the next look at the match.
-            (!live.length && supportedWorkKinds.includes(ProviderWorkKind.RALLY_SCAN)
-              ? (
-                  await database.providerJob.findMany(
-                    queuedCandidates({ equals: ProviderWorkKind.RALLY_SCAN }),
-                  )
-                ).find(isOfferable)
               : undefined)
           if (!job) return
           if (

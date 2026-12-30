@@ -100,7 +100,7 @@ async function requireEditableMatch(
   if (!match) fail('找不到比賽，或沒有標記權限', 'NOT_FOUND')
 }
 
-const SEGMENT_SELECT = {
+export const SEGMENT_SELECT = {
   id: true,
   captureStartUs: true,
   captureEndUs: true,
@@ -110,7 +110,7 @@ const SEGMENT_SELECT = {
 } satisfies Prisma.DvrSegmentSelect
 type ScanMedia = Prisma.DvrSegmentGetPayload<{ select: typeof SEGMENT_SELECT }>
 
-const readySegments = (dvrProgramId: string) =>
+export const readySegments = (dvrProgramId: string) =>
   ({
     dvrProgramId,
     isGap: false,
@@ -666,7 +666,7 @@ export function planFollow<T extends ScanSegment & { readyAt: Date | null }>(
 }
 
 /** Automatic marks are made in the name of the editor of the match who was here last. */
-async function automaticIdentity(database: PrismaClient, matchId: string) {
+export async function automaticIdentity(database: PrismaClient, matchId: string) {
   const members = await database.matchMember.findMany({
     where: { matchId, role: { in: EDITOR_ROLES } },
     select: { userId: true, role: true },

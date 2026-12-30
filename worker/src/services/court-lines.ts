@@ -7,7 +7,8 @@ interface CourtLock {
 }
 
 /**
- * The court that a person locked for this moment; `null` leaves it to the model. The server checks
+ * The court that a person locked for this moment, or that a still camera showed; `null` leaves it to
+ * the model. The server checks
  * every court before it stores it, see `server/src/services/court-lines.ts`.
  */
 export async function lockedCourt(
@@ -15,10 +16,10 @@ export async function lockedCourt(
   input: { matchId: string; captureSessionId: string; atUs: bigint },
 ): Promise<number[] | null> {
   const [row] = await database.$queryRaw<
-    Array<{ courtLines: { mode?: string; locks?: CourtLock[] } | null }>
+    Array<{ courtLines: { mode?: string; locks?: CourtLock[]; seen?: CourtLock[] } | null }>
   >`SELECT "courtLines" FROM "Match" WHERE "id" = CAST(${input.matchId} AS uuid)`
-  if (row?.courtLines?.mode !== 'locked') return null
-  const own = (row.courtLines.locks ?? []).filter(
+  const lines = row?.courtLines
+  const own = ((lines?.mode === 'locked' ? lines.locks : lines?.seen) ?? []).filter(
     lock =>
       BigInt(lock.fromUs) <= input.atUs &&
       (lock.captureSessionId === null || lock.captureSessionId === input.captureSessionId),

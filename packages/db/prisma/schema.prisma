@@ -2446,7 +2446,7 @@ model RallyProposal {
   startUs            BigInt
   endUs              BigInt
   confidencePermille Int
-  /// Who serves, as seen while the rally began. The analysis knows it better, but later.
+  /// Who serves, as seen while the rally began.
   servingSide        CourtSide?
   status             RallyProposalStatus @default(PENDING)
   /// Audit reference only. The rally may later be voided or deleted independently.

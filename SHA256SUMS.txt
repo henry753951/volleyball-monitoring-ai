@@ -95,6 +95,7 @@ dac180e8379ccc2bc2d9f9b81ec4d4b0d18139400c03b0b58cf6acb1a8608a65  ./docs/adr/006
 0d39ddec143166338ec5d974c58733fa07f0819b45e015c7563b1614e5b7e53f  ./docs/adr/0066-shared-reception-scouting.md
 5542c2d3f4eed2fbe54660b89a1f3e3801db13d91a4434f7106f3111df2dabb0  ./docs/adr/0067-contact-comparison.md
 41a2e35115ea63eead1764b6af4dcf43140bc8854e52cf3a11698e93bb66337e  ./docs/adr/0068-points-from-the-next-serve.md
+8b29bdd27cfa4b2a10c60bd6f89864248c55e481c49ca04ccbd22e052f3de113  ./docs/adr/0069-court-of-a-still-camera.md
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./examples/__init__.py
 9dc0ba1ce97347e0b4f0138b34a2d34090d07fa68a67480c2b72ef8e7d90ebad  ./infra/compose.host-dev.yaml
 ae071330d41cc792c5969fa8eb614eceed7fc646a43a580332897fd52b8d1b9a  ./infra/compose.yaml
@@ -341,7 +342,7 @@ a85e101602e4a88287df9a15e43db51f0a509c2d772d90648781f9fa1a4d9f48  ./packages/db/
 5aa95ca7c666274fe3de9aa244c58daacd61909daf640fd9c6a1dab742254a46  ./packages/db/prisma/migrations/20261229040000_poller_indexes/migration.sql
 57d8ce3863b87a87b53abd5e3eecd2b85fa1ffe2081253d3cabcaa2ca2e2afe4  ./packages/db/prisma/migrations/20261229160000_scan_serving_side/migration.sql
 99836963713b4f5b269ad49af0ed3d7b0b2e336115c2f92dc9ac683d139d0900  ./packages/db/prisma/migrations/migration_lock.toml
-b4f8e9abe3cc05980c4abbe59e1c52ed5a108bbdb19d8847317637d69438e8f0  ./packages/db/prisma/schema.prisma
+a4cb633a0e0ee3036e37971168270f480638730479179eb5f11bd73da6c01f97  ./packages/db/prisma/schema.prisma
 5ef707f36dc34ac8cf0157b9185a7583854ade621afd70421fccd84021776522  ./packages/db/prisma/seed.ts
 d062ec1d9a47d7a6d59c69835b3b63681dba1dc0890ab8a8f6c2de856c9abd1c  ./packages/db/src/index.ts
 29b071bd759ebb05e7b8fea3ce411c45f2ae32d37d7334f5400c9470651265c1  ./packages/db/src/reid-identity-ledger.ts
@@ -421,10 +422,10 @@ eb8895f173ec8f89e65be447ec412a9ee81d272acd191c7435c55fba71ab5050  ./server/src/d
 dafd1c77126ae62c1b4ba458baac363f45a0bc6ac77f825b4625a9fb7110684d  ./server/src/domain/player-name.test.ts
 0ee8d85de8603d6bfff99a335dbed16d6dc7f72f615893ac89ffae5aa8eb7ae3  ./server/src/domain/player-name.ts
 55f6697334dc44f5a825ac837a62c242ee85bf9e337d6a48bf315df7eb5e0fa2  ./server/src/domain/rally-display-order.ts
-d169a1366e7a6d55660d40f1613cbd352a8f3bffbf307264998dbe90a78b7c9d  ./server/src/domain/rally-outcome.ts
+1c75d6a0f48add16acbf14277c6f8b033504da7595ba94b073d79c4560ad5673  ./server/src/domain/rally-outcome.ts
 bc851cedb33ac8ad1f7c09fc9974ce6202addd84eb2d159197ca97b92a7b0186  ./server/src/domain/rally-signs.ts
 c099cdc96fc48aa5dc61c0d6c17ed694b6fa685426e9123120ce217e8b44b3e2  ./server/src/domain/rally-work.ts
-476f6807798e6442bd87b1eca3f229dd68f7e10f620df6d135fb8db1fd8c5768  ./server/src/domain/seen-serves.ts
+7e6e454571db202e5755b7561000a696316b099dc2fa105376c4c69ee99e1f27  ./server/src/domain/seen-serves.ts
 6a8b08e66e881c8373c9004273d7ebec8f84f70dc8d73e4e4edbc537292d4524  ./server/src/domain/serve-order.ts
 e38ea5e10cc7a8cab61275406882c8d5a1211ada882dc46a6e88e9b53bb68e07  ./server/src/domain/set-points.ts
 98991dd4be7477da17f9660585ec028c11706c652babf739c331f8e7062afd69  ./server/src/graphql/README.md
@@ -448,7 +449,7 @@ dd783e290fc45db523848d9d96478c4b280da7094e425f3f675b9efc18f24ad2  ./server/src/g
 ea136aaa6ba07c90b6058404e8e75532dd97cef5078c0c63ea26f7d3b207e642  ./server/src/health/readiness.ts
 e681902b49e0e2ad0220b928fa4da6853cdfe197e8a56215ee77b4a8629a4d69  ./server/src/http/etag.ts
 ce22dbf70f306185df485768ae252f381600350e45c86281d70baf2a46ecfed2  ./server/src/http/response-compression.ts
-7745ca34bb6f02903f69531ae3cb98f25451449f24eb2dadb7f047fb4869b965  ./server/src/index.ts
+c57b0925b3336c8e128a81f043f5dcf698d00de40bb89dbebd53cd149d4f086f  ./server/src/index.ts
 c269b9c7320a8c5522ff462196cc93b32806157960acb04c0e0c3a5f60ae3412  ./server/src/media/analysis-dataset.ts
 6a4351f7c0d95fe554b0614d5a8a7acf3c7b955060d4fb611291b378ed2f23cb  ./server/src/media/analysis-domain-reader.ts
 c6eedcf30e338a8bc530abd0dd574de6f679427c97d283bcbd252f7ba20aecc6  ./server/src/media/clip-timing-coverage.ts
@@ -473,7 +474,7 @@ ea6ef2148c59fa5a2688f89bde09973b74f01a02ac277ba25dc7cc06dabe7d01  ./server/src/r
 41a5ab160e8ef15d2ba4f18a1a17df671478d8fd5acfea6122dbbae38bbbf6cd  ./server/src/realtime/auth.ts
 3e6806d3e2e6baabd9416a16aa1689027ed57623268e3d2500b1163308720450  ./server/src/realtime/coach-change-watcher.ts
 407153bb8ac8364e6a988173c6d812815f5e101509997dc2fc14fba384546ca0  ./server/src/realtime/coach-ws.ts
-6e0865193747a0fac76bccf9a7591ababa2938e9a24681ec95160aaddf6050e4  ./server/src/realtime/provider-work-ws.ts
+3455771ea6f4ee779a5931d72d19d473a318bc3b305f772db5c99480c9824666  ./server/src/realtime/provider-work-ws.ts
 5e03820314b3bd2f45947a72bc46deb21f9a8b950c317454a650a8a2d0434ab7  ./server/src/realtime/stage-ws.ts
 3b1347422dff300545d3174bd6bb57f3767629bc0d4fba4cb5e53c62167e5eff  ./server/src/routes/README.md
 11756427e438085e1d745ade2167476ad4ce8297fd87a5c8598e350efe2b2cab  ./server/src/routes/analysis-media.ts
@@ -503,15 +504,16 @@ b38cf0102f96a8abd64f0b18ccc54459242675f3095ea1fadc18366667a037b4  ./server/src/s
 71e3988a62768dc7df87f712bf579ea66e9c2a5edeeb0ef4fae67b1f15bfc3c1  ./server/src/services/coach-replay.ts
 731ae952467912dc590b44f995789aec81f44fc74a1dffc6b9568b989f861fc0  ./server/src/services/core-domain.ts
 011fbb7c81345f1eaec1f3ff2e4ee1c26639c59223206f2297a795861d40a080  ./server/src/services/correction-draft.ts
-2ae6c331ba3e80224f39b8381c1f246b96c8b90452c015cee095f08802f94f29  ./server/src/services/court-lines.ts
+8ca3f1dd1cfa88e60fb162c8fd2eaacc67da4d2b2c6e5e30ab3091e18fcec0c6  ./server/src/services/court-lines.ts
 d54186c3df8340758d433d91f572ae64a26b8ee9a4dd5635da04dcd5fe5b71c9  ./server/src/services/display-result.ts
 13d54b2d5fb999b10bd02e18a3bb43217392ba7f763031a6de42106a1bd53c33  ./server/src/services/effective-contact-actor.ts
 06f1c615f19b18127cc128be19944cffd0393c6ed1b11a33b0e6d3065437cccb  ./server/src/services/effective-contact-frame.ts
 f097712b86e69fb0febce8ea81b8976489ee0f50e04bee253bd9bf6db2da01e1  ./server/src/services/effective-contact-mark.ts
+21926127f48ab976027191c9804eb8114fd714a3c803a12e59d6d7f14662ca54  ./server/src/services/hall-court.ts
 81506c71116a3309907fa34b32a4e91467144686e7d8f37fe2dc9ebaac73c88e  ./server/src/services/hit-kinds.ts
-04b814293544a5e60c0ce186178c52660a53330ffcadaf104af08be480e09bcf  ./server/src/services/jersey-names.ts
+6f970fb310c534fd4912c2f8b1a4c87338691ce689a73b40afbb858ce44c48d2  ./server/src/services/jersey-names.ts
 0ed882838e02aa6fbb9d87519554333e0b0606b02800f44d8256720131920ae4  ./server/src/services/match-administration.ts
-53dc26cd7a8f02d0e6a2b76e247cb58af5e629cc8592e1ac7f29b1d61d2ed7d2  ./server/src/services/match-automation.ts
+2e57c7bb009dfac4ab53fbb7996965d8457e744beabcfa31fb9e7bee20f0596b  ./server/src/services/match-automation.ts
 6b7479ad485856f1192ff4e866b9372b9b3912058f74da1125ad5cd3586469c0  ./server/src/services/match-cleanup-coordinator.ts
 311fee9d36894fbee83669a408969e1918c7b4457ebc6e62192903b575c182c8  ./server/src/services/match-kits.ts
 380b7d01283c5beb56e304fb2021222f31e11ab75d9721dc6300f90426ed4d30  ./server/src/services/match-set-projection.ts
@@ -523,7 +525,7 @@ c160208635fbeb92a922da8d08d138d6f2394bd1d46825bcba5847ef3681d28e  ./server/src/s
 ccbf4bc9a4bc26b607faa1be44696c9dbb08c3b3686c332d40a8c92766c02bb3  ./server/src/services/provider-jobs.ts
 f9327927e20e132fefe3b4d4c50ffdb32d2b7b7c37885e9e2029911435afd989  ./server/src/services/rally-administration.ts
 7b007dcc86deb0f2eefc88503fc4d7fab928a8c8d1dbcbd21aee8583c4ca8670  ./server/src/services/rally-edit.ts
-f7e9e90ba869483c77738b1f14227f5847f2fdd35b58bf29a6ba0e864209dda2  ./server/src/services/rally-scan.ts
+232ab79cf7048242ae2a8999a0c71a22a994b59df78962a19f17d99e572916f8  ./server/src/services/rally-scan.ts
 b3dfdd7e6ec10f5f0647b3283acc82bd7c3e1879e9cf1a68d97866b2d2da6bec  ./server/src/services/reid-association-rerun.ts
 8810692b150e6b699f6cffddba4540cec8568d6625ab01713efd540d2127b33b  ./server/src/services/reid-feature-rebuild.ts
 ae50456b5bb2dbeb1fe3d5b7c23cd5b2f1f941c56f3164cc040413a27b4a775e  ./server/src/services/reid-identity-ledger.ts
@@ -556,8 +558,9 @@ a50eeabe64edf2063515d6fbe234b07d1358ac5ba50dad7473d66629868f6d42  ./server/tests
 f49ac613bb6bcd0a266fa6f33e8bbba3ea2069858d607ff21627f2a77c4a5ee6  ./server/tests/coach-reads.integration.test.ts
 d7c48ced0d05065558991e17254100f6d7635400e8985aec712c82b779df1eaa  ./server/tests/coach-replay-effective.test.ts
 c0347fa3b5fc671062ac85fd99fffee64946f878176059f3c5d8a9fc2ee31990  ./server/tests/core-domain.integration.test.ts
-c7c39fe0509fce01d6dcc26de47b53302ba31de8226dc08cec8566b58838f140  ./server/tests/court-lines.test.ts
+862df18be79a986bbbc2d7b971466f23b66e5cef4109ab629c2cc7e9094b05a7  ./server/tests/court-lines.test.ts
 e3e36f10d5f720b767c57462d131167b3d9e07493441e69b816a67ef5c80630c  ./server/tests/effective-contact-actor.test.ts
+60f68d4000a0fb1cc8effa83cfc1ac90bb8a3d7ad4f0978a24deb3930db3fa57  ./server/tests/hall-court.test.ts
 f618477ca33524e805b7757715898d8d9dc2d769f19f79f9b76aae867faf0f5f  ./server/tests/host-storage.test.ts
 46a0ad60c1d78e60f76d86f5ee830be5be28c5d847687c0c8e97599c60a0ae7b  ./server/tests/jersey-names.test.ts
 d7cc2126a4e17ff0c2f3396b6a9b6559936557186f7f5066d97f21e43cadd7f3  ./server/tests/kubernetes-deployments.test.ts
@@ -580,7 +583,7 @@ ed851854d526ab574a5c21a9e0034d99aa172fa8f37ce86ed18bc446339ff474  ./server/tests
 2ebe7d436272af7970e92a206c864ef46b577b0f7dd66e9898fabfef5e067963  ./server/tests/provider-work-ws.test.ts
 8173891721cea793262cc122c1e76dd33222c1f47ba93e9cb5718dd747089fcd  ./server/tests/rally-administration.integration.test.ts
 85d83df651717d6963eeda97b86cf7c4d81a71814200b7ff6e9477f04bfdfec0  ./server/tests/rally-outcome.test.ts
-81f855cb3b853f0bfb4cac0a70a609045f7e5a8687fafb9305dd677bcf27dff1  ./server/tests/rally-scan.integration.test.ts
+e326973621e465b08fb75dfc7e2436e8bcf81240b55eb6b23f35620741bdb424  ./server/tests/rally-scan.integration.test.ts
 ae9f3e72b97523e4a227b93e09175bb2e0076e54500ef29bee46cc58c0c77cd9  ./server/tests/rally-scan.test.ts
 63af8be1802bf36cd930d22d410b6ef7230380787eba70f748269a59633d516c  ./server/tests/rally-signs.test.ts
 a927e1916453ab912926fd95770ba0bc4d770ee33739d1458104834173ace292  ./server/tests/rally-work.test.ts
@@ -592,7 +595,7 @@ b6ff6a55b18537da802ca631ea790de6e03eb4859b23f0f88a7f0ac960bf653a  ./server/tests
 66f0fb7e24945d85c807200d2c191671d7611fa2bf0488c7e87af1b204d759d3  ./server/tests/sample-index-repository.integration.test.ts
 e0be22452769991a6b1ca215dc1a2498a19b00b4b31aadf7c1886c008e4e4f03  ./server/tests/sample-snap-resolver.test.ts
 484472c3136018f94b5e8c5e449d0f937096fa78cea683e75a523d0983b0e173  ./server/tests/scouting.test.ts
-93673294c20e988f4df8e8e276f172e00e0b256d81a4f6e3303a78258b93ac46  ./server/tests/seen-serves.test.ts
+d1707876ebfe47180d1e7ac9a43e3f244963ac127924eaf131d96256f96b8cb2  ./server/tests/seen-serves.test.ts
 d1191da9c4537261bb6962c0159a400b15dddd47a8423b187b5085b75fa767fa  ./server/tests/serve-order.test.ts
 895b27561d495956968e4a8b34ea9573d6a70e736634c6eedbc45f4640b8638a  ./server/tests/set-points.test.ts
 0eb47e2234e7e7bf664ea2fbc80f098c2bfc56946bf204bfc929ac9f8fd3b61a  ./server/tests/small-clip.test.ts
@@ -1378,7 +1381,7 @@ ae73864577dd98e85bdf5e528c9f306bee55b4c5c9654f499b1433d4ebef0171  ./worker/src/r
 114d359f846d11f87daa34e2203771362c5957c2a2c4d0918d602a8f42a69ced  ./worker/src/roles/track-matches.ts
 95046403a46ffa834d92eedb8f8e297ba2e39bb47e0268069dcbfc80ecf77676  ./worker/src/runtime-health.ts
 01bd54f0eab93c8a852ae693f77166097296c10611ab0ec51cbfe62e390dc419  ./worker/src/services/contact-actor-association.ts
-f2f337132c38aaafc86c874666f03da3604276e0a7bc230fb47379196fe0be9b  ./worker/src/services/court-lines.ts
+202983496abcfb56b1bd6d571c10ff9f2338bc89f4b1de2c7c089f3155c951f0  ./worker/src/services/court-lines.ts
 71e644bbd992cc6c9f4224c83ff8e28ba37d60050f674f5f370459e3c44a0e19  ./worker/src/services/reid-artifacts.ts
 5f5ed2e4e8f8c19f146e276e3e310587adf6e87d283647be501582a773d85e0a  ./worker/src/worker-role.ts
 ce584be61631cd1164ff9e95653748bf1afb86f8501ff8e36bec057b75edc58e  ./worker/src/workflow-composition.ts

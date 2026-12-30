@@ -21,7 +21,7 @@ import {
   type Side,
   type TeamLook,
 } from '../domain/rally-outcome.js'
-import { withSeenServes, type SeenServe } from '../domain/seen-serves.js'
+import { seenServe, withSeenServes, type SeenServe } from '../domain/seen-serves.js'
 import { readRallySigns, wasPlayed, type RallySigns } from '../domain/rally-signs.js'
 import {
   loadCanonicalMatchProjection,
@@ -33,6 +33,7 @@ import {
   type CanonicalMatchProjection,
 } from './canonical-match-projection.js'
 import { resolveEffectiveContactFrame } from './effective-contact-frame.js'
+import { findHallCourts } from './hall-court.js'
 import { nameByNumbers, newJerseyNameMemory } from './jersey-names.js'
 import {
   acceptRallyProposals,
@@ -52,8 +53,6 @@ const MINIMUM_LOOK_FRAMES = 60
 const MINIMUM_LOOK_PLAYERS = 3
 const LOOK_MODEL = 'sports-osnet/x1/v1'
 const ACCEPT_BATCH = 20
-/** Rallies wait for their analysis for a minute or two. */
-const SERVES_REMEMBERED = 20
 /** A rally in one of these states without an analysis will not get one by itself. */
 const NO_ANALYSIS_COMES = new Set<ProcessingStatus>(['IDLE', 'COMPLETED', 'FAILED', 'CANCELLED'])
 const MAXIMUM_ANALYSIS_BYTES = 128 * 1024 * 1024
@@ -62,6 +61,8 @@ export interface MatchAutomationDependencies extends AcceptRallyProposalDependen
   database: PrismaClient
   /** The provider's own JSON of one analysis; only read when nothing better is known. */
   readAnalysisDomain(asset: { bucket: string; objectKey: string }): Promise<unknown>
+  /** A stored answer that is plain JSON. */
+  readJson(asset: { bucket: string; objectKey: string }): Promise<unknown>
   publish(matchId: string): void
   onError(error: unknown, matchId: string | null): void
 }
@@ -216,28 +217,37 @@ export function reviewedTouches(
   }
 }
 
-/** The serves that the live search saw, also of the rally that is being played. */
+/** The serves that the search for rallies saw, also of the rally that is being played. */
 async function loadSeenServes(database: PrismaClient, matchId: string): Promise<SeenServe[]> {
-  const run = await database.rallyScanRun.findFirst({
-    where: { matchId, live: true, status: JobStatus.RUNNING },
+  const runs = await database.rallyScanRun.findMany({
+    where: { matchId },
+    // What was looked at again counts more than what was seen before.
     orderBy: { createdAt: 'desc' },
     select: {
       dvrProgramId: true,
+      live: true,
+      status: true,
       openStartUs: true,
       openServingSide: true,
       proposals: {
         where: { servingSide: { not: null }, status: { not: RallyProposalStatus.DISMISSED } },
-        orderBy: { startUs: 'desc' },
-        take: SERVES_REMEMBERED,
         select: { startUs: true, servingSide: true },
       },
     },
   })
-  if (!run) return []
-  const seen = [...run.proposals, { startUs: run.openStartUs, servingSide: run.openServingSide }]
-  return seen.flatMap(({ startUs, servingSide: side }) =>
-    startUs !== null && side ? [{ programId: run.dvrProgramId, startUs, side }] : [],
-  )
+  return runs.flatMap(run => [
+    ...run.proposals.map(({ startUs, servingSide }) => ({
+      programId: run.dvrProgramId,
+      startUs,
+      side: servingSide!,
+    })),
+    ...(run.live &&
+    run.status === JobStatus.RUNNING &&
+    run.openStartUs !== null &&
+    run.openServingSide
+      ? [{ programId: run.dvrProgramId, startUs: run.openStartUs, side: run.openServingSide }]
+      : []),
+  ])
 }
 
 /** What the players of each court side wear, averaged per analysis. */
@@ -587,6 +597,7 @@ export async function automateMatch(
       }
     rally.signs = memory.get(key) ?? null
   }
+  const serves = await loadSeenServes(database, matchId)
   const notPlayed = piecesNotPlayed(
     outcomeRallies.map((rally, index) => {
       const touches = touched.get(rally.id)?.count
@@ -600,7 +611,9 @@ export async function automateMatch(
         touched:
           !isOpen(rally) || touches === undefined || unread.has(rally.id)
             ? null
-            : wasPlayed(rally.signs, touches, rally.firstContact?.isServe ?? false),
+            : // Where somebody was seen to serve, a rally was played, however few touches were found.
+              seenServe(rally, serves) !== undefined ||
+              wasPlayed(rally.signs, touches, rally.firstContact?.isServe ?? false),
       }
     }),
   )
@@ -613,8 +626,7 @@ export async function automateMatch(
     outcomeRallies.forEach((rally, index) => (rally.setNumber = layout[index]!.setNumber))
   }
   const played = playedRallies(outcomeRallies, notPlayed)
-  const serves = ended ? [] : await loadSeenServes(database, matchId)
-  const results = inferOutcomes(withSeenServes(played, serves), ended)
+  const results = inferOutcomes(withSeenServes(played, serves, ended), ended)
 
   let changed = false
   for (const rally of rallies) {
@@ -928,6 +940,11 @@ export function createMatchAutomation(
 
   /** Names, points and sides, once there are analyses. */
   async function judge() {
+    try {
+      for (const matchId of await findHallCourts(deps)) deps.publish(matchId)
+    } catch (error) {
+      deps.onError(error, null)
+    }
     try {
       for (const matchId of await nameByNumbers(deps, names)) deps.publish(matchId)
     } catch (error) {

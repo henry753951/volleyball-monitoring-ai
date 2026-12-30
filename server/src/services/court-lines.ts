@@ -21,10 +21,12 @@ export interface CourtLock {
   courtToImage: CourtMatrix
 }
 export interface CourtLines {
-  /** `auto`: the model finds the court in every picture. `locked`: it is where a person put it. */
+  /** `auto`: the system finds the court. `locked`: it is where a person put it. */
   mode: 'auto' | 'locked'
   /** They stay while the mode is `auto`, to go back to. */
   locks: CourtLock[]
+  /** Courts of a still camera that the system found; without one the model looks in every picture. */
+  seen: CourtLock[]
 }
 
 export const COURT_FIND_RECIPE = 'court-find/single-view-v1'
@@ -59,18 +61,24 @@ export function parseCourtMatrix(value: unknown): CourtMatrix | null {
 
 export function parseCourtLines(value: unknown): CourtLines {
   const lines = value as Partial<CourtLines> | null | undefined
-  const locks = (Array.isArray(lines?.locks) ? lines.locks : []).flatMap(lock => {
-    const courtToImage = parseCourtMatrix(lock?.courtToImage)
-    if (!courtToImage || !TIME.test(String(lock.fromUs))) return []
-    return [
-      {
-        captureSessionId: lock.captureSessionId ?? null,
-        fromUs: String(lock.fromUs),
-        courtToImage,
-      },
-    ]
-  })
-  return { mode: lines?.mode === 'locked' && locks.length ? 'locked' : 'auto', locks }
+  const read = (items: unknown) =>
+    (Array.isArray(items) ? (items as Partial<CourtLock>[]) : []).flatMap(lock => {
+      const courtToImage = parseCourtMatrix(lock?.courtToImage)
+      if (!courtToImage || !TIME.test(String(lock.fromUs))) return []
+      return [
+        {
+          captureSessionId: lock.captureSessionId ?? null,
+          fromUs: String(lock.fromUs),
+          courtToImage,
+        },
+      ]
+    })
+  const locks = read(lines?.locks)
+  return {
+    mode: lines?.mode === 'locked' && locks.length ? 'locked' : 'auto',
+    locks,
+    seen: read(lines?.seen),
+  }
 }
 
 /** The court that holds for a moment; `null` leaves it to the model. */
@@ -79,8 +87,7 @@ export function courtAt(
   captureSessionId: string,
   atUs: bigint,
 ): CourtMatrix | null {
-  if (lines.mode !== 'locked') return null
-  const own = lines.locks.filter(
+  const own = (lines.mode === 'locked' ? lines.locks : lines.seen).filter(
     lock =>
       BigInt(lock.fromUs) <= atUs &&
       (lock.captureSessionId === null || lock.captureSessionId === captureSessionId),
@@ -100,13 +107,14 @@ export function withLock(
   courtToImage: CourtMatrix,
   from: { captureSessionId: string; fromUs: string } | null,
 ): CourtLines {
+  const { seen } = lines
   if (!from)
-    return { mode: 'locked', locks: [{ captureSessionId: null, fromUs: '0', courtToImage }] }
+    return { mode: 'locked', locks: [{ captureSessionId: null, fromUs: '0', courtToImage }], seen }
   const kept = lines.locks.filter(
     lock =>
       lock.captureSessionId !== from.captureSessionId || BigInt(lock.fromUs) < BigInt(from.fromUs),
   )
-  return { mode: 'locked', locks: [...kept, { ...from, courtToImage }] }
+  return { mode: 'locked', locks: [...kept, { ...from, courtToImage }], seen }
 }
 
 /* Plain SQL, because this also runs with a database client from before the column. */
@@ -261,12 +269,20 @@ export async function rerunCourtLines(
   retry: (rallyId: string) => Promise<unknown>,
 ) {
   await requireMatch(database, actor, matchId, true)
+  await analyseAgain(database, matchId, retry)
+  return getCourtLines(database, actor, matchId)
+}
+
+export async function analyseAgain(
+  database: PrismaClient,
+  matchId: string,
+  retry: (rallyId: string) => Promise<unknown>,
+) {
   const lines = await readCourtLines(database, matchId)
   const { outdated, waiting } = await outdatedRallies(database, matchId, lines)
   if (waiting.length) await renewWaiting(database, lines, waiting)
   for (const rallyId of outdated)
     await retry(rallyId).catch(error => console.warn('court rerun', rallyId, error))
-  return getCourtLines(database, actor, matchId)
 }
 
 /** Asks the model for the court at one moment. The camera stands still, so near is good enough. */
@@ -309,43 +325,76 @@ export async function findCourtLines(
     })) ??
     (await database.dvrSegment.findFirst({ where, orderBy: { captureStartUs: 'asc' }, include }))
   if (!segment?.mediaAsset) domainError('影片還沒準備好', 'BAD_USER_INPUT')
-  const start = segment.captureStartUs
-  const end = segment.captureEndUs
+  const { captureStartUs: start, captureEndUs: end } = segment
   const moment = at < start ? start : at >= end ? end - 1n : at
-  const inputs = [
-    { id: randomUUID(), kind: 'DVR_MEDIA_SEGMENT', asset: segment.mediaAsset },
-    ...(segment.initAsset?.sha256 && segment.initAsset.byteLength !== null
-      ? [{ id: randomUUID(), kind: 'DVR_INIT_SEGMENT', asset: segment.initAsset }]
-      : []),
-  ]
+  return createCourtSearch(database, {
+    matchId: input.matchId,
+    captureSessionId: input.captureSessionId,
+    dvrProgramId: program.id,
+    recipe: COURT_FIND_RECIPE,
+    idempotencyKey: `court-find:${randomUUID()}`,
+    from: moment,
+    to: moment + 1n,
+    segments: [segment],
+  })
+}
+
+type StoredAsset = Prisma.MediaAssetGetPayload<object>
+/** Asks the engine where the court is; the media is what it looks at. */
+export async function createCourtSearch(
+  database: PrismaClient,
+  input: {
+    matchId: string
+    captureSessionId: string
+    dvrProgramId: string
+    recipe: string
+    idempotencyKey: string
+    from: bigint
+    to: bigint
+    segments: ReadonlyArray<{
+      captureStartUs: bigint
+      captureEndUs: bigint
+      mediaAsset: StoredAsset | null
+      initAsset: StoredAsset | null
+    }>
+  },
+): Promise<string> {
+  const inputs = new Map<string, { id: string; kind: string; asset: StoredAsset }>()
+  const attach = (kind: string, asset: StoredAsset) => {
+    const known = inputs.get(asset.id) ?? { id: randomUUID(), kind, asset }
+    inputs.set(asset.id, known)
+    return known.id
+  }
+  const segments = input.segments.map(({ captureStartUs, captureEndUs, ...segment }, ordinal) => ({
+    ordinal,
+    media_artifact_id: attach('DVR_MEDIA_SEGMENT', segment.mediaAsset!),
+    init_artifact_id:
+      segment.initAsset?.sha256 && segment.initAsset.byteLength !== null
+        ? attach('DVR_INIT_SEGMENT', segment.initAsset)
+        : null,
+    capture_start_us: captureStartUs.toString(),
+    capture_end_us: captureEndUs.toString(),
+  }))
   return database.$transaction(async tx => {
     const { job } = await createProviderJob(tx as PrismaClient, {
       workKind: ProviderWorkKind.RALLY_SCAN,
       requestSchemaVersion: '1.0.0',
       resultSchemaVersion: '1.0.0',
-      idempotencyKey: `court-find:${randomUUID()}`,
+      idempotencyKey: input.idempotencyKey,
       maxAttempts: 2,
       request: {
         scan_run_id: randomUUID(),
         match_id: input.matchId,
         capture_session_id: input.captureSessionId,
-        dvr_program_id: program.id,
-        recipe_namespace: COURT_FIND_RECIPE,
-        core_start_us: moment.toString(),
-        core_end_us: (moment + 1n).toString(),
-        segments: [
-          {
-            ordinal: 0,
-            media_artifact_id: inputs[0]!.id,
-            init_artifact_id: inputs[1]?.id ?? null,
-            capture_start_us: start.toString(),
-            capture_end_us: end.toString(),
-          },
-        ],
+        dvr_program_id: input.dvrProgramId,
+        recipe_namespace: input.recipe,
+        core_start_us: input.from.toString(),
+        core_end_us: input.to.toString(),
+        segments,
       },
     })
     await tx.providerJobArtifact.createMany({
-      data: inputs.map(({ id, kind, asset }, ordinal) => ({
+      data: [...inputs.values()].map(({ id, kind, asset }, ordinal) => ({
         id,
         providerJobId: job.id,
         mediaAssetId: asset.id,

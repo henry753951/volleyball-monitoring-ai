@@ -57,7 +57,7 @@ import {
   setAiWorkerTokenEnabled,
 } from './services/ai-worker-access.js'
 import { coachReadCache } from './services/coach-read-cache.js'
-import { createAnalysisDomainReader } from './media/analysis-domain-reader.js'
+import { createAnalysisDomainReader, createJsonReader } from './media/analysis-domain-reader.js'
 import { createMatchAutomation } from './services/match-automation.js'
 import type { AcceptRallyProposalDependencies } from './services/rally-scan.js'
 import { createMatchCleanupCoordinator } from './services/match-cleanup-coordinator.js'
@@ -183,8 +183,9 @@ const matchAutomation = createMatchAutomation({
   ...rallyScanDependencies,
   database: db,
   readAnalysisDomain: createAnalysisDomainReader(),
+  readJson: createJsonReader(),
   publish: matchId => coachMatchEvents.publish(matchId, 'analysis_state_updated'),
-  onError: (error, matchId) => app.log.warn({ error, matchId }, 'match automation failed'),
+  onError: (error, matchId) => app.log.warn({ err: error, matchId }, 'match automation failed'),
 })
 
 redis?.on('error', error => app.log.warn({ error }, 'Redis readiness connection error'))

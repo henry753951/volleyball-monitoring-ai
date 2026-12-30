@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { parseAnnotationCommand, type ResolvedMediaAnchor } from '@volleyball-monitoring/contracts'
 import { db } from '@volleyball-monitoring/db'
-import { JobStatus, MediaAssetKind, UserRole } from '@volleyball-monitoring/db/client'
+import { JobStatus, MediaAssetKind, Prisma, UserRole } from '@volleyball-monitoring/db/client'
 import Ajv2020 from 'ajv/dist/2020.js'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createAnnotationCommandService } from '../src/services/annotation-command.js'
@@ -20,6 +20,7 @@ import {
 } from '../src/services/match-automation.js'
 import { getCoachMatchAnalytics } from '../src/services/coach-analytics.js'
 import { setRallyCut, setRallyPoint } from '../src/services/rally-edit.js'
+import { findHallCourts } from '../src/services/hall-court.js'
 import { providerRequestSha256 } from '../src/services/provider-jobs.js'
 import {
   acceptRallyProposals,
@@ -380,6 +381,7 @@ describe('rally scan lifecycle', () => {
       database: db,
       annotation,
       createPlaybackWindow,
+      readJson: async () => null,
       readAnalysisDomain: async () => null,
       publish: () => undefined,
       onError: error => problems.push(error),
@@ -657,6 +659,7 @@ describe('rally scan lifecycle', () => {
       database: db,
       annotation,
       createPlaybackWindow,
+      readJson: async () => null,
       readAnalysisDomain: async () => {
         if (broken) throw new Error('storage is away')
         return {}
@@ -702,6 +705,7 @@ describe('rally scan lifecycle', () => {
       database: db,
       annotation,
       createPlaybackWindow,
+      readJson: async () => null,
       readAnalysisDomain: async () => null,
       publish: matchId => (published += matchId === id.match ? 1 : 0),
       onError: () => undefined,
@@ -943,6 +947,7 @@ describe('rally scan lifecycle', () => {
         database: db,
         annotation,
         createPlaybackWindow,
+        readJson: async () => null,
         readAnalysisDomain: async () => null,
         publish: () => undefined,
         onError: () => undefined,
@@ -973,6 +978,7 @@ describe('rally scan lifecycle', () => {
         if (away) throw new Error('storage is away')
         return createPlaybackWindow(capture, time)
       },
+      readJson: async () => null,
       readAnalysisDomain: async () => null,
       publish: () => undefined,
       onError: () => undefined,
@@ -1006,6 +1012,7 @@ describe('rally scan lifecycle', () => {
       database: db,
       annotation,
       createPlaybackWindow,
+      readJson: async () => null,
       readAnalysisDomain: async () => null,
       publish: () => undefined,
       onError: () => undefined,
@@ -1126,5 +1133,95 @@ describe('following a capture', () => {
     await db.rallyScanRun.delete({ where: { id: run.id } })
     await db.providerJob.deleteMany({ where: { id: { in: jobs.map(job => job.providerJobId) } } })
     await setAutoScan(db, operator, { ...target, enabled: false })
+  })
+})
+
+describe('finding the court of a still camera', () => {
+  const court = [0.0364, -0.01806, 0.1761, 0.00068, -0.01216, 0.6805, 0.00119, -0.03507, 1]
+  const step = () =>
+    findHallCourts({
+      database: db,
+      readJson: async () => ({ court_to_image: court }),
+      onError: error => {
+        throw error
+      },
+    }).then(changed => changed.filter(matchId => matchId === id.match).length)
+  const asked = () =>
+    db.providerJob.findMany({
+      where: { idempotencyKey: { startsWith: `court-hall:${id.capture}:` } },
+      include: { artifacts: true },
+    })
+
+  it('asks the engine, uses the answer and looks at the film again', async () => {
+    await db.captureSession.update({
+      where: { id: id.capture },
+      data: { status: 'LIVE', autoScan: true },
+    })
+    const lock = {
+      mode: 'locked',
+      locks: [{ captureSessionId: null, fromUs: '0', courtToImage: court }],
+    }
+    await db.match.update({ where: { id: id.match }, data: { courtLines: lock } })
+    expect(await step()).toBe(0)
+    expect(await asked()).toHaveLength(0)
+
+    await db.match.update({ where: { id: id.match }, data: { courtLines: Prisma.DbNull } })
+    expect(await step()).toBe(0)
+    const [job] = await asked()
+    expect(job!.requestPayload).toMatchObject({
+      recipe_namespace: 'court-find/empty-hall-v1',
+      core_start_us: '0',
+      core_end_us: '180000000',
+    })
+    // It waits for the answer instead of asking twice.
+    expect(await step()).toBe(0)
+    expect(await asked()).toHaveLength(1)
+
+    const input = job!.artifacts[0]!
+    await db.providerJobArtifact.create({
+      data: {
+        providerJobId: job!.id,
+        mediaAssetId: input.mediaAssetId,
+        direction: 'OUTPUT',
+        artifactKind: 'RALLY_SCAN_RESULT',
+        ordinal: 0,
+        required: true,
+        schemaVersion: '1.0.0',
+        sha256: input.sha256,
+        byteLength: input.byteLength,
+        contentType: 'application/json',
+      },
+    })
+    await db.providerJob.update({ where: { id: job!.id }, data: { status: JobStatus.COMPLETED } })
+    // One film is never searched twice at the same time.
+    await db.rallyScanRun.updateMany({
+      where: { dvrProgramId: id.program, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } },
+      data: { status: JobStatus.COMPLETED },
+    })
+    const before = await db.rallyScanRun.count({ where: { dvrProgramId: id.program, live: false } })
+    expect(await step()).toBe(1)
+    const match = await db.match.findUniqueOrThrow({ where: { id: id.match } })
+    expect(match.courtLines).toEqual({
+      mode: 'auto',
+      locks: [],
+      seen: [{ captureSessionId: id.capture, fromUs: '0', courtToImage: court }],
+    })
+    const runs = await db.rallyScanRun.findMany({
+      where: { dvrProgramId: id.program, live: false },
+      orderBy: { createdAt: 'desc' },
+      include: { chunks: { include: { providerJob: true } } },
+    })
+    expect(runs).toHaveLength(before + 1)
+    expect(runs[0]!.automaticDeviceSessionId).toBe(id.device)
+    expect(runs[0]!.chunks[0]!.providerJob.requestPayload).toHaveProperty(
+      'court.court_to_image',
+      court,
+    )
+    // The same court again changes nothing.
+    expect(await step()).toBe(0)
+
+    const jobs = [job!.id, ...runs[0]!.chunks.map(chunk => chunk.providerJobId)]
+    await db.rallyScanRun.delete({ where: { id: runs[0]!.id } })
+    await db.providerJob.deleteMany({ where: { id: { in: jobs } } })
   })
 })
