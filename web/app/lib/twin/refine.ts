@@ -1,6 +1,7 @@
 import type { HighlightScript } from '~/utils/replay/highlightScript'
 import type { HighlightFlight } from '~/utils/replay/rallyHighlight'
 import {
+  inPicture,
   motionPerson,
   smoothedPerson,
   type MotionPerson,
@@ -191,7 +192,7 @@ function contactLock(
   const ball = frames[hit.frame]?.ball
   if (
     !p?.xyz ||
-    p.held ||
+    !inPicture(p) ||
     !ball ||
     !hit.ball ||
     !p.ground ||

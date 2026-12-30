@@ -8,6 +8,9 @@
   "recipe_namespace": "rally-scan/player-ball-temporal-v1",
   "core_start_us": "60000000",
   "core_end_us": "180000000",
+  "court": {
+    "court_to_image": [0.0364, -0.01806, 0.1761, 0.00068, -0.01216, 0.6805, 0.00119, -0.03507, 1]
+  },
   "segments": [
     {
       "ordinal": 0,

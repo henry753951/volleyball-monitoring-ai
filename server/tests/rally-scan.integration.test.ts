@@ -1043,6 +1043,26 @@ describe('following a capture', () => {
     })
     expect(run.requestedByUserId).toBe(id.user)
     expect(await follow()).toBe(0)
+    const asked = () =>
+      db.rallyScanChunk
+        .findFirstOrThrow({
+          where: { scanRunId: run.id },
+          orderBy: { ordinal: 'desc' },
+          select: { providerJob: { select: { requestPayload: true } } },
+        })
+        .then(chunk => chunk.providerJob.requestPayload)
+    expect(await asked()).not.toHaveProperty('court')
+    // Whoever locks the court wants the rallies found with it too.
+    const court = [0.0364, -0.01806, 0.1761, 0.00068, -0.01216, 0.6805, 0.00119, -0.03507, 1]
+    await db.match.update({
+      where: { id: id.match },
+      data: {
+        courtLines: {
+          mode: 'locked',
+          locks: [{ captureSessionId: null, fromUs: '0', courtToImage: court }],
+        },
+      },
+    })
 
     const look = async (cursorUs: bigint) => {
       const chunk = await db.rallyScanChunk.findFirstOrThrow({
@@ -1065,12 +1085,43 @@ describe('following a capture', () => {
     }
     expect(await look(5n * MINUTE)).toMatchObject({ coreEndUs: 5n * MINUTE, final: false })
     expect(await follow()).toBe(1)
+    expect(await asked()).toHaveProperty('court.court_to_image', court)
     expect(await look(7n * MINUTE)).toMatchObject({
       coreStartUs: 5n * MINUTE,
       coreEndUs: 7n * MINUTE,
       final: true,
     })
     expect(await follow()).toBe(0)
+    // What a stream showed during a pause is left out, unless it was a slip of the finger.
+    const resumeAt = async (sourceKind: string, endUs: bigint) => {
+      await db.captureSession.update({
+        where: { id: id.capture },
+        data: { sourceKind, status: 'LIVE' },
+      })
+      await db.rallyScanRun.update({
+        where: { id: run.id },
+        data: { status: JobStatus.RUNNING, cursorUs: endUs, endUs, openStartUs: endUs },
+      })
+      await setAutoScan(db, operator, { ...target, enabled: false })
+      await setAutoScan(db, operator, { ...target, enabled: true })
+      return db.rallyScanRun.findUniqueOrThrow({ where: { id: run.id } })
+    }
+    const { captureEndUs: newest } = await db.dvrSegment.findFirstOrThrow({
+      where: { dvrProgramId: id.program, readyAt: { not: null }, isGap: false },
+      orderBy: { captureEndUs: 'desc' },
+    })
+    expect(await resumeAt('rtmp', MINUTE)).toMatchObject({
+      cursorUs: newest,
+      endUs: newest,
+      openStartUs: null,
+    })
+    expect((await resumeAt('rtmp', newest - 5_000_000n)).cursorUs).toBe(newest - 5_000_000n)
+    expect((await resumeAt('local_mp4', MINUTE)).cursorUs).toBe(MINUTE)
+    await db.captureSession.update({
+      where: { id: id.capture },
+      data: { sourceKind: 'fixture', status: 'FINISHED' },
+    })
+
     const jobs = await db.rallyScanChunk.findMany({ where: { scanRunId: run.id } })
     await db.rallyScanRun.delete({ where: { id: run.id } })
     await db.providerJob.deleteMany({ where: { id: { in: jobs.map(job => job.providerJobId) } } })

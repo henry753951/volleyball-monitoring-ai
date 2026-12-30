@@ -1,6 +1,6 @@
 import { mapLazily } from '@volleyball-monitoring/contracts'
 import type { MotionFrame, MotionMedia } from '~/utils/replay/motionLayers'
-import { motionPerson } from '~/utils/replay/motionLayers'
+import { inPicture, motionPerson } from '~/utils/replay/motionLayers'
 import { ease, IN_REACH, type Contact } from './refine'
 
 /** In heights of the player: closer than this the hand is at the ball in the picture. */
@@ -23,7 +23,7 @@ const complete = (point: number[] | null | undefined): point is number[] =>
 /** Where the ball must have been: at the hand that touched it. Null when that was not seen. */
 function atHand(media: MotionMedia, hit: Contact) {
   const person = motionPerson(media.frames, hit.frame, hit.trackId)
-  if (!person?.xyz || person.held || !person.ground || !hit.ball) return null
+  if (!person?.xyz || !inPicture(person) || !person.ground || !hit.ball) return null
   const tall = Math.max(1, person.box[3]! - person.box[1]!)
   const far = [9, 10].map(wrist => {
     const hand = person.uv[wrist]

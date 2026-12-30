@@ -14,6 +14,7 @@ import {
 import { GraphQLError } from 'graphql'
 import type { AnnotationIdentity } from '../domain/annotation/room.js'
 import type { AnnotationCommandService } from './annotation-command.js'
+import { courtAt, readCourtLines } from './court-lines.js'
 import { newProviderCallbackCredential, providerRequestSha256 } from './provider-jobs.js'
 
 export const RALLY_SCAN_RECIPE = 'rally-scan/player-ball-temporal-v1'
@@ -22,6 +23,8 @@ const CORE_US = 300_000_000n
 const CONTEXT_US = 45_000_000n
 const MAX_SEGMENTS_PER_CHUNK = 512
 const ACTIVE = [JobStatus.QUEUED, JobStatus.RUNNING]
+/** Streams that show what happens now; a film from the web is not one. */
+const LIVE_SOURCES = ['rtmp', 'youtube_live']
 const EDITOR_ROLES = [UserRole.ADMIN, UserRole.OPERATOR, UserRole.ANNOTATOR]
 
 export type RallyScanIdentity = { id: string; role: UserRole }
@@ -164,6 +167,11 @@ async function createScanChunk(
     })
     return id
   }
+  const court = courtAt(
+    await readCourtLines(tx, input.matchId),
+    input.captureSessionId,
+    chunk.coreEndUs,
+  )
   const request = {
     schema_version: '1.0.0',
     provider_job_id: providerJobId,
@@ -174,6 +182,7 @@ async function createScanChunk(
     recipe_namespace: RALLY_SCAN_RECIPE,
     core_start_us: chunk.coreStartUs.toString(),
     core_end_us: chunk.coreEndUs.toString(),
+    ...(court ? { court: { court_to_image: court } } : {}),
     segments: chunk.segments.map((segment, index) => ({
       ordinal: index,
       media_artifact_id: attach(segment.mediaAsset!, 'DVR_MEDIA_SEGMENT'),
@@ -819,16 +828,59 @@ async function followCapture(
   return true
 }
 
+/** A pause this short was a slip of the finger: nothing is left out for it. */
+const PAUSE_SLIP_US = 20_000_000n
+
+/**
+ * Whether rallies are looked for by itself. What a stream showed during a pause was not meant to be
+ * looked at, so it goes on from now; a film that is still arriving goes on where it stopped.
+ */
 export async function setAutoScan(
   database: PrismaClient,
   identity: RallyScanIdentity,
   input: { matchId: string; captureSessionId: string; enabled: boolean },
 ) {
   await requireEditableMatch(database, input.matchId, identity)
-  const updated = await database.captureSession.updateMany({
+  const capture = await database.captureSession.findFirst({
     where: { id: input.captureSessionId, matchId: input.matchId },
-    data: { autoScan: input.enabled },
+    select: { autoScan: true, status: true, sourceKind: true },
   })
-  if (updated.count === 0) fail('找不到影片來源', 'NOT_FOUND')
+  if (!capture) fail('找不到影片來源', 'NOT_FOUND')
+  await database.$transaction(async tx => {
+    if (
+      input.enabled &&
+      !capture.autoScan &&
+      capture.status === CaptureStatus.LIVE &&
+      LIVE_SOURCES.includes(capture.sourceKind)
+    )
+      await skipPause(tx, input.captureSessionId)
+    await tx.captureSession.update({
+      where: { id: input.captureSessionId },
+      data: { autoScan: input.enabled },
+    })
+  })
   return input.enabled
+}
+
+async function skipPause(tx: Prisma.TransactionClient, captureSessionId: string) {
+  const run = await tx.rallyScanRun.findFirst({
+    where: { live: true, status: { in: ACTIVE }, dvrProgram: { captureSessionId } },
+    select: { id: true, dvrProgramId: true, endUs: true },
+  })
+  if (!run) return
+  const newest = await tx.dvrSegment.findFirst({
+    where: readySegments(run.dvrProgramId),
+    orderBy: { captureEndUs: 'desc' },
+    select: { captureEndUs: true },
+  })
+  if (!newest || newest.captureEndUs - run.endUs < PAUSE_SLIP_US) return
+  await tx.rallyScanRun.update({
+    where: { id: run.id },
+    data: {
+      cursorUs: newest.captureEndUs,
+      endUs: newest.captureEndUs,
+      openStartUs: null,
+      openServingSide: null,
+    },
+  })
 }

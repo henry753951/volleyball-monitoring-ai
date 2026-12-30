@@ -138,6 +138,8 @@ export interface UpdateMatchInput {
   matchId: string
   scheduledAt?: string | null
   status: string
+  /** Both teams, when they get other names. */
+  teams?: Array<{ id: string; name: string; shortName: string }>
   title: string
   venue?: string | null
 }

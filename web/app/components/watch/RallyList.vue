@@ -24,8 +24,10 @@ const props = defineProps<{
   nameOf?: (teamId: string) => string
   /** Rallies that are part of the best-of reel. */
   starred?: ReadonlySet<string>
+  /** Rallies can be taken out of the match here. */
+  removable?: boolean
 }>()
-const emit = defineEmits<{ pick: [rallyId: string]; answered: [] }>()
+const emit = defineEmits<{ pick: [rallyId: string]; answered: []; removed: [rallyId: string] }>()
 const clock = useWorkClock(() => props.stories)
 /** Something about it is being worked on right now, not only waited for. */
 const busy = (story: RallyStory) => !!story.work && !['serve', 'set'].includes(story.work.step)
@@ -159,6 +161,12 @@ onMounted(follow)
         :name-of="nameOf"
         @answered="emit('answered')"
       />
+      <WatchRemoveRally
+        v-if="removable && !state?.(story.rallyId).air"
+        :rally-id="story.rallyId"
+        :name="`第 ${story.ordinal} 球`"
+        @removed="emit('removed', story.rallyId)"
+      />
       <p v-if="story.missed" class="rallies__missed">
         這裡少拍到一球，{{ names[story.missed] }} 得分
       </p>
@@ -175,7 +183,7 @@ onMounted(follow)
 }
 .rallies li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   content-visibility: auto;
   contain-intrinsic-size: auto 54px;
 }

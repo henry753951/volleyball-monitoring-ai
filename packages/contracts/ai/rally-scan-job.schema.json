@@ -44,6 +44,9 @@
     "core_end_us": {
       "$ref": "#/$defs/uint64"
     },
+    "court": {
+      "$ref": "#/$defs/court"
+    },
     "segments": {
       "type": "array",
       "minItems": 1,
@@ -54,6 +57,23 @@
     }
   },
   "$defs": {
+    "court": {
+      "description": "Locked by a person; without it the model finds the court.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["court_to_image"],
+      "properties": {
+        "court_to_image": {
+          "description": "Row by row: court metres (18 along, 9 across, far left corner first) to shares of the picture.",
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 9,
+          "maxItems": 9
+        }
+      }
+    },
     "id": {
       "type": "string",
       "minLength": 1,

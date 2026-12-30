@@ -32,6 +32,21 @@ export function shortNamesOf(first: string, second: string): [string, string] {
   return names
 }
 
+/** What a match is called while nobody gives it another title. */
+export const usualTitle = (first: string, second: string) =>
+  first.trim() && second.trim() ? `${first.trim()} 對 ${second.trim()}` : ''
+
+/** A title made of the names follows them, whichever stands first; one that somebody wrote stays. */
+export function retitled(title: string, before: readonly string[], after: readonly string[]) {
+  for (const [first, second] of [
+    [0, 1],
+    [1, 0],
+  ] as const)
+    if (title && title === usualTitle(before[first] ?? '', before[second] ?? ''))
+      return usualTitle(after[first] ?? '', after[second] ?? '') || title
+  return title
+}
+
 interface ListedMatch {
   readonly teams: readonly { readonly id: string; readonly name: string }[]
   readonly rosterEntries: readonly (Readonly<RosterInput> & { readonly teamId: string })[]

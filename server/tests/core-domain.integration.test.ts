@@ -757,11 +757,18 @@ describe('match setup, visibility, and court-side history', () => {
       input: { ...validSetup, title: 'CRUD target' },
     })
     const matchId = objectField(created.data, 'createMatchSetup').id as string
+    const own = await db.matchTeam.findMany({ where: { matchId }, include: { team: true } })
+    const names = own.map(({ teamId }, index) => ({
+      id: teamId,
+      name: ` Team  ${index} `,
+      shortName: `T${index}`,
+    }))
     const updated = await execute(updateMatchMutation, contextFor(operatorUser), {
       input: {
         matchId,
         scheduledAt: '2026-08-09T02:30:00.000Z',
         status: 'LIVE',
+        teams: names,
         title: 'Updated match',
         venue: 'Court B',
       },
@@ -772,6 +779,17 @@ describe('match setup, visibility, and court-side history', () => {
       title: 'Updated match',
       venue: 'Court B',
     })
+    expect(await db.team.findUnique({ where: { id: names[0]!.id } })).toMatchObject({
+      name: 'Team 0',
+      shortName: 'T0',
+    })
+    const rename = (teams: typeof names) =>
+      execute(updateMatchMutation, contextFor(operatorUser), {
+        input: { matchId, status: 'LIVE', title: 'Updated match', teams },
+      })
+    const [first, second] = names as [(typeof names)[0], (typeof names)[0]]
+    expect(errorCode(await rename([first, { ...second, name: first.name }]))).toBe('BAD_USER_INPUT')
+    expect(errorCode(await rename([first, { ...second, id: randomUUID() }]))).toBe('BAD_USER_INPUT')
 
     const hidden = await execute(deleteMatchMutation, contextFor(outsiderOperator), { matchId })
     expect(errorCode(hidden)).toBe('NOT_FOUND')

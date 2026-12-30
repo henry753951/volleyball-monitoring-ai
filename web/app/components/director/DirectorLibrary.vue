@@ -93,10 +93,18 @@ const set = computed({
   set: value => (props.desk.setNumber.value = Number(value)),
 })
 const filter = ref<string>('all')
+/** Gone from the list at once; the match follows a moment later. */
+const removed = shallowRef<ReadonlySet<string>>(new Set())
+function forget(rallyId: string) {
+  removed.value = new Set([...removed.value, rallyId])
+  if (nextRally.value === rallyId) props.desk.choose({ kind: 'card' })
+}
 const listed = computed(() =>
   stories.value.filter(
     story =>
-      String(story.setNumber) === set.value && fitsFilter(story, filter.value as StoryFilter),
+      !removed.value.has(story.rallyId) &&
+      String(story.setNumber) === set.value &&
+      fitsFilter(story, filter.value as StoryFilter),
   ),
 )
 const nextRally = computed(() => {
@@ -140,7 +148,9 @@ const reels = computed(() =>
           :name-of="teamName"
           :current="nextRally"
           :state="id => cueState({ kind: 'rally', rallyId: id })"
+          removable
           @pick="pick({ kind: 'rally', rallyId: $event })"
+          @removed="forget"
         />
         <UiState
           v-else

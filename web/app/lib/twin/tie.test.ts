@@ -51,6 +51,12 @@ it('changes nothing where no hand was seen at the ball', () => {
   expect(tieBall(film, [hit(60, 0.1)])).toBe(film)
   expect(tieBall(film, [{ ...hit(60), trackId: null }])).toBe(film)
   // Somebody who is only remembered has no hand to look at.
-  film.frames[60]!.people[0]!.held = true
+  Object.assign(film.frames[60]!.people[0]!, { held: true, foot: [950, 500] })
   expect(tieBall(film, [hit(60)])).toBe(film)
+})
+
+it('uses a hand that was seen while the lines of the court were not found', () => {
+  const film = media()
+  Object.assign(film.frames[60]!.people[0]!, { held: true, foot: null })
+  expect(tieBall(film, [hit(60)]).frames[60]!.ball![1]).toBeCloseTo(4)
 })

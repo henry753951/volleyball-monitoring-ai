@@ -63,6 +63,20 @@ describe('locking the court of a match', () => {
     it.matrix.value!.forEach((item, index) => expect(item).toBeCloseTo(court[index]!, 5))
   })
 
+  it('locks four points of any shape', async () => {
+    const it = editor(none, [{ state: 'none', courtToImage: null }])
+    await it.start()
+    for (const at of [
+      { x: 0.45, y: 0.2 },
+      { x: 0.55, y: 0.2 },
+      { x: 0.56, y: 0.95 },
+      { x: 0.44, y: 0.95 },
+    ])
+      it.place(at)
+    expect(it.problem.value).toBeNull()
+    expect(it.matrix.value).not.toBeNull()
+  })
+
   it('takes a whole drag back in one step', async () => {
     const it = editor(none, [{ state: 'found', courtToImage: court }])
     await it.start()

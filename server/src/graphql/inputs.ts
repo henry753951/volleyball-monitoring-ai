@@ -9,6 +9,7 @@ import type {
   UpdateMatchClipPolicyInput,
   StartNextSetInput,
   ReopenLastSetInput,
+  TeamNameInput,
   UpdateMatchInput,
 } from '../services/core-domain.js'
 import type { StartCaptureInput } from '../services/capture-processing.js'
@@ -54,12 +55,22 @@ SwapCourtSidesInputType.implement({
   }),
 })
 
+export const TeamNameInputType = builder.inputRef<TeamNameInput>('TeamNameInput')
+TeamNameInputType.implement({
+  fields: t => ({
+    id: t.id({ required: true }),
+    name: t.string({ required: true }),
+    shortName: t.string({ required: true }),
+  }),
+})
+
 export const UpdateMatchInputType = builder.inputRef<UpdateMatchInput>('UpdateMatchInput')
 UpdateMatchInputType.implement({
   fields: t => ({
     matchId: t.id({ required: true }),
     scheduledAt: t.field({ type: 'DateTime' }),
     status: t.field({ required: true, type: MatchStatusType }),
+    teams: t.field({ type: [TeamNameInputType] }),
     title: t.string({ required: true }),
     venue: t.string(),
   }),
