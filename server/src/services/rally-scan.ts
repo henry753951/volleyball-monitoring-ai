@@ -14,6 +14,7 @@ import {
 import { GraphQLError } from 'graphql'
 import type { AnnotationIdentity } from '../domain/annotation/room.js'
 import type { AnnotationCommandService } from './annotation-command.js'
+import { courtAt, readCourtLines } from './court-lines.js'
 import { newProviderCallbackCredential, providerRequestSha256 } from './provider-jobs.js'
 
 export const RALLY_SCAN_RECIPE = 'rally-scan/player-ball-temporal-v1'
@@ -166,6 +167,11 @@ async function createScanChunk(
     })
     return id
   }
+  const court = courtAt(
+    await readCourtLines(tx, input.matchId),
+    input.captureSessionId,
+    chunk.coreEndUs,
+  )
   const request = {
     schema_version: '1.0.0',
     provider_job_id: providerJobId,
@@ -176,6 +182,7 @@ async function createScanChunk(
     recipe_namespace: RALLY_SCAN_RECIPE,
     core_start_us: chunk.coreStartUs.toString(),
     core_end_us: chunk.coreEndUs.toString(),
+    ...(court ? { court: { court_to_image: court } } : {}),
     segments: chunk.segments.map((segment, index) => ({
       ordinal: index,
       media_artifact_id: attach(segment.mediaAsset!, 'DVR_MEDIA_SEGMENT'),

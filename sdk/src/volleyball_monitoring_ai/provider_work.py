@@ -616,6 +616,7 @@ class RallyScanJobRequest(StrictModel):
     recipe_namespace: str = Field(min_length=1, max_length=128)
     core_start_us: str
     core_end_us: str
+    court: ProviderAnalysisCourt | None = None
     segments: list[RallyScanSegment] = Field(min_length=1, max_length=512)
 
     @field_validator("core_start_us", "core_end_us")
