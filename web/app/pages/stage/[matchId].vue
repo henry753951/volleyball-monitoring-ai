@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useFullscreen, useIdle, useIntervalFn, useWakeLock } from '@vueuse/core'
 import { Maximize } from 'lucide-vue-next'
-import type { StageCue, StageScene } from '~/lib/stage/stageLink'
+import { STAGE_JUMP, type StageCue, type StageScene } from '~/lib/stage/stageLink'
 import type StageProgram from '~/components/stage/StageProgram.vue'
 import { createCatchUp } from '~/utils/stage/stageCatchUp'
 import { STAGE_LEVEL } from '~/utils/stage/stageLevel'
@@ -44,6 +44,7 @@ useStageCopy(
   link.sendPicture,
 )
 
+provide(STAGE_JUMP, link.jump)
 link.onControl(value => program.value?.control(value))
 /** Often enough for a line that moves; nobody asks for it without a desk. */
 const TRANSPORT_MS = 200

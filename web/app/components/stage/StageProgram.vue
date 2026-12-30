@@ -937,6 +937,23 @@ defineExpose({
       <Transition name="board">
         <!-- A board comes on when the doors open; behind them nobody would see it. -->
         <i v-if="shut" key="doors" />
+        <StagePlayerBalls
+          v-else-if="scene.kind === 'player' && scene.balls && player && analytics"
+          :key="`balls:${player.id}`"
+          class="player-scene"
+          :match="match"
+          :analytics="analytics"
+          :player="player"
+          :balls="scene.balls"
+          :side="playerSide"
+          :points="playerPoints"
+          :layers="layers"
+          :colors="cue.colors"
+          :level="level"
+          :still="still"
+          :mirror="mirror"
+          :picture="picture"
+        />
         <StagePlayer
           v-else-if="scene.kind === 'player' && player && analytics"
           :key="player.id"

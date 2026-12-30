@@ -33,6 +33,8 @@ export interface ScoutRow extends ScoutFields {
   seconds: number | null
   setterSeconds: number | null
   attackSeconds: number | null
+  /** Where the ball was set, in shares of the court. */
+  setPoint: { x: number; y: number } | null
   attackPoint: { x: number; y: number } | null
   /** The hit that `attackSeconds` is about. */
   attackId: string | null
@@ -179,6 +181,7 @@ function firstPass(
     seconds: active ? seconds(pass, rally) : null,
     setterSeconds: seconds(setter, rally),
     attackSeconds: seconds(attacker, rally),
+    setPoint: setter?.ball_3d?.court ?? setter?.route_start ?? null,
     attackPoint: attacker?.route_start ?? null,
     attackId: attacker?.id ?? null,
   }
@@ -212,7 +215,7 @@ function combine(
   }
   if (changedTeam) {
     clock.seconds = clock.setterSeconds = clock.attackSeconds = null
-    clock.attackPoint = null
+    clock.setPoint = clock.attackPoint = null
     clock.attackId = null
   }
   for (const field of ['receiverId', 'setterId', 'targetId', 'attackerId'] as const) {
@@ -264,7 +267,7 @@ function combine(
   if (note.hasSet === null) {
     if (sources.setterId === 'machine') clear('setterId')
     if (sources.targetId === 'machine') clear('targetId')
-    clock.setterSeconds = null
+    clock.setterSeconds = clock.setPoint = null
   }
   if (note.hasAttack === null && sources.attackerId === 'machine') {
     clear('attackerId')
@@ -272,7 +275,7 @@ function combine(
   }
   if (values.hasSet === false) {
     clear('setterId', 'targetId', 'organization')
-    clock.setterSeconds = null
+    clock.setterSeconds = clock.setPoint = null
     // A direct attack on the second touch may have been recorded separately.
     // A predicted third touch after a rejected set no longer has support.
     if (

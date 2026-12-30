@@ -112,6 +112,23 @@ describe('useStageLink', () => {
     second.view.unmount()
   })
 
+  it('lets the big screen be pressed itself, and the desk goes on from there', () => {
+    const director = open('director')
+    const stage = open('stage')
+    const scene = {
+      kind: 'player',
+      rosterEntryId: 'p',
+      balls: { show: 'sets', with: null, set: null, rallyId: null },
+    } as const
+    stage.link.jump(scene)
+    expect(stage.link.cue.value.scene).toEqual(scene)
+    expect(director.link.cue.value).toMatchObject({ id: stage.link.cue.value.id, scene })
+    director.link.send({ ...director.link.cue.value, scorebug: false })
+    expect(stage.link.cue.value).toMatchObject({ scene, scorebug: false })
+    stage.view.unmount()
+    director.view.unmount()
+  })
+
   it('prepares a scene, also on a big screen that opens later', () => {
     const director = open('director')
     director.link.prepare(rally)
