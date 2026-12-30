@@ -8,6 +8,7 @@ import {
   type MotionOptions,
   type ReelView,
   type MotionScope,
+  type StageReplay,
 } from '../replay/motionLayers'
 import {
   motionDetailSettings,
@@ -33,6 +34,19 @@ export const reelViews = [
   { value: 'slow', label: '精華，慢動作' },
   ...directorViews,
 ] as const satisfies readonly { value: ReelView; label: string }[]
+/** On the big screen, in the order in which they follow the first pass. */
+export const stageReplays = [
+  { value: 'orbit', label: '轉 3D' },
+  { value: 'slow', label: '慢動作' },
+  { value: 'figure', label: '全虛擬' },
+] as const satisfies readonly { value: StageReplay; label: string }[]
+/** 「轉 3D、慢動作」 */
+export const replayWords = (replays: readonly StageReplay[]) =>
+  stageReplays
+    .filter(item => replays.includes(item.value))
+    .map(item => item.label)
+    .join('、') || '不重播'
+/** The coach page has one replay, or none. */
 export type Replay = 'off' | 'slow' | 'orbit'
 export const replayChoices = [
   { value: 'off', label: '不重播' },
@@ -185,7 +199,7 @@ export const OWN = '我的'
 export type LookName = ScenarioName | typeof OWN
 const scenarios: Record<
   ScenarioName,
-  { shows: readonly LookKey[]; replay: Replay; rate: (typeof replayRates)[number] }
+  { shows: readonly LookKey[]; replays: readonly StageReplay[]; rate: (typeof replayRates)[number] }
 > = {
   轉播: {
     shows: [
@@ -199,7 +213,7 @@ const scenarios: Record<
       'ballHeight',
       'smooth',
     ],
-    replay: 'orbit',
+    replays: ['orbit'],
     rate: 0.4,
   },
   教練: {
@@ -216,7 +230,7 @@ const scenarios: Record<
       'projection',
       'smooth',
     ],
-    replay: 'slow',
+    replays: ['slow'],
     rate: 0.4,
   },
   技術: {
@@ -228,25 +242,23 @@ const scenarios: Record<
         .map(part => part.key)
         .filter(key => key !== 'motionBoxes' && key !== 'maskCourt'),
     ],
-    replay: 'orbit',
+    replays: ['orbit'],
     rate: 0.25,
   },
 }
 
-export function lookReplay({ motion }: Look, scope: MotionScope): Replay {
-  if (scope === 'coach') return motion.reprise ?? 'off'
-  if (!motion.autoHighlight) return 'off'
-  return motion.orbitHighlight === false ? 'slow' : 'orbit'
+export function lookReplays({ motion }: Look, scope: MotionScope): readonly StageReplay[] {
+  if (scope !== 'coach') return motion.replays
+  const { reprise } = motion
+  return reprise === 'slow' || reprise === 'orbit' ? [reprise] : []
 }
-export function withReplay(look: Look, replay: Replay, scope: MotionScope): Look {
+export function withReplays(look: Look, replays: readonly StageReplay[], scope: MotionScope): Look {
+  const kept = stageReplays.map(item => item.value).filter(value => replays.includes(value))
+  const [first] = kept
   const change: Partial<MotionOptions> =
     scope === 'coach'
-      ? { reprise: replay }
-      : {
-          autoHighlight: replay !== 'off',
-          // Kept while it is off, so the switch comes back as it was.
-          ...(replay === 'off' ? {} : { orbitHighlight: replay === 'orbit' }),
-        }
+      ? { reprise: first === 'slow' || first === 'orbit' ? first : 'off' }
+      : { replays: kept }
   return { ...look, motion: { ...look.motion, ...change } }
 }
 export const lookShows = (look: Look, part: Pick<LookPart, 'key' | 'layer'>) =>
@@ -267,7 +279,7 @@ export function toggleLook(look: Look, key: LookKey, scope: MotionScope): Look {
 
 /** The whole scenario at once: first pass, replay, layers and marks. */
 export function scenarioLook(name: ScenarioName, scope: MotionScope, now: Look): Look {
-  const { shows, replay, rate } = scenarios[name]
+  const { shows, replays, rate } = scenarios[name]
   const layers = { ...now.layers, on: true }
   for (const { key } of layerParts) layers[key] = shows.includes(key)
   const motion: MotionOptions = {
@@ -278,7 +290,7 @@ export function scenarioLook(name: ScenarioName, scope: MotionScope, now: Look):
   }
   for (const { key } of motionParts)
     Object.assign(motion, { [key]: (shows as readonly string[]).includes(key) })
-  return withReplay({ layers, motion }, replay, scope)
+  return withReplays({ layers, motion }, replays, scope)
 }
 
 /** Stored settings of any age, as the switches show them. */
@@ -328,12 +340,12 @@ export function lookChanges(from: Look, to: Look, scope: MotionScope): LookChang
           : directorViews.find(item => item.value === view)!.label,
       on: true,
     })
-  const replay = lookReplay(to, scope)
-  if (replay !== lookReplay(from, scope))
+  const replays = lookReplays(to, scope)
+  if (String(replays) !== String(lookReplays(from, scope)))
     changes.push({
       key: 'replay',
-      label: { off: '重播', slow: '慢動作重播', orbit: '3D 重播' }[replay],
-      on: replay !== 'off',
+      label: replays.length ? `重播：${replayWords(replays)}` : '重播',
+      on: replays.length > 0,
     })
   const reelOf = ({ motion }: Look) => motion.reel ?? 'orbit'
   if (scope === 'stage' && reelOf(to) !== reelOf(from))
@@ -342,7 +354,7 @@ export function lookChanges(from: Look, to: Look, scope: MotionScope): LookChang
       label: `集錦${reelViews.find(item => item.value === reelOf(to))!.label}`,
       on: true,
     })
-  if (scope === 'stage' && replay !== 'off' && to.motion.rate !== from.motion.rate)
+  if (scope === 'stage' && replays.length > 0 && to.motion.rate !== from.motion.rate)
     changes.push({ key: 'rate', label: `${to.motion.rate}×`, on: true })
   return changes
 }
@@ -363,7 +375,7 @@ export function nearestScenario(look: Look, scope: MotionScope): ScenarioName {
 export function sameLook(a: Look, b: Look) {
   const same = <T extends object>(x: T, y: T) =>
     [...new Set([...Object.keys(x), ...Object.keys(y)])].every(
-      key => x[key as keyof T] === y[key as keyof T],
+      key => String(x[key as keyof T]) === String(y[key as keyof T]),
     )
   return same(a.layers, b.layers) && same(a.motion, b.motion)
 }

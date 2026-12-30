@@ -96,6 +96,38 @@ export function holdFilm(video: HTMLVideoElement, hit: RallyHighlight) {
     video.currentTime = Math.min(hit.freezeAt, hit.script.end)
 }
 
+/** The same passage once more in another view: no camera of its own and no stop at the hit. */
+export function playPassage(
+  video: HTMLVideoElement,
+  { script }: RallyHighlight,
+  options: { paused: () => boolean; rates: () => HighlightRates; done: () => void },
+) {
+  let frame = 0
+  let cancelled = false
+  function tick() {
+    if (cancelled) return
+    frame = requestAnimationFrame(tick)
+    if (options.paused() || video.seeking) return
+    const at = video.currentTime
+    if (at >= script.end || video.ended || at < script.start - MISSED_S) {
+      cancelAnimationFrame(frame)
+      options.done()
+      return
+    }
+    followTempo(video, script, options.rates())
+  }
+  video.currentTime = script.start
+  followTempo(video, script, options.rates())
+  void video.play().catch(error => {
+    if (!cancelled && !options.paused() && error?.name !== 'AbortError') options.done()
+  })
+  frame = requestAnimationFrame(tick)
+  return () => {
+    cancelled = true
+    cancelAnimationFrame(frame)
+  }
+}
+
 export function playCloseUp(
   video: HTMLVideoElement,
   hit: RallyHighlight,

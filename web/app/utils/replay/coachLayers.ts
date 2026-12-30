@@ -27,6 +27,6 @@ export function coachMotion(raw: Partial<MotionOptions>): MotionOptions {
   if (motion.info) Object.assign(motion, motionDetailSettings(motion))
   motion.ballHeight = !!(motion.ballHeight || motion.ballXYZ)
   motion.trackIds = motion.groundXY = motion.ballXYZ = motion.joints3d = motion.confidence = false
-  motion.autoHighlight = false
+  motion.replays = []
   return motion
 }

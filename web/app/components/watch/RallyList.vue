@@ -3,7 +3,7 @@ import { AudioLines, Play, Star } from 'lucide-vue-next'
 import { aboutSeconds, useWorkClock } from '~/composables/coach/useWorkClock'
 import { cueWord } from '~/utils/director/cueWord'
 import { STAR_WHY } from '~/utils/director/lookWhy'
-import type { CoachRally } from '~/lib/coach/coachDomain'
+import type { CoachMatchState, CoachRally } from '~/lib/coach/coachDomain'
 import type { Doubt } from '~/utils/annotate/rallyReview'
 import type { PointReason } from '~/utils/replay/pointReason'
 import { shortName } from '~/utils/stage/stageText'
@@ -24,10 +24,12 @@ const props = defineProps<{
   nameOf?: (teamId: string) => string
   /** Rallies that are part of the best-of reel. */
   starred?: ReadonlySet<string>
-  /** Rallies can be taken out of the match here. */
-  removable?: boolean
+  /** Rallies can be corrected here and taken out of the match. */
+  editable?: CoachMatchState['match']
 }>()
 const emit = defineEmits<{ pick: [rallyId: string]; answered: []; removed: [rallyId: string] }>()
+const known = computed(() => new Map(props.editable?.rallies.map(rally => [rally.id, rally])))
+const rallyOf = (id: string) => known.value.get(id)
 const clock = useWorkClock(() => props.stories)
 /** Something about it is being worked on right now, not only waited for. */
 const busy = (story: RallyStory) => !!story.work && !['serve', 'set'].includes(story.work.step)
@@ -123,7 +125,8 @@ onMounted(follow)
         </span>
         <!-- Everything at the end shares one place, so that nothing moves when it changes. -->
         <span class="rallies__end">
-          <span class="rallies__time"
+          <!-- At the desk this place belongs to the buttons beside it. -->
+          <span v-if="!editable" class="rallies__time"
             ><template v-if="story.playable"
               >{{ Math.round(story.seconds ?? 0) }} 秒</template
             ></span
@@ -138,7 +141,7 @@ onMounted(follow)
           <span v-else-if="state?.(story.rallyId).air" class="rallies__word">播出中</span>
           <span v-else-if="state?.(story.rallyId).next" class="rallies__word">播出</span>
           <Play
-            v-else-if="story.playable"
+            v-else-if="story.playable && !editable"
             class="rallies__play"
             :size="16"
             fill="currentColor"
@@ -161,8 +164,13 @@ onMounted(follow)
         :name-of="nameOf"
         @answered="emit('answered')"
       />
+      <WatchRallyMenu
+        v-if="editable && rallyOf(story.rallyId)"
+        :match="editable"
+        :rally="rallyOf(story.rallyId)!"
+      />
       <WatchRemoveRally
-        v-if="removable && !state?.(story.rallyId).air"
+        v-if="editable && !state?.(story.rallyId).air"
         :rally-id="story.rallyId"
         :name="`第 ${story.ordinal} 球`"
         @removed="emit('removed', story.rallyId)"
@@ -183,7 +191,7 @@ onMounted(follow)
 }
 .rallies li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   content-visibility: auto;
   contain-intrinsic-size: auto 54px;
 }
@@ -311,7 +319,11 @@ onMounted(follow)
   padding-right: 0;
 }
 /* The question beside the line needs the room; how long the clip is can wait. */
-.rallies .asks .rallies__end {
+.rallies .asks /* Nothing to say there: the words get the room. */
+.rallies__end:not(:has(*)) {
+  display: none;
+}
+.rallies__end {
   display: none;
 }
 .rallies__end {

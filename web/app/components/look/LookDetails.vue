@@ -7,7 +7,7 @@ import type { MotionOptions } from '~/utils/replay/motionLayers'
 import {
   directorViews,
   lookPlaces,
-  lookReplay,
+  lookReplays,
   replayRates,
   toggleLook,
   type LookKey,
@@ -86,11 +86,11 @@ const rates = replayRates.map(rate => ({ value: String(rate), label: `${rate}×`
             :model-value="view"
             as="filter"
             :options="directorViews"
-            aria-label="第一次播放畫面"
+            aria-label="先播的畫面"
             @update:model-value="adjust({ view: $event as MotionOptions['view'] })"
           />
         </div>
-        <div class="row" :inert="off || lookReplay(look, scope) === 'off'">
+        <div class="row" :inert="off || !lookReplays(look, scope).length">
           <span>重播速度</span
           ><UiTabs
             :model-value="String(motion.rate)"

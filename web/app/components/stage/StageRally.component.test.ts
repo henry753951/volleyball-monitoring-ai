@@ -9,7 +9,7 @@ import StageRally from './StageRally.vue'
 
 const { defineComponent, h, nextTick, ref } = vue
 const Overlay = defineComponent({
-  props: ['highlight', 'allowHighlight', 'wanted', 'waiting'],
+  props: ['view', 'highlight', 'allowHighlight', 'wanted', 'waiting'],
   emits: ['candidate', 'orbitReady'],
   setup: () => () => h('div'),
 })
@@ -47,7 +47,7 @@ beforeEach(() => {
     progress: ref(1),
   }))
   vi.stubGlobal('useStalledVideo', () => undefined)
-  vi.stubGlobal('useMotionSettings', () => ref({ autoHighlight: true, rate: 0.4 }))
+  vi.stubGlobal('useMotionSettings', () => ref({ replays: ['orbit'], rate: 0.4 }))
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined)
 })
@@ -86,6 +86,7 @@ async function rally(allowHighlight = true, covered = ref(false)) {
     clear: () => overlay.vm.$emit('candidate', null),
     orbitReady: (value = true) => overlay.vm.$emit('orbitReady', value),
     highlight: () => overlay.props('highlight') as StageCloseUp | null,
+    view3d: () => overlay.props('view') as string | null,
     end: () => video.trigger('ended'),
     transport: player.transport,
     control: player.control,
@@ -260,7 +261,7 @@ it('plays the selected second pass before a repeated rally restarts', async () =
 })
 
 it('keeps the second pass and its own speed without entering 3D or rewinding at contact', async () => {
-  const settings = ref({ autoHighlight: true, orbitHighlight: false, rate: 0.25, view: 'follow' })
+  const settings = ref({ replays: ['slow'], rate: 0.25, view: 'follow' })
   vi.stubGlobal('useMotionSettings', () => settings)
   const { view, video, select, highlight, end, orbitReady, transport } = await rally()
   select()
@@ -282,7 +283,7 @@ it('keeps the second pass and its own speed without entering 3D or rewinding at 
 })
 
 it('releases an orbit on request and waits until the next highlight to enable it again', async () => {
-  const settings = ref({ autoHighlight: true, orbitHighlight: true, rate: 0.4 })
+  const settings = ref({ replays: ['orbit'], rate: 0.4 })
   vi.stubGlobal('useMotionSettings', () => settings)
   const { view, video, select, highlight, end, orbitReady } = await rally()
   select()
@@ -292,12 +293,12 @@ it('releases an orbit on request and waits until the next highlight to enable it
   await vi.advanceTimersByTimeAsync(100)
   expect(highlight()?.impact).toBeGreaterThan(0)
   const calls = vi.mocked(video.play).mock.calls.length
-  settings.value.orbitHighlight = false
+  settings.value.replays = ['slow']
   await vi.advanceTimersByTimeAsync(50)
   expect(highlight()).toMatchObject({ slow: true })
   await vi.advanceTimersByTimeAsync(600)
   expect(video.play).toHaveBeenCalledTimes(calls + 1)
-  settings.value.orbitHighlight = true
+  settings.value.replays = ['orbit']
   video.currentTime = 4.2
   await vi.advanceTimersByTimeAsync(60)
   expect(highlight()).toMatchObject({ slow: true, struck: true })
@@ -350,5 +351,30 @@ it('prepares the overlay while the rally video is loading and releases it on fai
   state.value = 'failed'
   await nextTick()
   expect(overlay.props('wanted')).toBe(false)
+  view.unmount()
+})
+
+it('tells the point again in every way that was chosen, and decides it once at the end', async () => {
+  const settings = ref({ replays: ['orbit', 'slow', 'figure'], rate: 0.4 })
+  vi.stubGlobal('useMotionSettings', () => settings)
+  const { view, video, select, highlight, view3d, end, transport, orbitReady } = await rally()
+  select()
+  expect(transport()).toMatchObject({ part: 0, parts: 4 })
+  await end()
+  const passes: unknown[] = []
+  for (let part = 1; part <= 3; part += 1) {
+    expect(transport()).toMatchObject({ part, parts: 4 })
+    orbitReady()
+    await nextTick()
+    passes.push(view3d() ?? (highlight()?.slow ? 'slow' : 'orbit'))
+    video.currentTime = 4.02
+    await vi.advanceTimersByTimeAsync(900)
+    expect(view.emitted('decided')).toBeUndefined()
+    video.currentTime = 6.25
+    await vi.advanceTimersByTimeAsync(60)
+  }
+  expect(passes).toEqual(['orbit', 'slow', 'figure'])
+  expect(view.emitted('decided')).toHaveLength(1)
+  expect(view.emitted('ended')).toHaveLength(1)
   view.unmount()
 })

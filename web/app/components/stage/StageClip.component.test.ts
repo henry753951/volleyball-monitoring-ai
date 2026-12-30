@@ -45,7 +45,7 @@ afterEach(() => {
 })
 
 function setup({ auto = true, long = false, loop = false, rate = 1, on = true } = {}) {
-  const settings = vue.ref({ autoHighlight: auto, orbitHighlight: true, rate: 0.4 })
+  const settings = vue.ref({ replays: auto ? ['orbit'] : ([] as string[]), rate: 0.4 })
   vi.stubGlobal('useMotionSettings', () => settings)
   const view = mount(StageClip as never, {
     props: {
@@ -188,7 +188,7 @@ it('ends once when the director switches off the slow fallback', async () => {
   select()
   await at(7)
   expect(await at(3.9)).toMatchObject({ slow: true })
-  settings.value.autoHighlight = false
+  settings.value.replays = []
   await vi.advanceTimersByTimeAsync(100)
   expect(view.emitted('done')).toHaveLength(1)
   expect(view.emitted('closeUp')).toEqual([[true], [false]])
@@ -211,7 +211,7 @@ it.each([true, false])(
   'keeps reel highlights on the camera when 3D is off (long=%s)',
   async long => {
     const { view, settings, select, overlay, video, at } = setup({ long })
-    settings.value.orbitHighlight = false
+    settings.value.replays = ['slow']
     select()
     if (long) expect(await at(4)).toBeNull()
     expect(await at(long ? 7 : 2.02)).toMatchObject({ slow: true, trackId: 0 })

@@ -11,10 +11,11 @@ import type { RallyStory } from '~/utils/match/rallyStory'
 const props = defineProps<{
   match: CoachMatchState['match']
   shown: boolean
-  autoReplay: boolean
+  /** Seconds that the picture is behind the hall. */
+  delayS: number | null
   corner: 'left' | 'right'
 }>()
-const state = computed(() => liveState(props.match, props.autoReplay))
+const state = computed(() => liveState(props.match))
 const clock = useWorkClock(() =>
   props.match.rallies.map(rally => ({ rallyId: rally.id, work: rally.work ?? null }) as RallyStory),
 )
@@ -25,7 +26,11 @@ const done = computed(() => (state.value.rallyId ? clock.done(state.value.rallyI
 <template>
   <Transition name="plate">
     <div v-if="shown" class="now" :class="[corner, { played: match.in_play }]" role="status">
-      <b><i />直播</b>
+      <b
+        ><i />直播<small v-if="delayS !== null" class="late"
+          >慢 {{ Math.round(delayS) }} 秒</small
+        ></b
+      >
       <Transition name="turn" mode="out-in"
         ><span v-if="state.now" :key="state.now">{{ state.now }}</span></Transition
       >
@@ -79,7 +84,11 @@ span {
   background: #0b0d10e6;
   font-weight: 640;
 }
-small {
+b .late {
+  font-size: 24px;
+  font-weight: 560;
+}
+.now > small {
   position: relative;
   height: 50px;
   display: flex;

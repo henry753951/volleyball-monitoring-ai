@@ -315,12 +315,16 @@ describe('advance preparation on the director desk', () => {
     await nextTick()
     expect(desk.next.value).toEqual({ kind: 'sets' })
   })
-  it('does not queue rallies while looping or when replaying a live cut', async () => {
+  it('does not queue rallies while looping or while the programme runs by itself', async () => {
     const desk = openDesk(() => matchWith('r1', 'two'))
+    desk.take({ kind: 'auto' })
+    expect(desk.link.cue.value.automatic).toBe(true)
     desk.setPlayback({ after: 'next' })
     desk.rehearsed.value = rally
     await nextTick()
     expect(desk.next.value).toEqual({ kind: 'card' })
+    desk.take({ kind: 'live' })
+    expect(desk.link.cue.value.automatic).toBe(false)
     desk.setPlayback({ after: 'repeat' })
     desk.choose(two)
     desk.take()

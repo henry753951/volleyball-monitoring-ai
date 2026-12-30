@@ -26,6 +26,7 @@ import { createStageFollower } from '~/utils/stage/stageFollower'
 import { createReplayClock } from '~/utils/replay/replayClock'
 import { replayTouches } from '~/utils/replay/replayTouches'
 import { programmeText } from '~/utils/director/programme'
+import { withShownScore } from '~/utils/stage/shownScore'
 import { doneText, rallyAfter } from '~/utils/stage/stageAfter'
 import type StageProgram from '~/components/stage/StageProgram.vue'
 
@@ -92,7 +93,6 @@ const now = computed<StageTransport | null>(() => transport.value as StageTransp
 const covered = computed(() => link.connected.value && Boolean(health.value?.hidden))
 const followCue = computed<StageCue>(() => ({
   ...mirrorCue.value,
-  autoReplay: false,
   start:
     now.value?.kind === 'match' && now.value.rallyId
       ? { rallyId: now.value.rallyId, id: now.value.rallyId }
@@ -153,16 +153,17 @@ function play(scene: StageScene) {
   choose(scene)
   take(scene)
 }
-/** The live match by itself, or a programme with replays and boards in its pauses. */
+const shownMatch = computed(() => withShownScore(props.match, link.cue.value.score))
+/** The live match by itself, or the programme that runs a rally behind it. */
 const PROGRAMMES = [
   { value: 'auto', label: '自動導播' },
   { value: 'live', label: '純直播' },
 ]
 const runs = computed({
-  get: () => (link.cue.value.autoReplay ? 'auto' : 'live'),
-  set: value => props.desk.setAutoReplay(value === 'auto'),
+  get: () => (link.cue.value.automatic ? 'auto' : 'live'),
+  set: value => take({ kind: value as 'auto' | 'live' }),
 })
-const programme = computed(() => programmeText(props.match, air.value, link.cue.value.autoReplay))
+const programme = computed(() => programmeText(props.match, air.value, link.cue.value.automatic))
 const settings = defineModel<boolean>('settings', { required: true })
 // What stands on a board can be asked for: a press shows the rally or the player behind it.
 provide(STAGE_JUMP, scene => take(scene))
@@ -228,7 +229,7 @@ function cycleRate() {
           v-if="followingStage"
           ref="follower"
           :follower="paired"
-          :match="match"
+          :match="shownMatch"
           :analytics="analytics"
           :cue="followCue"
           :prepare="prepare"
@@ -236,7 +237,7 @@ function cycleRate() {
         />
         <StageProgram
           v-else-if="link.connected.value && showMonitor"
-          :match="match"
+          :match="shownMatch"
           :analytics="analytics"
           :cue="mirrorCue"
           :picture="link.picture.value"
@@ -246,7 +247,7 @@ function cycleRate() {
         <StageProgram
           v-else-if="asked && !link.connected.value"
           ref="rehearsal"
-          :match="match"
+          :match="shownMatch"
           :analytics="analytics"
           :cue="ownCue"
           :prepare="prepare"
@@ -314,7 +315,10 @@ function cycleRate() {
         @pick="seek(Math.max(0, $event.seconds - 1))"
       />
     </div>
-    <div v-if="live && !queued && link.cue.value.scene.kind === 'live'" class="air__runs">
+    <div
+      v-if="!queued && (link.cue.value.automatic || (live && link.cue.value.scene.kind === 'live'))"
+      class="air__runs"
+    >
       <UiTabs v-model="runs" as="filter" :options="PROGRAMMES" aria-label="直播怎麼播" />
       <p role="status">{{ programme }}</p>
     </div>

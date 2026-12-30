@@ -11,7 +11,12 @@ import {
   type StageScene,
   type StageTransport,
 } from '~/lib/stage/stageLink'
-import { motionDefaults, REEL_VIEWS, type MotionOptions } from '~/utils/replay/motionLayers'
+import {
+  motionDefaults,
+  REEL_VIEWS,
+  STAGE_REPLAYS,
+  type MotionOptions,
+} from '~/utils/replay/motionLayers'
 
 /** `away`: paired, but one of the two lines is broken. It comes back by itself. */
 type Status = 'idle' | 'connecting' | 'waiting' | 'paired' | 'away' | 'error'
@@ -50,12 +55,14 @@ function validControl(control: StageControl | undefined) {
 export function stageMotion(value: MotionOptions): MotionOptions {
   const opts = { ...motionDefaults }
   for (const key of Object.keys(opts) as (keyof MotionOptions)[]) {
-    if (key === 'reprise' || key === 'reel' || key === 'view' || key === 'angle' || key === 'rate')
-      continue
-    if (typeof value[key] === 'boolean') opts[key] = value[key]
+    // The others are read one by one below.
+    if (typeof opts[key] === 'boolean' && typeof value[key] === 'boolean')
+      Object.assign(opts, { [key]: value[key] })
   }
   if (['video', 'follow', 'figure', 'split'].includes(value.view)) opts.view = value.view
   if (value.reel && REEL_VIEWS.includes(value.reel)) opts.reel = value.reel
+  if (Array.isArray(value.replays))
+    opts.replays = STAGE_REPLAYS.filter(replay => value.replays.includes(replay))
   if (Number.isFinite(value.angle)) opts.angle = Math.min(180, Math.max(-180, value.angle))
   if ([0.25, 0.4, 0.5, 1].includes(value.rate)) opts.rate = value.rate
   return opts

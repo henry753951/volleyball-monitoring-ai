@@ -47,6 +47,9 @@ export interface MotionMedia {
 }
 export const REEL_VIEWS = ['orbit', 'slow', 'video', 'follow', 'figure'] as const
 export type ReelView = (typeof REEL_VIEWS)[number]
+/** How a point is told again on the big screen. Those that are chosen follow one another. */
+export const STAGE_REPLAYS = ['orbit', 'slow', 'figure'] as const
+export type StageReplay = (typeof STAGE_REPLAYS)[number]
 export type MotionScope = 'stage' | 'coach' | 'annotation'
 export interface MotionOptions {
   view: 'video' | 'follow' | 'figure' | 'split' | 'window'
@@ -54,9 +57,8 @@ export interface MotionOptions {
   /** How a reel shows its points. Each is played once, so there is one choice and not two. */
   reel?: ReelView
   autoOrbit?: boolean
-  autoHighlight: boolean
-  /** Cut to the orbit at contact during a stage highlight. */
-  orbitHighlight?: boolean
+  /** On the big screen, after a rally was played: none, or one after the other. */
+  replays: readonly StageReplay[]
   skeleton: boolean
   projection: boolean
   info: boolean
@@ -86,8 +88,7 @@ export interface MotionOptions {
 export const motionDefaults: MotionOptions = {
   view: 'video',
   autoOrbit: true,
-  autoHighlight: true,
-  orbitHighlight: true,
+  replays: ['orbit'],
   reel: 'orbit',
   skeleton: false,
   projection: false,
@@ -117,7 +118,7 @@ export const motionDefaults: MotionOptions = {
 }
 export const coachDefaults: MotionOptions = {
   ...motionDefaults,
-  autoHighlight: false,
+  replays: [],
   autoOrbit: true,
   reprise: 'off',
 }
@@ -130,8 +131,8 @@ export function showsOriginalView(view: MotionOptions['view'], ready: boolean, r
 export function reelMotion(o: MotionOptions): MotionOptions {
   const { reel = 'orbit' } = o
   return reel === 'orbit' || reel === 'slow'
-    ? { ...o, view: 'video', autoHighlight: true, orbitHighlight: reel === 'orbit' }
-    : { ...o, view: reel, autoHighlight: false }
+    ? { ...o, view: 'video', replays: [reel] }
+    : { ...o, view: reel, replays: [] }
 }
 
 export function needsSegments(o: MotionOptions) {

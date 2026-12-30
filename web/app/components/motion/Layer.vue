@@ -26,6 +26,7 @@ import {
   motionPanels,
   programmePanels,
   needsSegments,
+  type MotionOptions,
   type MotionScope,
   type MotionFrame,
   type MotionMedia,
@@ -88,23 +89,27 @@ const props = defineProps<{
   inspect?: boolean
   forCourt?: boolean
   showBall?: boolean
+  /** Instead of the view of the settings, for one passage. */
+  view?: MotionOptions['view'] | null
 }>()
 const frameNow = computed(() => (typeof props.frame === 'function' ? props.frame() : props.frame))
 const opts = useMotionSettings(props.scope)
-const view = computed(() => (props.wide ? 'video' : opts.value.view))
+const view = computed(() => (props.wide ? 'video' : (props.view ?? opts.value.view)))
 const replaySettings = props.scope === 'coach' ? useReplayLayers() : null
 const emit = defineEmits<{
   ready: [frames: MotionFrame[]]
   availability: [value: boolean | undefined]
   orbitReady: [value: boolean]
 }>()
-const enabled = computed(() => motionEnabled(opts.value) || !!props.highlight || !!props.cameraShot)
+const enabled = computed(
+  () => motionEnabled(opts.value) || !!props.view || !!props.highlight || !!props.cameraShot,
+)
 const preload = computed(
   () =>
     props.scope !== 'annotation' &&
     ((props.scope === 'coach' && !!props.inspect) ||
       (props.scope === 'coach' && !!opts.value.reprise && opts.value.reprise !== 'off') ||
-      (((props.scope === 'stage' && opts.value.autoHighlight) || props.forCourt) &&
+      (((props.scope === 'stage' && opts.value.replays.length > 0) || props.forCourt) &&
         !dataSaverActive.value)),
 )
 const host = useTemplateRef<HTMLElement>('host')
@@ -396,7 +401,7 @@ function paint() {
     idx = frameNow.value,
     o =
       floating.value || view.value !== opts.value.view
-        ? { ...opts.value, view: 'video' as const }
+        ? { ...opts.value, view: floating.value ? ('video' as const) : view.value }
         : opts.value
   if (
     !m ||

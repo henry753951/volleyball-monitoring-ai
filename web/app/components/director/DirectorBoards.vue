@@ -5,6 +5,7 @@ import type { DirectorDesk } from '~/composables/director/useDirectorDesk'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import { DEFAULT_CUE, type StageCue } from '~/lib/stage/stageLink'
 import { cueWord } from '~/utils/director/cueWord'
+import { withShownScore } from '~/utils/stage/shownScore'
 import { BOARD_SHORTCUTS, type DirectorBoard } from '~/utils/director/directorScenes'
 
 /** The other pictures, as they look: a strip that fills the height that is left and slides sideways. */
@@ -32,6 +33,7 @@ function stateOf({ scene }: DirectorBoard) {
     ? { next: next.value.kind === scene.kind, air: air.value?.kind === scene.kind }
     : cueState(scene)
 }
+const shownMatch = computed(() => withShownScore(props.match, link.cue.value.score))
 const strip = useTemplateRef<HTMLElement>('strip')
 /** A wheel only turns up and down; a track pad slides sideways by itself. */
 function wheel(event: WheelEvent) {
@@ -94,7 +96,13 @@ const cueOf = (item: DirectorBoard): StageCue => {
             :analytics="analytics"
             still
           />
-          <StageProgram v-else :match="match" :analytics="analytics" :cue="cueOf(item)" still />
+          <StageProgram
+            v-else
+            :match="shownMatch"
+            :analytics="analytics"
+            :cue="cueOf(item)"
+            still
+          />
         </span>
         <span v-else-if="tall" class="boards__look none">{{ item.detail }}</span>
         <em>{{ boardWord(item) }}</em>

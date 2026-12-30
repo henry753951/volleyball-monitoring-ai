@@ -2,93 +2,66 @@ import type { CoachMatchState, CoachRally } from '~/lib/coach/coachDomain'
 import type { StageScene } from '~/lib/stage/stageLink'
 
 /**
- * The big screen without anybody at the desk, like a broadcast: while the ball is played it shows the
- * match, in the pause the last rally that was analysed, and in a long one some boards. The next serve
- * always brings the match back.
+ * The big screen without anybody at the desk. It always runs a rally behind: every rally comes on as
+ * soon as it is known how it ended, is told again as the desk wants it, and then the score waits for
+ * the next one. The live picture has no part in it, so nothing has to be cut off for a serve.
  */
 
-/** A rally that waited longer than this for its pause is no news any more. */
-export const NEWS_MS = 60_000
-/** With the search for rallies half a dozen seconds behind, a pause this long is no usual one. */
-export const LONG_PAUSE_MS = 22_000
-export const BOARD_MS = 10_000
-const MOST_WAITING = 2
-const BOARDS = ['sets', 'leaders', 'teams', 'speeds'] as const
+/** More than this and the oldest are left out, so that the programme catches up. */
+export const MOST_BEHIND = 3
+/** Whoever won is mostly known with the next serve. After the last rally of a set nobody waits. */
+export const PATIENCE_MS = 40_000
 
 export interface ProgrammeStage {
-  /** The match or one of these boards is on air and nobody asked for anything else. */
+  /** The programme is on and waits for a rally. */
   free: () => boolean
-  /** The ball is being played now; null when nobody can tell, and then no pause is filled. */
-  inPlay: () => boolean | null
-  /** What is on air came by itself. */
-  automatic: () => boolean
   settled: () => Promise<unknown>
   play: (rallyId: string) => void
-  board: (scene: StageScene) => void
-  live: () => void
 }
 
 export function createProgramme(stage: ProgrammeStage) {
-  let waiting: { id: string; at: number }[] = []
+  let waiting: string[] = []
   let running = false
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let board = 0
   async function go() {
     if (running) return
     running = true
-    while (waiting.length && stage.free() && !stage.inPlay()) {
+    while (waiting.length && stage.free()) {
       await stage.settled()
-      if (!stage.free() || stage.inPlay()) continue
+      if (!stage.free()) continue
       const next = waiting.shift()
-      if (next && Date.now() - next.at <= NEWS_MS) {
-        clearTimeout(timer)
-        stage.play(next.id)
-      }
+      if (next) stage.play(next)
     }
     running = false
-    fill()
-  }
-  /** Nothing new and nobody serves: a board, and then the next one. */
-  function fill(after = LONG_PAUSE_MS) {
-    clearTimeout(timer)
-    const pause = () => stage.inPlay() === false && stage.free()
-    if (!pause()) return
-    timer = setTimeout(() => {
-      if (!pause()) return
-      stage.board({ kind: BOARDS[board++ % BOARDS.length]! } as StageScene)
-      fill(BOARD_MS)
-    }, after)
   }
   return {
-    add(ids: string[]) {
-      const at = Date.now()
-      waiting = [...waiting, ...ids.map(id => ({ id, at }))].slice(-MOST_WAITING)
+    add(ids: readonly string[]) {
+      waiting = [...waiting, ...ids.filter(id => !waiting.includes(id))].slice(-MOST_BEHIND)
       void go()
     },
-    /** The ball came into play or is dead again. */
-    turned() {
-      clearTimeout(timer)
-      if (!stage.inPlay()) void go()
-      else if (stage.automatic()) stage.live()
-    },
     go,
-    clear() {
-      clearTimeout(timer)
-      waiting = []
-    },
+    /** Others wait already: this one is told once and not again. */
+    behind: () => waiting.length > 0,
+    clear: () => (waiting = []),
   }
 }
 
-/** Being analysed when the screen opened: of a match that is on, the newest are still to come. */
-const MOST_OPEN = 3
-export function stillOpen(rallies: readonly CoachRally[]) {
-  const done = rallies.findLastIndex(
-    ({ submission }) => submission.analysis?.status === 'completed',
-  )
-  return rallies.slice(done + 1).slice(-MOST_OPEN)
+/** Its analysis is there, and it is known who won, or not going to be known soon. */
+export function isTold(rally: CoachRally, waitedMs: number) {
+  if (rally.submission.analysis?.status !== 'completed') return false
+  const open = !rally.scoring_team_id && ['serve', 'winner', 'set'].includes(rally.work?.step ?? '')
+  return !open || waitedMs >= PATIENCE_MS
 }
 
 type Match = CoachMatchState['match']
+const inOrder = (match: Match) =>
+  match.rallies
+    .filter(rally => !rally.not_played)
+    .toSorted(
+      (left, right) =>
+        left.display_set_number - right.display_set_number ||
+        left.display_ordinal - right.display_ordinal,
+    )
+
 export interface LiveState {
   /** What is happening on the court. */
   now: string
@@ -98,14 +71,8 @@ export interface LiveState {
   rallyId: string | null
 }
 /** The match and the system in a few words; the score belongs to a rally that is over. */
-export function liveState(match: Match, autoReplay: boolean): LiveState {
-  const rallies = match.rallies
-    .filter(rally => !rally.not_played)
-    .toSorted(
-      (left, right) =>
-        left.display_set_number - right.display_set_number ||
-        left.display_ordinal - right.display_ordinal,
-    )
+export function liveState(match: Match): LiveState {
+  const rallies = inOrder(match)
   const last = rallies.at(-1)
   const now =
     match.in_play === undefined
@@ -118,19 +85,51 @@ export function liveState(match: Match, autoReplay: boolean): LiveState {
   const busy = rallies.findLast(
     rally => rally.work && ['clip', 'queue', 'analysis'].includes(rally.work.step),
   )
-  if (!busy) return { now, work: '', rallyId: null }
-  return {
-    now,
-    work: `第 ${busy.display_ordinal} 球${autoReplay ? '回放準備中' : '分析中'}`,
-    rallyId: busy.id,
-  }
+  return busy
+    ? { now, work: `第 ${busy.display_ordinal} 球分析中`, rallyId: busy.id }
+    : { now, work: '', rallyId: null }
+}
+
+const STEPS: Partial<Record<NonNullable<CoachRally['work']>['step'], string>> = {
+  clip: '剪輯中',
+  queue: '等待分析',
+  analysis: '分析中',
+  serve: '核對誰得分',
+  winner: '核對誰得分',
+  set: '核對誰得分',
+}
+export interface Coming {
+  head: string
+  /** What is being done for it, empty while it is not over yet. */
+  step: string
+  rallyId: string | null
+}
+/** What the programme waits for, after the rally that it showed last. */
+export function comingNext(match: Match, shownId: string | null, live: boolean): Coming {
+  const rallies = inOrder(match)
+  const next = rallies[rallies.findIndex(rally => rally.id === shownId) + 1]
+  if (next)
+    return {
+      head: `下一球：第 ${next.display_ordinal} 球`,
+      step: next.work ? (STEPS[next.work.step] ?? '') : '馬上播',
+      rallyId: next.id,
+    }
+  if (!live) return { head: '比賽結束', step: '', rallyId: null }
+  return { head: '等待下一球', step: match.in_play ? '正在打' : '等待發球', rallyId: null }
+}
+
+/** 「3 分鐘前」: how old the score is that the audience sees. */
+export function agoWords(rally: CoachRally | null, now: number) {
+  const at = Date.parse(rally?.submission.submitted_at ?? '')
+  if (!Number.isFinite(at)) return ''
+  const minutes = Math.floor((now - at) / 60_000)
+  return minutes < 1 ? '剛剛' : minutes < 60 ? `${minutes} 分鐘前` : ''
 }
 
 /** What runs now and what comes, for the desk. */
-export function programmeText(match: Match, air: StageScene | null, autoReplay: boolean): string {
-  if (!autoReplay) return '停在直播，回放自己挑'
-  if (air?.kind === 'rally') return '死球播回放，下一球發球就切回直播'
-  if (air && air.kind !== 'live') return '暫停中輪播數據，發球就切回直播'
-  if (match.in_play) return '這球打完，有新的回放就播'
-  return liveState(match, true).rallyId ? '回放一好就播' : '有新的回放就播，暫停久了放數據'
+export function programmeText(match: Match, air: StageScene | null, automatic: boolean): string {
+  if (!automatic) return '停在直播，回放自己挑'
+  if (air?.kind === 'rally') return '播完重播就回到比分，等下一球'
+  if (air && air.kind !== 'auto') return '播完或切回自動導播就繼續'
+  return liveState(match).rallyId ? '下一球分析好就播' : '有新的一球就播'
 }

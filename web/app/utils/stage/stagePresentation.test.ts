@@ -257,7 +257,8 @@ describe('stage cue', () => {
       sceneId: '1',
       scene: { kind: 'live' },
       scorebug: true,
-      autoReplay: true,
+      automatic: false,
+      score: null,
       colors: DEFAULT_COLORS,
     })
     expect(parseStageCue({ id: '2', sceneId: '1', scene: { kind: 'live' } })?.sceneId).toBe('1')

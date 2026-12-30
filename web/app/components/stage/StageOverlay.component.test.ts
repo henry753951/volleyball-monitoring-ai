@@ -34,7 +34,7 @@ beforeEach(() => {
     vi.stubGlobal(name, vue[name])
   vi.stubGlobal('useDataSaver', () => ({ active: ref(false) }))
   vi.stubGlobal('useMotionSettings', () =>
-    ref({ view: 'video', skeleton: true, autoHighlight: true }),
+    ref({ view: 'video', skeleton: true, replays: ['orbit'] }),
   )
   vi.stubGlobal('useStageReplay', () => ref(null))
   vi.stubGlobal('useStageGate', () => ({ busy: vi.fn() }))

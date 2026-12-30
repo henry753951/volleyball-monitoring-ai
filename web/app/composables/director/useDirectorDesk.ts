@@ -10,6 +10,7 @@ import {
   parsePlayback,
   parseStageScene,
   sameScene,
+  type ShownScore,
   type StageControl,
   type StagePlayback,
   type StageScene,
@@ -115,15 +116,19 @@ export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['
       return
     }
     taken.value = air.value && sameScene(scene, air.value) ? null : scene
-    link.send({ ...link.cue.value, scene, sceneId: crypto.randomUUID() })
+    const { cue } = link
+    // The programme goes on after anything else, until the live picture is asked for.
+    const automatic = scene.kind === 'auto' || (cue.value.automatic && scene.kind !== 'live')
+    link.send({ ...cue.value, scene, automatic, sceneId: crypto.randomUUID() })
   }
   /** The first press prepares, the second puts it on air. */
   function pick(scene: StageScene) {
     if (sameScene(scene, next.value)) take(scene)
     else choose(scene)
   }
-  function setAutoReplay(autoReplay: boolean) {
-    link.send({ ...link.cue.value, autoReplay })
+  /** What the boards show instead of the counted score; null goes back to that. */
+  function setScore(score: ShownScore | null) {
+    link.send({ ...link.cue.value, score })
   }
   /** Everywhere at once: the stars in the list, the reel of the desk and that of the big screen. */
   function setReelRules(reel: ReelRules) {
@@ -230,7 +235,7 @@ export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['
         const scene = air.value
         const cue = link.cue.value
         if (scene?.kind !== 'rally' || cue.playback.after !== 'next') return null
-        if (cue.scene.kind === 'live' && cue.autoReplay) return null
+        if (cue.automatic) return null
         const current = match?.()
         return current && rallyAfter(current, scene)
       },
@@ -268,7 +273,7 @@ export function useDirectorDesk(matchId: string, match?: () => CoachMatchState['
     choose,
     pick,
     take,
-    setAutoReplay,
+    setScore,
     setCorner,
     setPlayback,
     setReelRules,

@@ -4,6 +4,7 @@ import { Maximize } from 'lucide-vue-next'
 import { STAGE_JUMP, type StageCue, type StageScene } from '~/lib/stage/stageLink'
 import type StageProgram from '~/components/stage/StageProgram.vue'
 import { createCatchUp } from '~/utils/stage/stageCatchUp'
+import { withShownScore } from '~/utils/stage/shownScore'
 import { STAGE_LEVEL } from '~/utils/stage/stageLevel'
 
 definePageMeta({ layout: false })
@@ -58,6 +59,7 @@ const cue = computed(() => {
   const value = link.cue.value as StageCue
   return { ...value, colors: kitsOf(matchId, value.colors) }
 })
+const shownMatch = computed(() => match.value && withShownScore(match.value, cue.value.score))
 const root = useTemplateRef<HTMLElement>('root')
 const { isFullscreen, toggle } = useFullscreen(root)
 const { idle } = useIdle(2_500)
@@ -74,9 +76,9 @@ onMounted(() => void wakeLock.request('screen').catch(() => undefined))
     @keydown.f="toggle"
   >
     <StageProgram
-      v-if="match"
+      v-if="shownMatch"
       ref="program"
-      :match="match"
+      :match="shownMatch"
       :analytics="analytics.data.value"
       :cue="cue"
       :prepare="link.prepared.value as StageScene | null"
