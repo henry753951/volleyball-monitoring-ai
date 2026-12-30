@@ -1,16 +1,7 @@
 <script setup lang="ts">
 import { ChevronDown, SlidersHorizontal } from 'lucide-vue-next'
 import { SCENARIO_KEYS, type DirectorDesk } from '~/composables/director/useDirectorDesk'
-import {
-  lookParts,
-  lookReplay,
-  lookShows,
-  OWN,
-  replayChoices,
-  toggleLook,
-  withReplay,
-  type Replay,
-} from '~/utils/director/scenarios'
+import { lookParts, lookShows, OWN, toggleLook } from '~/utils/director/scenarios'
 import { lookWhy } from '~/utils/director/lookWhy'
 import type { StageAfter } from '~/lib/stage/stageLink'
 import { afterChoices, afterFor } from '~/utils/stage/stageAfter'
@@ -42,10 +33,6 @@ const quick = computed(() =>
     return { ...part, on: lookShows(look.value, part), shortcut: QUICK[key] }
   }),
 )
-const replay = computed({
-  get: () => lookReplay(look.value, 'stage') as string,
-  set: value => state.edit(withReplay(look.value, value as Replay, 'stage')),
-})
 const off = computed(() => !look.value.layers.on)
 const lit = (key: string) => changed.value.some(change => change.key === key)
 
@@ -61,7 +48,13 @@ const corner = computed({
 })
 const kind = computed(() => (transport.value?.kind === 'reel' ? 'reel' : 'rally'))
 const after = computed({
-  get: () => afterFor(link.cue.value.playback.after, kind.value, props.live) as string,
+  get: () =>
+    afterFor(
+      link.cue.value.playback.after,
+      kind.value,
+      props.live,
+      link.cue.value.automatic,
+    ) as string,
   set: value => setPlayback({ after: value as StageAfter }),
 })
 function recolor(side: 'home' | 'away', input: HTMLInputElement) {
@@ -103,8 +96,7 @@ function recolor(side: 'home' | 'away', input: HTMLInputElement) {
       :shortcuts="SCENARIO_KEYS"
     />
     <div v-if="compact && !folded" class="replay" :inert="off">
-      <span>得分重播</span
-      ><UiTabs v-model="replay" as="filter" :options="replayChoices" aria-label="得分重播" />
+      <span>重播</span><DirectorReplays :state="state" />
     </div>
     <Transition name="swap" mode="out-in">
       <div v-if="!advanced && !folded" key="quick" class="quick">
@@ -151,7 +143,7 @@ function recolor(side: 'home' | 'away', input: HTMLInputElement) {
               ><UiTabs
                 v-model="after"
                 as="filter"
-                :options="afterChoices(kind, live)"
+                :options="afterChoices(kind, live, link.cue.value.automatic)"
                 aria-label="播完後"
               />
             </div>

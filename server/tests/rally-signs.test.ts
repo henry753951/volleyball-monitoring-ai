@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   celebratingSide,
+  isWhole,
   landingWinner,
   readActivities,
   readRallySigns,
@@ -117,8 +118,24 @@ describe('whether a piece was a rally', () => {
   const signs = (left: number, flight: 'LEFT' | null = null) => ({
     flight,
     serving: { left, right: 0 },
+    whole: false,
     celebrating: null,
     landing: null,
+  })
+  it('keeps a rally of which no touch was found', () => {
+    const film = (...parts: [string, number][]) =>
+      parts.flatMap(([label, count]) => readActivities(play(label, 0, count)))
+    const short = film(
+      ['left winpoint', 30],
+      ['right serve', 20],
+      ['left pass', 20],
+      ['left winpoint', 70],
+    )
+    expect(isWhole(short, FPS)).toBe(true)
+    expect(wasPlayed({ ...signs(0.3), whole: true }, 0, false)).toBe(true)
+    // A server who waits while the others still cheer: nobody plays in between.
+    expect(isWhole(film(['left serve', 90], ['right winpoint', 200]), FPS)).toBe(false)
+    expect(isWhole(film(['left pass', 90], ['left serve', 90]), FPS)).toBe(false)
   })
   it('leaves out a replay and players who walk back', () => {
     expect(wasPlayed(signs(0.1), 3, false)).toBe(false)

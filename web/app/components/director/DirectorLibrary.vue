@@ -148,7 +148,7 @@ const reels = computed(() =>
           :name-of="teamName"
           :current="nextRally"
           :state="id => cueState({ kind: 'rally', rallyId: id })"
-          removable
+          :editable="match"
           @pick="pick({ kind: 'rally', rallyId: $event })"
           @removed="forget"
         />

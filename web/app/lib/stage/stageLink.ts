@@ -31,6 +31,8 @@ export const DEFAULT_PLAYBACK: StagePlayback = { matchEnd: 'loop', after: 'match
 
 export type StageScene =
   | { kind: 'live' }
+  /** The automatic programme: rally after rally, and the score while it waits. */
+  | { kind: 'auto' }
   | { kind: 'card' }
   | { kind: 'sets' }
   | { kind: 'teams' }
@@ -105,8 +107,10 @@ export interface StageCue {
   scorebug: boolean
   /** The side of the score in the corner; footage often has its own score on one side. */
   corner: 'left' | 'right'
-  /** Play every newly analysed rally once, then go back to the match. */
-  autoReplay: boolean
+  /** The programme runs by itself. What the desk puts on air comes in between and then it goes on. */
+  automatic: boolean
+  /** A score that a person typed in, instead of the one that was counted. Only shown, never saved. */
+  score: ShownScore | null
   /** The colour of each kit; it marks a team everywhere on the big screen. */
   colors: TeamColors
   layers: StageLayers
@@ -117,6 +121,25 @@ export interface StageCue {
   start: { rallyId: string; id: string } | null
   /** When the scene was put on air, so a replay is not played again long after it. */
   takenAt: number
+}
+
+/**
+ * What a person adds to the counted score of a set, or takes away. A set that is being played goes
+ * on counting from there; the rallies before `from` keep the score they had.
+ */
+export interface ShownScore {
+  sets: readonly { number: number; home: number; away: number; from: number }[]
+}
+const MOST_SETS = 5
+const MOST_POINTS = 99
+export function parseShownScore(value: unknown): ShownScore | null {
+  const sets = (value as Partial<ShownScore> | null | undefined)?.sets
+  if (!Array.isArray(sets) || !sets.length || sets.length > MOST_SETS) return null
+  const whole = (number: unknown) =>
+    Number.isInteger(number) && Math.abs(number as number) <= MOST_POINTS
+  return sets.every(set => [set?.number, set?.home, set?.away, set?.from].every(whole))
+    ? { sets: sets.map(({ number, home, away, from }) => ({ number, home, away, from })) }
+    : null
 }
 
 /** What the analysis draws over a replay. A live picture has no analysis yet. */
@@ -278,7 +301,8 @@ export const DEFAULT_CUE: StageCue = {
   scene: { kind: 'live' },
   scorebug: true,
   corner: 'left',
-  autoReplay: true,
+  automatic: false,
+  score: null,
   colors: DEFAULT_COLORS,
   layers: DEFAULT_LAYERS,
   playback: DEFAULT_PLAYBACK,
@@ -289,6 +313,7 @@ export const DEFAULT_CUE: StageCue = {
 
 const SCENE_KINDS = new Set([
   'live',
+  'auto',
   'card',
   'sets',
   'teams',
@@ -409,7 +434,8 @@ export function parseStageCue(value: unknown): StageCue | null {
     scene,
     scorebug: cue.scorebug !== false,
     corner: cue.corner === 'right' ? 'right' : 'left',
-    autoReplay: cue.autoReplay !== false,
+    automatic: cue.automatic === true,
+    score: parseShownScore(cue.score),
     colors: {
       home: parseColor(cue.colors?.home, DEFAULT_COLORS.home),
       away: parseColor(cue.colors?.away, DEFAULT_COLORS.away),
@@ -449,7 +475,9 @@ export function openingScene(cue: StageCue, air: StageAir | null, now: number): 
   const current = air?.sceneId === cue.sceneId ? air : { scene: cue.scene, at: cue.takenAt }
   const { scene } = current
   if (scene.kind !== 'rally' && scene.kind !== 'reel') return scene
-  return now - current.at < REPLAY_OVER_MS[scene.kind] ? scene : { kind: 'live' }
+  return now - current.at < REPLAY_OVER_MS[scene.kind]
+    ? scene
+    : { kind: cue.automatic ? 'auto' : 'live' }
 }
 
 /** Scenes that fill the screen with a picture; the others are played on the court. */

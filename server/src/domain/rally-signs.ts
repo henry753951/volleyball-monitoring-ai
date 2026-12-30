@@ -33,6 +33,8 @@ export interface RallySigns {
   flight: Side | null
   /** Seconds in which the model called the play a serve of each side; null when it cannot. */
   serving: { left: number; right: number } | null
+  /** A serve, then play, then a celebration: a rally, whether its touches were seen or not. */
+  whole: boolean
   /** Which team was seen celebrating. */
   celebrating: Side | null
   /** Who gained when the ball went down: it fell in the other half, or the others touched it last. */
@@ -197,6 +199,7 @@ export function readRallySigns(value: unknown, fps: number): RallySigns | null {
   return {
     flight: serveFlight(ball, fps),
     serving: namesServes(extensions) ? serving : null,
+    whole: isWhole(activities, fps),
     celebrating: celebratingSide(
       activities,
       Math.max(last?.frame ?? 0, frames - CELEBRATION_S * fps),
@@ -212,6 +215,33 @@ function namesServes(extensions: Record<string, unknown>) {
   return list(activity.frames).some(value => /^(left|right) /.test(String(record(value).label)))
 }
 
+/** Seconds that each part of a rally has to be seen for. */
+const PART_S = 0.15
+const END_S = 1
+/**
+ * Whether the teams went from a serve over play to a celebration. In a pause a server is seen who
+ * waits and teams that cheer, but nobody plays in between.
+ */
+export function isWhole(activities: readonly Pick<Activity, 'play'>[], fps: number): boolean {
+  const parts = [
+    (play: string) => play === 'serve',
+    (play: string) => play !== 'serve' && play !== 'winpoint',
+    (play: string) => play === 'winpoint',
+  ]
+  const least = [PART_S, PART_S, END_S]
+  let part = 0
+  let seen = 0
+  for (const { play } of activities) {
+    if (!parts[part]!(play)) continue
+    seen += 1
+    if (seen < least[part]! * fps) continue
+    part += 1
+    seen = 0
+    if (part === parts.length) return true
+  }
+  return false
+}
+
 /** Seconds of "somebody serves" that make a piece with touches a rally. */
 const SERVING_S = 0.4
 /**
@@ -222,7 +252,8 @@ const MANY_TOUCHES = 4
 
 /**
  * Whether a piece of the recording is a rally. Replays show touches but no serve; players walking
- * back show neither. A missed serve often has no touch besides the serve, but its flight.
+ * back show neither. A missed serve often has no touch besides the serve, but its flight, and of a
+ * short rally at times no touch is found although everything else is there.
  */
 export function wasPlayed(
   signs: RallySigns | null,
@@ -231,7 +262,7 @@ export function wasPlayed(
 ): boolean {
   if (!signs?.serving) return touches > 0
   const named = Math.max(signs.serving.left, signs.serving.right) >= SERVING_S
-  if (touches >= MANY_TOUCHES) return true
+  if (touches >= MANY_TOUCHES || signs.whole) return true
   if (signs.flight && (named || touches > 0)) return true
   return touches > 0 && (opensWithServe || (named && touches > 1))
 }

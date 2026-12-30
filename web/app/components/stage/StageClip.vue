@@ -63,7 +63,7 @@ const allowHighlight = computed(
   () =>
     !props.loop &&
     !!props.overlay?.layers.on &&
-    motionSettings.value.autoHighlight &&
+    motionSettings.value.replays.length > 0 &&
     (props.hit !== undefined || props.decidedAt !== undefined),
 )
 const consumed = ref(false)
@@ -78,7 +78,7 @@ function replay(element: HTMLVideoElement) {
   decided = props.decidedAt !== undefined
   held.value?.hold(element)
   startCloseUp(element, hit, {
-    allowOrbit: () => motionSettings.value.orbitHighlight !== false,
+    allowOrbit: () => motionSettings.value.replays.includes('orbit'),
     rates: () => ({ slow: motionSettings.value.rate, real: props.rate }),
     paused: () => paused.value || !canRun.value,
     done: finish,

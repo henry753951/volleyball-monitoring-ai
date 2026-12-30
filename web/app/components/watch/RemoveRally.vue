@@ -54,7 +54,7 @@ async function press() {
 
 <style scoped>
 .remove {
-  width: 48px;
+  width: 34px;
   display: grid;
 }
 button {

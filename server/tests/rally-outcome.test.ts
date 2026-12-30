@@ -28,6 +28,7 @@ const signs = (change: Partial<RallySigns> = {}): RallySigns => ({
   serving: { left: 0, right: 0 },
   celebrating: null,
   landing: null,
+  whole: false,
   ...change,
 })
 const rally = (index: number, change: Partial<OutcomeRally> = {}): OutcomeRally => ({

@@ -8,11 +8,11 @@ import { useLook } from '~/composables/director/useLook'
 import { coachViews, type CoachView } from '~/utils/replay/coachLayers'
 import type { MotionOptions } from '~/utils/replay/motionLayers'
 import {
-  lookReplay,
+  lookReplays,
   OWN,
   replayChoices,
   scenarioNames,
-  withReplay,
+  withReplays,
   type LookName,
   type Replay,
 } from '~/utils/director/scenarios'
@@ -83,8 +83,11 @@ const view = computed({
   set: value => edit({ motion: { ...look.value.motion, view: value as CoachView } }),
 })
 const replay = computed({
-  get: () => (on.value ? lookReplay(look.value, 'coach') : 'off') as string,
-  set: value => edit(withReplay(look.value, value as Replay, 'coach')),
+  get: () => ((on.value && lookReplays(look.value, 'coach')[0]) || 'off') as string,
+  set: value =>
+    edit(
+      withReplays(look.value, value === 'off' ? [] : [value as Exclude<Replay, 'off'>], 'coach'),
+    ),
 })
 const note = computed(
   () =>

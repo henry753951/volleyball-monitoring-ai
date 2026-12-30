@@ -12,19 +12,29 @@ const WORDS: Record<StageAfter, { label: string; title: string }> = {
 }
 
 /** Only what makes sense: without a live picture nothing can go back to it, and a reel has no next. */
-export function afterChoices(kind: StageScene['kind'], live: boolean) {
+export function afterChoices(kind: StageScene['kind'], live: boolean, automatic = false) {
   const values: StageAfter[] = [
-    ...(live ? (['match'] as const) : []),
+    ...(live || automatic ? (['match'] as const) : []),
     'score',
     ...(kind === 'rally' ? (['next'] as const) : []),
     'repeat',
   ]
-  return values.map(value => ({ value, ...WORDS[value] }))
+  return values.map(value => ({
+    value,
+    ...(value === 'match' && automatic
+      ? { label: '回自動導播', title: '播完回到自動導播' }
+      : WORDS[value]),
+  }))
 }
 
 /** What was chosen, or the first choice when that is not possible here. */
-export function afterFor(chosen: StageAfter, kind: StageScene['kind'], live: boolean): StageAfter {
-  const choices = afterChoices(kind, live).map(choice => choice.value)
+export function afterFor(
+  chosen: StageAfter,
+  kind: StageScene['kind'],
+  live: boolean,
+  automatic = false,
+): StageAfter {
+  const choices = afterChoices(kind, live, automatic).map(choice => choice.value)
   return choices.includes(chosen) ? chosen : choices[0]!
 }
 
@@ -38,7 +48,9 @@ export function rallyAfter(match: CoachMatchState['match'], scene: StageScene): 
 }
 
 /** Where the big screen rests when nothing else follows. */
-export const restScene = (live: boolean): StageScene => ({ kind: live ? 'live' : 'sets' })
+export const restScene = (live: boolean, automatic: boolean): StageScene => ({
+  kind: automatic ? 'auto' : live ? 'live' : 'sets',
+})
 
 /** 「精華播完了」, for the director. */
 export function doneText(scene: StageScene) {

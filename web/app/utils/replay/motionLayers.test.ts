@@ -27,21 +27,20 @@ const everything = {
 }
 
 it('gives a reel settings of its own, whatever the match is shown in', () => {
-  const match = { ...motionDefaults, view: 'figure', autoHighlight: false } as const
+  const match = { ...motionDefaults, view: 'figure', replays: [] } as const
   // A highlight begins on the film: the hall must not flash up before it.
   expect(reelMotion(match)).toMatchObject({
     view: 'video',
-    autoHighlight: true,
-    orbitHighlight: true,
+    replays: ['orbit'],
   })
   expect(reelMotion({ ...match, reel: 'slow' })).toMatchObject({
     view: 'video',
-    orbitHighlight: false,
+    replays: ['slow'],
   })
   // A view stays from the first picture to the last.
   expect(reelMotion({ ...motionDefaults, reel: 'figure' })).toMatchObject({
     view: 'figure',
-    autoHighlight: false,
+    replays: [],
   })
 })
 

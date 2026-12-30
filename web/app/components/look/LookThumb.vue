@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { MotionScope } from '~/utils/replay/motionLayers'
-import { lookReplay, type Look } from '~/utils/director/scenarios'
+import { lookReplays, type Look } from '~/utils/director/scenarios'
 
 /** A drawing of what a look puts on the picture. It is read from the look, so it is never wrong. */
 const props = defineProps<{ look: Look; scope: MotionScope }>()
@@ -20,7 +20,7 @@ const readings = computed(() => {
   return [action || body, lift, phase || group, ballHeight].filter(Boolean).length
 })
 const replay = computed(() =>
-  props.scope === 'annotation' ? 'off' : lookReplay(props.look, props.scope),
+  props.scope === 'annotation' ? 'off' : (lookReplays(props.look, props.scope)[0] ?? 'off'),
 )
 /** The hitter first; the others only get marks when everyone is marked. */
 const people = [

@@ -72,7 +72,9 @@ The stage is always 1920x1080 and scaled to its window. Its language is solid: b
 - A press on a player of the setter board never goes straight into a rally. It opens every ball they set or attacked (`StagePlayerBalls`): one tile for each, under how the serve was received, so it is seen who gets the ball in which situation. The film on the left changes in place, so one can go from ball to ball.
 - A bar is as long as its figure. A board styles its teams by class, so a shared surface (`StagePlane`) takes its side as data.
 - The live picture has no score: that belongs to a rally that is over. `StageLiveStatus` says what happens on the court and what the system does.
-- Without anybody at the desk (`utils/director/programme.ts`) a rally that is played is never left. The replay comes in the pause, a long pause gets boards, the next serve brings the match back.
+- The live picture is live and nothing else: no score and no replays, only what happens on the court and how far the picture is behind.
+- The automatic programme (`utils/director/programme.ts`) is a picture of its own and always a rally behind. A rally comes on when it is known how it ended, is told again in every way that was chosen (turned into 3D, slow, all virtual), and then the score waits (`StageWaiting`): how old it is and what comes next. Whatever the desk puts on air comes in between.
+- A score typed in at the desk (`utils/stage/shownScore.ts`) is a difference to the counted one. It changes what the big screen says and nothing that is stored.
 - Boards stand on the footage of the match (`StageFootage`), which waits on a frame behind the live picture. From board to board only the figures change.
 - Landing zones show both halves, the balls that fly over the net, and only then the figure: whose balls they are has to be clear without a word.
 - The big screen decides when a replay starts and ends. The desk only asks and follows.

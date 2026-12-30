@@ -82,6 +82,8 @@ const props = defineProps<{
   /** Preload the motion track only for a single replay or a reel. */
   allowHighlight?: boolean
   highlight?: StageCloseUp | null
+  /** This passage is told again in another view. */
+  view?: 'figure' | null
 }>()
 const emit = defineEmits<{
   candidate: [hit: RallyHighlight | null]
@@ -115,7 +117,7 @@ const auto = computed(
   () =>
     props.layers.on &&
     !!props.allowHighlight &&
-    motionSettings.value.autoHighlight &&
+    motionSettings.value.replays.length > 0 &&
     // An automatic bandwidth dip should neither cancel an active camera move
     // nor suppress a shot already covered by the selected motion layers.
     // Explicitly opting into data saver still disables automatic highlights.
@@ -123,7 +125,7 @@ const auto = computed(
       (saver.mode.value === 'auto' && (motionEnabled(motionSettings.value) || !!props.highlight))),
 )
 const motionActive = computed(
-  () => props.layers.on && (motionEnabled(motionSettings.value) || auto.value),
+  () => props.layers.on && (motionEnabled(motionSettings.value) || !!props.view || auto.value),
 )
 const motionFrame = ref(-1)
 /* Read where they are drawn, so that a picture does not render this whole layer again. */
@@ -377,7 +379,7 @@ const calls = shallowRef<Call[]>([])
 // Only the second pass owns a shot. During the first pass the compositor
 // paints source-space graphics through the exact camera used for the film.
 const wide = computed(() => !!props.wide)
-const firstView = computed(() => (wide.value ? 'video' : motionSettings.value.view))
+const firstView = computed(() => (wide.value ? 'video' : (props.view ?? motionSettings.value.view)))
 const ready = computed(() => motionActive.value && !!frames.value[motionFrame.value])
 const following = computed(() => firstView.value === 'follow' && ready.value && !props.highlight)
 const virtual = computed(
@@ -867,6 +869,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :frame="motionNow"
     :suspended="hidden"
     :wide="wide"
+    :view="view"
     :clip-from="clipFrom"
     :clip-to="clipTo"
     :fps="
@@ -885,7 +888,7 @@ const animated = computed(() => !import.meta.client || !prefersStill())
     :chunk="data.currentChunk.value"
     :nearby="data.nearby?.value"
     :highlight="auto && !highlight?.slow ? (highlight ?? null) : null"
-    :upcoming="motionSettings.orbitHighlight === false ? null : candidate"
+    :upcoming="motionSettings.replays.includes('orbit') ? candidate : null"
     :camera-shot="auto && highlight?.slow ? highlight : null"
     @orbit-ready="emit('orbitReady', $event)"
     @ready="frames = $event"

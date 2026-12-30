@@ -21,7 +21,7 @@ type Match = CoachMatchState['match']
 
 const HOME_ATTACKS = { side: 'home', rosterEntryId: null, show: 'attack' } as const
 
-export const BOARD_SHORTCUTS = '1234567890-='
+export const BOARD_SHORTCUTS = '1234567890-=\\'
 export interface DirectorBoard {
   scene: StageScene
   label: string
@@ -60,6 +60,11 @@ export function directorBoards(
       scene: { kind: 'live' },
       label: '比賽畫面',
       detail: liveCaptureId(match) ? '直播' : '整場一球接一球回放',
+    },
+    {
+      scene: { kind: 'auto' },
+      label: '自動導播',
+      detail: '慢一球：分析好就播，沒球時停在比分',
     },
     {
       scene: { kind: 'card' },
@@ -135,6 +140,7 @@ export function directorBoards(
 
 const BOARD_LABELS = {
   live: '比賽畫面',
+  auto: '自動導播',
   card: '對戰卡',
   sets: '局數比分',
   flow: '本局走勢',

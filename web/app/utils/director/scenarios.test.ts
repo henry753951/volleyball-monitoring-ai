@@ -14,17 +14,18 @@ import {
   isScenario,
   lookChanges,
   lookParts,
-  lookReplay,
+  lookReplays,
   lookShows,
   nearestScenario,
   readLook,
   savedLook,
+  sameLook,
   scenarioLook,
   soloLook,
   lookHints,
   scenarioNames,
   toggleLook,
-  withReplay,
+  withReplays,
   type Look,
 } from './scenarios'
 
@@ -46,7 +47,7 @@ describe('one definition of the scenarios', () => {
       const [stage, coach, marking] = (['stage', 'coach', 'annotation'] as const).map(scope =>
         scenarioLook(name, scope, plain(scope)),
       )
-      expect(lookReplay(stage!, 'stage')).toBe(lookReplay(coach!, 'coach'))
+      expect(lookReplays(stage!, 'stage')).toEqual(lookReplays(coach!, 'coach'))
       const both = lookParts('coach').filter(part =>
         lookParts('stage').some(other => other.key === part.key),
       )
@@ -64,7 +65,7 @@ describe('one definition of the scenarios', () => {
       view: 'figure',
       zoom: true,
       masks: true,
-      autoHighlight: false,
+      replays: [],
     }
     start.layers = { ...start.layers, on: false, boxes: true, courtSize: 'large' }
     const audience = scenarioLook('轉播', 'stage', start)
@@ -79,7 +80,7 @@ describe('one definition of the scenarios', () => {
     ])
     expect(audience.motion).toMatchObject({ view: 'video', zoom: false, rate: 0.4 })
     expect(audience.layers).toMatchObject({ on: true, courtSize: 'large' })
-    expect(lookReplay(audience, 'stage')).toBe('orbit')
+    expect(lookReplays(audience, 'stage')).toEqual(['orbit'])
     const coach = scenarioLook('教練', 'stage', audience)
     expect(shown(coach, 'stage')).toEqual([
       'court',
@@ -92,11 +93,11 @@ describe('one definition of the scenarios', () => {
       'smooth',
       'ballHeight',
     ])
-    expect(lookReplay(coach, 'stage')).toBe('slow')
+    expect(lookReplays(coach, 'stage')).toEqual(['slow'])
     expect(lookChanges(audience, coach, 'stage')).toEqual([
       { key: 'skeleton', label: '骨架', on: true },
       { key: 'projection', label: '腳下位置', on: true },
-      { key: 'replay', label: '慢動作重播', on: true },
+      { key: 'replay', label: '重播：慢動作', on: true },
     ])
     expect(shown(scenarioLook('技術', 'stage', coach), 'stage')).toEqual(
       expect.arrayContaining(['lines', 'everyone', 'ballHeight', 'phase', 'group']),
@@ -104,11 +105,14 @@ describe('one definition of the scenarios', () => {
     for (const name of ['轉播', '教練', '技術'] as const)
       expect(shown(scenarioLook(name, 'stage', coach), 'stage')).not.toContain('maskCourt')
   })
-  it('keeps the kind of replay while it is off', () => {
-    const slow = withReplay(plain('stage'), 'slow', 'stage')
-    const off = withReplay(slow, 'off', 'stage')
-    expect(lookReplay(off, 'stage')).toBe('off')
-    expect(off.motion.orbitHighlight).toBe(false)
+  it('plays the chosen replays in one order, whichever was pressed first', () => {
+    const look = withReplays(plain('stage'), ['figure', 'orbit'], 'stage')
+    expect(lookReplays(look, 'stage')).toEqual(['orbit', 'figure'])
+    expect(sameLook(look, withReplays(look, ['orbit', 'figure'], 'stage'))).toBe(true)
+    expect(sameLook(look, withReplays(look, ['orbit'], 'stage'))).toBe(false)
+    expect(lookReplays(withReplays(look, [], 'stage'), 'stage')).toEqual([])
+    // The coach page has one.
+    expect(lookReplays(withReplays(plain('coach'), ['slow'], 'coach'), 'coach')).toEqual(['slow'])
   })
   it('names a player before it names the whole team', () => {
     let look = toggleLook(plain('coach'), 'names', 'coach')
@@ -139,17 +143,17 @@ describe('settings from before the scenarios', () => {
   it('reads the scenario a coach saved, and refuses anything else', () => {
     const text = JSON.stringify({
       layers: { ...DEFAULT_REPLAY_LAYERS, on: false, map: true },
-      motion: { ...motionDefaults, autoHighlight: true, skeleton: true, view: 'split' },
+      motion: { ...motionDefaults, replays: ['orbit'], skeleton: true, view: 'split' },
     })
     expect(savedLook(text, 'coach')).toMatchObject({
       layers: { on: true, map: true },
-      motion: { skeleton: true, view: 'figure', autoHighlight: false, reprise: 'off' },
+      motion: { skeleton: true, view: 'figure', replays: [], reprise: 'off' },
     })
     for (const bad of ['', 'null', '{}', '{"layers":{}}', '{"layers":{},"motion":3}'])
       expect(savedLook(bad, 'coach')).toBeNull()
   })
   it('never opts a coach in to automatic replay from an old stage setting', () => {
-    expect(coachMotion({ ...motionDefaults, autoHighlight: true }).reprise).toBe('off')
+    expect(coachMotion({ ...motionDefaults, replays: ['orbit'] }).reprise).toBe('off')
     expect(coachMotion({ view: 'split', angle: 200 })).toMatchObject({ view: 'figure', angle: 180 })
   })
   it('gives every outline its own switch: the players never bring the floor along', () => {
@@ -176,13 +180,13 @@ it('never paints source graphics on a cropped, synthetic or reprise image', () =
 
 it('says when a replay cannot come', () => {
   const scene = { kind: 'rally', rallyId: 'one' } as const
-  expect(directorHighlight(scene, 'orbit', 'completed', false)?.label).toBe('3D')
-  expect(directorHighlight(scene, 'slow', 'completed', false)?.label).toBe('慢動作')
-  expect(directorHighlight(scene, 'off', 'running', true)).toEqual({ label: '不重播', note: '' })
-  expect(directorHighlight(scene, 'orbit', 'completed', true)?.label).toBe('略過')
-  expect(directorHighlight(scene, 'orbit', 'running', false)?.label).toBe('待分析')
-  expect(directorHighlight(scene, 'orbit', 'failed', false)?.label).toBe('無分析')
-  expect(directorHighlight({ kind: 'live' }, 'orbit', undefined, false)).toBeNull()
+  expect(directorHighlight(scene, ['orbit'], 'completed', false)?.label).toBe('轉 3D')
+  expect(directorHighlight(scene, ['slow'], 'completed', false)?.label).toBe('慢動作')
+  expect(directorHighlight(scene, [], 'running', true)).toEqual({ label: '不重播', note: '' })
+  expect(directorHighlight(scene, ['orbit'], 'completed', true)?.label).toBe('略過')
+  expect(directorHighlight(scene, ['orbit'], 'running', false)?.label).toBe('待分析')
+  expect(directorHighlight(scene, ['orbit'], 'failed', false)?.label).toBe('無分析')
+  expect(directorHighlight({ kind: 'live' }, ['orbit'], undefined, false)).toBeNull()
 })
 
 it.each(['coach', 'stage'] as const)(

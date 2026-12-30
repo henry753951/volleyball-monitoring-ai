@@ -16,7 +16,7 @@ import {
 } from '~/lib/stage/stageLink'
 import { PREVIEW_MOTION } from '~/composables/replay/useMotionSettings'
 import { directorHighlight } from '~/utils/director/directorPlayback'
-import { lookParts, lookReplay } from '~/utils/director/scenarios'
+import { lookParts, lookReplays } from '~/utils/director/scenarios'
 import { motionEnabled } from '~/utils/replay/motionLayers'
 import { cueWord } from '~/utils/director/cueWord'
 import { ENOUGH_BALLS, isIn, sceneSpots, type ZonesScene } from '~/utils/court/courtZones'
@@ -31,6 +31,7 @@ import {
   settersOf,
   type ScoutPick,
 } from '~/utils/stage/stageDistribution'
+import { withShownScore } from '~/utils/stage/shownScore'
 import type { StageSheet } from '~/utils/stage/stageHighlights'
 import { rallyClipUrl, stageTeams } from '~/utils/stage/stagePresentation'
 import { holdClip } from '~/composables/media/useClipStore'
@@ -120,12 +121,13 @@ const second = computed(() => {
     (saver.mode.value === 'on' || !motionEnabled(look.value.motion))
   return directorHighlight(
     scene,
-    look.value.layers.on ? lookReplay(look.value, 'stage') : 'off',
+    look.value.layers.on ? lookReplays(look.value, 'stage') : [],
     selected?.submission.analysis?.status,
     saving,
   )
 })
 
+const shownMatch = computed(() => withShownScore(props.match, link.cue.value.score))
 const cue = computed<StageCue>(() => {
   const { scorebug, corner, colors, playback, reel } = link.cue.value as StageCue
   const id = JSON.stringify(next.value)
@@ -445,7 +447,7 @@ const ROUTES = [
 const ownSettings = computed(
   () =>
     scout.value !== null ||
-    ['flow', 'zones', 'speeds', 'routes', 'leaders'].includes(next.value.kind),
+    ['flow', 'zones', 'speeds', 'routes', 'leaders', 'sets', 'card'].includes(next.value.kind),
 )
 const few = computed(() => {
   if (!zones.value || !teams.value || !props.analytics) return null
@@ -468,7 +470,7 @@ const few = computed(() => {
       >
         <StageProgram
           v-if="!compact || !film"
-          :match="match"
+          :match="shownMatch"
           :analytics="analytics"
           :cue="cue"
           :picture="picture"
@@ -592,11 +594,12 @@ const few = computed(() => {
       </button>
     </div>
     <DirectorRunOrder
-      v-if="!compact && (story || next.kind === 'reel')"
+      v-if="!compact && (story || next.kind === 'reel' || next.kind === 'auto')"
       class="next__run"
       :match="match"
       :analytics="analytics"
       :desk="desk"
+      :kind="next.kind === 'reel' || next.kind === 'auto' ? next.kind : 'rally'"
       :story="story"
       :live="live"
       :note="second?.note"
@@ -728,6 +731,11 @@ const few = computed(() => {
           />
           <UiTabs v-model="routeShow" as="filter" fill :options="ROUTES" aria-label="看哪些球" />
         </template>
+        <DirectorScore
+          v-if="['sets', 'auto', 'card'].includes(next.kind)"
+          :match="match"
+          :desk="desk"
+        />
         <small v-if="overWord" class="next__word">{{ overWord }}</small>
       </div>
       <slot name="look" :folded="ownSettings" />

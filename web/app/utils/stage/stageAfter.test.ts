@@ -24,7 +24,14 @@ describe('what follows a replay', () => {
     expect(afterFor('match', 'reel', false)).toBe('score')
     expect(afterFor('next', 'reel', false)).toBe('score')
     expect(afterFor('next', 'rally', false)).toBe('next')
-    expect(restScene(false)).toEqual({ kind: 'sets' })
+    expect(restScene(false, false)).toEqual({ kind: 'sets' })
+    expect(restScene(true, false)).toEqual({ kind: 'live' })
+    // The programme goes on, whatever was put on air in between.
+    expect(restScene(true, true)).toEqual({ kind: 'auto' })
+    expect(afterChoices('rally', false, true)[0]).toMatchObject({
+      value: 'match',
+      label: '回自動導播',
+    })
   })
   it('goes on over the end of a set to the next rally that can be played', () => {
     const next = (rallyId: string) => rallyAfter(match, { kind: 'rally', rallyId })

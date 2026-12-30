@@ -1,6 +1,6 @@
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import { hitLabels, hitKindLabel, type MatchHit } from '../coach/playerBoard'
-import { isEarned, type PlayKind } from '../replay/pointPlay'
+import { FAULTS, isEarned, type PlayKind } from '../replay/pointPlay'
 import { rallyStories, type RallyStory } from '../match/rallyStory'
 import { byPlay, hitFilm, rallyEndings, rallyFilm, type FilmBall } from './scoutReport'
 import type { Side } from '../stage/stageHighlights'
@@ -69,7 +69,7 @@ export const POINT_SOURCES: { key: string; kinds: PlayKind[]; label: string }[] 
   { key: 'kill', kinds: ['spike'], label: '殺球得分' },
   { key: 'block', kinds: ['block'], label: '攔網得分' },
   { key: 'ace', kinds: ['ace'], label: '發球得分' },
-  { key: 'given', kinds: ['serve_error', 'spike_error'], label: '對方失誤' },
+  { key: 'given', kinds: FAULTS, label: '對方失誤' },
   { key: 'open', kinds: ['point', 'unknown'], label: '其他' },
 ]
 

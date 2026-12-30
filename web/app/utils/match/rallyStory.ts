@@ -1,4 +1,4 @@
-import { POINT_WORDS, pointPlays, type PlayKind } from '../replay/pointPlay'
+import { FAULT_WORDS, isFault, POINT_WORDS, pointPlays, type PlayKind } from '../replay/pointPlay'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coach/coachDomain'
 import { stageTeams } from '../stage/stagePresentation'
 import type { Side } from '../stage/stageHighlights'
@@ -37,8 +37,7 @@ export function storyTitle(story: RallyStory, names: Record<Side, string>) {
   if (!story.side && story.work) return WORK_WORDS[story.work.step]
   if (!story.side) return story.working ? '分析中' : POINT_WORDS.unknown
   const { kind, side } = story
-  if (kind === 'serve_error') return `${names[OTHER[side]]} 發球失誤`
-  if (kind === 'spike_error') return `${names[OTHER[side]]} 殺球失誤`
+  if (isFault(kind)) return `${names[OTHER[side]]} ${FAULT_WORDS[kind]}`
   return `${names[side]} ${POINT_WORDS[kind]}`
 }
 /** How the rally ended, without the teams: their colour says who got the point. */
@@ -68,9 +67,7 @@ export function workNote(story: Pick<RallyStory, 'side' | 'work'>, left: string)
 export function storyHead(story: Pick<RallyStory, 'side' | 'working' | 'kind' | 'work'>) {
   if (!story.side && story.work) return WORK_WORDS[story.work.step]
   if (!story.side) return story.working ? '分析中' : POINT_WORDS.unknown
-  if (story.kind === 'serve_error') return '發球失誤'
-  if (story.kind === 'spike_error') return '殺球失誤'
-  return POINT_WORDS[story.kind]
+  return isFault(story.kind) ? FAULT_WORDS[story.kind] : POINT_WORDS[story.kind]
 }
 
 /** Every rally in playing order with what a coach wants to read about it. */
@@ -149,7 +146,7 @@ export const STORY_FILTERS: { value: StoryFilter; label: string }[] = [
 export function fitsFilter(story: RallyStory, filter: StoryFilter) {
   if (filter === 'all') return true
   if (filter === 'long') return story.long
-  if (filter === 'error') return story.kind === 'serve_error' || story.kind === 'spike_error'
+  if (filter === 'error') return isFault(story.kind)
   return story.kind === filter
 }
 

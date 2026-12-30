@@ -10,7 +10,8 @@ import type {
   TeamColors,
 } from '~/lib/stage/stageLink'
 import type { RallyHighlight } from '~/utils/replay/rallyHighlight'
-import { replayWindow } from '~/utils/stage/stageCloseUp'
+import type { StageReplay } from '~/utils/replay/motionLayers'
+import { playPassage, replayWindow } from '~/utils/stage/stageCloseUp'
 import { useStageCloseUp } from '~/composables/stage/useStageCloseUp'
 import { setRate } from '~/utils/stage/stageClipReady'
 import { rallyClipUrl } from '~/utils/stage/stagePresentation'
@@ -64,11 +65,10 @@ const REPLAY_TAIL_S = 0.7
 const paused = ref(false)
 const gate = useStageGate()
 const motionSettings = useMotionSettings('stage')
-const allowHighlight = computed(() =>
-  Boolean(
-    props.allowHighlight && !props.still && props.layers.on && motionSettings.value.autoHighlight,
-  ),
+const replays = computed<readonly StageReplay[]>(() =>
+  props.allowHighlight && !props.still && props.layers.on ? motionSettings.value.replays : [],
 )
+const canReplay = computed(() => replays.value.length > 0)
 const candidate = shallowRef<RallyHighlight | null>(null)
 const {
   highlight,
@@ -77,7 +77,13 @@ const {
   clear: cancelReplay,
   orbitReady,
 } = useStageCloseUp(visible => emit('closeUp', visible))
-let consumed = false
+/** Told again in another view, on the same film. */
+const passage = ref<'figure' | null>(null)
+let stopPassage: (() => void) | undefined
+/** The replays that are still to come, once the first has begun. */
+let queue: StageReplay[] | null = null
+let consumed = 0
+const replaying = () => !!highlight.value || !!passage.value
 /** Counts up when somebody goes elsewhere, so an old end cannot end it again. */
 let round = 0
 
@@ -85,7 +91,7 @@ watch(clip.state, value => emit('state', value), { immediate: true })
 // A highlight keeps its own tempo.
 watch(
   [() => props.rate, video, clip.state, highlight],
-  () => !highlight.value && setRate(video.value, props.rate),
+  () => !replaying() && setRate(video.value, props.rate),
   { flush: 'post' },
 )
 watch(clip.progress, value => emit('progress', value))
@@ -113,8 +119,8 @@ useRafFn(() => {
   if (!element || landing.value || finished.value || !canRun.value || paused.value) return
   if (props.still || !element.duration || element.paused) return
   const left = element.duration - element.currentTime
-  if (highlight.value) {
-    if (!frozen.value && consumed && element.currentTime >= replayEnd - REPLAY_TAIL_S) land()
+  if (replaying()) {
+    if (!frozen.value && element.currentTime >= replayEnd - REPLAY_TAIL_S) land()
   } else if (left <= TAIL_S && !available()) {
     setRate(element, (props.rate ?? 1) * TAIL_RATE)
     land()
@@ -125,36 +131,60 @@ function land() {
   landing.value = true
   emit('decided')
 }
+/** What this rally has the figures for. Without them the turn in 3D is the same as slow motion. */
+function coming(): StageReplay[] {
+  if (!canReplay.value || !candidate.value) return []
+  const { twin } = candidate.value
+  return (queue ?? replays.value).filter(
+    kind => twin || kind === 'slow' || (kind === 'orbit' && !replays.value.includes('slow')),
+  )
+}
 function available() {
-  return allowHighlight.value && !consumed && video.value
-    ? replayWindow(candidate.value, video.value.duration)
-    : null
+  return video.value && coming().length ? replayWindow(candidate.value, video.value.duration) : null
 }
 function endOfFilm() {
   if (finished.value || !props.playing || props.still) return
   const hit = available()
   const element = video.value
   if (!hit || !element) return finish()
-  consumed = true
-  replayEnd = candidate.value?.script.end ?? Number.POSITIVE_INFINITY
+  const [kind, ...rest] = coming()
+  stopReplay()
+  queue = rest
+  consumed += 1
+  replayEnd = rest.length ? Number.POSITIVE_INFINITY : hit.script.end
   paused.value = false
   held.value?.hold(element)
-  startReplay(element, hit, {
-    allowOrbit: () => motionSettings.value.orbitHighlight !== false,
+  const run = {
     rates: () => ({ slow: motionSettings.value.rate, real: props.rate ?? 1 }),
     paused: () => paused.value || !canRun.value,
-    done: finish,
-  })
+    done: endOfFilm,
+  }
+  if (kind === 'figure') {
+    passage.value = 'figure'
+    stopPassage = playPassage(element, hit, run)
+  } else
+    startReplay(element, hit, {
+      ...run,
+      allowOrbit: () => kind === 'orbit' && replays.value.includes('orbit'),
+    })
 }
-watch([allowHighlight, candidate], ([allow, hit]) => {
+function stopReplay() {
+  stopPassage?.()
+  stopPassage = undefined
+  passage.value = null
+  cancelReplay()
+}
+/** The film reached its end by itself; a replay notices that on its own. */
+const filmEnded = () => !replaying() && endOfFilm()
+watch([canReplay, candidate], ([allow, hit]) => {
   if (highlight.value && (!allow || !hit || hit.trackId !== highlight.value.trackId)) void finish()
 })
 async function finish(skip = false) {
   if (finished.value || !props.playing || props.still) return
   finished.value = true
-  if (highlight.value) {
+  if (replaying()) {
     video.value?.pause()
-    cancelReplay()
+    stopReplay()
   }
   if (!skip && !landing.value) emit('decided')
   const mine = round
@@ -170,12 +200,13 @@ function calm() {
   if (landing.value) setRate(video.value, props.rate)
   landing.value = false
   replayEnd = Number.POSITIVE_INFINITY
-  cancelReplay()
+  stopReplay()
 }
 const held = useTemplateRef<{ hold: (video: HTMLVideoElement | null) => void }>('held')
 function restart() {
   calm()
-  consumed = false
+  consumed = 0
+  queue = null
   paused.value = false
   stands = false
   finished.value = false
@@ -193,8 +224,8 @@ function control(value: StageControl) {
   const element = video.value
   if (!element) return
   if (value.action === 'next') {
-    if (highlight.value) void finish(true)
-    else if (available()) void endOfFilm()
+    if (available()) endOfFilm()
+    else if (replaying()) void finish(true)
   } else if (
     value.action === 'restart' ||
     value.action === 'previous' ||
@@ -206,7 +237,7 @@ function control(value: StageControl) {
     if (paused.value) element.pause()
     else if (canRun.value && !frozen.value) void element.play().catch(() => undefined)
   } else if (value.action === 'seek') {
-    if (finished.value || highlight.value) emit('restarted')
+    if (finished.value || replaying()) emit('restarted')
     calm()
     finished.value = stands = false
     held.value?.hold(element)
@@ -221,8 +252,8 @@ const transport = (): StageTransport => ({
   duration: video.value?.duration || 0,
   paused: paused.value,
   ended: finished.value,
-  part: highlight.value ? 1 : 0,
-  parts: highlight.value || available() ? 2 : 1,
+  part: replaying() ? consumed : 0,
+  parts: 1 + (replaying() ? consumed : 0) + (available() ? coming().length : 0),
 })
 defineExpose({ control, transport })
 useStalledVideo(() => video.value, {
@@ -241,7 +272,7 @@ useStalledVideo(() => video.value, {
       muted
       playsinline
       preload="auto"
-      @ended="endOfFilm"
+      @ended="filmEnded"
       @error="failed"
     />
     <StageHeld ref="held" />
@@ -257,8 +288,9 @@ useStalledVideo(() => video.value, {
       :wanted="clip.state.value !== 'failed' && (!wait || !!clip.src.value)"
       :waiting="!playing"
       :over="finished || landing"
-      :wide="finished && consumed"
-      :allow-highlight="allowHighlight"
+      :wide="finished && consumed > 0"
+      :view="passage"
+      :allow-highlight="canReplay"
       :highlight="highlight"
       @orbit-ready="orbitReady"
       @candidate="candidate = $event"
