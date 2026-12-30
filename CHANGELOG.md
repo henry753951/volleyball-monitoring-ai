@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.11.0](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.10.1...v2.11.0) (2026-12-30)
+
+
+### Features
+
+* hold the analysis and remove rallies from the desk ([69d887b](https://github.com/henry753951/volleyball-monitoring-ai/commit/69d887b4d51b5b2a86e51dffbd1ccd06a208f47d))
+* teams can be renamed at any time, also while the match is live ([1fb9313](https://github.com/henry753951/volleyball-monitoring-ai/commit/1fb9313b84876c3574b098f4cd205b4aaab85e30))
+* **web:** hold the search for rallies and take rallies out from the desk ([6332784](https://github.com/henry753951/volleyball-monitoring-ai/commit/63327849d87394c8927188d7723e5e41e8df43c0))
+
+
+### Bug Fixes
+
+* the locked court also goes to the search for rallies ([d600a45](https://github.com/henry753951/volleyball-monitoring-ai/commit/d600a458ae7c9d00304d6d7bce5396376ba60f8f))
+* **web:** the second pass comes in 3D also where the lines of the court were not found ([198c7a5](https://github.com/henry753951/volleyball-monitoring-ai/commit/198c7a59f3fb7b8048d9eeac3cfe5541d6bde449))
+
 ## [2.10.1](https://github.com/henry753951/volleyball-monitoring-ai/compare/v2.10.0...v2.10.1) (2026-12-29)
 
 
