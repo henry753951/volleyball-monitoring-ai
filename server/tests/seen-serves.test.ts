@@ -43,9 +43,17 @@ describe('a serve that was just seen', () => {
     })
   })
 
-  it('gives way to the analysis, and never speaks for another recording', () => {
+  it('counts beside the analysis, also where no touch was found', () => {
+    const analysed = [rally(0), rally(1, { firstContact: null })]
+    expect(points(analysed)).toEqual({})
+    expect(points(withSeenServes(analysed, [seen(29, 'RIGHT')], true)).r0).toBe('RIGHT')
+    // Two signs that say the opposite leave the point open until the whole set tells it.
+    expect(points(withSeenServes([rally(0), rally(1)], [seen(29, 'RIGHT')])).r0).toBeUndefined()
+  })
+
+  it('adds nothing after the end, and never speaks for another recording', () => {
     const analysed = [rally(0), rally(1)]
-    expect(withSeenServes(analysed, [seen(29, 'RIGHT')])).toEqual(analysed)
+    expect(withSeenServes(analysed, [seen(59, 'RIGHT')], true)).toEqual(analysed)
     expect(withSeenServes(analysed, [seen(59, 'RIGHT', 'other')])).toEqual(analysed)
     expect(withSeenServes([], [seen(1, 'LEFT')])).toEqual([])
   })

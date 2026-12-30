@@ -129,7 +129,7 @@ export interface OutcomeRally {
   signs: RallySigns | null
   /** Its analysis is still to come: the rally before then waits for this serve. */
   waiting?: boolean
-  /** Who served, as the search for rallies saw it; only used until the analysis is there. */
+  /** Who served, as the search for rallies saw it. */
   seenServing?: Side
 }
 
@@ -146,7 +146,7 @@ const WEIGHT = {
   reception: 1.5,
   /** Without any other sign a reception still tells who served. */
   receptionAlone: 2.5,
-  /** 103 of 107: four or five seconds after the serve. */
+  /** 609 of 627 in five halls, each asked of a search that was never taught there. */
   seenServing: 2.8,
   serveNamed: 2,
   serveMostlyNamed: 1,

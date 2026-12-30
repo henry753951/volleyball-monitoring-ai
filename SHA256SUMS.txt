@@ -341,7 +341,7 @@ a85e101602e4a88287df9a15e43db51f0a509c2d772d90648781f9fa1a4d9f48  ./packages/db/
 5aa95ca7c666274fe3de9aa244c58daacd61909daf640fd9c6a1dab742254a46  ./packages/db/prisma/migrations/20261229040000_poller_indexes/migration.sql
 57d8ce3863b87a87b53abd5e3eecd2b85fa1ffe2081253d3cabcaa2ca2e2afe4  ./packages/db/prisma/migrations/20261229160000_scan_serving_side/migration.sql
 99836963713b4f5b269ad49af0ed3d7b0b2e336115c2f92dc9ac683d139d0900  ./packages/db/prisma/migrations/migration_lock.toml
-b4f8e9abe3cc05980c4abbe59e1c52ed5a108bbdb19d8847317637d69438e8f0  ./packages/db/prisma/schema.prisma
+a4cb633a0e0ee3036e37971168270f480638730479179eb5f11bd73da6c01f97  ./packages/db/prisma/schema.prisma
 5ef707f36dc34ac8cf0157b9185a7583854ade621afd70421fccd84021776522  ./packages/db/prisma/seed.ts
 d062ec1d9a47d7a6d59c69835b3b63681dba1dc0890ab8a8f6c2de856c9abd1c  ./packages/db/src/index.ts
 29b071bd759ebb05e7b8fea3ce411c45f2ae32d37d7334f5400c9470651265c1  ./packages/db/src/reid-identity-ledger.ts
@@ -421,10 +421,10 @@ eb8895f173ec8f89e65be447ec412a9ee81d272acd191c7435c55fba71ab5050  ./server/src/d
 dafd1c77126ae62c1b4ba458baac363f45a0bc6ac77f825b4625a9fb7110684d  ./server/src/domain/player-name.test.ts
 0ee8d85de8603d6bfff99a335dbed16d6dc7f72f615893ac89ffae5aa8eb7ae3  ./server/src/domain/player-name.ts
 55f6697334dc44f5a825ac837a62c242ee85bf9e337d6a48bf315df7eb5e0fa2  ./server/src/domain/rally-display-order.ts
-d169a1366e7a6d55660d40f1613cbd352a8f3bffbf307264998dbe90a78b7c9d  ./server/src/domain/rally-outcome.ts
+1c75d6a0f48add16acbf14277c6f8b033504da7595ba94b073d79c4560ad5673  ./server/src/domain/rally-outcome.ts
 bc851cedb33ac8ad1f7c09fc9974ce6202addd84eb2d159197ca97b92a7b0186  ./server/src/domain/rally-signs.ts
 c099cdc96fc48aa5dc61c0d6c17ed694b6fa685426e9123120ce217e8b44b3e2  ./server/src/domain/rally-work.ts
-476f6807798e6442bd87b1eca3f229dd68f7e10f620df6d135fb8db1fd8c5768  ./server/src/domain/seen-serves.ts
+0085f576e20b312a450b50179360ae0220c88858d98186f950aefecbea5d1607  ./server/src/domain/seen-serves.ts
 6a8b08e66e881c8373c9004273d7ebec8f84f70dc8d73e4e4edbc537292d4524  ./server/src/domain/serve-order.ts
 e38ea5e10cc7a8cab61275406882c8d5a1211ada882dc46a6e88e9b53bb68e07  ./server/src/domain/set-points.ts
 98991dd4be7477da17f9660585ec028c11706c652babf739c331f8e7062afd69  ./server/src/graphql/README.md
@@ -511,7 +511,7 @@ f097712b86e69fb0febce8ea81b8976489ee0f50e04bee253bd9bf6db2da01e1  ./server/src/s
 81506c71116a3309907fa34b32a4e91467144686e7d8f37fe2dc9ebaac73c88e  ./server/src/services/hit-kinds.ts
 6f970fb310c534fd4912c2f8b1a4c87338691ce689a73b40afbb858ce44c48d2  ./server/src/services/jersey-names.ts
 0ed882838e02aa6fbb9d87519554333e0b0606b02800f44d8256720131920ae4  ./server/src/services/match-administration.ts
-53dc26cd7a8f02d0e6a2b76e247cb58af5e629cc8592e1ac7f29b1d61d2ed7d2  ./server/src/services/match-automation.ts
+0db5700218fb054777f14840e915056a20e28696030fd0edb1eff03d41a36edd  ./server/src/services/match-automation.ts
 6b7479ad485856f1192ff4e866b9372b9b3912058f74da1125ad5cd3586469c0  ./server/src/services/match-cleanup-coordinator.ts
 311fee9d36894fbee83669a408969e1918c7b4457ebc6e62192903b575c182c8  ./server/src/services/match-kits.ts
 380b7d01283c5beb56e304fb2021222f31e11ab75d9721dc6300f90426ed4d30  ./server/src/services/match-set-projection.ts
@@ -592,7 +592,7 @@ b6ff6a55b18537da802ca631ea790de6e03eb4859b23f0f88a7f0ac960bf653a  ./server/tests
 66f0fb7e24945d85c807200d2c191671d7611fa2bf0488c7e87af1b204d759d3  ./server/tests/sample-index-repository.integration.test.ts
 e0be22452769991a6b1ca215dc1a2498a19b00b4b31aadf7c1886c008e4e4f03  ./server/tests/sample-snap-resolver.test.ts
 484472c3136018f94b5e8c5e449d0f937096fa78cea683e75a523d0983b0e173  ./server/tests/scouting.test.ts
-93673294c20e988f4df8e8e276f172e00e0b256d81a4f6e3303a78258b93ac46  ./server/tests/seen-serves.test.ts
+d8ca2be518fb1c712467277c442c00713f0419cd5ab6cc584ba4dffbc9ce04f8  ./server/tests/seen-serves.test.ts
 d1191da9c4537261bb6962c0159a400b15dddd47a8423b187b5085b75fa767fa  ./server/tests/serve-order.test.ts
 895b27561d495956968e4a8b34ea9573d6a70e736634c6eedbc45f4640b8638a  ./server/tests/set-points.test.ts
 0eb47e2234e7e7bf664ea2fbc80f098c2bfc56946bf204bfc929ac9f8fd3b61a  ./server/tests/small-clip.test.ts
