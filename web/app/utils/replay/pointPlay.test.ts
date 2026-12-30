@@ -40,18 +40,18 @@ describe('a point of the block', () => {
     expect(kind(attack, block, ['receive', 'them', 5.4])).toBe('block')
     expect(kind(attack, block, ['hit', 'them', 5.4], ['receive', 'them', 6])).toBe('block')
   })
-  it('is not one when anything else may have decided the point', () => {
-    // The winners had to play on.
-    expect(kind(attack, block, ['receive', 'us', 5.6])).toBe('point')
-    // Nobody knows who touched it.
-    expect(kind(attack, block, ['hit', null, 5.6])).toBe('point')
-    // The attackers got another attack out of it.
-    expect(kind(attack, block, ['set', 'them', 6], ['hit', 'them', 6.5])).toBe('point')
-    // Not the block of this attack, of the wrong side, or of nobody known.
-    expect(kind(attack, ['block', 'us', 6])).toBe('point')
-    expect(kind(['spike', 'us', 5], block)).toBe('point')
-    expect(kind(attack, ['block', 'them', 5.1])).toBe('point')
-    expect(kind(attack, ['block', null, 5.1])).not.toBe('block')
+  it('is not one when the ball went another way', () => {
+    // It went on over the block and the winners picked it up.
+    expect(kind(attack, block, ['receive', 'us', 5.6])).toBe('spike_error')
+    // The attackers had it back and lost it later.
+    const again: Row[] = [
+      ['receive', 'them', 5.6],
+      ['set', 'them', 6.4],
+      ['hit', 'them', 7],
+    ]
+    expect(kind(attack, block, ...again)).toBe('own_error')
+    expect(kind(['spike', 'us', 5], block)).toBe('spike')
+    expect(kind(attack, ['block', null, 5.1])).toBe('spike_error')
   })
   it('follows the server when it names the hit that won', () => {
     expect(kind(attack, ['block', 'us', 6, { wins_rally: true }])).toBe('block')
@@ -78,16 +78,38 @@ describe('a point of the block', () => {
 
 it('credits an attack or a serve that was touched and lost', () => {
   const own: Row = ['spike', 'us', 5]
-  const told: Row = ['spike', 'us', 5, { outcome: 'won', result_key: 'success' }]
   expect(kind(own, ['receive', 'them', 5.4], ['hit', 'them', 6])).toBe('spike')
-  expect(kind(own, ['receive', 'them', 5.4], ['hit', 'them', 6], ['hit', 'them', 7])).toBe('point')
-  expect(kind(told, ['block', 'them', 5.1], ['hit', 'us', 5.5], ['hit', 'them', 6])).toBe('spike')
-  // They built an attack of their own from it.
-  expect(kind(told, ['receive', 'them', 5.4], ['set', 'them', 6.4])).toBe('point')
+  expect(kind(own, ['receive', 'them', 5.4], ['set', 'them', 6.4])).toBe('spike')
+  // They had three touches of their own and lost it themselves.
+  expect(kind(own, ['receive', 'them', 5.4], ['set', 'them', 6], ['hit', 'them', 7])).toBe(
+    'own_error',
+  )
+  // Off the block and back to where it came from.
+  expect(kind(own, ['block', 'them', 5.1], ['receive', 'us', 5.5])).toBe('spike')
   const serve: Row = ['serve', 'us', 1]
   const lost: Row = ['receive', 'them', 1.8, { outcome: 'lost', result_key: 'failure' }]
+  expect(kind(serve, ['receive', 'them', 1.8])).toBe('ace')
   expect(kind(serve, lost, ['receive', 'them', 2.5])).toBe('ace')
-  expect(kind(serve, lost, ['set', 'them', 2.5])).toBe('point')
+  expect(kind(serve, ['receive', 'them', 1.8], ['set', 'them', 2.5])).toBe('own_error')
+})
+
+it('knows that nobody touches their own serve or attack again when it got over the net', () => {
+  expect(kind(['serve', 'them', 1], ['receive', 'them', 1.8])).toBe('serve_error')
+  expect(kind(['spike', 'them', 5], ['receive', 'them', 5.4])).toBe('spike_error')
+})
+
+it('tells a ball put over the net from one that the others hit out', () => {
+  const set = (x: number): Row => [
+    'set',
+    'us',
+    5,
+    { court_side: 'left', ball_3d: { lands: { x } } },
+  ]
+  expect(kind(['receive', 'us', 4], set(0.8))).toBe('spike')
+  expect(pointHero(input(['receive', 'us', 4], set(0.8)), rally)!.words).toBe('過網得分')
+  expect(kind(['spike', 'them', 3], ['receive', 'us', 4], set(0.2))).toBe('spike_error')
+  expect(kind(['set', 'them', 3], ['receive', 'us', 4])).toBe('own_error')
+  expect(kind()).toBe('point')
 })
 
 it('gives an error to the other team, without a hero or a highlight', () => {

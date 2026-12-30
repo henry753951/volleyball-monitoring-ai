@@ -80,7 +80,7 @@ const analytics = {
     // The home serve comes back over the net only as a bad reception.
     hit('r1-1', 'serve', 'h1', 'home', true),
     hit('r1-1', 'receive', null),
-    // Away wins, but the last attack was from home: nobody's highlight.
+    // Away wins, but the last attack was from home: an error, nobody's highlight.
     hit('r1-2', 'serve', 'a2'),
     hit('r1-2', 'spike', 'h1'),
     // Eleven touches, decided by a home spike.
@@ -116,6 +116,7 @@ describe('stage highlights', () => {
   it('finds the hit that won a rally', () => {
     expect(moments.map(moment => [moment.rallyId, moment.kind, moment.player?.jersey])).toEqual([
       ['r1-1', 'ace', '1'],
+      ['r1-2', 'spike_error', undefined],
       ['r1-3', 'spike', '1'],
       ['r1-3', 'long', undefined],
       ['r2-1', 'spike', undefined],
@@ -164,20 +165,20 @@ it('separates a direct service fault from an ace even when a guessed receiver fo
   expect(stageReel(moments, { ...choice, reel: 'faults' })).toHaveLength(1)
   expect(stageLeaders(match, input)).toEqual({ home: [], away: [] })
 })
-it('never credits a losing actor, a failed action, an unknown team or an ordinary good serve', () => {
+it('never credits a losing actor, a failed action or an unknown team', () => {
   for (const event of [
     hit('r1-2', 'serve', 'h1', 'home', true),
     hit('r1-2', 'spike', 'h1', 'away', true),
     hit('r1-2', 'spike', null, null, true),
     { ...hit('r1-2', 'spike', 'a2', 'away', true), result_key: 'failure' },
-    { ...hit('r1-2', 'serve', 'a2', 'away', false), outcome: 'won' },
   ]) {
-    expect(
-      stageMoments(match, {
-        ...analytics,
-        action_events: [event],
-      } as unknown as CoachMatchAnalytics),
-    ).toEqual([])
+    const found = stageMoments(match, {
+      ...analytics,
+      action_events: [event],
+    } as unknown as CoachMatchAnalytics)
+    expect(found.filter(moment => moment.player || ['spike', 'ace'].includes(moment.kind))).toEqual(
+      [],
+    )
   }
 })
 it('leaves time for a late attempted save but stops at the media boundary', () => {

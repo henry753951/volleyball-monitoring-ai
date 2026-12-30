@@ -1,7 +1,14 @@
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import { landingSpot, isIn, zoneCells, type ZoneCell, type ZoneSpot } from '../court/courtZones'
 import { hitKindLabel, type MatchHit } from '../coach/playerBoard'
-import { isEarned, pointPlays, POINT_WORDS, type PlayKind } from '../replay/pointPlay'
+import {
+  FAULT_WORDS,
+  isEarned,
+  isFault,
+  pointPlays,
+  POINT_WORDS,
+  type PlayKind,
+} from '../replay/pointPlay'
 import type { RallyStory } from '../match/rallyStory'
 import { storyHead } from '../match/rallyStory'
 import type { ScoutRow } from './scouting'
@@ -32,11 +39,7 @@ export type Endings = ReadonlyMap<string, PlayKind>
 export function hitsOf(hits: readonly MatchHit[], key: string, endings: Endings) {
   if (key === 'all') return [...hits]
   if (key === 'points') return hits.filter(hit => isEarned(endings.get(hit.id) ?? 'unknown'))
-  if (key === 'errors')
-    return hits.filter(hit => {
-      const kind = endings.get(hit.id)
-      return kind === 'serve_error' || kind === 'spike_error'
-    })
+  if (key === 'errors') return hits.filter(hit => isFault(endings.get(hit.id)))
   return hits.filter(hit => hit.action_key === key)
 }
 
@@ -361,8 +364,7 @@ export const AFTER_HIT_S = 3.5
 
 export function hitHead(hit: MatchHit, label: string, endings: Endings) {
   const kind = endings.get(hit.id)
-  if (kind === 'serve_error') return '發球失誤'
-  if (kind === 'spike_error') return '殺球失誤'
+  if (isFault(kind)) return FAULT_WORDS[kind]
   if (kind && isEarned(kind)) return POINT_WORDS[kind]
   return `${label}${hit.outcome === 'won' ? '成功' : hit.outcome === 'lost' ? '失敗' : ''}`
 }
@@ -383,7 +385,7 @@ export function hitFilm(
     until: kind ? null : at + AFTER_HIT_S,
     kind: hit.action_key,
     head: hitHead(hit, label, endings),
-    fault: hit.outcome === 'lost' || kind === 'serve_error' || kind === 'spike_error',
+    fault: hit.outcome === 'lost' || isFault(kind),
     player,
     hitId: hit.id,
   }
@@ -423,7 +425,7 @@ export function rallyFilm(story: RallyStory): FilmBall {
     until: null,
     kind: HIT_KIND[story.kind] ?? null,
     head: storyHead(story),
-    fault: story.kind === 'serve_error' || story.kind === 'spike_error',
+    fault: isFault(story.kind),
     player: story.player,
     hitId: null,
   }

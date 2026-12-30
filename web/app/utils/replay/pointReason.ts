@@ -1,4 +1,4 @@
-import { POINT_WORDS, pointPlays } from './pointPlay'
+import { isFault, POINT_WORDS, pointPlays } from './pointPlay'
 import type { CoachMatchAnalytics, CoachMatchState } from '~/lib/coach/coachDomain'
 import { stageTeams } from '../stage/stagePresentation'
 
@@ -66,9 +66,7 @@ export function pointReasons(
         .some(hit => hit.team_id && hit.team_id !== rally.scoring_team_id)
       return `${winner ?? ''} ${what}後，${touched ? '對方沒接起來' : '對方沒碰到球'}`.trim()
     }
-    if (kind === 'serve_error') return POINT_WORDS.serve_error
-    if (kind === 'spike_error') return POINT_WORDS.spike_error
-    return null
+    return isFault(kind) ? POINT_WORDS[kind] : null
   }
 
   return new Map(

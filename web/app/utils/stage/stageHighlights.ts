@@ -1,4 +1,4 @@
-import { isEarned, pointPlays, type PlayKind } from '../replay/pointPlay'
+import { FAULT_WORDS, FAULTS, isEarned, pointPlays, type PlayKind } from '../replay/pointPlay'
 import type { CoachMatchAnalytics, CoachMatchState, CoachRally } from '~/lib/coach/coachDomain'
 import type { StageReelKind } from '~/lib/stage/stageLink'
 import { DEFAULT_REEL_RULES, reelScore, type ReelRules } from '../director/reelRules'
@@ -66,8 +66,7 @@ export const MOMENT_LABELS: Record<StageMoment['kind'], string> = {
   spike: '殺球得分',
   ace: '發球得分',
   block: '攔網得分',
-  serve_error: '發球失誤',
-  spike_error: '殺球失誤',
+  ...FAULT_WORDS,
   long: '長回合',
 }
 
@@ -291,7 +290,7 @@ export function stageReel(
     blocks: ['block'],
     aces: ['ace'],
     sideout: ['spike'],
-    faults: ['serve_error', 'spike_error'],
+    faults: FAULTS,
     long: ['long'],
   }
   // Use the receiver for this filter without assigning the attacker's point to the receiver.

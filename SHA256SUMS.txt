@@ -422,7 +422,7 @@ dafd1c77126ae62c1b4ba458baac363f45a0bc6ac77f825b4625a9fb7110684d  ./server/src/d
 0ee8d85de8603d6bfff99a335dbed16d6dc7f72f615893ac89ffae5aa8eb7ae3  ./server/src/domain/player-name.ts
 55f6697334dc44f5a825ac837a62c242ee85bf9e337d6a48bf315df7eb5e0fa2  ./server/src/domain/rally-display-order.ts
 d169a1366e7a6d55660d40f1613cbd352a8f3bffbf307264998dbe90a78b7c9d  ./server/src/domain/rally-outcome.ts
-32ca7ec7ae5157aef3e9d0873985d72af5b313a6ffc499eeab0b5d1c4b646b4d  ./server/src/domain/rally-signs.ts
+bc851cedb33ac8ad1f7c09fc9974ce6202addd84eb2d159197ca97b92a7b0186  ./server/src/domain/rally-signs.ts
 c099cdc96fc48aa5dc61c0d6c17ed694b6fa685426e9123120ce217e8b44b3e2  ./server/src/domain/rally-work.ts
 476f6807798e6442bd87b1eca3f229dd68f7e10f620df6d135fb8db1fd8c5768  ./server/src/domain/seen-serves.ts
 6a8b08e66e881c8373c9004273d7ebec8f84f70dc8d73e4e4edbc537292d4524  ./server/src/domain/serve-order.ts
@@ -582,7 +582,7 @@ ed851854d526ab574a5c21a9e0034d99aa172fa8f37ce86ed18bc446339ff474  ./server/tests
 6fcd612306455caba463114b19eeb2cb80670e0ac35158ca8532c8bba7836f72  ./server/tests/rally-outcome.test.ts
 81f855cb3b853f0bfb4cac0a70a609045f7e5a8687fafb9305dd677bcf27dff1  ./server/tests/rally-scan.integration.test.ts
 ae9f3e72b97523e4a227b93e09175bb2e0076e54500ef29bee46cc58c0c77cd9  ./server/tests/rally-scan.test.ts
-50d4d958fb5cfdc8c45b76327347bb0093e14de686abc08e6c94ee94b0cfc276  ./server/tests/rally-signs.test.ts
+63af8be1802bf36cd930d22d410b6ef7230380787eba70f748269a59633d516c  ./server/tests/rally-signs.test.ts
 a927e1916453ab912926fd95770ba0bc4d770ee33739d1458104834173ace292  ./server/tests/rally-work.test.ts
 6f8b531951229a78651e06bf9feeef95222687d620eea7fc81c3e53e523088eb  ./server/tests/readiness.test.ts
 7c70a18703330d902b85bf7e8f4d80bc9e714d546b337d9bbb359f4edf456342  ./server/tests/reid-association-rerun.test.ts
@@ -1194,7 +1194,7 @@ c7b5dc4401796f9c188c7e40dd6d5a352732a14c5983c261faea0b6922f3d07d  ./web/app/util
 6a39c818509417f44f2b14585f936818fd340ca679f4ef0283dca69205e38d47  ./web/app/utils/match/matchSetup.ts
 64257300f79b6bb64d229403ccb7a08af4654dc2160a227500c2a0586e6eb576  ./web/app/utils/match/rallyName.ts
 c9ebe6ee10a9aa3c29b84090b2ecefbd2c39e527352f6a97da133d4010062372  ./web/app/utils/match/rallyStory.test.ts
-24e424aa3eb97f04d8939556097943fd3616a3e46d23ba448c168f30b937a85b  ./web/app/utils/match/rallyStory.ts
+abf0bae84661676e11f2ac24cb868d97db2027f87ae3461ab7f1f943d1f9d5e0  ./web/app/utils/match/rallyStory.ts
 308fbb47e95de996272404bc028ee75d043c86b31657f19133ae684154bd3418  ./web/app/utils/match/rosterText.test.ts
 33e7cbf18287f4e01b5b8ad888be44ec99be98011d0360d749dbe47452c11739  ./web/app/utils/match/rosterText.ts
 897c42881ec51d21b879a86db701dbad3d16cc9928030d7f8d63b5dd131518b5  ./web/app/utils/match/runList.test.ts
@@ -1235,10 +1235,10 @@ ef6bd858e0b498a5f98037213242e5952b8f9ea58896a458118534f02fddfb5c  ./web/app/util
 53ba4e222ad4e64eeb1c0dc812c17fe8fe98e97ee9274a3546ae56cee07d0440  ./web/app/utils/replay/motionLayers.test.ts
 04d93b08d656d37a0fd52667c534443647e02a000f8c50f079dd7e0c0037944c  ./web/app/utils/replay/motionLayers.ts
 6795fabf54098e75bbf84777a5859028417d0fad6bed0f576be0b8fdfa8b88b2  ./web/app/utils/replay/motionSwitches.ts
-9355382001f95a7d77f3f9267a83077d60a1c76af6bbbff7bfdc7a923f79345f  ./web/app/utils/replay/pointPlay.test.ts
-caa4ec70f1c628cd29a3e652fc76403f6eaa73999815810a68accf719d3516ee  ./web/app/utils/replay/pointPlay.ts
+43041aee4116fa1cf5c0f466df04020c7e6673022cf406b07ef41f2cb67131e3  ./web/app/utils/replay/pointPlay.test.ts
+e9e9c1f91dd54491ee90da3988f4afe032729b1a1586e0c71a31c60f49959941  ./web/app/utils/replay/pointPlay.ts
 f5f6e928252132d8c74a02605e7064c7f1e7b8a4456aff55b8e56d79b5e950a2  ./web/app/utils/replay/pointReason.test.ts
-f740e66afd9959d68e1ecf74d31103d80f9a337890cca929dcb907e59603c53e  ./web/app/utils/replay/pointReason.ts
+f7899e5a9f9e69cf2a56518a27c55ee11f73c787acfd4014036d2615023ed480  ./web/app/utils/replay/pointReason.ts
 3a4c18a0112423599a0fb9162b29226cd4c2128da8e7a0aae4ed63717588dde8  ./web/app/utils/replay/rallyHighlight.test.ts
 067840dd5ac106f2f442969e63d9d60cbe7b67a94060cf097784c2700ac72cd0  ./web/app/utils/replay/rallyHighlight.ts
 a3eb78a7c721867584c5468f90f6ef0e6e0d54be9c66fee05024427b292c978e  ./web/app/utils/replay/replayBallEventPresentation.test.ts
@@ -1257,9 +1257,9 @@ fd44755cde8b2a0c0a661c6864055ac3b04b5b6ec9cfd4da0468304312502295  ./web/app/util
 c7fb6790ed3f4642d76972150dec8d8404ccc2cb0dff4059f72cdbd7f8bb0ec4  ./web/app/utils/scout/scoutEntry.test.ts
 729be87f0abedde385d237d666c46887ec3006e8a5ee4fbbc92c1b03578412bc  ./web/app/utils/scout/scoutEntry.ts
 48ec74c7674ae881b16ccd3a107121797aa98076f079e2eb562639f5f2471f36  ./web/app/utils/scout/scoutReport.test.ts
-0026f7e6821c9ad8394d498aaf07110919f87ac335bd4af6b68909eea6004b6e  ./web/app/utils/scout/scoutReport.ts
+623ed6ca551d15add5201cd55c2b9524d0774567e2dbc04f67c09b05aef7780c  ./web/app/utils/scout/scoutReport.ts
 10fd208ffd7b422d56927f12a61c877b5cee79da51bfba999bc14e35c1a2a65e  ./web/app/utils/scout/scoutTeams.test.ts
-db9b630cbf5b2e1f2bda5781881f314fe9da1bfdc1b7f91ca5121d226f94295e  ./web/app/utils/scout/scoutTeams.ts
+d0794ac3c6f8b64b62c0ecf66f39611aaa28e7b63715209ae58e312ab84df5b1  ./web/app/utils/scout/scoutTeams.ts
 88042a67b824937d50c123601d8146047ce5d34dd875b75def62dc3696c20a69  ./web/app/utils/scout/scouting.test.ts
 79280b7f0cf65cc5b84397648ab880b2b2f721b536cd4015326c2a36a2f585aa  ./web/app/utils/scout/scouting.ts
 0bcbe75279fbbcd66993b8a7bff7db11c9d7db838c3f2ae10905597d4a6d5d55  ./web/app/utils/stage/hallPlaces.test.ts
@@ -1289,8 +1289,8 @@ b56d8b3e8a28598b3b0ee68bedb105dfc39ec2889575c8d5728c07cbbcd3f9cc  ./web/app/util
 419573a37476260d4d539b98b7b2d07a6d017fda2fdc1c968da528addb6a05c0  ./web/app/utils/stage/stageDistribution.ts
 4971aaf90bf3c71be062aa38960df1e93bbfa3637aaa02cd2ffdf0dd9d099e6c  ./web/app/utils/stage/stageFollower.test.ts
 3eea19fca56c8623728e5591ea1a56464930d3410e20f6a8477254b5896dfc2a  ./web/app/utils/stage/stageFollower.ts
-6f3c41bf06341c94af1565b7bef634aef0464eb8ebd70d5eb530c1fbe0e38785  ./web/app/utils/stage/stageHighlights.test.ts
-234cb7a6dc6c27551a5454c1457e075a321dacde3e1b3a1399cf1d7162039118  ./web/app/utils/stage/stageHighlights.ts
+263f638c5a8ffc59843c1d4363a24ebf1f72c4f6cf5778b49f12ff24774f868e  ./web/app/utils/stage/stageHighlights.test.ts
+560b376aa3390190d3e22f685b52dbdf6c9fa1d7aca8879afabdf958b692ad06  ./web/app/utils/stage/stageHighlights.ts
 13e4ede6aae964536e6a8b793f71aa0f2676995baf8cfbcfde03faff460d8ac2  ./web/app/utils/stage/stageLayout.test.ts
 555d71c59a025350bb834687acb4acda8c00c0a491ed768ad44d220db7bfb4eb  ./web/app/utils/stage/stageLayout.ts
 7cc5f8135a51bf76c0272c3a479d6adf0e9a9887cd6851e0efc5798e116927a8  ./web/app/utils/stage/stageLevel.test.ts
