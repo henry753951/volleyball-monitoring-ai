@@ -381,6 +381,7 @@ describe('rally scan lifecycle', () => {
       database: db,
       annotation,
       createPlaybackWindow,
+      readJson: async () => null,
       readAnalysisDomain: async () => null,
       publish: () => undefined,
       onError: error => problems.push(error),
@@ -658,6 +659,7 @@ describe('rally scan lifecycle', () => {
       database: db,
       annotation,
       createPlaybackWindow,
+      readJson: async () => null,
       readAnalysisDomain: async () => {
         if (broken) throw new Error('storage is away')
         return {}
@@ -703,6 +705,7 @@ describe('rally scan lifecycle', () => {
       database: db,
       annotation,
       createPlaybackWindow,
+      readJson: async () => null,
       readAnalysisDomain: async () => null,
       publish: matchId => (published += matchId === id.match ? 1 : 0),
       onError: () => undefined,
@@ -944,6 +947,7 @@ describe('rally scan lifecycle', () => {
         database: db,
         annotation,
         createPlaybackWindow,
+        readJson: async () => null,
         readAnalysisDomain: async () => null,
         publish: () => undefined,
         onError: () => undefined,
@@ -974,6 +978,7 @@ describe('rally scan lifecycle', () => {
         if (away) throw new Error('storage is away')
         return createPlaybackWindow(capture, time)
       },
+      readJson: async () => null,
       readAnalysisDomain: async () => null,
       publish: () => undefined,
       onError: () => undefined,
@@ -1007,6 +1012,7 @@ describe('rally scan lifecycle', () => {
       database: db,
       annotation,
       createPlaybackWindow,
+      readJson: async () => null,
       readAnalysisDomain: async () => null,
       publish: () => undefined,
       onError: () => undefined,
@@ -1135,7 +1141,7 @@ describe('finding the court of a still camera', () => {
   const step = () =>
     findHallCourts({
       database: db,
-      readAnalysisDomain: async () => ({ court_to_image: court }),
+      readJson: async () => ({ court_to_image: court }),
       onError: error => {
         throw error
       },

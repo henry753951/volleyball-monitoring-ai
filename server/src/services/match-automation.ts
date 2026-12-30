@@ -61,6 +61,8 @@ export interface MatchAutomationDependencies extends AcceptRallyProposalDependen
   database: PrismaClient
   /** The provider's own JSON of one analysis; only read when nothing better is known. */
   readAnalysisDomain(asset: { bucket: string; objectKey: string }): Promise<unknown>
+  /** A stored answer that is plain JSON. */
+  readJson(asset: { bucket: string; objectKey: string }): Promise<unknown>
   publish(matchId: string): void
   onError(error: unknown, matchId: string | null): void
 }

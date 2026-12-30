@@ -89,7 +89,7 @@ type ReadJson = (asset: { bucket: string; objectKey: string }) => Promise<unknow
 /** One step for every recording that is running or has just ended. Returns the matches it changed. */
 export async function findHallCourts(deps: {
   database: PrismaClient
-  readAnalysisDomain: ReadJson
+  readJson: ReadJson
   onError(error: unknown, matchId: string | null): void
 }): Promise<string[]> {
   const { database } = deps
@@ -112,7 +112,7 @@ export async function findHallCourts(deps: {
   const changed: string[] = []
   for (const capture of captures)
     try {
-      if (await advance(database, capture, deps.readAnalysisDomain)) changed.push(capture.matchId)
+      if (await advance(database, capture, deps.readJson)) changed.push(capture.matchId)
     } catch (error) {
       deps.onError(error, capture.matchId)
     }
