@@ -208,7 +208,7 @@ export async function nameByNumbers(
   for (const [matchId, runs] of matches) {
     const [roster, markers] = await Promise.all([
       database.matchRosterEntry.findMany({
-        where: { matchId },
+        where: { active: true, matchId },
         orderBy: { id: 'asc' },
         select: { id: true, teamId: true, jerseyNumber: true },
       }),

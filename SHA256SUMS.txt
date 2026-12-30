@@ -509,7 +509,7 @@ d54186c3df8340758d433d91f572ae64a26b8ee9a4dd5635da04dcd5fe5b71c9  ./server/src/s
 06f1c615f19b18127cc128be19944cffd0393c6ed1b11a33b0e6d3065437cccb  ./server/src/services/effective-contact-frame.ts
 f097712b86e69fb0febce8ea81b8976489ee0f50e04bee253bd9bf6db2da01e1  ./server/src/services/effective-contact-mark.ts
 81506c71116a3309907fa34b32a4e91467144686e7d8f37fe2dc9ebaac73c88e  ./server/src/services/hit-kinds.ts
-04b814293544a5e60c0ce186178c52660a53330ffcadaf104af08be480e09bcf  ./server/src/services/jersey-names.ts
+6f970fb310c534fd4912c2f8b1a4c87338691ce689a73b40afbb858ce44c48d2  ./server/src/services/jersey-names.ts
 0ed882838e02aa6fbb9d87519554333e0b0606b02800f44d8256720131920ae4  ./server/src/services/match-administration.ts
 53dc26cd7a8f02d0e6a2b76e247cb58af5e629cc8592e1ac7f29b1d61d2ed7d2  ./server/src/services/match-automation.ts
 6b7479ad485856f1192ff4e866b9372b9b3912058f74da1125ad5cd3586469c0  ./server/src/services/match-cleanup-coordinator.ts
