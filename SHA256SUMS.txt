@@ -1026,7 +1026,7 @@ e010a5dd73c42b8d3a187def21b712647e635df0d479731faa984d103ee6beb0  ./web/app/lib/
 db855889c07e24f669e0378707c305ae94d93055a74d8aa39566f4414cea4569  ./web/app/lib/twin/quality.test.ts
 bc585af7f0e11c76b249876c2f6f6a00874b23db03b3cc33c6a2db0549108533  ./web/app/lib/twin/quality.ts
 4de429b368fa73863dd55e1f3da29e7201db6416924bc9be82b441935c1ab7d3  ./web/app/lib/twin/refine.test.ts
-06bea4ea6e4ba2ef7b801186f5ba0cb335925d9f6e1723606b620d76538c2684  ./web/app/lib/twin/refine.ts
+99b8483fdb6ac287419b702c5d929140d112f3ef24f131eae0502700b3f8e244  ./web/app/lib/twin/refine.ts
 34431a910459e72383984d113cff2c3fd0133b42ad0adeb3ae4cfeff598a8e6e  ./web/app/lib/twin/renderer.test.ts
 47c87a05ae2dfaca0de22fb0f388c6a4979a5a035629eb5d4baa3383c77ba551  ./web/app/lib/twin/renderer.ts
 e99743ec4c318b73f96c4ea5837e24e642c1e62e3c15a989dc9e5e9a27343f44  ./web/app/lib/twin/rig.test.ts
@@ -1041,8 +1041,8 @@ f8a71144f1f57f9eb60b025b71ce3dd7d3d3590290429d7e549666ba0aa71337  ./web/app/lib/
 38073bddcfdb9951f5f8cb21bd3c23619c68fa03c5affed16ff99da6c8afc199  ./web/app/lib/twin/squad.ts
 ea0e96242978f66f54a83dc96e14e0be8654266e8c727b015322e8f1c2f0cc2f  ./web/app/lib/twin/stableCourt.test.ts
 4c0eae589e010c18166dd9aac2a0c6d78ebd6060202903c54d6d9d0dd027f8b4  ./web/app/lib/twin/stableCourt.ts
-19fe465e261b4c7b989d63c74da6d7f96001643bbaf109af0a53e7b05aca5f03  ./web/app/lib/twin/tie.test.ts
-ce113546c7d5b90bba6c690c2bdcf6c497ee3a0d2dde987ddf671c1de70453e2  ./web/app/lib/twin/tie.ts
+dcdf57d9b4460309228e0c161357652371d078980550469162346ae6e11f0e5c  ./web/app/lib/twin/tie.test.ts
+021e0f4107af918694a0ec371743d86f1f97a9948e878eeaed4368c501ae3082  ./web/app/lib/twin/tie.ts
 a2a0bb8020a068cbede88e003da67467a0782f410ed1c421ff225d63e9bb60e9  ./web/app/lib/twin/tone.ts
 07d76c15fe46ab6cb4ffb57ca4107e9b66b5940a151f75a62205f0d5d8e0cb88  ./web/app/lib/twin/tracks.ts
 6c9bb0cde63480b7524b58dd584bbc01c5a731ced5db3c7deefa95b56d349bc9  ./web/app/middleware/auth.global.ts
@@ -1237,7 +1237,7 @@ caa4ec70f1c628cd29a3e652fc76403f6eaa73999815810a68accf719d3516ee  ./web/app/util
 f5f6e928252132d8c74a02605e7064c7f1e7b8a4456aff55b8e56d79b5e950a2  ./web/app/utils/replay/pointReason.test.ts
 f740e66afd9959d68e1ecf74d31103d80f9a337890cca929dcb907e59603c53e  ./web/app/utils/replay/pointReason.ts
 3a4c18a0112423599a0fb9162b29226cd4c2128da8e7a0aae4ed63717588dde8  ./web/app/utils/replay/rallyHighlight.test.ts
-c46eacc19c094eacaa1ebae4f542ad5ba64da6e954a7bde8305b9e7b586bb9c5  ./web/app/utils/replay/rallyHighlight.ts
+067840dd5ac106f2f442969e63d9d60cbe7b67a94060cf097784c2700ac72cd0  ./web/app/utils/replay/rallyHighlight.ts
 a3eb78a7c721867584c5468f90f6ef0e6e0d54be9c66fee05024427b292c978e  ./web/app/utils/replay/replayBallEventPresentation.test.ts
 a446012a36b4f28c69bac2c2d136eedf6c31f10c2fec5ad73b9f19f02fd673af  ./web/app/utils/replay/replayBallEventPresentation.ts
 8d0022a5252bc93cd0c7caa9c7d9e61a88e315592f99bef7279320e60caa8c31  ./web/app/utils/replay/replayClock.ts
