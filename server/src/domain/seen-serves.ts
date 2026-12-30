@@ -15,6 +15,18 @@ export interface SeenServe {
 /** The search and the cut of a rally place its beginning a little differently. */
 const SAME_RALLY_US = 3_000_000n
 
+/** The serve that the search saw in a rally. */
+export const seenServe = (
+  rally: Pick<OutcomeRally, 'programId' | 'startUs' | 'endUs'>,
+  serves: readonly SeenServe[],
+) =>
+  serves.find(
+    serve =>
+      serve.programId === rally.programId &&
+      serve.startUs >= rally.startUs - SAME_RALLY_US &&
+      serve.startUs < rally.endUs,
+  )
+
 /**
  * Tells every rally who was seen to serve it, and adds the rally that is being played now, so that
  * the one before it can be decided.
@@ -26,12 +38,7 @@ export function withSeenServes(
   ended = false,
 ): OutcomeRally[] {
   const told = rallies.map(rally => {
-    const seen = serves.find(
-      serve =>
-        serve.programId === rally.programId &&
-        serve.startUs >= rally.startUs - SAME_RALLY_US &&
-        serve.startUs < rally.endUs,
-    )
+    const seen = seenServe(rally, serves)
     return seen ? { ...rally, waiting: false, seenServing: seen.side } : rally
   })
   const last = rallies.at(-1)

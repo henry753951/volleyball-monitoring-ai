@@ -21,7 +21,7 @@ import {
   type Side,
   type TeamLook,
 } from '../domain/rally-outcome.js'
-import { withSeenServes, type SeenServe } from '../domain/seen-serves.js'
+import { seenServe, withSeenServes, type SeenServe } from '../domain/seen-serves.js'
 import { readRallySigns, wasPlayed, type RallySigns } from '../domain/rally-signs.js'
 import {
   loadCanonicalMatchProjection,
@@ -597,6 +597,7 @@ export async function automateMatch(
       }
     rally.signs = memory.get(key) ?? null
   }
+  const serves = await loadSeenServes(database, matchId)
   const notPlayed = piecesNotPlayed(
     outcomeRallies.map((rally, index) => {
       const touches = touched.get(rally.id)?.count
@@ -610,7 +611,9 @@ export async function automateMatch(
         touched:
           !isOpen(rally) || touches === undefined || unread.has(rally.id)
             ? null
-            : wasPlayed(rally.signs, touches, rally.firstContact?.isServe ?? false),
+            : // Where somebody was seen to serve, a rally was played, however few touches were found.
+              seenServe(rally, serves) !== undefined ||
+              wasPlayed(rally.signs, touches, rally.firstContact?.isServe ?? false),
       }
     }),
   )
@@ -623,7 +626,6 @@ export async function automateMatch(
     outcomeRallies.forEach((rally, index) => (rally.setNumber = layout[index]!.setNumber))
   }
   const played = playedRallies(outcomeRallies, notPlayed)
-  const serves = await loadSeenServes(database, matchId)
   const results = inferOutcomes(withSeenServes(played, serves, ended), ended)
 
   let changed = false

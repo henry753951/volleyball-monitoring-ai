@@ -425,7 +425,7 @@ dafd1c77126ae62c1b4ba458baac363f45a0bc6ac77f825b4625a9fb7110684d  ./server/src/d
 1c75d6a0f48add16acbf14277c6f8b033504da7595ba94b073d79c4560ad5673  ./server/src/domain/rally-outcome.ts
 bc851cedb33ac8ad1f7c09fc9974ce6202addd84eb2d159197ca97b92a7b0186  ./server/src/domain/rally-signs.ts
 c099cdc96fc48aa5dc61c0d6c17ed694b6fa685426e9123120ce217e8b44b3e2  ./server/src/domain/rally-work.ts
-0085f576e20b312a450b50179360ae0220c88858d98186f950aefecbea5d1607  ./server/src/domain/seen-serves.ts
+7e6e454571db202e5755b7561000a696316b099dc2fa105376c4c69ee99e1f27  ./server/src/domain/seen-serves.ts
 6a8b08e66e881c8373c9004273d7ebec8f84f70dc8d73e4e4edbc537292d4524  ./server/src/domain/serve-order.ts
 e38ea5e10cc7a8cab61275406882c8d5a1211ada882dc46a6e88e9b53bb68e07  ./server/src/domain/set-points.ts
 98991dd4be7477da17f9660585ec028c11706c652babf739c331f8e7062afd69  ./server/src/graphql/README.md
@@ -474,7 +474,7 @@ ea6ef2148c59fa5a2688f89bde09973b74f01a02ac277ba25dc7cc06dabe7d01  ./server/src/r
 41a5ab160e8ef15d2ba4f18a1a17df671478d8fd5acfea6122dbbae38bbbf6cd  ./server/src/realtime/auth.ts
 3e6806d3e2e6baabd9416a16aa1689027ed57623268e3d2500b1163308720450  ./server/src/realtime/coach-change-watcher.ts
 407153bb8ac8364e6a988173c6d812815f5e101509997dc2fc14fba384546ca0  ./server/src/realtime/coach-ws.ts
-6e0865193747a0fac76bccf9a7591ababa2938e9a24681ec95160aaddf6050e4  ./server/src/realtime/provider-work-ws.ts
+3455771ea6f4ee779a5931d72d19d473a318bc3b305f772db5c99480c9824666  ./server/src/realtime/provider-work-ws.ts
 5e03820314b3bd2f45947a72bc46deb21f9a8b950c317454a650a8a2d0434ab7  ./server/src/realtime/stage-ws.ts
 3b1347422dff300545d3174bd6bb57f3767629bc0d4fba4cb5e53c62167e5eff  ./server/src/routes/README.md
 11756427e438085e1d745ade2167476ad4ce8297fd87a5c8598e350efe2b2cab  ./server/src/routes/analysis-media.ts
@@ -513,7 +513,7 @@ f097712b86e69fb0febce8ea81b8976489ee0f50e04bee253bd9bf6db2da01e1  ./server/src/s
 81506c71116a3309907fa34b32a4e91467144686e7d8f37fe2dc9ebaac73c88e  ./server/src/services/hit-kinds.ts
 6f970fb310c534fd4912c2f8b1a4c87338691ce689a73b40afbb858ce44c48d2  ./server/src/services/jersey-names.ts
 0ed882838e02aa6fbb9d87519554333e0b0606b02800f44d8256720131920ae4  ./server/src/services/match-administration.ts
-bcb09cef231c7834fa4e64a9d687a35715d2f083d35aca8dbf48336bd269b7e1  ./server/src/services/match-automation.ts
+2e57c7bb009dfac4ab53fbb7996965d8457e744beabcfa31fb9e7bee20f0596b  ./server/src/services/match-automation.ts
 6b7479ad485856f1192ff4e866b9372b9b3912058f74da1125ad5cd3586469c0  ./server/src/services/match-cleanup-coordinator.ts
 311fee9d36894fbee83669a408969e1918c7b4457ebc6e62192903b575c182c8  ./server/src/services/match-kits.ts
 380b7d01283c5beb56e304fb2021222f31e11ab75d9721dc6300f90426ed4d30  ./server/src/services/match-set-projection.ts
@@ -595,7 +595,7 @@ b6ff6a55b18537da802ca631ea790de6e03eb4859b23f0f88a7f0ac960bf653a  ./server/tests
 66f0fb7e24945d85c807200d2c191671d7611fa2bf0488c7e87af1b204d759d3  ./server/tests/sample-index-repository.integration.test.ts
 e0be22452769991a6b1ca215dc1a2498a19b00b4b31aadf7c1886c008e4e4f03  ./server/tests/sample-snap-resolver.test.ts
 484472c3136018f94b5e8c5e449d0f937096fa78cea683e75a523d0983b0e173  ./server/tests/scouting.test.ts
-d8ca2be518fb1c712467277c442c00713f0419cd5ab6cc584ba4dffbc9ce04f8  ./server/tests/seen-serves.test.ts
+d1707876ebfe47180d1e7ac9a43e3f244963ac127924eaf131d96256f96b8cb2  ./server/tests/seen-serves.test.ts
 d1191da9c4537261bb6962c0159a400b15dddd47a8423b187b5085b75fa767fa  ./server/tests/serve-order.test.ts
 895b27561d495956968e4a8b34ea9573d6a70e736634c6eedbc45f4640b8638a  ./server/tests/set-points.test.ts
 0eb47e2234e7e7bf664ea2fbc80f098c2bfc56946bf204bfc929ac9f8fd3b61a  ./server/tests/small-clip.test.ts
